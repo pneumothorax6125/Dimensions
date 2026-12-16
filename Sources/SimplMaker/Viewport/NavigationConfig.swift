@@ -91,6 +91,30 @@ enum NavInput {
     case wheel
 }
 
+#if os(macOS)
+/// A scroll event as navigation reads it: what it came from, and how far it went (a trackpad in points, a wheel in lines).
+struct ScrollMovement {
+    var input: NavInput
+    var dx: Float
+    var dy: Float
+
+    /// How many points a smooth wheel's line is.
+    private static let pointsPerLine: Float = 10
+
+    init(_ event: NSEvent) {
+        // A smooth wheel (a Logitech MX Master, for one) scrolls in points as a trackpad does, so precise deltas don't tell
+        // them apart. Only fingers on a touch surface have a gesture phase, and a momentum phase once they lift.
+        let touch = !event.phase.isEmpty || !event.momentumPhase.isEmpty
+        input = touch ? .trackpad : .wheel
+        let scale = !touch && event.hasPreciseScrollingDeltas ? 1 / Self.pointsPerLine : 1
+        dx = Float(event.scrollingDeltaX) * scale
+        dy = Float(event.scrollingDeltaY) * scale
+        // Held with ⇧, many mice turn the wheel sideways.
+        if input == .wheel, dy == 0 { (dx, dy) = (0, dx) }
+    }
+}
+#endif
+
 /// Presets that copy how other 3D apps navigate. They set the bindings only; the direction and speed
 /// choices stay as they are, since those are personal.
 enum NavigationPreset: String, CaseIterable, Identifiable {
