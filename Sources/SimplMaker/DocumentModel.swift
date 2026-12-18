@@ -364,6 +364,16 @@ final class DocumentModel {
         didSet { renderSettings.save() }
     }
     var showRenderOptions = false
+    /// Whether Custom was clicked in the Render toolbar since the last preset: it stays marked even while the settings still
+    /// match a preset (they are about to be changed in the options it opens).
+    var renderCustomChosen = false
+    /// The quality the Render toolbar marks: the one the settings match, or nil for Custom.
+    var renderQualityShown: RenderSettings.Quality? { renderCustomChosen ? nil : renderSettings.matchingQuality }
+    /// Picks a quality in the Render toolbar; nil is Custom, which opens the options where the mix is made.
+    func chooseRenderQuality(_ quality: RenderSettings.Quality?) {
+        renderCustomChosen = quality == nil
+        if let quality { renderSettings.apply(quality) } else { showRenderOptions = true }
+    }
     /// Whether the Render view's turntable is playing: the camera circles the part slowly. Not saved; ends with the Render view.
     var renderSpinning = false
     /// Whether the Export Image dialog is open.
@@ -1041,6 +1051,43 @@ final class DocumentModel {
         }
     }
 
+
+    // MARK: Bambu Lab filament colours
+
+    /// The material a filament line's prints look like.
+    static func filamentMaterial(_ finish: BambuStudioFilaments.Finish) -> BodyMaterial {
+        switch finish {
+        case .basic, .matte, .silk: return .plastic
+        case .metal: return .metal
+        case .translucent: return .glass
+        case .wood: return .wood
+        }
+    }
+
+    /// How rough its prints look, or nil for the material's own: matte filament dull, silk glossy.
+    static func filamentRoughness(_ finish: BambuStudioFilaments.Finish) -> Double? {
+        switch finish {
+        case .matte: return 0.85
+        case .silk: return 0.12
+        default: return nil
+        }
+    }
+
+    /// Gives bodies a filament's colour and its line's finish (material and roughness), as one undo step.
+    func applyFilament(_ filament: BambuStudioFilaments.FilamentColor, finish: BambuStudioFilaments.Finish, to ids: [FeatureID]) {
+        colorPreview = nil
+        roughnessPreview = nil
+        overlayRevision += 1
+        guard !ids.isEmpty else { return }
+        let material = Self.filamentMaterial(finish), roughness = Self.filamentRoughness(finish)
+        mutate("Filament: \(filament.name)") { doc in
+            for id in ids {
+                doc.bodyColors[id] = filament.color
+                doc.bodyMaterials[id] = material
+                doc.bodyRoughness[id] = roughness
+            }
+        }
+    }
 
     // MARK: appearance of single faces
 

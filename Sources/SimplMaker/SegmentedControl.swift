@@ -1,10 +1,11 @@
-// One segmented control for the whole app: a quiet track with the chosen segment as a white pill (the system's own look is grey in a dark window).
+// One segmented control for the whole app: the system's own (a capsule whose chosen segment slides, in Liquid Glass on macOS 26).
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
 
-/// A row of segments, one selected: the tabs and the presets. A segment without an action ("Custom") only shows where the
-/// settings are, and is not something to click.
+/// A row of segments, one selected: the tabs and the presets. A native segmented `Picker`, so the keyboard, VoiceOver, Reduce
+/// Motion and the system's look come with it. A segment without an action ("Custom" while the settings match no preset) shows
+/// where the settings are: picking it does nothing.
 struct SegmentedRow: View {
     struct Item {
         var title: String
@@ -17,23 +18,48 @@ struct SegmentedRow: View {
     /// What the row chooses, for VoiceOver ("Direction", "Quality").
     var label: String?
 
+    /// The chosen segment's index, or -1 (no segment has that tag) when none is chosen.
+    private var selection: Binding<Int> {
+        Binding(get: { items.firstIndex { $0.selected } ?? -1 },
+                set: { i in if items.indices.contains(i) { items[i].action?() } })
+    }
+
+    var body: some View {
+        Picker(label ?? "", selection: selection) {
+            ForEach(items.indices, id: \.self) { i in
+                Text(items[i].title).tag(i)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .controlSize(.large)  // the capsule track with a capsule for the chosen segment
+        .frame(maxWidth: compact ? nil : .infinity)
+        .fixedSize(horizontal: compact, vertical: false)
+    }
+}
+
+/// A segmented control for the window's toolbar, where macOS shrinks a native picker to its toolbar size (the chosen capsule then
+/// sits small in a wide band). The same look as the native one in content: a glass capsule track, the chosen segment a capsule
+/// that fills it and slides to the next. One stop in the Tab loop; the arrow keys move the choice.
+struct CapsuleSegmentedRow: View {
+    let items: [SegmentedRow.Item]
+    var label: String?
+
     @Namespace private var pill
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var selectedIndex: Int? { items.firstIndex { $0.selected } }
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(Array(items.enumerated()), id: \.offset) { _, item in segment(item) }
+        HStack(spacing: 0) {
+            ForEach(items.indices, id: \.self) { i in segment(items[i]) }
         }
-        .padding(2)
-        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: DS.Radius.lg))
-        .overlay { RoundedRectangle(cornerRadius: DS.Radius.lg).strokeBorder(Color.primary.opacity(0.1), lineWidth: 1) }
-        // The pill slides to the chosen segment; with Reduce Motion it just moves there.
-        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: selectedIndex)
-        // One stop in the keyboard loop, as a system segmented control is: the arrow keys move the choice.
-        .contentShape(RoundedRectangle(cornerRadius: DS.Radius.lg))
-        .focusable()
+        .padding(3)
+        .panelMaterial(in: Capsule())
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.3), value: selectedIndex)
+        .contentShape(Capsule())
+        // A Tab stop only with keyboard navigation on, as a system button is: a click doesn't ring it.
+        .focusable(interactions: .activate)
         .onKeyPress(.leftArrow) { step(-1) }
         .onKeyPress(.rightArrow) { step(1) }
         .accessibilityElement(children: .contain)
@@ -42,8 +68,7 @@ struct SegmentedRow: View {
 
     /// Picks the next segment that can be picked, to the left (-1) or right (1) of the chosen one.
     private func step(_ direction: Int) -> KeyPress.Result {
-        let start = selectedIndex ?? (direction > 0 ? -1 : items.count)
-        var i = start + direction
+        var i = (selectedIndex ?? (direction > 0 ? -1 : items.count)) + direction
         while items.indices.contains(i) {
             if let action = items[i].action { action(); return .handled }
             i += direction
@@ -51,40 +76,30 @@ struct SegmentedRow: View {
         return .ignored
     }
 
-    /// A segment with an action is a real button, so VoiceOver announces and presses it; one without is only a label. The
-    /// buttons stay out of the Tab loop: the row is the one stop, and the arrows move along it.
-    @ViewBuilder private func segment(_ item: Item) -> some View {
-        if let action = item.action {
-            Button(action: action) { face(item) }
-                .buttonStyle(.plain)
-                .focusable(false)
-                .accessibilityAddTraits(item.selected ? .isSelected : [])
-        } else {
-            face(item).accessibilityAddTraits(item.selected ? .isSelected : [])
-        }
-    }
-
-    private func face(_ item: Item) -> some View {
-        Text(item.title)
-            // In a tool row the text is as big as the tools' (13 pt, the Mac's control size): the iPad's default text is larger, and the
-            // row is scaled up for a finger as well.
-            .font(compact ? .system(size: 13) : nil)
-            .lineLimit(1)
-            .foregroundStyle(item.selected ? Color.black : item.action == nil ? Color.secondary.opacity(0.6) : Color.primary.opacity(0.85))
-            .padding(.horizontal, compact ? 10 : 0)
-            .frame(maxWidth: compact ? nil : .infinity, minHeight: DS.ControlHeight.large)
-            .background {
-                if item.selected {
-                    RoundedRectangle(cornerRadius: DS.Radius.md).fill(Color.white)
-                        .shadow(color: .black.opacity(0.18), radius: 1.5, y: 0.5)
-                        .matchedGeometryEffect(id: "pill", in: pill)
+    private func segment(_ item: SegmentedRow.Item) -> some View {
+        Button { item.action?() } label: {
+            Text(item.title)
+                .font(.system(size: 13, weight: item.selected ? .semibold : .regular))
+                .lineLimit(1)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 28)
+                .background {
+                    if item.selected {
+                        // Neutral, not the accent: a lighter capsule over the track, as the system draws it in a dark window.
+                        Capsule().fill(Color.white.opacity(0.22))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+                            .matchedGeometryEffect(id: "pill", in: pill)
+                    }
                 }
-            }
-            .contentShape(Rectangle())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
+        .accessibilityAddTraits(item.selected ? .isSelected : [])
     }
 }
 
-/// Stands in for a `Picker` with the segmented style: the same choices, with the white chosen segment.
+/// Stands in for a `Picker` with the segmented style: the same choices, through `SegmentedRow`.
 struct SegmentedPicker<Value: Hashable>: View {
     let options: [Value]
     let title: (Value) -> String

@@ -16,14 +16,14 @@ struct RenderToolbar: View {
 
     /// The tools, one native toolbar group each (with a divider between each two in the ribbon).
     var sections: [ToolSection] {
-        [ToolSection("quality") {
-            // No title and no group: the names of the segments say what it is, and it centres in the bar's whole height
-            // (the tools' groups carry a label under them, which lifts their icons).
-            SegmentedRow(items: RenderSettings.Quality.allCases.map { q in
-                SegmentedRow.Item(title: q.title, selected: model.renderSettings.matchingQuality == q) { model.renderSettings.apply(q) }
-            } + [SegmentedRow.Item(title: "Custom", selected: model.renderSettings.matchingQuality == nil, action: nil)],
-                         compact: true)
-                .padding(.horizontal, DS.Spacing.space2)
+        // Its own glass track, tight round the picker, instead of the toolbar's capsule (whose padding left the chosen segment
+        // small in a wide band): the chosen capsule fills the track, as in Apple's segmented control.
+        [ToolSection("quality", ownBackground: true) {
+            CapsuleSegmentedRow(items: RenderSettings.Quality.allCases.map { q in
+                SegmentedRow.Item(title: q.title, selected: model.renderQualityShown == q) { model.chooseRenderQuality(q) }
+            } + [SegmentedRow.Item(title: "Custom", selected: model.renderQualityShown == nil) {
+                model.chooseRenderQuality(nil)  // your own mix is made in the options it opens
+            }], label: "Quality")
                 .help(model.renderSettings.matchingQuality?.detail ?? "Your own mix of the Advanced settings")
         },
         ToolSection("view") {

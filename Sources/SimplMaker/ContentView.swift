@@ -2657,6 +2657,8 @@ struct DesignToolbar: View {
 struct ToolSection: Identifiable {
     let id: String
     let view: AnyView
+    /// A control with a capsule of its own (the segmented quality picker): no toolbar glass behind it.
+    var ownBackground = false
 }
 
 /// The window's native toolbar: each section of tools is its own item, so the system draws each as a group of its own (a glass
@@ -2673,11 +2675,19 @@ struct SectionedToolbar: ToolbarContent {
 
     @ToolbarContentBuilder private func slot(_ i: Int) -> some ToolbarContent {
         if i < sections.count {
-            ToolbarItem(id: sections[i].id, placement: .principal) {
-                sections[i].view
-                    .environment(\.toolGroupInline, true)  // no group names: each group is its own capsule
-                    .environment(\.toolTitles, titled)
+            if sections[i].ownBackground, #available(macOS 26.0, *) {
+                item(i).sharedBackgroundVisibility(.hidden)
+            } else {
+                item(i)
             }
+        }
+    }
+
+    private func item(_ i: Int) -> some ToolbarContent {
+        ToolbarItem(id: sections[i].id, placement: .principal) {
+            sections[i].view
+                .environment(\.toolGroupInline, true)  // no group names: each group is its own capsule
+                .environment(\.toolTitles, titled)
         }
     }
 
