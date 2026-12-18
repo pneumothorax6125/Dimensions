@@ -25,7 +25,7 @@ struct RenderToolbar: View {
                 model.chooseRenderQuality(nil)  // your own mix is made in the options it opens
             }], label: "Quality")
                 .help(model.renderSettings.matchingQuality?.detail ?? "Your own mix of the Advanced settings")
-        },
+        }] + (model.renderSettings.rayTraced ? [ToolSection("trace") { TraceIndicator(status: model.traceStatus) }] : []) + [
         ToolSection("view") {
             MoldGroup(title: "View") {
                 ToolButton(title: "Turntable", icon: model.renderSpinning ? "pause" : "play", active: model.renderSpinning,
@@ -49,5 +49,43 @@ struct RenderToolbar: View {
                 }
             }
         }]
+    }
+}
+
+/// How far the Ray Traced picture is: refining (with its samples so far) while the view is still, finished, or the quick raster
+/// picture standing in while the view moves. A fixed width, so the toolbar does not shift as the count grows.
+struct TraceIndicator: View {
+    let status: TraceStatus
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if status.refining && status.samples > 0 {
+                ProgressView(value: Double(status.samples), total: Double(max(status.target, 1)))
+                    .progressViewStyle(.circular)
+                    .controlSize(.mini)
+            } else {
+                Image(systemName: status.samples > 0 ? "checkmark.circle" : "circle.dashed")
+                    .foregroundStyle(.secondary)
+            }
+            Text(title)
+                .font(.callout)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        }
+        .frame(width: 130, alignment: .leading)
+        .help(help)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var title: String {
+        if status.samples == 0 { return "Live preview" }
+        if status.refining { return "Refining… \(status.samples)" }
+        return "\(status.samples) samples"
+    }
+
+    private var help: String {
+        if status.samples == 0 { return "The quick Studio picture while the view moves; ray tracing starts once it is still" }
+        if status.refining { return "Ray tracing: \(status.samples) of \(status.target) samples per pixel so far" }
+        return "Ray traced with \(status.samples) samples per pixel; the GPU is resting"
     }
 }

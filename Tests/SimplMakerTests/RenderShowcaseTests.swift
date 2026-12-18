@@ -60,10 +60,16 @@ import simd
         var photo = RenderSettings.fresh
         photo.apply(RenderSettings.Quality.studio)  // the old Photo quality is folded into Studio; the file names stay, so before and after line up
         // SHOWCASE_ENVIRONMENT picks another room (a RenderSettings.Environment raw value), to compare them.
+        // The Ray Traced quality, path traced to the end as an export is.
+        var traced = RenderSettings.fresh
+        traced.apply(RenderSettings.Quality.rayTraced)
         if let name = ProcessInfo.processInfo.environment["SHOWCASE_ENVIRONMENT"], let room = RenderSettings.Environment(rawValue: name) {
             realistic.environment = room
             photo.environment = room
+            traced.environment = room
         }
+        // SHOWCASE_LABELS (a comma-separated list, e.g. "raytraced-print") draws only those cases; without it, all of them.
+        let only = ProcessInfo.processInfo.environment["SHOWCASE_LABELS"].map { Set($0.split(separator: ",").map(String.init)) }
         // The printed pictures use the Render view's printed look, with the print settings picked in Bambu Studio on this Mac,
         // and the beads of the part as Bambu Studio really slices it (the inside too, for the translucent filament). Without
         // Bambu Studio they fall back to the drawn print look, as the app does.
@@ -80,24 +86,93 @@ import simd
                   + "\(inside) inside segments")
         }
 
-        for look in Self.looks {
+        // SHOWCASE_LOOKS (comma-separated look names) draws only those filaments.
+        let looks = ProcessInfo.processInfo.environment["SHOWCASE_LOOKS"].map { Set($0.split(separator: ",").map(String.init)) }
+        for look in Self.looks where looks?.contains(look.name) ?? true {
             let c = BodyColor(hex: look.hex)!.components
             let colour = SIMD4(Float(c.0), Float(c.1), Float(c.2), 1)
-            for (label, plainSettings, print) in [("realistic", realistic, false), ("realistic-print", realistic, true), ("photo-print", photo, true)] {
+            for (label, plainSettings, print) in [("realistic", realistic, false), ("realistic-print", realistic, true), ("photo-print", photo, true),
+                                                  ("raytraced-print", traced, true)] where only?.contains(label) ?? true {
                 var settings = plainSettings
                 settings.printedLook = print
                 // The whole part, then a close-up of one edge, where layer lines and the top pattern show.
                 for (shot, distance, target) in [("whole", size * 1.6, centre), ("close", size * 0.45, SIMD3(bounds.max.x, centre.y, bounds.max.z))] {
-                    let (picture, _, _) = try await views.render(
+                    let started = Date()
+                    let (picture, renderer, _) = try await views.render(
                         model, name: "\(look.name)-\(label)-\(shot)", settings: settings, grid: false,
                         size: NSSize(width: 1000, height: 700), yaw: -.pi / 3, pitch: 0.5, orthographic: false,
                         distance: Float(distance), materials: Array(repeating: look.material, count: count),
                         colors: Array(repeating: colour, count: count), roughness: Array(repeating: look.roughness, count: count),
                         target: SIMD3<Float>(Float(target.x), Float(target.y), Float(target.z)), printLook: printLook,
-                        sketches: false, printedBeads: print ? beads : [])
+                        sketches: false, printedBeads: print ? beads : [],
+                        traceSamples: settings.rayTraced ? Renderer.exportTraceSamples : nil)
                     try views.dump(picture, to: dir + "/\(look.name)-\(label)-\(shot).png")
+                    if settings.rayTraced, let t = renderer.pathTracer {
+                        Swift.print("SHOWCASE traced \(look.name)-\(shot): \(t.sampleCount) spp in \(String(format: "%.1f", Date().timeIntervalSince(started))) s, "
+                              + "\(t.triangleCount) triangles, acceleration structures \(t.accelerationBytes / 1_000_000) MB built in "
+                              + "\(String(format: "%.0f", t.lastBuildSeconds * 1000)) ms (GPU), last pass \(t.lastPassSamples) spp in "
+                              + "\(String(format: "%.1f", t.lastPassSeconds * 1000)) ms")
+                    }
                 }
             }
+        }
+    }
+
+    /// How the Ray Traced quality refines in the view, timed on this Mac: the part printed in the translucent filament (beads and
+    /// all), still after a move, drawn frame after frame as the view asks for them. Runs only when SHOWCASE_LABELS has "timing".
+    @Test func rayTracedTiming() async throws {
+        guard ProcessInfo.processInfo.environment["SHOWCASE_LABELS"]?.contains("timing") == true else { return }
+        let model = try await part()
+        let bounds = try #require(model.sceneBounds)
+        let centre = (bounds.min + bounds.max) / 2
+        let count = model.visibleMeshes.count
+        var beads: [PrintedBeads?] = []
+        if FileManager.default.fileExists(atPath: "/Applications/BambuStudio.app") {
+            beads = try await PrintedRenderTests.slice(model, inside: Set(model.visibleMeshes.map(\.id)))
+        }
+        var traced = RenderSettings.fresh
+        traced.apply(RenderSettings.Quality.rayTraced)
+        traced.printedLook = true
+        let look = Self.looks[3]
+        let c = BodyColor(hex: look.hex)!.components
+        let colour = SIMD4(Float(c.0), Float(c.1), Float(c.2), 1)
+        for size in [NSSize(width: 1000, height: 700), NSSize(width: 2000, height: 1400)] {
+            // Drawn once as a still export would be, so the acceleration structures and the room are made before the timing starts.
+            let (_, renderer, view) = try await RenderViewTests().render(
+                model, name: "timing", settings: traced, grid: false, size: size, yaw: -.pi / 3, pitch: 0.5, orthographic: false,
+                distance: Float(simd_length(bounds.max - bounds.min) * 1.6), materials: Array(repeating: look.material, count: count),
+                colors: Array(repeating: colour, count: count), roughness: Array(repeating: look.roughness, count: count),
+                target: SIMD3<Float>(Float(centre.x), Float(centre.y), Float(centre.z)), sketches: false, printedBeads: beads, traceSamples: 8)
+            let tracer = try #require(renderer.pathTracer)
+            renderer.traceExport = nil
+            // A small turn of the camera is the move; from here the view is still.
+            renderer.camera.yaw += 0.01
+            let moved = ProcessInfo.processInfo.systemUptime
+            view.draw(view.bounds)
+            var passTimes: [Double] = [], lastPasses = tracer.passCount
+            var at128: Double?
+            while renderer.traceRedrawPending && ProcessInfo.processInfo.systemUptime - moved < 60 {
+                view.draw(view.bounds)
+                tracer.waitUntilDone()
+                if tracer.passCount != lastPasses, tracer.lastPassSamples > 0 {
+                    passTimes.append(tracer.lastPassSeconds / Double(tracer.lastPassSamples))
+                    lastPasses = tracer.passCount
+                }
+                if at128 == nil, tracer.sampleCount >= 128 { at128 = ProcessInfo.processInfo.systemUptime - moved }
+                try await Task.sleep(for: .milliseconds(1))
+            }
+            let total = ProcessInfo.processInfo.systemUptime - moved
+            let perSample = passTimes.sorted()[passTimes.count / 2]
+            // Finished: more frames send the GPU nothing.
+            let passes = tracer.passCount
+            for _ in 0..<10 { view.draw(view.bounds); try await Task.sleep(for: .milliseconds(20)) }
+            Swift.print("SHOWCASE timing \(Int(size.width))x\(Int(size.height)): first traced frame "
+                        + "\(String(format: "%.0f", (renderer.firstTracedFrameSeconds ?? -1) * 1000)) ms after the move, "
+                        + "\(String(format: "%.1f", perSample * 1000)) ms per sample (GPU, median of \(passTimes.count) passes), "
+                        + "\(String(format: "%.0f", 1 / perSample)) samples/s, 128 spp at \(String(format: "%.2f", at128 ?? -1)) s, "
+                        + "\(tracer.sampleCount) spp at \(String(format: "%.2f", total)) s; after that \(tracer.passCount - passes) passes, "
+                        + "redraw pending \(renderer.traceRedrawPending); \(tracer.triangleCount) triangles, "
+                        + "\(tracer.accelerationBytes / 1_000_000) MB acceleration structures")
         }
     }
 }
