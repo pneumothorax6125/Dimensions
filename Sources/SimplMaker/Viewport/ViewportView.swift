@@ -2061,6 +2061,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             let text = words.stringValue
             window?.makeFirstResponder(self)
             if newline { model.sketchCommand { $0.placeText(text) } } else { model.sketchSession?.cancelText() }
+            syncTextEntry()  // the boxes go now, not whenever the view next draws
             refreshOverlay()
             return true
         }
