@@ -72,8 +72,7 @@ struct DocumentWindow: View {
     /// The widest layout that fits between the window's edges: every pinned tool, then one fewer in each group at a
     /// time, down to one in each group, and past that one menu of everything.
     private var toolbarLayout: ToolbarLayout {
-        // Centred in the toolbar: the same room at both sides, the window buttons' width at the left and undo/redo's at the right.
-        let room = windowWidth - 2 * Self.toolbarSideRoom
+        let room = Self.toolRoom(windowWidth: windowWidth, stripWidth: tabStrip.width)
         var trim = 0
         while let width = toolRowWidths[.trimmed(trim)] {
             if room >= width { return .trimmed(trim) }
@@ -83,6 +82,14 @@ struct DocumentWindow: View {
     }
     /// What the toolbar keeps clear at each side of its centred groups: the window buttons at the left, undo and redo at the right.
     static let toolbarSideRoom: CGFloat = 110
+    /// The room the tools have: centred in the toolbar, the same room at both sides (the window buttons' width at the left and
+    /// undo/redo's at the right), less the tab strip that follows the window buttons. The tools are let off centre by the strip's
+    /// width rather than kept clear of it at both sides, which would fold them into menus long before they need to be.
+    static func toolRoom(windowWidth: CGFloat, stripWidth: CGFloat) -> CGFloat {
+        windowWidth - 2 * toolbarSideRoom - stripWidth
+    }
+    /// The size of the tab strip in the title row, for the tabs this window has.
+    private var tabStrip: TabStripLayout { TabStripLayout(count: chrome.tabs.count, windowWidth: windowWidth) }
     /// What each group adds to its tools' own width in the toolbar: its capsule's padding and the gap to the next.
     static let toolbarGroupRoom: CGFloat = 32
 
@@ -132,6 +139,8 @@ struct DocumentWindow: View {
         let _ = shortcuts.watch()
         documentContent
         .toolbar {
+            // The open parts, right of the window buttons, in place of the system's tab bar (see `WindowTabStrip`).
+            TabStripToolbarItem(chrome: chrome, layout: tabStrip)
             SectionedToolbar(sections: nativeSections, titled: titled)
             if showsTools {
                 ToolbarItem(placement: .primaryAction) { UndoRedoButtons(model: model, ink: nil) }
