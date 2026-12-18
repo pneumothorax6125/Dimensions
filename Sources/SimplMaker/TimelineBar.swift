@@ -80,6 +80,7 @@ private struct TimelineItemMenu: View {
 
 struct TimelineBar: View {
     @Environment(\.accent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: DocumentModel
     /// Where the marker is while it's being dragged.
     @State private var dragPosition: Int?
@@ -104,7 +105,7 @@ struct TimelineBar: View {
             else if position > 0 { proxy.scrollTo(features[position - 1].id) }
             else if let first = features.first?.id { proxy.scrollTo(first, anchor: .leading) }
         }
-        if animated { withAnimation { scroll() } } else { scroll() }
+        if animated && !reduceMotion { withAnimation { scroll() } } else { scroll() }
     }
 
     var body: some View {
@@ -140,7 +141,7 @@ struct TimelineBar: View {
                 .task(id: model.document.features.first?.id) { scrollToMarker(proxy, animated: false) }
                 // A click brings its feature into view on the timeline.
                 .onChange(of: marks) {
-                    if let id = marks.first { withAnimation { proxy.scrollTo(id) } }
+                    if let id = marks.first { withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(id) } }
                 }
             }
             if model.document.features.isEmpty {
@@ -200,15 +201,22 @@ struct TimelineBar: View {
             .zIndex(dx == 0 ? 0 : 1)
             .shadow(color: .black.opacity(dx == 0 ? 0 : 0.25), radius: 4, y: 2)
             .help(error.map { "\(f.name): \($0)" } ?? "\(f.name)\(f.suppressed ? " (suppressed)" : "") · double-click to edit · drag to reorder")
+            // The keyboard reaches it too (Tab, with keyboard navigation on): Space selects it, as a click does, and Return edits it.
+            .focusable()
+            .onKeyPress(.space) { select(f); return .handled }
+            .onKeyPress(.return) { model.editFeature(f.id); return .handled }
             .onTapGesture(count: 2) { model.editFeature(f.id) }
-            .onTapGesture { model.selection = []; model.dismissedSketchBar = nil; model.bringIntoModel(f.id); model.selectedFeature = f.id }
+            .onTapGesture { select(f) }
             // Drag sideways to move it earlier or later in the timeline.
             .gesture(DragGesture(minimumDistance: 6)
                 .onChanged { g in moving = (f.id, g.translation.width) }
                 .onEnded { g in
-                    moving = nil
-                    let steps = Int((g.translation.width / Self.step).rounded())
-                    if steps != 0 { model.moveFeature(f.id, to: index + steps) }
+                    // The lifted item settles into its new slot instead of cutting there (no slide with Reduce Motion).
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) {
+                        moving = nil
+                        let steps = Int((g.translation.width / Self.step).rounded())
+                        if steps != 0 { model.moveFeature(f.id, to: index + steps) }
+                    }
                 })
             .contextMenu { TimelineItemMenu(model: model, feature: f, index: index) }
             .id(f.id)
@@ -216,8 +224,16 @@ struct TimelineBar: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(f.name)
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction { model.selection = []; model.dismissedSketchBar = nil; model.bringIntoModel(f.id); model.selectedFeature = f.id }
+            .accessibilityAction { select(f) }
             .accessibilityAction(named: "Edit") { model.editFeature(f.id) }
+    }
+
+    /// Selects a feature, as a click on its item does.
+    private func select(_ f: Feature) {
+        model.selection = []
+        model.dismissedSketchBar = nil
+        model.bringIntoModel(f.id)
+        model.selectedFeature = f.id
     }
 
     /// The marker: drag it left or right to roll the model back or forward.
@@ -244,5 +260,23 @@ struct TimelineBar: View {
                     }
             )
             .accessibilityLabel("Timeline marker")
+            .accessibilityValue(markerDescription)
+            // VoiceOver's increment and decrement step it, as the forward and back buttons do.
+            .accessibilityAdjustableAction { direction in
+                let at = model.markerPosition, count = model.document.features.count
+                switch direction {
+                case .increment: if at < count { model.setMarker(at + 1) }
+                case .decrement: if at > 0 { model.setMarker(at - 1) }
+                @unknown default: break
+                }
+            }
+    }
+
+    /// Where the marker is, for VoiceOver.
+    private var markerDescription: String {
+        let features = model.document.features, at = min(marker, features.count)
+        if at >= features.count { return "At the end, after all \(features.count) features" }
+        if at == 0 { return "At the start, before \(features.first?.name ?? "the first feature")" }
+        return "After \(features[at - 1].name), \(at) of \(features.count)"
     }
 }

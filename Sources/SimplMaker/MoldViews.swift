@@ -19,17 +19,48 @@ struct MoldGroup<Content: View>: View {
     @Environment(\.toolsOnTint) private var onTint
     @Environment(\.toolsInk) private var toolsInk
 
+    /// In the window's native toolbar: the group is its own glass capsule, with no name under it.
+    @Environment(\.toolGroupInline) private var inline
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: DS.Spacing.space1) { content }
                 .environment(\.toolTitles, false)
-            Text(title)
-                .font(.system(size: 11))
-                .lineLimit(1)
-                .fixedSize()
-                .foregroundStyle((onTint ? toolsInk : Color.primary).opacity(0.8))
-                .padding(.horizontal, ToolListMetrics.labelPadding)
-                .frame(minHeight: ToolListMetrics.labelMinHeight)
+            if !inline { label }
+        }
+        // VoiceOver reads the buttons as one named group ("Parting: X, Y, Z").
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)
+    }
+
+    private var label: some View {
+        Text(title)
+            .font(.system(size: 11))
+            .lineLimit(1)
+            .fixedSize()
+            .foregroundStyle((onTint ? toolsInk : Color.primary).opacity(0.8))
+            .padding(.horizontal, ToolListMetrics.labelPadding)
+            .frame(minHeight: ToolListMetrics.labelMinHeight)
+    }
+}
+
+extension ToolSection {
+    /// A section made of any view: one native toolbar group.
+    init<V: View>(_ id: String, @ViewBuilder _ view: () -> V) {
+        self.init(id: id, view: AnyView(view()))
+    }
+}
+
+/// A workspace's tools in the ribbon: its sections in a row, a divider between each two.
+struct SectionRow: View {
+    let sections: [ToolSection]
+
+    var body: some View {
+        HStack(spacing: DS.Spacing.space3) {
+            ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+                if index > 0 { RibbonDivider() }
+                section.view
+            }
         }
     }
 }
@@ -59,7 +90,9 @@ struct AxisButton: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .toolTip(help)
-        .accessibilityLabel(help)
+        .accessibilityLabel(label)
+        .accessibilityHint(help)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 
@@ -69,10 +102,25 @@ struct MoldToolbar: View {
     @Bindable var model: DocumentModel
 
     var body: some View {
-        HStack(spacing: DS.Spacing.space3) {
-            if let mold = model.activeMold, !model.choosingWorkspaceBody {
-                let built = model.activeMoldResult?.isBuilt == true
-                let plaster = mold.kind == .plaster
+        SectionRow(sections: sections)
+            .workspaceRowHeight()
+            .fixedSize()
+    }
+
+    /// The tools, one native toolbar group each (with a divider between each two in the ribbon).
+    var sections: [ToolSection] {
+        guard let mold = model.activeMold, !model.choosingWorkspaceBody else {
+            return [ToolSection("hint") {
+                Text(Hint.text(model.bodies.isEmpty ? "Model a body in Design first, then make its mold here." : "Click a body in the 3D view, or choose one on the left, to make a mold of."))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, DS.Spacing.space5)
+            }]
+        }
+        let built = model.activeMoldResult?.isBuilt == true
+        let plaster = mold.kind == .plaster
+        var sections = [
+            ToolSection("type") {
                 MoldGroup(title: "Type") {
                     AxisButton(label: "Printed", active: !plaster, help: "A printed mold: pour silicone or resin straight into it") {
                         model.setMoldKind(mold.id, .printed)
@@ -82,7 +130,8 @@ struct MoldToolbar: View {
                         model.setMoldKind(mold.id, .plaster)
                     }
                 }
-                RibbonDivider()
+            },
+            ToolSection("parting") {
                 MoldGroup(title: "Parting") {
                     ForEach(MoldAxis.allCases, id: \.self) { axis in
                         AxisButton(label: axis.rawValue.uppercased(), active: mold.parting == .middle(axis),
@@ -91,15 +140,18 @@ struct MoldToolbar: View {
                         }
                     }
                 }
-                if plaster {
-                    RibbonDivider()
+            },
+        ]
+        if plaster {
+            sections.append(ToolSection("pour") {
                     MoldGroup(title: "Pour Hole") {
                         ToolButton(title: "Pour Hole", icon: "cone", active: model.moldPicking == .gate,
                                    help: model.moldPicking == .gate ? "Click on the body where the slip goes in (Esc cancels)"
                                        : "The hole you pour the slip in through. Place it by clicking on the body; it starts at the highest point.") { model.toggleMoldPick(.gate) }
                     }
-                } else {
-                    RibbonDivider()
+            })
+        } else {
+            sections.append(ToolSection("pieces") {
                     MoldGroup(title: "Pieces") {
                         AxisButton(label: "2", active: mold.pieces == 2, help: "Two halves: the simplest mold, and the quickest to print") {
                             model.updateMold(mold.id, "Two Pieces") { $0.pieces = 2 }
@@ -109,7 +161,8 @@ struct MoldToolbar: View {
                             model.updateMold(mold.id, "Four Pieces") { $0.pieces = 4 }
                         }
                     }
-                    RibbonDivider()
+            })
+            sections.append(ToolSection("vents") {
                     MoldGroup(title: "Gate & Vents") {
                         ToolButton(title: "Gate", icon: "cone", active: model.moldPicking == .gate,
                                    help: model.moldPicking == .gate ? "Click on the body where the silicone goes in: the gate is the pour hole (Esc cancels)"
@@ -125,8 +178,9 @@ struct MoldToolbar: View {
                         }
                         .disabled(mold.vents.isEmpty)
                     }
-                }
-                RibbonDivider()
+            })
+        }
+        sections.append(ToolSection("keys") {
                 MoldGroup(title: "Keys") {
                     ToolButton(title: "Keys", icon: "pyramid", active: mold.keys,
                                help: plaster ? "Natches: half balls on the seam that make the plaster halves register"
@@ -134,13 +188,15 @@ struct MoldToolbar: View {
                         model.updateMold(mold.id, mold.keys ? "Remove Keys" : "Add Keys") { $0.keys.toggle() }
                     }
                 }
-                RibbonDivider()
+        })
+        sections.append(ToolSection("check") {
                 MoldGroup(title: "Check") {
                     ToolButton(title: "Release", icon: "scan", active: model.moldCheckView,
                                help: "Colour the body by whether the pieces can let go of it when they are pulled apart: red is an undercut") { model.toggleMoldCheck() }
                         .disabled(model.activeMoldResult?.analysis == nil)
                 }
-                RibbonDivider()
+        })
+        sections.append(ToolSection("view") {
                 MoldGroup(title: "View") {
                     if plaster {
                         AxisButton(label: "1", active: model.moldPlasterView == .pour1, help: "The formwork for the first pour: one tray and the walls") { model.showMoldPlaster(.pour1) }
@@ -154,21 +210,16 @@ struct MoldToolbar: View {
                     }
                     .disabled(!built)
                 }
-                RibbonDivider()
+        })
+        sections.append(ToolSection("export") {
                 MoldGroup(title: "Export") {
                     ToolButton(title: "Export", icon: "download", help: "Write the pieces, laid out for printing, as STL, 3MF or STEP") {
                         model.exportMoldHalves()
                     }
                     .disabled(!built)
                 }
-            } else {
-                Text(Hint.text(model.bodies.isEmpty ? "Model a body in Design first, then make its mold here." : "Click a body in the 3D view, or choose one on the left, to make a mold of."))
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .workspaceRowHeight()
-        .fixedSize()
+        })
+        return sections
     }
 }
 
@@ -246,8 +297,11 @@ private struct MoldRow: View {
                 ProgressView().controlSize(.small)
             } else if let result, result.error != nil {
                 Icon("triangle-alert", size: 13).foregroundStyle(.red).help(result.error ?? "")
+                    // (the glyph itself is hidden from VoiceOver: this stands in for it)
+                    .accessibilityRepresentation { Text("Error: \(result.error ?? "")") }
             } else if let result, !result.warnings.isEmpty {
                 Icon("triangle-alert", size: 13).foregroundStyle(.orange).help(result.warnings.joined(separator: "\n"))
+                    .accessibilityRepresentation { Text("Warning: \(result.warnings.joined(separator: ". "))") }
             }
         }
     }
@@ -390,6 +444,7 @@ private struct MoldInspector: View {
                                 Button { model.updateMold(mold.id, "Remove Vent") { $0.vents.remove(at: i) } } label: { Icon("x", size: 12) }
                                     .buttonStyle(.borderless)
                                     .help("Remove this vent")
+                                    .accessibilityLabel("Remove Vent \(i + 1)")
                             }
                         }
                     }

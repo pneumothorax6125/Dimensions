@@ -118,9 +118,12 @@ enum ShortcutCommand: Hashable, Identifiable, Sendable {
     /// A sketch tool; always the first of its family (rectangle, circle and arc share a key).
     case sketch(SketchTool)
     case view(StandardView)
+    /// Go to a workspace (Design, Split, Mold, Render; Sketch is `newSketch`), as the workspace button's column does.
+    case workspace(Workspace)
     case fitAll, orthographic, showGrid, showAxes, snapToGrid
     case appearance, browser, timeline, inspector, hideUI
     case rebuild, importSTEP, startPage, exampleParts, palette
+    case export, rename, newSketch, finishSketch, showConstraints
     /// The floating panel of sketch tools (Space by default); read by the viewport while sketching, like the tool keys.
     case sketchPanel
 
@@ -138,6 +141,7 @@ enum ShortcutCommand: Hashable, Identifiable, Sendable {
         case .tool(let t): return "tool.\(t.rawValue)"
         case .sketch(let t): return "sketch.\(t.rawValue)"
         case .view(let v): return "view.\(v.rawValue)"
+        case .workspace(let w): return "workspace.\(w.rawValue)"
         case .fitAll: return "fitAll"
         case .orthographic: return "orthographic"
         case .showGrid: return "showGrid"
@@ -153,6 +157,11 @@ enum ShortcutCommand: Hashable, Identifiable, Sendable {
         case .startPage: return "startPage"
         case .exampleParts: return "exampleParts"
         case .palette: return "palette"
+        case .export: return "export"
+        case .rename: return "rename"
+        case .newSketch: return "newSketch"
+        case .finishSketch: return "finishSketch"
+        case .showConstraints: return "showConstraints"
         case .sketchPanel: return "sketchPanel"
         }
     }
@@ -162,6 +171,7 @@ enum ShortcutCommand: Hashable, Identifiable, Sendable {
         case .tool(let t): return t.rawValue
         case .sketch(let t): return t.shortTitle
         case .view(let v): return v.title
+        case .workspace(let w): return w.rawValue
         case .fitAll: return "Fit All"
         case .orthographic: return "Orthographic Projection"
         case .showGrid: return "Show Grid"
@@ -177,6 +187,11 @@ enum ShortcutCommand: Hashable, Identifiable, Sendable {
         case .startPage: return "Start Page"
         case .exampleParts: return "Open Example Part"
         case .palette: return "Command Palette"
+        case .export: return "Export"
+        case .rename: return "Rename"
+        case .newSketch: return "New Sketch"
+        case .finishSketch: return "Finish Sketch"
+        case .showConstraints: return "Show Constraints"
         case .sketchPanel: return "Sketch Shortcuts Panel"
         }
     }
@@ -187,10 +202,20 @@ enum ShortcutCommand: Hashable, Identifiable, Sendable {
         case .sketch(let t): return KeyChord(t.defaultKey)
         case .view(let v):
             switch v {
-            case .top: return KeyChord("1", .command)
-            case .front: return KeyChord("2", .command)
-            case .right: return KeyChord("3", .command)
-            case .home: return KeyChord("4", .command)
+            // ⌥: ⌘ and a digit go to the workspaces.
+            case .top: return KeyChord("1", [.command, .option])
+            case .front: return KeyChord("2", [.command, .option])
+            case .right: return KeyChord("3", [.command, .option])
+            case .home: return KeyChord("4", [.command, .option])
+            }
+        // Down the workspace button's column: ⌘1 Design, ⌘2 Sketch (`newSketch`), ⌘3 Split, ⌘4 Mold, ⌘5 Render.
+        case .workspace(let w):
+            switch w {
+            case .design: return KeyChord("1", .command)
+            case .split: return KeyChord("3", .command)
+            case .mold: return KeyChord("4", .command)
+            case .render: return KeyChord("5", .command)
+            case .start: return nil  // ⇧⌘1 is `startPage`
             }
         case .fitAll: return KeyChord("0", .command)
         case .orthographic: return KeyChord("o", [.command, .option])
@@ -207,9 +232,15 @@ enum ShortcutCommand: Hashable, Identifiable, Sendable {
         case .startPage: return KeyChord("1", [.command, .shift])
         case .exampleParts: return KeyChord("n", [.command, .option])
         case .palette: return KeyChord("k", .command)
+        case .export: return KeyChord("e", [.command, .shift])
+        case .newSketch: return KeyChord("2", .command)
+        case .rename, .finishSketch, .showConstraints: return nil  // no standard key; the user can give them one
         case .sketchPanel: return KeyChord(" ")
         }
     }
+
+    /// The commands that start with no shortcut.
+    static let unassignedByDefault: [ShortcutCommand] = [.rename, .finishSketch, .showConstraints]
 
     /// What the Shortcuts settings list, in sections.
     struct Section: Identifiable {
@@ -219,12 +250,13 @@ enum ShortcutCommand: Hashable, Identifiable, Sendable {
     }
 
     static let sections: [Section] = [
+        Section(title: "Workspaces", commands: [.workspace(.design), .newSketch, .workspace(.split), .workspace(.mold), .workspace(.render)]),
         Section(title: "Create", commands: (DesignTool.shapes + DesignTool.primitives + [.plane, .planeAtAngle, .planeAlongPath, .canvas]).map { .tool($0) }),
         Section(title: "Modify", commands: (DesignTool.modifiers + [.mirror, .pattern]).map { .tool($0) }),
         Section(title: "Inspect", commands: DesignTool.inspect.map { .tool($0) }),
         Section(title: "View", commands: StandardView.allCases.map { .view($0) } + [
-            .fitAll, .orthographic, .showGrid, .showAxes, .snapToGrid, .appearance, .browser, .timeline, .inspector, .hideUI]),
-        Section(title: "Model", commands: [.palette, .rebuild, .importSTEP, .startPage, .exampleParts]),
+            .fitAll, .orthographic, .showGrid, .showAxes, .showConstraints, .snapToGrid, .appearance, .browser, .timeline, .inspector, .hideUI]),
+        Section(title: "Model", commands: [.palette, .rebuild, .finishSketch, .importSTEP, .export, .rename, .startPage, .exampleParts]),
         Section(title: "While Sketching", commands: [.sketchPanel] + SketchTool.allCases.filter { $0.family[0] == $0 }.map { .sketch($0) }),
     ]
 

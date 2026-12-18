@@ -41,6 +41,13 @@ private final class RadioTarget: NSObject {
     @objc func chosen(_ sender: NSButton) {}
 }
 
+/// Runs a closure when the dialog's format changes (STEP turns the lay-out choice off).
+private final class FormatTarget: NSObject {
+    let changed: (NSPopUpButton) -> Void
+    init(_ changed: @escaping (NSPopUpButton) -> Void) { self.changed = changed }
+    @objc func chosen(_ sender: NSPopUpButton) { changed(sender) }
+}
+
 extension DocumentModel {
     /// File ▸ Export…: asks for a format and for one part or one part per body, then for where to write.
     func exportWithDialog() {
@@ -133,6 +140,17 @@ extension DocumentModel {
         layOutNote.textColor = .secondaryLabelColor
         layOutNote.preferredMaxLayoutWidth = 320
 
+        // STEP keeps the part as modelled, so laying out has no meaning there: the choice is greyed out while STEP is chosen.
+        func updateLayOut() {
+            let step = formats[format.indexOfSelectedItem] == .step
+            layOut.isEnabled = !step
+            layOutNote.textColor = step ? .tertiaryLabelColor : .secondaryLabelColor
+        }
+        let formatTarget = FormatTarget { _ in updateLayOut() }
+        format.target = formatTarget
+        format.action = #selector(FormatTarget.chosen(_:))
+        updateLayOut()
+
         let column = NSStackView(views: [formatRow, one, many, note] + (offersLayout ? [layOut, layOutNote] : []))
         column.orientation = .vertical
         column.alignment = .leading
@@ -144,7 +162,9 @@ extension DocumentModel {
         alert.addButton(withTitle: "Export…")
         alert.addButton(withTitle: "Cancel")
 
-        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        let response = alert.runModal()
+        withExtendedLifetime(formatTarget) {}  // the pop-up holds its target weakly
+        guard response == .alertFirstButtonReturn else { return nil }
         return ExportChoice(format: formats[format.indexOfSelectedItem], grouping: many.state == .on ? .individualParts : .onePart,
                             layOut: offersLayout ? layOut.state == .on : last.layOut)
     }

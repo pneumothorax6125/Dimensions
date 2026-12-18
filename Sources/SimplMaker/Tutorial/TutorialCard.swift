@@ -10,6 +10,7 @@ import SwiftUI
 
 struct TutorialCard: View {
     @Environment(\.accent) private var accent
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: DocumentModel
     let guide: TutorialGuide
     /// Where the card was when the current drag began.
@@ -32,11 +33,11 @@ struct TutorialCard: View {
             if let step {
                 card(step)
                     .id(step.id)
-                    .transition(.opacity.combined(with: .offset(y: 6)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 6)))
             }
         }
-        .animation(.easeOut(duration: DS.Duration.base), value: step?.id)
-        .animation(.easeOut(duration: DS.Duration.base), value: guide.isCollapsed)
+        .animation(.smooth(duration: 0.3), value: step?.id)
+        .animation(.smooth(duration: 0.3), value: guide.isCollapsed)  // a spring: the user can fold it again mid-flight
         .onChange(of: step?.id, initial: true) { _, id in
             guard let step, step.id == id else { return }
             step.enter?(model)

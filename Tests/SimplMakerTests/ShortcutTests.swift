@@ -33,13 +33,34 @@ import Testing
 
     @Test func everyCommandStartsWithADistinctShortcutPerScope() {
         for scope in [ShortcutCommand.Scope.app, .sketch] {
-            let chords = ShortcutCommand.all.filter { $0.scope == scope }.compactMap(\.defaultChord)
-            let count = ShortcutCommand.all.filter { $0.scope == scope }.count
-            #expect(chords.count == count, "a command has no default")
-            #expect(Set(chords).count == count, "two commands share a default in \(scope)")
+            let commands = ShortcutCommand.all.filter { $0.scope == scope }
+            let chords = commands.compactMap(\.defaultChord)
+            let unassigned = commands.filter { $0.defaultChord == nil }
+            #expect(Set(unassigned) == Set(ShortcutCommand.unassignedByDefault.filter { $0.scope == scope }), "a command has no default")
+            #expect(Set(chords).count == chords.count, "two commands share a default in \(scope)")
         }
         #expect(Set(ShortcutCommand.all.map(\.id)).count == ShortcutCommand.all.count, "ids are unique")
-        #expect(ShortcutCommand.all.allSatisfy { Shortcuts.problem($0.defaultChord!, for: $0) == nil }, "a default is not allowed")
+        #expect(ShortcutCommand.all.allSatisfy { c in c.defaultChord.map { Shortcuts.problem($0, for: c) == nil } ?? true }, "a default is not allowed")
+    }
+
+    /// ⌘1 to ⌘5 go down the workspace button's column: Design, Sketch, Split, Mold, Render. The camera views have ⌥⌘1 to ⌥⌘4.
+    @Test func commandNumbersSwitchWorkspacesInTheButtonsOrder() {
+        let order: [ShortcutCommand] = [.workspace(.design), .newSketch, .workspace(.split), .workspace(.mold), .workspace(.render)]
+        #expect(order.map { $0.defaultChord?.label } == ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5"])
+        #expect(order.allSatisfy(ShortcutCommand.all.contains), "listed in Settings ▸ Shortcuts")
+        #expect(StandardView.allCases.map { ShortcutCommand.view($0).defaultChord?.label } == ["⌥⌘1", "⌥⌘2", "⌥⌘3", "⌥⌘4"])
+    }
+
+    @Test func menuCommandsWithoutAStandardKeyCanBeGivenOne() {
+        let added: [ShortcutCommand] = [.export, .rename, .newSketch, .finishSketch, .showConstraints]
+        #expect(added.allSatisfy(ShortcutCommand.all.contains), "listed in Settings ▸ Shortcuts")
+        #expect(ShortcutCommand.export.defaultChord == KeyChord("e", [.command, .shift]))
+        #expect(Set(ShortcutCommand.unassignedByDefault) == [.rename, .finishSketch, .showConstraints])
+        let (store, defaults) = makeStore()
+        store.assign(KeyChord("k", [.command, .option]), to: .finishSketch)
+        #expect(Shortcuts.chord(.finishSketch, defaults: defaults)?.label == "⌥⌘K")
+        store.reset(.finishSketch)
+        #expect(Shortcuts.chord(.finishSketch, defaults: defaults) == nil)
     }
 
     @Test func everyDesignToolAndSketchToolFamilyIsListed() {
@@ -98,6 +119,17 @@ import Testing
         #expect(Shortcuts.problem(KeyChord("5"), for: .sketch(.line)) != nil, "digits type sizes while sketching")
         #expect(Shortcuts.problem(KeyChord("l", .command), for: .sketch(.line)) != nil, "sketch keys take no modifiers")
         #expect(Shortcuts.problem(KeyChord("5"), for: .tool(.fillet)) == nil)
+    }
+
+    /// Every toolbar button's tooltip ends with its key, also when its help was written without one (Extrude and Chamfer show
+    /// the help of the way chosen; Sketch, Select and Finish carry their key apart), and never says it twice.
+    @Test func everyToolTooltipShowsItsKey() {
+        func tool(_ help: String, _ key: String?) -> GroupTool {
+            GroupTool(id: "t", title: "T", icon: "box", help: help, shortcut: key) {}
+        }
+        #expect(tool("Extrude a profile", "E").tooltip == "Extrude a profile (E)")
+        #expect(tool("Fillet (F): round edges", "F").tooltip == "Fillet (F): round edges")
+        #expect(tool("Measure", nil).tooltip == "Measure")
     }
 
     @Test func tooltipsFollowTheShortcut() {

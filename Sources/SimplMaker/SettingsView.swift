@@ -42,6 +42,8 @@ struct SettingsView: View {
         }
     }
     @State private var pane = Pane.general
+    /// The category button with the keyboard focus (Full Keyboard Access), which gets an accent rim instead of the system ring.
+    @FocusState private var focusedPane: Pane?
     @Environment(\.accent) private var accent
 
     private var panes: [Pane] {
@@ -68,10 +70,15 @@ struct SettingsView: View {
                     .foregroundStyle(selected ? accent : Color.primary)
                     .background(selected ? accent.opacity(0.16) : .clear,
                                 in: RoundedRectangle(cornerRadius: DS.Radius.xl3, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: DS.Radius.xl3, style: .continuous)
+                            .strokeBorder(accent, lineWidth: focusedPane == p ? 2 : 0)
+                    }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .focusEffectDisabled()  // the selection already shows in the accent colour; the ring would be the system's
+                .focused($focusedPane, equals: p)
+                .focusEffectDisabled()  // the system ring is square-ish and grey; the accent rim above shows the focus instead
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
@@ -106,34 +113,29 @@ struct SettingsView: View {
 
     @ViewBuilder private var generalPane: some View {
         Form {
-            VStack(alignment: .leading, spacing: 8) {  // one row, so no divider between them
-                Picker("Accent color", selection: $accentSource) {
-                    ForEach(Preferences.AccentSource.allCases) { Text($0.title).tag($0) }
-                }
+            // A second Text in a label is the row's subtitle in a grouped form.
+            Picker(selection: $accentSource) {
+                ForEach(Preferences.AccentSource.allCases) { Text($0.title).tag($0) }
+            } label: {
+                Text("Accent color")
                 Text("The highlight color of tools and selections. While you sketch, the color of the sketch paper you chose below is used instead (the system's color for Soft blue and None).")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
             if Preferences.PanelStyle.choices.count > 1 {
                 Picker("Panel style", selection: $panelStyle) {
                     ForEach(Preferences.PanelStyle.choices) { Text($0.title).tag($0) }
                 }
             }
-            VStack(alignment: .leading, spacing: 8) {  // one row, so no divider between them
-                Picker("Panel material", selection: $panelMaterial) {
-                    ForEach(Preferences.PanelMaterial.allCases) { Text($0.title).tag($0) }
-                }
+            Picker(selection: $panelMaterial) {
+                ForEach(Preferences.PanelMaterial.allCases) { Text($0.title).tag($0) }
+            } label: {
+                Text("Panel material")
                 Text("How frosted the toolbar and the panels are. Thin lets the most of what is behind them through, thick the least.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
-            VStack(alignment: .leading, spacing: 8) {  // one row, so no divider between them
-                Picker("Sketch background", selection: $sketchPaper) {
-                    ForEach(Preferences.SketchPaper.allCases) { Text($0.title).tag($0) }
-                }
+            Picker(selection: $sketchPaper) {
+                ForEach(Preferences.SketchPaper.allCases) { Text($0.title).tag($0) }
+            } label: {
+                Text("Sketch background")
                 Text("While a sketch is open the background is tinted like drafting paper, so it's clear you're in sketch mode.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
 #if os(macOS)
             if updater.isAvailable {
@@ -144,11 +146,9 @@ struct SettingsView: View {
 #endif
 #if os(macOS)
             if Telemetry.isOfficialBuild {
-                VStack(alignment: .leading, spacing: 8) {  // one row, so no divider between them
-                    Toggle("Share anonymous usage statistics", isOn: $sendUsageStatistics)
+                Toggle(isOn: $sendUsageStatistics) {
+                    Text("Share anonymous usage statistics")
                     Text("Helps improve SimplMaker: which version and macOS you use, and which features get used. Never your parts, file names or anything personal. Takes full effect the next time SimplMaker starts.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
 #endif
@@ -159,16 +159,14 @@ struct SettingsView: View {
     @ViewBuilder private var navigationPane: some View {
         Form {
             Section {
-                VStack(alignment: .leading, spacing: 8) {  // one row, so no divider between them
-                    Picker("Navigate like", selection: Binding(
-                        get: { navigation.matchingPreset },
-                        set: { navigation.apply($0) })) {
-                        ForEach(NavigationPreset.choosable) { Text($0.title).tag($0) }
-                        if navigation.matchingPreset == .custom { Text(NavigationPreset.custom.title).tag(NavigationPreset.custom) }
-                    }
+                Picker(selection: Binding(
+                    get: { navigation.matchingPreset },
+                    set: { navigation.apply($0) })) {
+                    ForEach(NavigationPreset.choosable) { Text($0.title).tag($0) }
+                    if navigation.matchingPreset == .custom { Text(NavigationPreset.custom.title).tag(NavigationPreset.custom) }
+                } label: {
+                    Text("Navigate like")
                     Text("Sets what the mouse buttons, the wheel and the trackpad's scrolling do, as in that app. Change any of them below. Your direction and speed choices stay.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
             }
             Section("Mouse") {
@@ -243,6 +241,7 @@ struct SettingsView: View {
                 .labelsHidden()
                 .frame(width: Self.bindingPickerWidth)
                 .disabled(unavailable.contains(modifier))
+                .accessibilityLabel("\(title), \(modifier.accessibilityName)")
             }
         }
     }
@@ -253,27 +252,20 @@ struct SettingsView: View {
             Picker("Units", selection: $unitSystem) {
                 ForEach(Preferences.UnitSystem.allCases) { Text($0.title).tag($0) }
             }
-            VStack(alignment: .leading, spacing: 8) {  // one row, so no divider between them
-                if unitSystem.isUS {
-                    Picker("Grid square", selection: $gridSizeUS) {
-                        ForEach(Preferences.usGridSizes) { Text($0.title).tag($0.mm) }
-                    }
-                } else {
-                    Picker("Grid square", selection: $gridSizeMetric) {
-                        ForEach(Preferences.metricGridSizes) { Text($0.title).tag($0.mm) }
-                    }
-                }
-                Text("The size of one square of the sketch grid, which \"Snap to Grid\" snaps to. Automatic picks a round size that follows the zoom; a fixed size is thinned out only when zoomed far out.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            if unitSystem.isUS {
+                Picker(selection: $gridSizeUS) {
+                    ForEach(Preferences.usGridSizes) { Text($0.title).tag($0.mm) }
+                } label: { gridSquareLabel }
+            } else {
+                Picker(selection: $gridSizeMetric) {
+                    ForEach(Preferences.metricGridSizes) { Text($0.title).tag($0.mm) }
+                } label: { gridSquareLabel }
             }
-            VStack(alignment: .leading, spacing: 8) {  // one row, so no divider between them
-                Picker("Antialiasing", selection: $antialiasing) {
-                    ForEach(Preferences.antialiasingChoices, id: \.samples) { Text($0.title).tag($0.samples) }
-                }
+            Picker(selection: $antialiasing) {
+                ForEach(Preferences.antialiasingChoices, id: \.samples) { Text($0.title).tag($0.samples) }
+            } label: {
+                Text("Antialiasing")
                 Text("Smooths the jagged edges of lines and bodies. Takes effect the next time Dimensions starts. Higher is smoother but uses more graphics memory; 4× is hardly noticeable on a Mac with Apple silicon.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
             Toggle("Show axes", isOn: $showAxes)
             Toggle("Show sketch constraints", isOn: $showConstraints)
@@ -281,55 +273,54 @@ struct SettingsView: View {
         .formStyle(.grouped)
     }
 
+    @ViewBuilder private var gridSquareLabel: some View {
+        Text("Grid square")
+        Text("The size of one square of the sketch grid, which \"Snap to Grid\" snaps to. Automatic picks a round size that follows the zoom; a fixed size is thinned out only when zoomed far out.")
+    }
+
     @ViewBuilder private var printingPane: some View {
         Form {
-            VStack(alignment: .leading, spacing: 8) {  // one row, so no divider between them
-                Picker("Printer", selection: $printerID) {
-                    Text("Get from Bambu Studio").tag(Preferences.bambuStudioPrinterID)
-                    Divider()
-                    ForEach(Self.printerMakers, id: \.self) { maker in
-                        Section(maker) {
-                            ForEach(PrinterPreset.catalog.filter { $0.maker == maker }) { p in
-                                Text("\(p.name) · \(p.sizeText)").tag(p.id)
-                            }
+            Picker(selection: $printerID) {
+                Text("Get from Bambu Studio").tag(Preferences.bambuStudioPrinterID)
+                Divider()
+                ForEach(Self.printerMakers, id: \.self) { maker in
+                    Section(maker) {
+                        ForEach(PrinterPreset.catalog.filter { $0.maker == maker }) { p in
+                            Text("\(p.name) · \(p.sizeText)").tag(p.id)
                         }
                     }
-                    Divider()
-                    Text("Custom size").tag(PrinterPreset.customID)
                 }
-                if printerID == Preferences.bambuStudioPrinterID {
-                    if let p = Preferences.bambuStudioPrinter {
-                        Text("Bambu Studio is set to \(p.name), \(PrinterPreset("", "", "", p.volume.x, p.volume.y, p.volume.z).sizeText). Pick another printer there and Dimensions follows.")
-                            .font(.caption)
-                    } else {
-                        Text("Bambu Studio isn't installed or hasn't picked a printer yet, so Dimensions uses \(PrinterPreset.preset(PrinterPreset.defaultID)!.sizeText) until it does.")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    }
-                }
+                Divider()
+                Text("Custom size").tag(PrinterPreset.customID)
+            } label: {
+                Text("Printer")
                 Text("The printer you print on. Check for Printing measures the parts against its build volume, exporting for printing lays the parts out on its bed, and new splits cut pieces that fit it.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
-            VStack(alignment: .leading, spacing: 8) {  // one row, so no divider between them
-                Picker("Fit clearance", selection: $fitClearance) {
-                    ForEach(CADDocument.fitTestClearances, id: \.self) { Text(String(format: "%g mm", $0)).tag($0) }
+            if printerID == Preferences.bambuStudioPrinterID {
+                if let p = Preferences.bambuStudioPrinter {
+                    Text("Bambu Studio is set to \(p.name), \(PrinterPreset("", "", "", p.volume.x, p.volume.y, p.volume.z).sizeText). Pick another printer there and Dimensions follows.")
+                        .font(.caption)
+                } else {
+                    Text("Bambu Studio isn't installed or hasn't picked a printer yet, so Dimensions uses \(PrinterPreset.preset(PrinterPreset.defaultID)!.sizeText) until it does.")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
                 }
+            }
+            Picker(selection: $fitClearance) {
+                ForEach(CADDocument.fitTestClearances, id: \.self) { Text(String(format: "%g mm", $0)).tag($0) }
+            } label: {
+                Text("Fit clearance")
                 Text("The gap on each side that lets two printed parts slide together. Print File ▸ New Fit Test once and choose the hole the peg slides into snugly (one dot is 0.1 mm, five dots 0.4 mm). The assistant sizes lids, pegs and pockets with it.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
-            VStack(alignment: .leading, spacing: 8) {  // one row, so no divider between them
-                LabeledContent("Filament price per kg") {
-                    TextField("Price", value: $filamentPrice, format: .currency(code: Locale.current.currency?.identifier ?? "USD"))
-                        .frame(width: 100)
-                        .multilineTextAlignment(.trailing)
-                        .labelsHidden()
-                        .accessibilityLabel("Filament price per kilogram")
-                }
+            LabeledContent {
+                TextField("Price", value: $filamentPrice, format: .currency(code: Locale.current.currency?.identifier ?? "USD"))
+                    .frame(width: 100)
+                    .multilineTextAlignment(.trailing)
+                    .labelsHidden()
+                    .accessibilityLabel("Filament price per kilogram")
+            } label: {
+                Text("Filament price per kg")
                 Text("Check for Printing shows what a part's filament costs. Leave it at 0 to show only the weight.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
             if printerID == PrinterPreset.customID {
                 LabeledContent("Build volume (mm)") {
@@ -356,6 +347,18 @@ struct SettingsView: View {
 
     /// The makers in the printer list, in its order.
     private static let printerMakers: [String] = PrinterPreset.catalog.reduce(into: []) { if !$0.contains($1.maker) { $0.append($1.maker) } }
+}
+
+private extension NavModifier {
+    /// The column's key as VoiceOver should say it ("Left button, Shift").
+    var accessibilityName: String {
+        switch self {
+        case .plain: return "no modifier key"
+        case .shift: return "Shift"
+        case .control: return "Control"
+        case .option: return "Option"
+        }
+    }
 }
 
 private extension Binding where Value == NavBindings {

@@ -149,17 +149,16 @@ extension Preferences {
             case .thick: .thickMaterial
             }
         }
-        /// On Liquid Glass the same thickness is a frosted layer behind the glass (none for thin), so the panel keeps its glass edge and
-        /// highlights: the material, which always blurs fully (fading a material lets the sharp scene through), and how much white is laid
-        /// over it in light mode.
-        var glassFrost: (material: Material, whiteInLight: Double)? {
+        /// On Liquid Glass the thickness picks the glass variant: thin is the clear glass, regular and thick the regular one. Nothing is
+        /// painted under the glass, so it keeps sampling the scene behind it.
+        @available(macOS 26.0, iOS 26.0, *)
+        var glass: Glass {
             switch self {
-            case .thin: nil
-            case .regular: (.thinMaterial, 0.7)
-            case .thick: (.thickMaterial, 0.92)
+            case .thin: .clear
+            case .regular, .thick: .regular
             }
         }
-        /// How much white is laid over the material in light mode.
+        /// How much white is laid over the material in light mode (the blur fallback only).
         var whiteInLight: Double {
             switch self {
             case .thin: 0.6
@@ -198,13 +197,7 @@ struct PanelMaterialBackground<S: Shape>: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if style == .glass, #available(macOS 26.0, iOS 26.0, *) {
             content
-                .background {
-                    if let frost = thickness.glassFrost {
-                        shape.fill(frost.material)
-                        if colorScheme == .light { shape.fill(Color.white.opacity(frost.whiteInLight)) }
-                    }
-                }
-                .glassEffect(.regular, in: shape)
+                .glassEffect(thickness.glass, in: shape)
         } else {
             content
                 .background {

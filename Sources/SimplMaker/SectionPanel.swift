@@ -11,8 +11,6 @@ import SwiftUI
 struct SectionPanel: View {
     @Bindable var model: DocumentModel
     static let width: CGFloat = 270
-    @State private var offsetText = ""
-    @FocusState private var editing: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.space5) {
@@ -31,16 +29,11 @@ struct SectionPanel: View {
                     .font(.callout)
                     .help("The plane the bodies are cut by")
                 LabeledContent("Offset") {
-                    TextField("Offset", text: $offsetText)
-                        .textFieldStyle(.roundedBorder)
-                        .multilineTextAlignment(.trailing)
-                        .monospacedDigit()
+                    // The app's own field, as in the other tool panels: a distance or a parameter, ↑ ↓ nudge it.
+                    ExpressionField(text: model.sectionOffsetText, commit: commit)
                         .frame(width: 110)
-                        .focused($editing)
-                        .numericEntry()
-                        .arrowNudges($offsetText)
-                        .onSubmit { commit() }
                         .help("How far the cut is from the plane: type a distance, or drag the arrow in the view")
+                        .accessibilityLabel("Offset")
                 }
                 .font(.callout)
                 HStack {
@@ -59,19 +52,15 @@ struct SectionPanel: View {
         .padding(DS.Spacing.space6)
         .frame(width: Self.width)
         .panelMaterial(in: .rect(cornerRadius: DS.Radius.window))
-        .onAppear { offsetText = model.sectionOffsetText }
-        .onChange(of: model.sectionOffsetText) { _, text in if !editing { offsetText = text } }
-        .onChange(of: editing) { _, now in if !now { offsetText = model.sectionOffsetText } }
     }
 
-    private func commit() {
-        if !model.setSectionOffset(text: offsetText) {
+    private func commit(_ text: String) {
+        if !model.setSectionOffset(text: text) {
             #if os(macOS)
             NSSound.beep()
             #else
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
             #endif
         }
-        offsetText = model.sectionOffsetText
     }
 }

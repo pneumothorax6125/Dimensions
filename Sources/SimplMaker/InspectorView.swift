@@ -199,6 +199,8 @@ struct SketchInspector: View {
                         Spacer()
                         Button { model.sketchCommand { $0.deleteConstraint(c.id) } } label: { Image(systemName: "minus.circle") }
                             .buttonStyle(.borderless)
+                            .help("Delete this constraint")
+                            .accessibilityLabel("Delete constraint: \(describe(c.kind))")
                     }
                 }
             }
@@ -236,6 +238,7 @@ struct SketchInspector: View {
                             Button { model.sketchCommand { $0.deleteDimension(d.id) } } label: { Image(systemName: "minus.circle") }
                                 .buttonStyle(.borderless)
                                 .help("Delete this dimension")
+                                .accessibilityLabel("Delete dimension: \(label(d))")
                         }
                     }
                 }
@@ -553,13 +556,15 @@ struct EdgeInspector: View {
         let last = edges.edges.count + edges.faces.count == 1  // keep at least one thing to round
         if !edges.faces.isEmpty || !model.selection.filter(\.isFace).isEmpty {
             Section("Faces (\(edges.faces.count)) · every edge around them") {
-                ForEach(Array(edges.faces.enumerated()), id: \.offset) { i, f in
+                ForEach(Array(edges.faces.enumerated()), id: \.element) { i, f in
                     HStack {
                         Text(f.face).font(.caption.monospaced()).lineLimit(2).truncationMode(.middle)
                         Spacer()
                         Button { update("Remove Face") { $0.faces.remove(at: i) } } label: { Image(systemName: "minus.circle") }
                             .buttonStyle(.borderless)
                             .disabled(last)
+                            .help(last ? "At least one face or edge has to stay" : "Remove this face")
+                            .accessibilityLabel("Delete face \(f.face)")
                     }
                 }
                 let picked = model.selection.compactMap { model.faceRef($0) }
@@ -572,13 +577,15 @@ struct EdgeInspector: View {
             }
         }
         Section("Edges (\(edges.edges.count))") {
-            ForEach(Array(edges.edges.enumerated()), id: \.offset) { i, e in
+            ForEach(Array(edges.edges.enumerated()), id: \.element) { i, e in
                 HStack {
                     Text(e.edge).font(.caption.monospaced()).lineLimit(2).truncationMode(.middle)
                     Spacer()
                     Button { update("Remove Edge") { $0.edges.remove(at: i) } } label: { Image(systemName: "minus.circle") }
                         .buttonStyle(.borderless)
                         .disabled(last)
+                        .help(last ? "At least one face or edge has to stay" : "Remove this edge")
+                        .accessibilityLabel("Delete edge \(e.edge)")
                 }
             }
             if model.selectedEdgeCount > 0 {
@@ -756,6 +763,7 @@ struct LoftInspector: View {
                     Button { edit.update("Remove Path") { $0.path = nil } } label: { Image(systemName: "minus.circle") }
                         .buttonStyle(.borderless)
                         .help("Loft straight between the profiles again")
+                        .accessibilityLabel("Delete path")
                 }
             }
             if let picked, picked != loft.path {
@@ -770,13 +778,15 @@ struct LoftInspector: View {
             }
         }
         Section("Profiles, in order (\(loft.sections.count))") {
-            ForEach(Array(loft.sections.enumerated()), id: \.offset) { i, section in
+            ForEach(Array(loft.sections.enumerated()), id: \.element) { i, section in
                 HStack {
                     Text("\(i + 1). \(model.featureName(section.sketch))")
                     Spacer()
                     Button { edit.update("Remove Profile") { $0.sections.remove(at: i) } } label: { Image(systemName: "minus.circle") }
                         .buttonStyle(.borderless)
                         .disabled(loft.sections.count <= 2)
+                        .help(loft.sections.count <= 2 ? "A loft needs at least two profiles" : "Remove this profile")
+                        .accessibilityLabel("Delete profile \(i + 1), \(model.featureName(section.sketch))")
                 }
             }
             let picked = model.selectedProfiles.filter { p in !loft.sections.contains { $0.sketch == p.sketch } }
@@ -1559,7 +1569,7 @@ struct PatternInspector: View {
                         p.kind = k
                         p.spacing = k == .linear ? "20 mm" : "360 deg"
                     }
-                })) { $0.rawValue }
+                }), label: "Pattern type") { $0.rawValue }
             }
             edit.row("Count", pattern.count, "Edit Count") { $0.count = $1 }
             if let along = pattern.along {

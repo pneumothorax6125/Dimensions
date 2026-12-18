@@ -168,14 +168,19 @@ struct AppearancePanel: View {
                 }
             }
             .tint(accent)
+            .accessibilityAction(named: "Reset") { resetRoughness(rough, roughFaces) }
             Text(shown < 0.25 ? "Glossy" : shown < 0.65 ? "Satin" : "Matte")
                 .font(.caption).foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
         }
         .padding(.top, DS.Spacing.space2)
         .help("From a glossy, polished surface to a matte one. Double-click to go back to the material's own")
-        .simultaneousGesture(TapGesture(count: 2).onEnded {
-            if isFaces { model.setFaceRoughness(nil, of: roughFaces) } else { model.setBodyRoughness(nil, of: rough) }
-        })
+        .simultaneousGesture(TapGesture(count: 2).onEnded { resetRoughness(rough, roughFaces) })
+        .contextMenu { Button("Reset to Default") { resetRoughness(rough, roughFaces) } }
+    }
+
+    /// Back to the material's own roughness.
+    private func resetRoughness(_ rough: [FeatureID], _ roughFaces: [FaceRef]) {
+        if isFaces { model.setFaceRoughness(nil, of: roughFaces) } else { model.setBodyRoughness(nil, of: rough) }
     }
 
     /// How see-through the selected bodies are in the normal view, to look at what is inside or behind them. The view follows the
@@ -190,6 +195,7 @@ struct AppearancePanel: View {
                     if !editing, let p = model.opacityPreview { model.setBodyOpacity(p.opacity, of: targets) }
                 }
                 .tint(accent)
+                .accessibilityAction(named: "Reset") { model.setBodyOpacity(nil, of: targets) }
                 Text("\(Int((shown * 100).rounded()))%")
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
             }
@@ -198,6 +204,7 @@ struct AppearancePanel: View {
         .padding(.top, DS.Spacing.space2)
         .help("Double-click to make the bodies solid again")
         .simultaneousGesture(TapGesture(count: 2).onEnded { model.setBodyOpacity(nil, of: targets) })
+        .contextMenu { Button("Reset to Default") { model.setBodyOpacity(nil, of: targets) } }
     }
 
     /// Whether every selected body has this material (nil = plain).
@@ -478,17 +485,19 @@ struct AppearanceBodyRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if hidden || hovering {
-                Button(action: toggleHidden) {
-                    Image(systemName: hidden ? "eye.slash" : "eye")
-                        .foregroundStyle(.secondary)
-                        .frame(width: PanelTouch.rowButtonWidth, height: DS.ControlHeight.sidebarRow)  // the header's button column
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(hidden ? "Show this body" : "Hide this body")
-                .accessibilityLabel(hidden ? "Show" : "Hide")  // the eye symbol's own name is always "Show"
+            // VoiceOver can't hover: the row itself offers what the eye does.
+            .accessibilityAction(named: hidden ? "Show" : "Hide", toggleHidden)
+            // Always there, so the row keeps its layout; a shown body's eye is see-through until the pointer is over the row.
+            Button(action: toggleHidden) {
+                Image(systemName: hidden ? "eye.slash" : "eye")
+                    .foregroundStyle(.secondary)
+                    .frame(width: PanelTouch.rowButtonWidth, height: DS.ControlHeight.sidebarRow)  // the header's button column
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .help(hidden ? "Show this body" : "Hide this body")
+            .accessibilityLabel(hidden ? "Show" : "Hide")  // the eye symbol's own name is always "Show"
+            .opacity(hidden || hovering ? 1 : 0)
         }
         .padding(.leading, DS.Spacing.space3)
         .padding(.trailing, DS.Spacing.space2)

@@ -13,7 +13,7 @@ import SwiftUI
 struct WorkspaceButton: View {
     @Bindable var model: DocumentModel
     let ink: Color?
-    /// Whether the list of workspaces is showing: it is drawn by the window, in a panel under the ribbon.
+    /// Whether the list of workspaces is showing, in a popover under the button. The window closes it when the workspace changes.
     @Binding var open: Bool
     static let width: CGFloat = 88
     @State private var hovering = false
@@ -41,10 +41,15 @@ struct WorkspaceButton: View {
         .onHover { hovering = $0 }
         .toolTip("Change workspace: \(Workspace.available.map(\.rawValue).joined(separator: ", "))")
         .accessibilityLabel("Workspace: \(workspace.rawValue)")
+        .accessibilityValue(open ? "expanded" : "collapsed")
+        // A system popover: it takes the keyboard, and Esc or a click outside closes it.
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            WorkspaceList(model: model) { open = false }
+        }
     }
 }
 
-/// The list the workspace button opens, as a panel of glass under the ribbon: a tile with the glyph, the name, what it is for and what is in it, for each workspace.
+/// The list the workspace button opens, in a popover under it: a tile with the glyph, the name, what it is for and what is in it, for each workspace.
 struct WorkspaceList: View {
     @Bindable var model: DocumentModel
     let dismiss: () -> Void
@@ -72,9 +77,7 @@ struct WorkspaceList: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(DS.Spacing.space5)
         }
-        .frame(width: 400)
-        .clipShape(RoundedRectangle(cornerRadius: DS.Radius.window, style: .continuous))
-        .panelMaterial(in: RoundedRectangle(cornerRadius: DS.Radius.window, style: .continuous))
+        .frame(width: 400)  // the popover draws the material
     }
 }
 
@@ -190,7 +193,7 @@ struct RibbonBar<Tools: View>: View {
                 Color.clear.panelMaterial(in: shape)
                 shape.fill(tint).opacity(ink != nil ? 1 : 0)
             }
-            .animation(.easeInOut(duration: DS.Duration.base), value: ink != nil)
+            .animation(.smooth(duration: 0.35), value: ink != nil)
         }
         .padding(.horizontal, Panel.inset)
         .padding(.top, Panel.inset)
@@ -213,9 +216,9 @@ struct UndoRedoButtons: View {
         _ = undoTick  // read, so a change to the history draws the buttons again
         let manager = undoManager ?? model.undoManager
         return HStack(spacing: 0) {
-            PanelToggle(title: "Undo", systemImage: "arrow.uturn.backward", ink: ink, help: "Undo the last change") { manager?.undo() }
+            PanelToggle(title: "Undo", systemImage: "arrow.uturn.backward", ink: ink, help: "Undo the last change (⌘Z)") { manager?.undo() }
                 .disabled(!(manager?.canUndo ?? false))
-            PanelToggle(title: "Redo", systemImage: "arrow.uturn.forward", ink: ink, help: "Redo what was undone") { manager?.redo() }
+            PanelToggle(title: "Redo", systemImage: "arrow.uturn.forward", ink: ink, help: "Redo what was undone (⇧⌘Z)") { manager?.redo() }
                 .disabled(!(manager?.canRedo ?? false))
         }
         // Not the checkpoint notification: reading `canUndo` posts it, which would draw the buttons again, and so on.

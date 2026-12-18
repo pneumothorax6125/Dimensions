@@ -42,6 +42,7 @@ struct SimplMakerApp: App {
             SettingsView().modifier(AccentScope())
         }
         .windowResizability(.contentSize)
+        .commandsRemoved()  // Settings… (⌘,) opens it; no second entry in the Window menu
         .defaultPosition(.center)
         .restorationBehavior(.disabled)
         .handlesExternalEvents(matching: [])  // or SwiftUI opens this window too when a file is opened from Finder
@@ -130,6 +131,9 @@ struct SimplMakerCommands: Commands {
             Divider()
             Button("SimplMaker Docs (the original app)") { NSWorkspace.shared.open(URL(string: "https://simplmaker.com/docs/")!) }
             Button("Video Tutorials on YouTube") { NSWorkspace.shared.open(URL(string: "https://www.youtube.com/@SimplMaker")!) }
+            Divider()
+            // Was a button in the title bar; the window has no title row now (the ribbon is its top band).
+            Button("Support SimplMaker on GitHub…") { NSWorkspace.shared.open(SupportButton.url) }
         }
         CommandGroup(before: .saveItem) {
             Menu("Open Example Parts") {
@@ -144,6 +148,7 @@ struct SimplMakerCommands: Commands {
         }
         CommandGroup(after: .saveItem) {
             Button("Rename…") { RenameDocument.shared.rename() }
+                .shortcut(.rename)
                 .disabled(model?.fileURL == nil)  // there is no file to rename until it is saved
         }
         CommandGroup(replacing: .pasteboard) {
@@ -153,6 +158,10 @@ struct SimplMakerCommands: Commands {
                 .keyboardShortcut("c")
             Button("Paste") { EditCommands.paste(model) }
                 .keyboardShortcut("v")
+            // Replacing the pasteboard group drops the system's Delete, so it is put back. A bare ⌫ is handed back to a text
+            // field or the sketch (LetterShortcut), so typing and sketching keep their own ⌫.
+            Button("Delete") { EditCommands.delete(model) }
+                .keyboardShortcut(.delete, modifiers: [])
             Divider()
             Button("Select All") { EditCommands.send("selectAll:") }
                 .keyboardShortcut("a")
@@ -161,6 +170,13 @@ struct SimplMakerCommands: Commands {
             Button("Start") { model?.setWorkspace(.start) }
                 .shortcut(.startPage)
                 .disabled(model == nil)
+            // The workspace button's column, with ⌘1 to ⌘5 (Sketch is in the Sketch menu, with ⌘2).
+            ForEach([Workspace.design, .split, .mold, .render], id: \.self) { workspace in
+                Button(workspace.rawValue) { model?.setWorkspace(workspace) }
+                    .shortcut(.workspace(workspace))
+                    .disabled(model == nil)
+            }
+            Divider()
         }
         CommandGroup(after: .importExport) {
             Menu("Import") {
@@ -172,7 +188,9 @@ struct SimplMakerCommands: Commands {
             }
             .disabled(model == nil)
             Divider()
-            Button("Export…") { model?.exportWithDialog() }.disabled(model == nil)
+            Button("Export…") { model?.exportWithDialog() }
+                .shortcut(.export)
+                .disabled(model == nil)
             Button("Open in Bambu Studio") { model?.openInBambuStudio() }.disabled(model == nil)
             Button("New Fit Test") { PartWindows.open { newDocument { CADFile(document: .fitTest()) } } }
             Button("Export Image…") { model?.exportImageWithDialog() }.disabled(model == nil)
@@ -229,6 +247,7 @@ struct SimplMakerCommands: Commands {
             Toggle("Show Axes", isOn: $showAxes)
                 .shortcut(.showAxes)
             Toggle("Show Constraints", isOn: $showConstraints)
+                .shortcut(.showConstraints)
             Toggle("Snap to Grid", isOn: $snapToGrid)
                 .shortcut(.snapToGrid)
             Divider()
@@ -249,7 +268,14 @@ struct SimplMakerCommands: Commands {
             Divider()
         }
         CommandMenu("Sketch") {
-            Button("New Sketch…") { model?.startSketch() }
+            Button("New Sketch…") {
+                LetterShortcut.perform(model) {
+                    guard let model else { return }
+                    if model.workspace != .design { model.setWorkspace(.design) }  // a sketch is made in Design, from any workspace
+                    if model.sketchSession == nil { model.startSketch() }
+                }
+            }
+                .shortcut(.newSketch)
                 .disabled(model == nil)
             Menu("New Sketch On") {
                 Button("XY Plane") { model?.beginSketch(on: .xy) }
@@ -273,7 +299,8 @@ struct SimplMakerCommands: Commands {
                 }
                 Divider()
                 Toggle("Slice View", isOn: Binding(get: { model?.sketchSlice ?? false }, set: { model?.sketchSlice = $0 }))
-                Button("Finish Sketch") { model?.finishSketch() }
+                Button("Finish Sketch") { LetterShortcut.perform(model) { model?.finishSketch() } }
+                    .shortcut(.finishSketch)
             }
         }
         CommandMenu("Create") {
@@ -318,6 +345,18 @@ struct SimplMakerCommands: Commands {
         Button(title ?? tool.rawValue) { LetterShortcut.perform(model) { model?.run(tool) } }
             .shortcut(.tool(tool))
             .disabled(model == nil)
+    }
+}
+
+extension EditCommands {
+    /// Edit ▸ Delete. A bare ⌫ goes back to the text field being typed in, or to the sketch, which have their own ⌫. Chosen
+    /// from the menu it is `delete:` down the responder chain (the viewport takes it while sketching, as ⌫); with nobody to
+    /// take it, an open sketch still deletes what is selected.
+    @MainActor static func delete(_ model: DocumentModel?) {
+        LetterShortcut.perform(model) {
+            if NSApp.sendAction(#selector(NSText.delete(_:)), to: nil, from: nil) { return }
+            if model?.deleteInSketch() != true { NSSound.beep() }
+        }
     }
 }
 

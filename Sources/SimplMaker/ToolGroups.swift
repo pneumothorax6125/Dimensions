@@ -34,6 +34,11 @@ struct GroupTool: Identifiable {
     let icon: String
     var help: String
     var shortcut: String?
+    /// What shows on hover: the help, with the tool's key after it unless the help already names it ("Fillet (F): …").
+    var tooltip: String {
+        guard let shortcut, !help.contains("(\(shortcut))") else { return help }
+        return "\(help) (\(shortcut))"
+    }
     /// A small label after the name in the group's list ("Experimental").
     var badge: String?
     var active = false
@@ -63,6 +68,8 @@ struct ToolGroup: View {
     private let defaults: [String]
     @AppStorage private var stored: String?
     @State private var listOpen = false
+    /// A tool chosen in the list that asks for a popover: it runs once the list's popover has gone, so its own can open in its place.
+    @State private var queued: (() -> Void)?
     /// How many of the pinned buttons the window has no room for, taken from the end. The group keeps
     /// at least one; the tools taken out are in the group's list, like any tool that isn't pinned.
     @Environment(\.toolTrim) private var trim
@@ -84,29 +91,45 @@ struct ToolGroup: View {
         let pinned = tools.flatMap { tool in (pins.contains(tool.id) ? [tool] : []) + tool.modes.filter { pins.contains($0.id) } }
         let shown = Array(pinned.dropLast(min(trim, max(pinned.count - 1, 0))))
         let hidden = tools.filter { tool in !shown.contains { $0.id == tool.id } }
-        VStack(spacing: 0) {
-            HStack(spacing: DS.Spacing.space1) {
-                ForEach(shown) { tool in
-                    PinnedTool(tool: tool)
-                        .contextMenu {
-                            Button("Remove from Toolbar") { toggle(tool.id) }
-                            Button("Show All \(title) Tools") { listOpen = true }
-                        }
-                }
+        let row = HStack(spacing: DS.Spacing.space1) {
+            ForEach(shown) { tool in
+                PinnedTool(tool: tool)
+                    .contextMenu {
+                        Button("Remove from Toolbar") { toggle(tool.id) }
+                        Button("Show All \(title) Tools") { listOpen = true }
+                    }
             }
-            .environment(\.toolTitles, false)
-            groupButton(hidden: hidden)
+        }
+        .environment(\.toolTitles, false)
+        if inline {
+            // The native toolbar: the group is its own glass capsule, with no name or arrow under it. Its full list opens from
+            // "Show All … Tools" in any of its tools' right-click menus, and hangs from the row.
+            groupPopovers(row, hidden: hidden)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("\(title) tools")
+        } else {
+            VStack(spacing: 0) {
+                row
+                groupButton(hidden: hidden)
+            }
         }
     }
 
-    /// The group's name: opens the whole group. It also carries the popovers of tools that aren't
-    /// in the toolbar.
+    /// The group sits in the window's native toolbar: its tools in one row, no name under them.
+    @Environment(\.toolGroupInline) private var inline
+
+    /// The group's name: opens the whole group. It also carries the popovers of tools that aren't in the toolbar.
     private func groupButton(hidden: [GroupTool]) -> some View {
-        GroupLabel(title: title, chevron: true,
-                   highlighted: hidden.contains { $0.active }) { listOpen.toggle() }
+        groupPopovers(GroupLabel(title: title, chevron: true,
+                                 highlighted: hidden.contains { $0.active }) { listOpen.toggle() }
             .toolTip("All \(title) tools. Pin the ones you use to the toolbar.")
             .tutorialSpot(anyOf: hidden.map(\.title), cornerRadius: DS.Radius.sm, outset: 1)  // a tool the tutorial wants, not pinned: its group
-            .accessibilityLabel("\(title) tools")
+            .accessibilityLabel("\(title) tools"), hidden: hidden)
+    }
+
+    /// The group's full list, and the popovers of its tools that aren't in the toolbar, hung from `anchor`.
+    private func groupPopovers<V: View>(_ anchor: V, hidden: [GroupTool]) -> some View {
+        anchor
             .popover(isPresented: $listOpen, arrowEdge: ToolListMetrics.arrowEdge) {
                 ScrollingList {
                     ToolGroupList(title: title, tools: tools, pins: pins, isDefault: stored == nil,
@@ -114,6 +137,11 @@ struct ToolGroup: View {
                 }
                 .environment(\.toolsOnTint, false)
                 .environment(\.toolTitles, true)
+                .onDisappear {
+                    let action = queued
+                    queued = nil
+                    action?()
+                }
             }
             .background {
                 ForEach(hidden.filter { $0.popover != nil }) { tool in
@@ -129,15 +157,13 @@ struct ToolGroup: View {
     }
 
     /// Runs a tool from the list. The list closes first, so a popover the tool asks for can open
-    /// in its place.
+    /// in its place: that tool runs when the list's content goes away (`onDisappear` above).
     private func run(_ tool: GroupTool) {
-        listOpen = false
         if tool.popover != nil {
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(200))
-                tool.action()
-            }
+            queued = tool.action
+            listOpen = false
         } else {
+            listOpen = false
             tool.action()
         }
     }
@@ -164,6 +190,8 @@ enum ToolbarLayout: Hashable {
 extension EnvironmentValues {
     /// How many pinned tools each toolbar group leaves out for want of room.
     @Entry var toolTrim = 0
+    /// Tool groups sit in the window's native toolbar: one row each, no name under it (see `ToolGroup`).
+    @Entry var toolGroupInline = false
 }
 
 /// The rows of a tool menu: every tool, pinned or not. A tool with several ways of working
@@ -240,13 +268,16 @@ struct ToolsMenu: View {
 /// theirs: the icon, and its name underneath, which runs it too.
 struct SoloTool: View {
     let tool: GroupTool
+    @Environment(\.toolGroupInline) private var inline
 
     var body: some View {
         VStack(spacing: 0) {
             PinnedTool(tool: tool).environment(\.toolTitles, false)
-            GroupLabel(title: tool.title, chevron: false, highlighted: tool.active, fillsWhenHighlighted: false, action: tool.action)
-                .toolTip(tool.help)
-                .accessibilityHidden(true)  // the button above says the same
+            if !inline {  // in the native toolbar no tool has its name under it
+                GroupLabel(title: tool.title, chevron: false, highlighted: tool.active, fillsWhenHighlighted: false, action: tool.action)
+                    .toolTip(tool.tooltip)
+                    .accessibilityHidden(true)  // the button above says the same
+            }
         }
     }
 }
@@ -334,7 +365,7 @@ private struct PinnedTool: View {
     }
 
     private var button: some View {
-        ToolButton(title: tool.title, icon: tool.icon, active: tool.active, help: tool.help, action: tool.action)
+        ToolButton(title: tool.title, icon: tool.icon, active: tool.active, help: tool.tooltip, action: tool.action)
             .disabled(!tool.enabled)
             .toolPopover(tool.popover)
     }
@@ -354,6 +385,11 @@ private struct ToolGroupList: View {
     @State private var openSub: String?
     @State private var overSub = false
     @State private var generation = 0
+    /// The row whose tool button has the keyboard. The system puts it on the first row as the list opens; the ring shows only once
+    /// focus has moved from there (`focusMoved`), so opening the list with the mouse doesn't ring a row.
+    @FocusState private var focusedRow: String?
+    @State private var focusPlaced = false
+    @State private var focusMoved = false
 
     /// The pointer came onto or left a row (`id`), or its submenu (`id` nil).
     private func hover(_ id: String?, row: GroupTool? = nil, entered: Bool) {
@@ -377,7 +413,8 @@ private struct ToolGroupList: View {
                 ToolGroupRow(tool: tool, pinned: pins.contains(tool.id), run: run, toggle: { toggle(tool.id) },
                              isPinned: pins.contains, togglePin: toggle, subOpen: openSub == tool.id,
                              onHover: { hover(tool.id, row: tool, entered: $0) }, onSubHover: { hover(nil, entered: $0) },
-                             closeSub: { if openSub == tool.id { openSub = nil } })  // only its own: another row's popover dismissing must not close the new one
+                             closeSub: { if openSub == tool.id { openSub = nil } },  // only its own: another row's popover dismissing must not close the new one
+                             focus: $focusedRow, ringed: focusMoved && focusedRow == tool.id)
             }
             Divider().padding(.vertical, DS.Spacing.space3)
             HStack(alignment: .firstTextBaseline) {
@@ -395,7 +432,9 @@ private struct ToolGroupList: View {
         }
         .padding(DS.Spacing.space3)
         .frame(width: ToolListMetrics.listWidth)
-        .focusEffectDisabled()  // no focus ring on the first row as the list opens
+        .onChange(of: focusedRow) { _, new in
+            if focusPlaced { focusMoved = true } else if new != nil { focusPlaced = true }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(title) tools")
     }
@@ -470,10 +509,19 @@ private struct ToolGroupRow: View {
     let onHover: (Bool) -> Void
     let onSubHover: (Bool) -> Void
     let closeSub: () -> Void
+    /// The list's keyboard focus, which the row's tool button takes part in, and whether the row shows it.
+    let focus: FocusState<String?>.Binding
+    let ringed: Bool
     @State private var hovering = false
 
+    private var rowShape: RoundedRectangle { RoundedRectangle(cornerRadius: DS.Radius.menuItem, style: .continuous) }
+
     var body: some View {
-        if tool.modesAsMenu && !tool.modes.isEmpty { submenuRow } else { plainRow }
+        Group {
+            if tool.modesAsMenu && !tool.modes.isEmpty { submenuRow } else { plainRow }
+        }
+        // The row's own focus cue, in the accent (as the toolbar's buttons draw theirs); the pin and the chips keep the system's.
+        .overlay { if ringed { rowShape.strokeBorder(accent.opacity(0.75), lineWidth: 2).allowsHitTesting(false) } }
     }
 
     /// A tool with ways of drawing it: its name, and a submenu of them that opens as the pointer rests on the row.
@@ -489,6 +537,8 @@ private struct ToolGroupRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .focused(focus, equals: tool.id)
+            .focusEffectDisabled()  // the row draws the ring (`ringed`)
             Text(tool.shortcut ?? "")
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 16)
@@ -518,6 +568,7 @@ private struct ToolGroupRow: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .platformFocusShape(Circle())
         .help(pinned ? "Remove from the toolbar" : "Show in the toolbar")
         .accessibilityLabel(pinned ? "Unpin \(tool.title)" : "Pin \(tool.title)")
     }
@@ -542,43 +593,56 @@ private struct ToolGroupRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .focused(focus, equals: tool.id)
+            .focusEffectDisabled()  // the row draws the ring (`ringed`)
             .disabled(!tool.enabled)
             .opacity(tool.enabled ? 1 : DS.opacityDisabled)
-            .help(tool.help)
+            .help(tool.tooltip)
             ForEach(tool.modes) { mode in
-                Button { run(mode) } label: {
-                    Icon(mode.icon, size: 14, renderedStroke: Icon.toolStroke)
-                        .frame(width: ToolListMetrics.smallButton, height: ToolListMetrics.smallButton)
-                        .background(mode.active ? accent.opacity(0.16) : Color.primary.opacity(0.06),
-                                    in: RoundedRectangle(cornerRadius: DS.Radius.sm, style: .continuous))
-                        .foregroundStyle(mode.active ? accent : .primary)
-                        .contentShape(Rectangle())
-                        .platformFocusShape(RoundedRectangle(cornerRadius: DS.Radius.sm, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .help(mode.help)
-                .accessibilityLabel("\(tool.title), \(mode.title)")
+                ModeChip(tool: tool, mode: mode) { run(mode) }
             }
             Text(tool.shortcut ?? "")
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 16)
                 .accessibilityHidden(true)
-            Button(action: toggle) {
-                Image(systemName: pinned ? "pin.fill" : "pin")
-                    .font(.system(size: 11))
-                    .frame(width: ToolListMetrics.smallButton, height: ToolListMetrics.smallButton)
-                    .foregroundStyle(pinned ? accent : .secondary)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(pinned ? "Remove from the toolbar" : "Show in the toolbar")
-            .accessibilityLabel(pinned ? "Unpin \(tool.title)" : "Pin \(tool.title)")
+            pinButton
         }
         .padding(.horizontal, DS.Spacing.space3)
         .frame(height: ToolListMetrics.rowHeight)
-        .background(hovering ? Color.primary.opacity(0.07) : .clear,
-                    in: RoundedRectangle(cornerRadius: DS.Radius.menuItem, style: .continuous))
+        .background(hovering ? Color.primary.opacity(0.07) : .clear, in: rowShape)
         .onHover { hovering = $0; onHover($0) }
+    }
+}
+
+/// One way of working, as a small round button after its tool's name: only the glyph at rest, a soft fill under the pointer,
+/// and the accent fill when it is the way in use.
+private struct ModeChip: View {
+    let tool: GroupTool
+    let mode: GroupTool
+    let action: () -> Void
+    @Environment(\.accent) private var accent
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Icon(mode.icon, size: 14, renderedStroke: Icon.toolStroke)
+                .frame(width: ToolListMetrics.smallButton, height: ToolListMetrics.smallButton)
+                .background(fill, in: Circle())
+                .foregroundStyle(mode.active ? accent : .primary)
+                .contentShape(Circle())
+                .platformFocusShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(.smooth(duration: 0.18), value: hovering)
+        .help(mode.help)
+        .accessibilityLabel("\(tool.title), \(mode.title)")
+        .accessibilityAddTraits(mode.active ? .isSelected : [])
+    }
+
+    private var fill: Color {
+        if mode.active { return accent.opacity(0.16) }
+        return hovering ? Color.primary.opacity(0.08) : .clear
     }
 }
 
@@ -604,10 +668,17 @@ extension View {
     }
 }
 
+#if os(macOS)
+extension PrimitiveButtonStyle where Self == LinkButtonStyle {
+    /// A link-looking button: the Mac's `.link`, and a plain one on the iPad.
+    static var platformLink: LinkButtonStyle { .link }
+}
+#else
 extension PrimitiveButtonStyle where Self == PlainButtonStyle {
     /// A link-looking button: the Mac's `.link`, and a plain one on the iPad.
     static var platformLink: PlainButtonStyle { PlainButtonStyle() }
 }
+#endif
 
 extension View {
     /// A tick box on the Mac; the iPad's own switch.

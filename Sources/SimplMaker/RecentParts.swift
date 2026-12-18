@@ -53,7 +53,7 @@ struct RecentPartsList: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.cardWidth, maximum: Self.cardWidth + 60), spacing: Self.gap, alignment: .top)],
                           spacing: Self.gap) {
                     ForEach(recents, id: \.self) { url in
-                        RecentCard(url: url, selected: selected == url, opening: opening == url)
+                        RecentCard(url: url, selected: selected == url, listFocused: listFocused, opening: opening == url)
                             .onTapGesture { click(url) }
                             .contextMenu {
                                 Button("Open") { open(url) }
@@ -74,6 +74,10 @@ struct RecentPartsList: View {
             .focusEffectDisabled()
             .focused($listFocused)
             .onAppear { listFocused = takesFocus }
+            // Focus arriving with nothing selected selects the first card, so there is something to show it on.
+            .onChange(of: listFocused) { _, focused in
+                if focused, selected == nil { selected = recents.first }
+            }
             .onKeyPress(.leftArrow) { step(-1) }
             .onKeyPress(.rightArrow) { step(1) }
             .onKeyPress(.upArrow) { step(-columns) }
@@ -152,12 +156,13 @@ struct StartAction: View {
 }
 
 /// A recent part: the picture stored in the file (the file's icon when it has none), the name and where it lives; the picture's frame is
-/// blue when selected, as in a source list.
+/// in the accent when selected and the list has the keyboard, grey when selected without it, as in a source list.
 struct RecentCard: View {
     @Environment(\.accent) private var accent
     @Environment(\.colorScheme) private var colorScheme
     let url: URL
     let selected: Bool
+    var listFocused = true
     let opening: Bool
     @State private var hovering = false
     @State private var picture: NSImage?
@@ -179,7 +184,7 @@ struct RecentCard: View {
                 .overlay { if opening { ProgressView().controlSize(.small) } }
                 .background(DS.windowBackground)
                 .clipShape(shape)
-                .overlay { shape.strokeBorder(selected ? accent : hovering ? Color.primary.opacity(0.18) : Color.primary.opacity(0.08), lineWidth: selected ? 3 : 1) }
+                .overlay { shape.strokeBorder(frame, lineWidth: selected ? 3 : 1) }
             VStack(alignment: .leading, spacing: 1) {
                 Text(url.deletingPathExtension().lastPathComponent).font(.headline).lineLimit(1)
                 Text(Self.abbreviated(url.deletingLastPathComponent())).font(.caption).foregroundStyle(.secondary)
@@ -200,6 +205,11 @@ struct RecentCard: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private var frame: Color {
+        if selected { return listFocused ? accent : Color.secondary.opacity(0.6) }
+        return Color.primary.opacity(hovering ? 0.18 : 0.08)
     }
 
     private struct PictureKey: Equatable { let url: URL; let dark: Bool }

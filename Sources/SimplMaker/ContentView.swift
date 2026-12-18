@@ -72,7 +72,8 @@ struct DocumentWindow: View {
     /// The widest layout that fits between the window's edges: every pinned tool, then one fewer in each group at a
     /// time, down to one in each group, and past that one menu of everything.
     private var toolbarLayout: ToolbarLayout {
-        let room = windowWidth - 2 * RibbonBar<EmptyView>.sideRoom - DS.Spacing.space4  // centred: the same room at both sides
+        // Centred in the toolbar: the same room at both sides, the window buttons' width at the left and undo/redo's at the right.
+        let room = windowWidth - 2 * Self.toolbarSideRoom
         var trim = 0
         while let width = toolRowWidths[.trimmed(trim)] {
             if room >= width { return .trimmed(trim) }
@@ -80,27 +81,19 @@ struct DocumentWindow: View {
         }
         return .single
     }
+    /// What the toolbar keeps clear at each side of its centred groups: the window buttons at the left, undo and redo at the right.
+    static let toolbarSideRoom: CGFloat = 110
+    /// What each group adds to its tools' own width in the toolbar: its capsule's padding and the gap to the next.
+    static let toolbarGroupRoom: CGFloat = 32
 
-    /// The tools in one layout.
+    /// The tools in one layout, measured as the toolbar shows them (no group names), with each group's capsule added.
     @ViewBuilder private func toolRow(_ layout: ToolbarLayout) -> some View {
-        Group {
-            switch model.workspace {
-            case .split:
-                SplitToolbar(model: model)
-            case .mold:
-                MoldToolbar(model: model)
-            case .design:
-                if let session = model.sketchSession {
-                    SketchToolbar(model: model, session: session, layout: layout)
-                } else {
-                    DesignToolbar(model: model, layout: layout)
-                }
-            case .render:
-                RenderToolbar(model: model)
-            case .start:
-                EmptyView()  // a page: no tools (see `Workspace.hasTools`)
-            }
+        let sections = sections(layout)
+        HStack(spacing: Self.toolbarGroupRoom) {
+            ForEach(sections) { $0.view }
         }
+        .padding(.horizontal, Self.toolbarGroupRoom / 2)
+        .environment(\.toolGroupInline, true)
         .environment(\.toolTitles, titled)
     }
 
@@ -138,6 +131,16 @@ struct DocumentWindow: View {
     var body: some View {
         let _ = shortcuts.watch()
         documentContent
+        .toolbar {
+            SectionedToolbar(sections: nativeSections, titled: titled)
+            if showsTools {
+                ToolbarItem(placement: .primaryAction) { UndoRedoButtons(model: model, ink: nil) }
+            }
+        }
+        .toolbar(removing: .title)
+        // No band behind the toolbar: its groups are glass of their own, over the 3D view.
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .toolbar(model.uiHidden ? .hidden : .visible, for: .windowToolbar)
         .background(HideUIKeyMonitor { model.toggleUIHidden() })
         .background(WindowChromeAttach(chrome: chrome))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
@@ -193,14 +196,29 @@ struct DocumentWindow: View {
     }
     #endif
 
-    /// How far the island bar reaches down from the top of the content: the panels start under it. Nothing while the UI is hidden.
-    /// The ribbon is in every workspace but Start, which is a page of its own: a way out is on the page itself (and Window → Start brings it back).
-    private var showsRibbon: Bool { !model.uiHidden && model.workspace != .start }
-    /// How far the ribbon (and the tab row) reach down from the top of the window.
-    /// The ribbon sits in the safe area, under the title bar, so its bottom is the title bar's height further down.
-    private var ribbonBottom: CGFloat { showsRibbon ? barHeight + safeTop : 0 }
-    /// How far they reach below the top of the safe area, which is where the panels start.
-    private var chromeTop: CGFloat { max(0, ribbonBottom - safeTop) }
+    /// The tools are in the window's native toolbar, each group a glass capsule of its own, in every workspace but Start (a page of its
+    /// own, with its own way out) and not while the UI is hidden.
+    private var showsTools: Bool { !model.uiHidden && model.workspace != .start }
+    /// The groups of the toolbar for the workspace (and sketch mode), at the layout the window has room for.
+    private func sections(_ layout: ToolbarLayout) -> [ToolSection] {
+        switch model.workspace {
+        case .split: SplitToolbar(model: model).sections
+        case .mold: MoldToolbar(model: model).sections
+        case .render: RenderToolbar(model: model).sections
+        case .design:
+            if let session = model.sketchSession {
+                SketchToolbar(model: model, session: session, layout: layout).sections
+            } else {
+                DesignToolbar(model: model, layout: layout).sections
+            }
+        case .start: []
+        }
+    }
+    private var nativeSections: [ToolSection] { showsTools ? sections(toolbarLayout) : [] }
+    /// How far the toolbar reaches down from the top of the window: the content's safe area starts under it.
+    private var ribbonBottom: CGFloat { safeTop }
+    /// How far the tools reach below the top of the safe area, which is where the panels start: nothing, the toolbar is the window's own.
+    private var chromeTop: CGFloat { 0 }
 
     /// The window's content and its floating panels. The dialogs are added in `body`.
     private var documentContent: some View {
@@ -230,34 +248,16 @@ struct DocumentWindow: View {
                     .transition(.opacity)
             }
         }
-        // The ribbon floats over everything else, the Start page too, so the workspace button is always there. Sketch mode's colour
-        // fills the band behind it.
-        .overlay(alignment: .top) {
-            if showsRibbon {
-                RibbonBar(model: model, ink: panelToggleInk, tint: sketchPaper.toolbarTint, listOpen: $workspaceListOpen) {
-                    toolRow(toolbarLayout)
-                        .accessibilityElement(children: .contain)
-                        .accessibilityLabel("Tools")
-                }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
+        // The workspaces (and Sketch) are a floating button at the bottom right of the view, over everything but the Start page.
+        .overlay(alignment: .bottomTrailing) {
+            if showsTools {
+                WorkspaceFab(model: model)
+                    .padding(.trailing, (model.showInspector ? Panel.inspectorWidth + Panel.margin : 0) + Panel.margin)
+                    .padding(.bottom, Panel.bottomInset(timeline: model.showTimeline) + Panel.margin)
+                    .transition(.opacity)
             }
         }
         .animation(.easeOut(duration: DS.Duration.fast), value: model.workspace == .start)
-        // The list of workspaces: a panel under the workspace button; a click anywhere else, or Esc, closes it.
-        .overlay(alignment: .topLeading) {
-            if workspaceListOpen && showsRibbon {
-                ZStack(alignment: .topLeading) {
-                    Color.clear.contentShape(Rectangle()).onTapGesture { workspaceListOpen = false }
-                    WorkspaceList(model: model) { workspaceListOpen = false }
-                        .padding(.leading, Panel.inset)
-                        .padding(.top, chromeTop + DS.Spacing.space3)
-                        .transition(.opacity)
-                }
-                .onExitCommand { workspaceListOpen = false }
-            }
-        }
-        .animation(.easeOut(duration: DS.Duration.fast), value: workspaceListOpen)
-        .onChange(of: model.workspace) { workspaceListOpen = false }
     }
 }
 #endif
@@ -456,7 +456,6 @@ extension View {
 
 struct StatusBar: View {
     let model: DocumentModel
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         HStack(spacing: DS.Spacing.space5) {
@@ -487,15 +486,16 @@ struct StatusBar: View {
         .font(.callout)
         .padding(.horizontal, DS.Spacing.space5)
         .frame(height: DS.ControlHeight.large)
-        .background((colorScheme == .dark ? Color.black : Color.white).opacity(0.2), in: .capsule)
+        .panelMaterial(in: .capsule)
     }
 
     /// The Pattern tool's choices: what to repeat, and whether the next click picks that or the axis.
     private var patternPicker: some View {
         HStack(spacing: DS.Spacing.space3) {
-            SegmentedPicker(selection: Binding(get: { model.patternSource }, set: { model.setPatternSource($0) }), compact: true) { $0.rawValue }
+            SegmentedPicker(selection: Binding(get: { model.patternSource }, set: { model.setPatternSource($0) }), compact: true,
+                            label: "Repeat") { $0.rawValue }
             SegmentedPicker(selection: Binding(get: { model.patternChoosingAxis }, set: { model.setPatternChoosingAxis($0) }),
-                            options: [false, true], compact: true) { $0 ? "Axis or Path" : "Objects" }
+                            options: [false, true], compact: true, label: "Next click picks") { $0 ? "Axis or Path" : "Objects" }
         }
         .fixedSize()
     }
@@ -556,6 +556,7 @@ struct Sidebar: View {
     @Bindable var model: DocumentModel
     /// The share of the room the browser gets while both panels are open; dragging the gap between them changes it.
     @State private var split: CGFloat = 0.5
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The least a panel can be dragged down to: its header and a few rows.
     static let minimumHeight = SidebarPanel<EmptyView, EmptyView>.headerHeight + 80
@@ -610,9 +611,10 @@ struct Sidebar: View {
                 .tutorialSpot("parameters", cornerRadius: DS.Radius.window, outset: 0, filled: false)
                 Spacer(minLength: 0)
             }
-            .animation(.easeInOut(duration: DS.Duration.base), value: model.browserOpen)
-            .animation(.easeInOut(duration: DS.Duration.base), value: model.parametersOpen)
-            .panelGlassGroup(spacing: 0)  // 0: the two panels share the glass but keep their own shapes
+            .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: model.browserOpen)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: model.parametersOpen)
+            // No GlassEffectContainer here: SidebarPanel's glass is a background layer of its own (see there), and a
+            // container draws its glass above plain content, which blurred every panel's text away.
         }
         .frame(width: Panel.sidebarWidth)
         .frame(maxHeight: .infinity)
@@ -633,6 +635,7 @@ struct PanelDivider: View {
     let firstHeight: CGFloat
     /// The first panel's height when the current drag began.
     @State private var dragStart: CGFloat?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Color.clear
@@ -648,7 +651,7 @@ struct PanelDivider: View {
                     split = min(max(start + drag.translation.height, least), room - least) / room
                 }
                 .onEnded { _ in dragStart = nil })
-            .onTapGesture(count: 2) { if resizable { withAnimation(.easeInOut(duration: DS.Duration.base)) { split = 0.5 } } }
+            .onTapGesture(count: 2) { if resizable { withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { split = 0.5 } } }
             .accessibilityHidden(true)
     }
 }
@@ -658,32 +661,35 @@ struct PanelDivider: View {
 struct InspectorColumn: View {
     @Bindable var model: DocumentModel
     @State private var split: CGFloat = 0.5
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
             let withAppearance = model.sketchSession == nil
-            let h = Sidebar.heights(total: geo.size.height, browserOpen: model.inspectorOpen || !withAppearance,
-                                    parametersOpen: model.showAppearance, split: split)
+            // Appearance on top, the Inspector under it; while sketching (no Appearance) the Inspector has the whole column.
+            let h = Sidebar.heights(total: geo.size.height, browserOpen: model.showAppearance,
+                                    parametersOpen: model.inspectorOpen, split: split)
             VStack(spacing: 0) {
-                SidebarPanel(title: "Inspector", open: withAppearance ? $model.inspectorOpen : .constant(true),
-                             headerTrailing: PanelTouch.panelToggleRoom, accessory: { EmptyView() }) {
-                    InspectorView(model: model)
-                }
-                .frame(height: withAppearance ? h.browser : max(geo.size.height - Panel.inset, 0))
-                .tutorialSpot("inspector", cornerRadius: DS.Radius.window, outset: 0, filled: false)
                 if withAppearance {
-                    PanelDivider(split: $split, resizable: model.inspectorOpen && model.showAppearance,
-                                 room: max(geo.size.height - Panel.inset, 1), firstHeight: h.browser)
-                    SidebarPanel(title: "Appearance", open: $model.showAppearance, accessory: { EmptyView() }) {
+                    SidebarPanel(title: "Appearance", open: $model.showAppearance,
+                                 headerTrailing: PanelTouch.panelToggleRoom, accessory: { EmptyView() }) {
                         AppearancePanel(model: model)
                     }
-                    .frame(height: h.parameters)
-                    Spacer(minLength: 0)
+                    .frame(height: h.browser)
+                    PanelDivider(split: $split, resizable: model.inspectorOpen && model.showAppearance,
+                                 room: max(geo.size.height - Panel.inset, 1), firstHeight: h.browser)
                 }
+                SidebarPanel(title: "Inspector", open: withAppearance ? $model.inspectorOpen : .constant(true),
+                             headerTrailing: withAppearance ? 0 : PanelTouch.panelToggleRoom, accessory: { EmptyView() }) {
+                    InspectorView(model: model)
+                }
+                .frame(height: withAppearance ? h.parameters : max(geo.size.height - Panel.inset, 0))
+                .tutorialSpot("inspector", cornerRadius: DS.Radius.window, outset: 0, filled: false)
+                Spacer(minLength: 0)
             }
-            .animation(.easeInOut(duration: DS.Duration.base), value: model.inspectorOpen)
-            .animation(.easeInOut(duration: DS.Duration.base), value: model.showAppearance)
-            .panelGlassGroup(spacing: 0)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: model.inspectorOpen)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: model.showAppearance)
+            // No GlassEffectContainer: see Sidebar.
         }
         .frame(width: Panel.inspectorWidth)
         .frame(maxHeight: .infinity)
@@ -731,6 +737,8 @@ struct SidebarPanel<Accessory: View, Content: View>: View {
                 .frame(maxHeight: .infinity)
                 .opacity(open ? 1 : 0)
                 .allowsHitTesting(open)
+                // Out of the Tab loop too, so the keyboard can't land in a folded panel.
+                .disabled(!open)
                 .accessibilityHidden(!open)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -1419,22 +1427,8 @@ struct BrowserFolderNode<Row: View, RowMenu: View>: View {
     }
 }
 
-extension View {
-    /// A toolbar button group as one pill. In Design it is on the same glass as the floating panels; on the tinted
-    /// sketch toolbar (`ink` set) it is a soft pill of the contrast ink instead, since the system's glass would pick
-    /// its own brightness there. Either way the group has the same size and shape.
-    @ViewBuilder func toolbarGlass(ink: Color?) -> some View {
-        if let ink {
-            self.padding(.horizontal, DS.Spacing.space2).frame(minHeight: 34)
-                .background(ink.opacity(0.16), in: Capsule())
-        } else {
-            self.padding(.horizontal, DS.Spacing.space2).frame(minHeight: 34).panelMaterial(in: Capsule())
-        }
-    }
-}
-
 /// A button of the toolbar's pills: its symbol in the contrast `ink` on the tinted sketch band, or in the primary colour, lit
-/// softly under the pointer. Group them with `toolbarGlass(ink:)`.
+/// softly under the pointer.
 struct PanelToggle: View {
     let title: String
     let systemImage: String
@@ -1481,10 +1475,9 @@ struct HeaderIconButton: View {
                 .rotationEffect(.degrees(rotation))
                 .frame(width: PanelTouch.headerButton, height: PanelTouch.headerButton)
                 .foregroundStyle(hovering ? Color.primary : Color.secondary)
-                .background(hovering ? Color.primary.opacity(0.1) : .clear,
-                            in: RoundedRectangle(cornerRadius: DS.Radius.sm, style: .continuous))
+                .background(hovering ? Color.primary.opacity(0.1) : .clear, in: Circle())
                 .animation(.easeOut(duration: 0.12), value: hovering)
-                .contentShape(Rectangle())
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -1643,9 +1636,10 @@ private struct FieldEditorColors: View {
 extension View {
     func rowFieldStyle(focused: Bool) -> some View { modifier(RowFieldStyle(focused: focused)) }
 
-    /// The stock bordered field, except in a selectable row, where it takes `rowFieldStyle`.
-    @ViewBuilder func fieldAppearance(inSelectableRow: Bool, focused: Bool) -> some View {
-        if inSelectableRow { rowFieldStyle(focused: focused) } else { textFieldStyle(.roundedBorder) }
+    /// The app's own field well with its accent focus rim, in a selectable row or not (the stock rounded bezel clashed with the
+    /// glass panels). In a selected row the well darkens and the text turns white (`RowFieldStyle`).
+    func fieldAppearance(inSelectableRow: Bool, focused: Bool) -> some View {
+        rowFieldStyle(focused: focused)
     }
 }
 
@@ -1964,6 +1958,12 @@ struct ParameterRow: View {
                             clicked: { renameError = nil; renaming = true }))
                         .platformColumnResizePointer()
                         .help("Click to rename, and every expression that uses it follows. Drag left or right to change the value (Shift: coarse, Option: fine)")
+                        // To VoiceOver the name is a button that renames, as the click does.
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(parameter.name)
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { renameError = nil; renaming = true }
+                        .accessibilityAction(named: "Rename") { renameError = nil; renaming = true }
                 }
                 if renaming { Spacer() }
                 if let error = model.result?.parameters.errors[parameter.name] {
@@ -2028,6 +2028,18 @@ struct UnitMenuHandle: View {
             var choose: (UnitKind) -> Void = { _ in }
             override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
             override func mouseDown(with event: NSEvent) { showMenu() }
+
+            // The keyboard reaches it as it does a pop-up button: Tab to it (with keyboard navigation on), Space opens the menu,
+            // and the focus ring traces the label while it has the keyboard.
+            override var acceptsFirstResponder: Bool { true }
+            override var focusRingType: NSFocusRingType { get { .exterior } set {} }
+            override var focusRingMaskBounds: NSRect { bounds }
+            override func drawFocusRingMask() {
+                NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 5, yRadius: 5).fill()
+            }
+            override func keyDown(with event: NSEvent) {
+                if event.charactersIgnoringModifiers == " " { showMenu() } else { super.keyDown(with: event) }
+            }
 
             // To VoiceOver it is the pop-up button it looks like: it says the unit, and pressing it opens the same menu.
             override func isAccessibilityElement() -> Bool { true }
@@ -2388,7 +2400,11 @@ struct SketchToolbar: View {
     }
 
     private var finish: GroupTool {
-        GroupTool(id: "Finish Sketch", title: "Finish Sketch", icon: "check", help: "Finish the sketch (Return)") { model.finishSketch() }
+        // Return finishes; a key the user gives Finish Sketch in Settings ▸ Shortcuts is named too.
+        GroupTool(id: "Finish Sketch", title: "Finish Sketch", icon: "check",
+                  help: Shortcuts.label(.finishSketch).map { "Finish the sketch (Return or \($0))" } ?? "Finish the sketch (Return)") {
+            model.finishSketch()
+        }
     }
 
     private var finishButton: some View {
@@ -2399,7 +2415,7 @@ struct SketchToolbar: View {
                 Label("Finish Sketch", systemImage: "checkmark.circle.fill").labelStyle(.iconOnly)
             }
         }
-        .toolTip("Finish the sketch (Return)")
+        .toolTip(finish.tooltip)
         .buttonStyle(.borderedProminent)
         .tutorialSpot("Finish Sketch", cornerRadius: 10, outset: 3)
     }
@@ -2427,6 +2443,19 @@ struct SketchToolbar: View {
         .environment(\.toolsOnTint, activeState != .inactive)
         .environment(\.toolsInk, ContrastColor.ink(on: sketchPaper.toolbarNSColor))
         .fixedSize()
+    }
+
+    /// The tools, one native toolbar group each: Select, the groups, then Finish Sketch. Narrow windows trim each group (or fold all
+    /// into one menu) as the ribbon did.
+    var sections: [ToolSection] {
+        switch layout {
+        case .single:
+            return [ToolSection("all") { ToolsMenu(solo: selectTool, groups: groups, trailing: finish) }]
+        case .trimmed(let trim):
+            return [ToolSection("select") { SoloTool(tool: selectTool) }]
+                + groups.map { group in ToolSection(group.id) { ToolGroup(group).environment(\.toolTrim, trim).fixedSize() } }
+                + [ToolSection("finish") { finishButton }]
+        }
     }
 
     /// A sketch tool's button. Each way of drawing a shape is a tool of its own, listed in its group (the tool's key
@@ -2516,10 +2545,10 @@ struct SketchToolbar: View {
             }
             ForEach(ConstraintTool.allCases, id: \.self) { c in
                 // One fade for the icon and the name alike (the system's own dimming of a disabled button
-                // leaves the icon's accent parts at full strength), so the row isn't `.disabled`.
+                // leaves the icon's accent parts at full strength), on top of `.disabled`, which takes it out of the
+                // keyboard loop and tells VoiceOver it is dimmed.
                 let available = session.canApply(c)
                 Button {
-                    guard available else { return }
                     model.sketchCommand { $0.apply(c) }
                     constrainOpen = false
                 } label: {
@@ -2531,8 +2560,7 @@ struct SketchToolbar: View {
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.primary)  // a borderless button would draw in the accent, hard to read on the popover
-                .allowsHitTesting(available)
-                .focusable(available)
+                .disabled(!available)
                 .toolTip(c.help)
                 .tutorialSpot(c.rawValue)
             }
@@ -2556,7 +2584,8 @@ struct DesignToolbar: View {
                       active: true) { model.cancelSketchPlanePick() }
         } else {
             GroupTool(id: "Sketch", title: "Sketch", icon: "pen-tool",
-                      help: "Create a sketch: then click an origin plane or a flat face in the viewport") { model.startSketch() }
+                      help: "Create a sketch: then click an origin plane or a flat face in the viewport",
+                      shortcut: Shortcuts.label(.newSketch)) { model.startSketch() }
         }
     }
 
@@ -2610,6 +2639,54 @@ struct DesignToolbar: View {
                              active: model.pendingTool == tool, modes: modes) { model.run(tool) }
         })
     }
+
+    /// The row split into its sections, one native toolbar group each: the Sketch button, then Create, Shapes, Modify, Construct,
+    /// Inspect. Narrow windows trim each group (or fold all into one menu) as the ribbon did.
+    var sections: [ToolSection] {
+        switch layout {
+        case .single:
+            return [ToolSection("all") { ToolsMenu(solo: solo, groups: groups) }]
+        case .trimmed(let trim):
+            return [ToolSection("solo") { SoloTool(tool: solo) }]
+                + groups.map { group in ToolSection(group.id) { ToolGroup(group).environment(\.toolTrim, trim).fixedSize() } }
+        }
+    }
+}
+
+/// One section of a workspace's tools, shown as its own group in the window's native toolbar.
+struct ToolSection: Identifiable {
+    let id: String
+    let view: AnyView
+}
+
+/// The window's native toolbar: each section of tools is its own item, so the system draws each as a group of its own (a glass
+/// capsule on macOS 26). Fixed slots, because a toolbar builder takes `ForEach` only from macOS 27.
+struct SectionedToolbar: ToolbarContent {
+    let sections: [ToolSection]
+    /// Whether Finish Sketch keeps its title (dropped on a narrow window).
+    var titled = true
+
+    var body: some ToolbarContent {
+        slot(0); gap(1); slot(1); gap(2); slot(2); gap(3); slot(3); gap(4); slot(4); gap(5); slot(5); gap(6); slot(6); gap(7); slot(7)
+        gap(8); slot(8); gap(9); slot(9)  // Mold has up to nine groups
+    }
+
+    @ToolbarContentBuilder private func slot(_ i: Int) -> some ToolbarContent {
+        if i < sections.count {
+            ToolbarItem(id: sections[i].id, placement: .principal) {
+                sections[i].view
+                    .environment(\.toolGroupInline, true)  // no group names: each group is its own capsule
+                    .environment(\.toolTitles, titled)
+            }
+        }
+    }
+
+    /// The room between two groups: on macOS 26 a fixed spacer, so each group is a glass capsule of its own.
+    @ToolbarContentBuilder private func gap(_ i: Int) -> some ToolbarContent {
+        if i < sections.count, #available(macOS 26.0, *) {
+            ToolbarSpacer(.fixed, placement: .principal)
+        }
+    }
 }
 
 /// Editor for the dimension just created or clicked, shown in a popover on its label.
@@ -2643,7 +2720,7 @@ struct DimensionEditor: View {
             if let direction = session.distanceDirection(of: dimensionID) {
                 SegmentedPicker(selection: Binding(get: { direction }, set: { d in
                     model.sketchCommand { $0.setDistanceDirection(dimensionID, d) }
-                })) { $0.rawValue }
+                }), label: "Direction") { $0.rawValue }
                 .help("Straight between the points, or only the horizontal or vertical part of it")
             }
             if let message = session.message {

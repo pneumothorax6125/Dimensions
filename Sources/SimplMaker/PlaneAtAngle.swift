@@ -175,13 +175,15 @@ struct AnglePlanePanel: View {
             }
             if let draft = model.anglePlane {
                 LabeledContent("Base") {
-                    chip(draft.base.map { model.planeName($0) } ?? "Click a plane or face", filled: draft.base != nil) {
+                    PickChip(draft.base.map { model.planeName($0) } ?? "Click a plane or face", filled: draft.base != nil,
+                             clearLabel: "Clear Base", clearHelp: "Pick another") {
                         model.setAnglePlane { $0.base = nil; $0.basePick = nil; $0.pivotU = nil; $0.pivotV = nil }
                     }
                 }
                 .font(.callout)
                 LabeledContent("Axis") {
-                    HStack(spacing: DS.Spacing.space3) {
+                    PickChip(filled: draft.axis != nil, clearLabel: "Clear Axis", clearHelp: "Pick another axis",
+                             clear: { model.chooseAngleAxis(nil) }) {
                         Menu {
                             Button("X axis") { model.chooseAngleAxis(.x) }
                             Button("Y axis") { model.chooseAngleAxis(.y) }
@@ -193,17 +195,9 @@ struct AnglePlanePanel: View {
                         }
                         .menuStyle(.button)
                         .buttonStyle(.plain)
+                        .menuIndicator(.visible)
                         .help("The line the plane turns about: an edge or a round face clicked in the view, or an origin axis")
-                        Spacer(minLength: 0)
-                        if draft.axis != nil {
-                            Button { model.chooseAngleAxis(nil) } label: { Image(systemName: "xmark") }
-                                .buttonStyle(.plain)
-                                .help("Pick another axis")
-                        }
                     }
-                    .padding(.horizontal, DS.Spacing.space4)
-                    .frame(width: 150, height: DS.ControlHeight.regular, alignment: .leading)
-                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: DS.Radius.control))
                 }
                 .font(.callout)
                 LabeledContent("Angle") {
@@ -229,9 +223,11 @@ struct AnglePlanePanel: View {
                             .disabled(draft.base == nil)
                             .help("Then click the point on the base plane to pivot about")
                             if draft.pivotU != nil {
-                                Button { model.setAnglePlane { $0.pivotU = nil; $0.pivotV = nil; $0.choosingPivot = false } } label: { Image(systemName: "xmark") }
-                                    .buttonStyle(.plain)
-                                    .help("Back to the base's origin")
+                                Button { model.setAnglePlane { $0.pivotU = nil; $0.pivotV = nil; $0.choosingPivot = false } } label: {
+                                    Label("Clear Pivot", systemImage: "xmark").labelStyle(.iconOnly)
+                                }
+                                .buttonStyle(.plain)
+                                .help("Back to the base's origin")
                             }
                         }
                     }
@@ -258,18 +254,51 @@ struct AnglePlanePanel: View {
         .panelMaterial(in: .rect(cornerRadius: DS.Radius.window))
     }
 
-    private func chip(_ text: String, filled: Bool, clear: @escaping () -> Void) -> some View {
+}
+
+/// What a plane tool has picked in the view (a base, an axis, a path), with × to clear it and pick again. One size and one
+/// fill for every such well in the plane tools' panels.
+struct PickChip<Content: View>: View {
+    static var width: CGFloat { 150 }
+
+    let filled: Bool
+    /// The clear button's name for VoiceOver ("Clear Axis").
+    let clearLabel: String
+    let clearHelp: String
+    let clear: () -> Void
+    @ViewBuilder let content: Content
+
+    var body: some View {
         HStack(spacing: DS.Spacing.space3) {
-            Text(text).foregroundStyle(filled ? .primary : .secondary).lineLimit(1)
+            content
             Spacer(minLength: 0)
             if filled {
-                Button(action: clear) { Image(systemName: "xmark") }
+                Button(action: clear) { Label(clearLabel, systemImage: "xmark").labelStyle(.iconOnly) }
                     .buttonStyle(.plain)
-                    .help("Pick another")
+                    .help(clearHelp)
             }
         }
         .padding(.horizontal, DS.Spacing.space4)
-        .frame(width: 150, height: DS.ControlHeight.regular, alignment: .leading)
+        .frame(width: Self.width, height: DS.ControlHeight.regular, alignment: .leading)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: DS.Radius.control))
+    }
+}
+
+/// A chip's words: what was picked, or (greyed) what to click.
+struct PickChipText: View {
+    let text: String
+    let filled: Bool
+
+    var body: some View {
+        Text(text).foregroundStyle(filled ? .primary : .secondary).lineLimit(1)
+    }
+}
+
+extension PickChip where Content == PickChipText {
+    /// A chip that names what was picked, or says what to click while nothing is.
+    init(_ text: String, filled: Bool, clearLabel: String, clearHelp: String, clear: @escaping () -> Void) {
+        self.init(filled: filled, clearLabel: clearLabel, clearHelp: clearHelp, clear: clear) {
+            PickChipText(text: text, filled: filled)
+        }
     }
 }

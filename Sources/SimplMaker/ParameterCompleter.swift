@@ -159,6 +159,7 @@ final class ParameterCompleter: NSObject {
         guard panel.isVisible || editor != nil else { return }
         panel.parent?.removeChildWindow(panel)
         panel.orderOut(nil)
+        panel.list.set([], selected: 0)  // so the next list reads its first suggestion out again
         editor = nil
         word = nil
         items = []
@@ -240,15 +241,23 @@ private final class CompletionPanel: NSPanel {
         hasShadow = true
         isReleasedWhenClosed = false
         hidesOnDeactivate = true
-        let blur = NSVisualEffectView()
-        blur.material = .menu
-        blur.state = .active
-        blur.wantsLayer = true
-        blur.layer?.cornerRadius = DS.Radius.menuItem * 2
-        blur.layer?.masksToBounds = true
         list.autoresizingMask = [.width, .height]
-        blur.addSubview(list)
-        contentView = blur
+        // Liquid Glass where the system has it, like the system's own menus; the menu blur before that.
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = DS.Radius.menuItem * 2
+            glass.contentView = list
+            contentView = glass
+        } else {
+            let blur = NSVisualEffectView()
+            blur.material = .menu
+            blur.state = .active
+            blur.wantsLayer = true
+            blur.layer?.cornerRadius = DS.Radius.menuItem * 2
+            blur.layer?.masksToBounds = true
+            blur.addSubview(list)
+            contentView = blur
+        }
     }
 
     override var canBecomeKey: Bool { false }
@@ -273,6 +282,43 @@ private final class CompletionListView: NSView {
         self.items = items
         self.selected = selected
         needsDisplay = true
+        updateAccessibility()
+    }
+
+    // MARK: accessibility
+
+    /// The rows are drawn, not views: each is an accessibility element of its own, in a list whose selected row is the one
+    /// Tab would complete.
+    private var rowElements: [NSAccessibilityElement] = []
+    /// The suggestion last read out, so the same one isn't announced again as the list redraws.
+    private var announced: String?
+
+    private func updateAccessibility() {
+        rowElements = items.enumerated().map { i, item in
+            let element = NSAccessibilityElement()
+            element.setAccessibilityRole(.row)
+            element.setAccessibilityLabel(item.detail.isEmpty ? item.name : "\(item.name), \(item.detail)")
+            element.setAccessibilityParent(self)
+            element.setAccessibilityFrameInParentSpace(rowRect(i))
+            element.setAccessibilitySelected(i == selected)
+            return element
+        }
+        NSAccessibility.post(element: self, notification: .selectedChildrenChanged)
+        // The list never has the keyboard (the field keeps it), so VoiceOver is told which suggestion is chosen.
+        guard items.indices.contains(selected) else { announced = nil; return }
+        let name = items[selected].name
+        guard name != announced else { return }
+        announced = name
+        NSAccessibility.post(element: NSApp.mainWindow ?? self, notification: .announcementRequested,
+                             userInfo: [.announcement: name, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .list }
+    override func accessibilityLabel() -> String? { "Parameter suggestions" }
+    override func accessibilityChildren() -> [Any]? { rowElements }
+    override func accessibilitySelectedChildren() -> [Any]? {
+        rowElements.indices.contains(selected) ? [rowElements[selected]] : []
     }
 
     func fittingSize(minWidth: CGFloat) -> NSSize {

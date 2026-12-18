@@ -98,15 +98,30 @@ struct SplitToolbar: View {
     @Bindable var model: DocumentModel
 
     var body: some View {
-        HStack(spacing: DS.Spacing.space3) {
-            if let split = model.activeSplit, !model.choosingWorkspaceBody {
-                let built = model.activeSplitResult?.isBuilt == true
-                MoldGroup(title: "Printer") { PrinterMenu(model: model, split: split) }
-                RibbonDivider()
+        SectionRow(sections: sections)
+            .workspaceRowHeight()
+            .fixedSize()
+    }
+
+    /// The tools, one native toolbar group each (with a divider between each two in the ribbon).
+    var sections: [ToolSection] {
+        guard let split = model.activeSplit, !model.choosingWorkspaceBody else {
+            return [ToolSection("hint") {
+                Text(Hint.text(model.bodies.isEmpty ? "Model a body in Design first, then split it here." : "Click a body in the 3D view, or choose one on the left, to split."))
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, DS.Spacing.space5)
+            }]
+        }
+        let built = model.activeSplitResult?.isBuilt == true
+        return [
+            ToolSection("printer") { MoldGroup(title: "Printer") { PrinterMenu(model: model, split: split) } },
+            ToolSection("pieces") {
                 MoldGroup(title: "Pieces") {
                     ForEach(MoldAxis.allCases, id: \.self) { CountMenu(model: model, split: split, axis: $0) }
                 }
-                RibbonDivider()
+            },
+            ToolSection("connector") {
                 MoldGroup(title: "Connector") {
                     ForEach(ConnectorKind.allCases, id: \.self) { kind in
                         ToolButton(title: kind.title, icon: kind.symbol, active: split.connector == kind, help: "\(kind.title): \(kind.help)") {
@@ -119,7 +134,8 @@ struct SplitToolbar: View {
                     }
                     .disabled(!split.connector.canBeSeparate)
                 }
-                RibbonDivider()
+            },
+            ToolSection("fit") {
                 MoldGroup(title: "Fit") {
                     ForEach([SplitFit.tight, .standard, .loose], id: \.self) { fit in
                         AxisButton(label: String(format: "%.1f", fit.clearance ?? 0), active: split.fit == fit, help: "\(fit.title): \(fit.help)") {
@@ -128,7 +144,8 @@ struct SplitToolbar: View {
                     }
                 }
                 .disabled(split.connector == .none)
-                RibbonDivider()
+            },
+            ToolSection("view") {
                 MoldGroup(title: "View") {
                     ToolButton(title: "Open", icon: "expand", active: model.splitOpenAmount > 0, help: "Draw the pieces apart") {
                         model.splitOpenAmount = model.splitOpenAmount > 0 ? 0 : 0.7
@@ -136,21 +153,16 @@ struct SplitToolbar: View {
                     }
                     .disabled(!built || (model.activeSplitResult?.pieces.count ?? 0) < 2)
                 }
-                RibbonDivider()
+            },
+            ToolSection("export") {
                 MoldGroup(title: "Export") {
                     ToolButton(title: "Export", icon: "download", help: "Write the pieces, laid out for printing, as STL, 3MF or STEP") {
                         model.exportSplitPieces()
                     }
                     .disabled(!built)
                 }
-            } else {
-                Text(Hint.text(model.bodies.isEmpty ? "Model a body in Design first, then split it here." : "Click a body in the 3D view, or choose one on the left, to split."))
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .workspaceRowHeight()
-        .fixedSize()
+            },
+        ]
     }
 }
 
@@ -229,8 +241,11 @@ private struct SplitRow: View {
                 ProgressView().controlSize(.small)
             } else if let result, result.error != nil {
                 Icon("triangle-alert", size: 13).foregroundStyle(.red).help(result.error ?? "")
+                    // (the glyph itself is hidden from VoiceOver: this stands in for it)
+                    .accessibilityRepresentation { Text("Error: \(result.error ?? "")") }
             } else if let result, !result.warnings.isEmpty {
                 Icon("triangle-alert", size: 13).foregroundStyle(.orange).help(result.warnings.joined(separator: "\n"))
+                    .accessibilityRepresentation { Text("Warning: \(result.warnings.joined(separator: ". "))") }
             }
         }
     }
@@ -328,11 +343,9 @@ private struct PrintSplitInspector: View {
                         .help("A piece may stand on the bed any way up, so a long piece can lie down or stand up. The export lays each piece that way")
                 }
                 Section("Cuts") {
-                    Picker("Cuts", selection: Binding(get: { split.cuts != nil }, set: { model.setSplitCutsByHand(split.id, $0) })) {
-                        Text("Automatic").tag(false)
-                        Text("By hand").tag(true)
-                    }
-                    .pickerStyle(.segmented)
+                    SegmentedPicker(selection: Binding(get: { split.cuts != nil }, set: { model.setSplitCutsByHand(split.id, $0) }),
+                                    options: [false, true]) { $0 ? "By hand" : "Automatic" }
+                        .accessibilityLabel("Cuts")
                     if split.cuts == nil {
                         ForEach(MoldAxis.allCases, id: \.self) { axis in
                             Picker("Pieces across \(axis.rawValue.uppercased())", selection: Binding(get: { split.counts[axis.index] }, set: { n in
@@ -423,6 +436,7 @@ private struct SplitCutRows: View {
                 Button { model.updateSplit(split.id, "Remove Cut") { $0.cuts?.remove(at: i) } } label: { Icon("x", size: 12) }
                     .buttonStyle(.borderless)
                     .help("Remove this cut")
+                    .accessibilityLabel("Remove Cut")
             }
         }
         Button("Add Cut") {
@@ -453,6 +467,8 @@ private struct SplitPieceRows: View {
                 Icon(piece.fits ? "check" : "triangle-alert", size: 12)
                     .foregroundStyle(piece.fits ? Color.green : Color.red)
                     .help(piece.fits ? "Fits the printer" : "Too big for the printer")
+                    // (the glyph itself is hidden from VoiceOver: this stands in for it)
+                    .accessibilityRepresentation { Text(piece.fits ? "Fits" : "Too big for the printer") }
             }
         }
     }

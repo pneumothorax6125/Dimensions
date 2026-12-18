@@ -162,6 +162,7 @@ struct CommandPaletteView: View {
     @State private var query = ""
     @State private var selected = 0
     @FocusState private var focused: Bool
+    @Environment(\.accent) private var accent
 
     private var results: [PaletteItem] { PaletteSearch.rank(query, items) }
 
@@ -197,28 +198,34 @@ struct CommandPaletteView: View {
                                         .id(item.id)
                                         .contentShape(Rectangle())
                                         .onTapGesture { run(shown, index) }
+                                        .accessibilityElement(children: .combine)
+                                        .accessibilityAddTraits(index == selected ? [.isButton, .isSelected] : .isButton)
+                                        .accessibilityAction { run(shown, index) }
                                 }
                             }
                             .padding(DS.Spacing.space2)
                         }
                         .frame(maxHeight: 340)
                         .onChange(of: selected) { _, new in
-                            if shown.indices.contains(new) { proxy.scrollTo(shown[new].id) }
+                            guard shown.indices.contains(new) else { return }
+                            proxy.scrollTo(shown[new].id)
+                            announce(shown[new])
                         }
                     }
                 }
             }
             .frame(width: 520)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: DS.Radius.window))
-            .overlay(RoundedRectangle(cornerRadius: DS.Radius.window).strokeBorder(Color.primary.opacity(0.12)))
-            .shadow(color: .black.opacity(0.25), radius: 24, y: 8)
+            .panelMaterial(in: .rect(cornerRadius: DS.Radius.window))
             .padding(.top, 90)
             .onKeyPress(.downArrow) { move(1, in: shown.count); return .handled }
             .onKeyPress(.upArrow) { move(-1, in: shown.count); return .handled }
             .onKeyPress(.escape) { close(); return .handled }
         }
         .onAppear { items = model.paletteItems(); focused = true }
-        .onChange(of: query) { selected = 0 }
+        .onChange(of: query) {
+            selected = 0
+            if let first = results.first { announce(first) }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Command palette")
     }
@@ -234,7 +241,12 @@ struct CommandPaletteView: View {
         }
         .padding(.horizontal, DS.Spacing.space4)
         .frame(height: 28)
-        .background(highlighted ? DS.brand.opacity(0.22) : Color.clear, in: RoundedRectangle(cornerRadius: DS.Radius.menuItem))
+        .background(highlighted ? accent.opacity(0.22) : Color.clear, in: RoundedRectangle(cornerRadius: DS.Radius.menuItem))
+    }
+
+    /// The highlighted row is drawn, not focused, so VoiceOver is told which command Return would run.
+    private func announce(_ item: PaletteItem) {
+        AccessibilityNotification.Announcement("\(item.title), \(item.group)").post()
     }
 
     private func move(_ step: Int, in count: Int) {
