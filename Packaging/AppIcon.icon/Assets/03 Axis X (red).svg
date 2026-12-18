@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="1024" height="1024" viewBox="0 0 100 100">
+  <defs><clipPath id="tile"><rect width="100" height="100" rx="23"/></clipPath></defs>
+  <g id="Axis-X-(red)" inkscape:label="Axis X (red)" inkscape:groupmode="layer">
+    <path clip-path="url(#tile)" d="M78.58 66.5L110 84.64" fill="none" stroke="#E5483D" stroke-width="1.6" stroke-linecap="round"/>
+  </g>
+</svg>
