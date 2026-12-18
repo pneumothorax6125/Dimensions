@@ -52,6 +52,18 @@ import Testing
         #expect(abs(onBed - 1600) < 1, "the cup's closed top is on the bed: \(onBed) mm²")
     }
 
+    @Test func theCupsFilamentIsEstimatedFromItsVolumeAndSurface() async throws {
+        let model = try await cup()
+        let built = try #require(model.result?.bodies.first)
+        let body = built.body
+        let area = try body.measure(.body).size
+        let grams = try #require(model.filamentGrams())
+        #expect(abs(grams - FilamentEstimate.grams(volume: body.volume, area: area)) < 1e-9)
+        #expect(grams > 1 && grams < body.volume / 1000 * 1.24 + 1e-9, "\(grams) g")
+        model.setHidden([built.id], true)
+        #expect(model.filamentGrams() == nil, "a hidden body is not printed")
+    }
+
     @Test func exportingAsModelledLeavesThePartWhereItIs() async throws {
         let model = try await cup()
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("PrintToolsTests-\(UUID().uuidString).stl")

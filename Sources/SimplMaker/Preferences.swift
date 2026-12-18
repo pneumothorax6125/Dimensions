@@ -59,6 +59,9 @@ enum Preferences {
         return v > 0 && v < 2 ? v : 0.2
     }
 
+    /// What a kilogram of filament costs, in the Mac's currency; 0 shows no cost.
+    static let filamentPricePerKg = "filamentPricePerKg"
+
     /// The chosen printer's name, for messages.
     static var printerTitle: String {
         PrinterPreset.preset(printerID)?.title ?? "your printer"
