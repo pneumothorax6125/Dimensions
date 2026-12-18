@@ -4,17 +4,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Combine
 import Foundation
+import Observation
 import Sparkle
 
-@MainActor
-final class Updater: ObservableObject {
+@MainActor @Observable
+final class Updater {
     static let shared = Updater()
 
-    private let controller: SPUStandardUpdaterController?
-    private var observation: AnyCancellable?
+    @ObservationIgnored private let controller: SPUStandardUpdaterController?
+    @ObservationIgnored private var observation: AnyCancellable?
+    /// Sparkle keeps the automatic-check setting, out of Observation's sight: this changes with it, so the checkbox redraws.
+    private var settingRevision = 0
 
     /// False while a check is already running (the menu item is disabled then), and without a feed.
-    @Published private(set) var canCheckForUpdates = false
+    private(set) var canCheckForUpdates = false
 
     /// Whether this build can update itself. `swift run` has no bundle, so no feed: Sparkle stays off.
     var isAvailable: Bool { controller != nil }
@@ -39,10 +42,13 @@ final class Updater: ObservableObject {
     func checkForUpdates() { controller?.checkForUpdates(nil) }
 
     var automaticallyChecksForUpdates: Bool {
-        get { controller?.updater.automaticallyChecksForUpdates ?? false }
+        get {
+            _ = settingRevision
+            return controller?.updater.automaticallyChecksForUpdates ?? false
+        }
         set {
-            objectWillChange.send()
             controller?.updater.automaticallyChecksForUpdates = newValue
+            settingRevision += 1
         }
     }
 }

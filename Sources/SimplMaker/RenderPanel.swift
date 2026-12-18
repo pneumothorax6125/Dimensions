@@ -331,7 +331,7 @@ private struct PresetPicker: View {
 }
 
 /// An angle as a dial, for the light's direction: 0° at the top, clockwise, as seen from above. Drag it round.
-private struct DirectionDial: View {
+struct DirectionDial: View {
     @Binding var bearing: Double
     let reset: Double
     @Environment(\.accent) private var accent
@@ -361,6 +361,12 @@ private struct DirectionDial: View {
         .simultaneousGesture(TapGesture(count: 2).onEnded { bearing = reset })
         .accessibilityLabel("Light direction")
         .accessibilityValue("\(Int(bearing.rounded())) degrees")
+        // VoiceOver (and the keyboard through it) turns the dial 5° a step, clockwise for up.
+        .accessibilityAdjustableAction { direction in
+            let step = direction == .increment ? 5.0 : direction == .decrement ? -5.0 : 0
+            let b = (bearing + step).truncatingRemainder(dividingBy: 360)
+            bearing = b < 0 ? b + 360 : b
+        }
     }
 }
 

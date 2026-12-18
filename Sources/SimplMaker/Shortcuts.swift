@@ -287,13 +287,17 @@ enum Shortcuts {
 }
 
 /// The settings side: changing shortcuts, and telling the menus and tooltips that they changed.
-@MainActor
-final class ShortcutStore: ObservableObject {
+@MainActor @Observable
+final class ShortcutStore {
     static let shared = ShortcutStore()
-    private let defaults: UserDefaults
+    @ObservationIgnored private let defaults: UserDefaults
 
-    /// Changes whenever a shortcut does; views that show one watch it.
-    @Published private(set) var revision = 0
+    /// Changes whenever a shortcut does. The shortcuts themselves live in the defaults, which Observation can't see, so a view
+    /// that shows one reads this (`watch`) to redraw when they change.
+    private(set) var revision = 0
+
+    /// Call in a view's body to redraw it whenever a shortcut changes.
+    func watch() { _ = revision }
 
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
@@ -330,7 +334,10 @@ final class ShortcutStore: ObservableObject {
         revision += 1
     }
 
-    var hasCustomShortcuts: Bool { !(defaults.dictionary(forKey: Shortcuts.defaultsKey) ?? [:]).isEmpty }
+    var hasCustomShortcuts: Bool {
+        watch()
+        return !(defaults.dictionary(forKey: Shortcuts.defaultsKey) ?? [:]).isEmpty
+    }
 }
 
 extension View {

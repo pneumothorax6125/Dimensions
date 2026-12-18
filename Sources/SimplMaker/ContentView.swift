@@ -33,7 +33,7 @@ struct DocumentWindow: View {
     @Bindable var model: DocumentModel
     let guide: TutorialGuide
     let fileURL: URL?
-    @ObservedObject private var shortcuts = ShortcutStore.shared  // tooltips name the shortcuts, which the user can change
+    private var shortcuts = ShortcutStore.shared  // tooltips name the shortcuts, which the user can change
     @Environment(\.undoManager) private var undoManager
     @Environment(\.openWindow) private var openWindow
     @AppStorage(Preferences.showGrid) private var showGrid = true
@@ -136,6 +136,7 @@ struct DocumentWindow: View {
     private var panelToggleInk: Color? { sketchTint ? ContrastColor.ink(on: sketchPaper.toolbarNSColor) : nil }
 
     var body: some View {
+        let _ = shortcuts.watch()
         documentContent
         .background(HideUIKeyMonitor { model.toggleUIHidden() })
         .background(WindowChromeAttach(chrome: chrome))
@@ -282,27 +283,6 @@ struct CursorPrompt: View {
             }
         }
         .ignoresSafeArea()
-        .allowsHitTesting(false)
-    }
-}
-
-/// A band over the top of the view, with a colour that fades in and out over it (Sketch mode's tint behind the
-/// toolbar). With `material` it is a thick glass strip, always there, with the colour over it.
-struct ToolbarFade: View {
-    let tint: Color
-    let height: CGFloat
-    let visible: Bool
-    var material = true
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Rectangle().fill(material ? AnyShapeStyle(.thickMaterial) : AnyShapeStyle(Color.clear)).frame(height: height)
-                .overlay { Rectangle().fill(tint).opacity(visible ? 1 : 0) }
-            Spacer(minLength: 0)
-        }
-        .ignoresSafeArea()
-        .animation(.easeInOut(duration: DS.Duration.base), value: visible)
-        .animation(.easeInOut(duration: DS.Duration.base), value: tint)
         .allowsHitTesting(false)
     }
 }
@@ -629,6 +609,7 @@ struct Sidebar: View {
             }
             .animation(.easeInOut(duration: DS.Duration.base), value: model.browserOpen)
             .animation(.easeInOut(duration: DS.Duration.base), value: model.parametersOpen)
+            .panelGlassGroup(spacing: 0)  // 0: the two panels share the glass but keep their own shapes
         }
         .frame(width: Panel.sidebarWidth)
         .frame(maxHeight: .infinity)
@@ -699,6 +680,7 @@ struct InspectorColumn: View {
             }
             .animation(.easeInOut(duration: DS.Duration.base), value: model.inspectorOpen)
             .animation(.easeInOut(duration: DS.Duration.base), value: model.showAppearance)
+            .panelGlassGroup(spacing: 0)
         }
         .frame(width: Panel.inspectorWidth)
         .frame(maxHeight: .infinity)
@@ -774,9 +756,8 @@ struct ParametersList: View {
         tag.hasPrefix(Self.folderTag) ? String(tag.dropFirst(Self.folderTag.count)) : nil
     }
 
-    private func row(_ p: Parameter) -> AnyView {
-        AnyView(
-            ParameterRow(model: model, parameter: p, selected: false,
+    private func row(_ p: Parameter) -> some View {
+        ParameterRow(model: model, parameter: p, selected: false,
                          active: focused == p.name || renaming == p.name, renaming: renamingBinding(p.name),
                          valueFocused: focusBinding(p.name), tabbed: { moveFocus(from: p.name, backwards: $0) })
                 // The ring stays well inside the row: the list clips its rows (a ring on the edge lost its corners), so the row has room
@@ -794,7 +775,7 @@ struct ParametersList: View {
                     Divider()
                     Button("Delete", role: .destructive) { model.removeParameter(p.name) }
                 }
-                .listRowBackground(Color.clear))
+                .listRowBackground(Color.clear)
     }
 
     var body: some View {
@@ -896,13 +877,13 @@ struct ParametersList: View {
 }
 
 /// A folder in the Parameters list, with the folders and parameters inside it.
-struct ParameterFolderNode: View {
+struct ParameterFolderNode<Row: View>: View {
     let model: DocumentModel
     let folder: BrowserFolder
     @Binding var closed: Set<String>
     @Binding var renaming: String?
     let selected: String?
-    let row: (Parameter) -> AnyView
+    let row: (Parameter) -> Row
     let drop: ([BrowserDrag], String?) -> Bool
 
     private var expanded: Binding<Bool> {
@@ -1075,7 +1056,7 @@ struct BrowserList: View {
             DisclosureGroup(isExpanded: $bodiesOpen) {
                 ForEach(model.document.subfolders(of: nil)) { folder in
                     BrowserFolderNode(model: model, folder: folder, closed: $closedFolders, renaming: $renaming,
-                                      row: { AnyView(row($0)) }, menu: { AnyView(menu(for: [$0])) }, drop: drop,
+                                      row: { row($0) }, menu: { menu(for: [$0]) }, drop: drop,
                                       itemIDs: model.document.ordered(model.bodies.map(\.id)),
                                       selection: currentTags)
                 }
@@ -1377,14 +1358,14 @@ struct BrowserList: View {
 }
 
 /// A folder of the user's in the browser, with the folders and items inside it.
-struct BrowserFolderNode: View {
+struct BrowserFolderNode<Row: View, RowMenu: View>: View {
     let model: DocumentModel
     let folder: BrowserFolder
     @Binding var closed: Set<String>
     @Binding var renaming: FeatureID?
-    let row: (FeatureID) -> AnyView
+    let row: (FeatureID) -> Row
     /// The folder's long-press menu (iOS: each row has its own, the list has none).
-    var menu: (String) -> AnyView = { _ in AnyView(EmptyView()) }
+    let menu: (String) -> RowMenu
     let drop: ([BrowserDrag], String?) -> Bool
     /// Every item the browser lists, in its order (a folder's items follow it).
     let itemIDs: [FeatureID]
@@ -2023,7 +2004,7 @@ struct ParameterRow: View {
 
 /// The Length / Angle / Number menu over the unit label. On the Mac it takes the mouse itself and pops the menu up
 /// on the press, because a list row's own tracking swallowed clicks on a SwiftUI menu laid over it.
-private struct UnitMenuHandle: View {
+struct UnitMenuHandle: View {
     let current: UnitKind
     let choose: (UnitKind) -> Void
     static let choices: [(UnitKind, String)] = [(.length, "Length (mm)"), (.angle, "Angle (deg)"), (.none, "Number")]
@@ -2031,7 +2012,7 @@ private struct UnitMenuHandle: View {
     #if os(macOS)
     var body: some View { Representable(current: current, choose: choose) }
 
-    private struct Representable: NSViewRepresentable {
+    struct Representable: NSViewRepresentable {
         let current: UnitKind
         let choose: (UnitKind) -> Void
         func makeNSView(context: Context) -> HandleView { HandleView() }
@@ -2041,7 +2022,16 @@ private struct UnitMenuHandle: View {
             var current: UnitKind = .length
             var choose: (UnitKind) -> Void = { _ in }
             override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-            override func mouseDown(with event: NSEvent) {
+            override func mouseDown(with event: NSEvent) { showMenu() }
+
+            // To VoiceOver it is the pop-up button it looks like: it says the unit, and pressing it opens the same menu.
+            override func isAccessibilityElement() -> Bool { true }
+            override func accessibilityRole() -> NSAccessibility.Role? { .popUpButton }
+            override func accessibilityLabel() -> String? { "Unit" }
+            override func accessibilityValue() -> Any? { UnitMenuHandle.choices.first { $0.0 == current }?.1 }
+            override func accessibilityPerformPress() -> Bool { showMenu(); return true }
+
+            private func showMenu() {
                 let menu = NSMenu()
                 for (i, choice) in UnitMenuHandle.choices.enumerated() {
                     let item = NSMenuItem(title: choice.1, action: #selector(picked(_:)), keyEquivalent: "")
@@ -2344,7 +2334,7 @@ struct SketchToolbar: View {
     let session: SketchSession
     /// How much of the toolbar the window has room for.
     var layout = ToolbarLayout.full
-    @ObservedObject private var shortcuts = ShortcutStore.shared  // the tooltips and keys shown follow the user's changes
+    private var shortcuts = ShortcutStore.shared  // the tooltips and keys shown follow the user's changes
     @State private var constrainOpen = false
     @Environment(\.toolTitles) private var showsTitles
     @Environment(\.controlActiveState) private var activeState
@@ -2410,6 +2400,7 @@ struct SketchToolbar: View {
     }
 
     var body: some View {
+        let _ = shortcuts.watch()
         Group {
             switch layout {
             case .single:
@@ -2552,7 +2543,7 @@ struct DesignToolbar: View {
     let model: DocumentModel
     /// How much of the toolbar the window has room for.
     var layout = ToolbarLayout.full
-    @ObservedObject private var shortcuts = ShortcutStore.shared  // the tooltips and keys shown follow the user's changes
+    private var shortcuts = ShortcutStore.shared  // the tooltips and keys shown follow the user's changes
 
     private var solo: GroupTool {
         if model.isPickingSketchPlane {
@@ -2574,6 +2565,7 @@ struct DesignToolbar: View {
     }
 
     var body: some View {
+        let _ = shortcuts.watch()
         Group {
             switch layout {
             case .single:

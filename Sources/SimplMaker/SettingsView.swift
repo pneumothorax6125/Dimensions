@@ -18,7 +18,7 @@ struct SettingsView: View {
     @AppStorage(Preferences.panelMaterial) private var panelMaterial = Preferences.defaultPanelMaterial
     @AppStorage(Preferences.sendUsageStatistics) private var sendUsageStatistics = true
 #if os(macOS)
-    @ObservedObject private var updater = Updater.shared
+    private var updater = Updater.shared
 #endif
     private enum Pane: String, CaseIterable, Identifiable {
         case general = "General", navigation = "Navigation", viewport = "Viewport", shortcuts = "Shortcuts", ai = "AI"
