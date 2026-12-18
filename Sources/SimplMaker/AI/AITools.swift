@@ -678,7 +678,10 @@ enum AITools {
                 face's own frame; with neither, the hole is in the middle of the face. kind: "simple" (default), "counterbore" (needs \
                 head_diameter and head_depth) or "countersink" (needs head_diameter, head_angle defaults to 90). tip_angle (blind holes: the \
                 drill point, default 118; 0 gives a flat bottom). name, id, expected_revision. For several holes make one create_hole each, \
-                or one hole and create_pattern.
+                or one hole and create_pattern. preset fills in kind, diameter, depth and head for common hardware, and then diameter and \
+                depth are not needed (anything sent as well overrides it): "m3-clearance" (M2…M5), "m3-socket-head" and "m3-flat-head" \
+                (M3…M5, through), "m3-into-plastic" (a pilot hole a screw cuts its thread into; M2…M4), "m3-insert" (a heat-set insert \
+                pocket; M2…M5), "magnet-6x3" (a round magnet's pocket, Ø × thickness: 5x2, 6x2, 6x3, 8x2, 8x3, 10x2, 10x3, 12x3).
 
                 Changes the document (one undo step). Returns {success, document_id, revision, message, feature, changes, bodies}. The \
                 size, depth and position can be changed later with modify_feature. Fails with FEATURE_NOT_FOUND, INVALID_ARGUMENTS (a curved \
@@ -694,6 +697,7 @@ enum AITools {
                     "u": quantity("Position along the face's own x axis (alternative to at)."),
                     "v": quantity("Position along the face's own y axis (alternative to at)."),
                     "kind": ["type": "string", "enum": ["simple", "counterbore", "countersink"], "description": "Default simple."],
+                    "preset": ["type": "string", "enum": .array(HolePreset.all.map { .string($0.id) }), "description": "Common hardware: fills in kind and sizes."],
                     "head_diameter": quantity("Diameter of the counterbore or countersink."),
                     "head_depth": quantity("Depth of the counterbore step."),
                     "head_angle": ["type": ["number", "string"], "description": "Countersink cone angle in degrees (default 90)."],
@@ -701,7 +705,7 @@ enum AITools {
                     "name": ["type": "string", "description": "A name for the feature (default Hole1…)."],
                     "id": ["type": "string", "description": "Your own id for the feature: 1–40 letters, digits, _ or -."],
                     "expected_revision": expectedRevision,
-                ], ["document_id", "face", "diameter"]),
+                ], ["document_id", "face"]),
                 readOnly: false, destructive: false, idempotent: false,
                 handler: { args in try await changeTool("create_hole", service: service, args) }),
 
