@@ -1,6 +1,6 @@
 // Part windows and their tabs. Parts open as tabs of one window (the system's own tab group, so Move Tab to New Window and Merge All
-// Windows keep working). The system's tab bar is kept hidden and a flat strip of our own hangs from the title bar instead, only while
-// the window has two parts or more.
+// Windows keep working). The system's tab bar is kept hidden and a strip of our own sits in the title row instead, right of the
+// window buttons: a glass track with a pill for each part, the current one raised.
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
 #if os(macOS)
@@ -27,23 +27,26 @@ extension Notification.Name {
 }
 
 /// What a part window tells the system about itself (whether it is only a Start page), and the tabs of its window's tab group, kept up
-/// to date for the strip that hangs from the title bar.
+/// to date for the strip in the title row.
 @MainActor @Observable final class WindowChrome {
     struct Tab: Identifiable, Equatable {
         let id: Int  // the window's number
         let title: String
+        /// The part's file, once it has been saved: its icon stands in until the part has a picture of its own.
+        let fileURL: URL?
         let selected: Bool
+        /// The full file name, which a narrow pill cuts short (the title alone for a part that has no file yet).
+        var toolTip: String { fileURL?.lastPathComponent ?? title }
     }
-
-    /// The strip's height: a row of tabs with the same room above and below.
-    static let stripHeight: CGFloat = 34
 
     private(set) var tabs: [Tab] = []
     /// This window's part is only a Start page (see `StartPageWindows`); kept here until the window is known.
     @ObservationIgnored private var isStartPage = false
     @ObservationIgnored private var pendingIcon: NSImage?
     @ObservationIgnored private weak var window: NSWindow?
-    @ObservationIgnored private weak var accessory: NSTitlebarAccessoryViewController?
+    /// Windows that are closing: they are still in their tab group while their close notification is sent, but are no tab any more.
+    /// Held weakly, so a window that is gone is forgotten.
+    @ObservationIgnored private let closing = NSHashTable<NSWindow>.weakObjects()
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var watches: [NSKeyValueObservation] = []
 
@@ -58,35 +61,26 @@ extension Notification.Name {
         refresh()
     }
 
-    /// Starts following the tab group of `window`, and hangs the strip from its title bar.
+    /// Starts following the tab group of `window`.
     func attach(to window: NSWindow) {
         guard self.window !== window else { return refresh() }
         self.window = window
         PartWindows.adopt(window)
         StartPageWindows.set(window.windowNumber, isStartPage)
         TabIcons.shared.images[window.windowNumber] = pendingIcon
-        installStrip(in: window)
         observers.forEach(NotificationCenter.default.removeObserver)
         // The group changes when a window joins or leaves it, and a window's tab group is a different object after that.
         observers = [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification, NSWindow.willCloseNotification, .startPagesChanged].map {
-            NotificationCenter.default.addObserver(forName: $0, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refresh() }
+            NotificationCenter.default.addObserver(forName: $0, object: nil, queue: .main) { [weak self] note in
+                let closed = note.name == NSWindow.willCloseNotification ? note.object as? NSWindow : nil
+                MainActor.assumeIsolated {
+                    if let closed { self?.closing.add(closed) }
+                    self?.refresh()
+                }
                 DispatchQueue.main.async { MainActor.assumeIsolated { self?.refresh() } }
             }
         }
         refresh()
-    }
-
-    /// The strip is a titlebar accessory: it is part of the title bar, and the content starts below it.
-    private func installStrip(in window: NSWindow) {
-        let host = NSHostingView(rootView: WindowTabStrip(chrome: self))
-        host.frame = NSRect(x: 0, y: 0, width: 400, height: Self.stripHeight)
-        let controller = NSTitlebarAccessoryViewController()
-        controller.view = host
-        controller.layoutAttribute = .bottom
-        controller.isHidden = true  // until the window has a second part
-        window.addTitlebarAccessoryViewController(controller)
-        accessory = controller
     }
 
     /// Reads the group again and watches it: its windows, which is selected, and each window's title (a part gets its name when it
@@ -94,21 +88,23 @@ extension Notification.Name {
     func refresh() {
         guard let window else { return }
         let group = window.tabGroup
+        // Every window of the group, in the group's order. (Not only the visible ones: a tab in the background is not visible.)
+        let all = (group?.windows ?? [window]).filter { $0 === window || !closing.contains($0) }
         // A Start page is not a tab. (Unless nothing else is there.)
-        let all = (group?.windows ?? [window]).filter { $0.isVisible || $0 === window }
         let parts = all.filter { !StartPageWindows.contains($0.windowNumber) }
         let windows = parts.isEmpty ? all : parts
         let selected = group?.selectedWindow ?? window
-        let next = windows.map { Tab(id: $0.windowNumber, title: $0.title, selected: $0 === selected) }
+        let next = windows.map { Tab(id: $0.windowNumber, title: $0.title, fileURL: $0.representedURL, selected: $0 === selected) }
         if next != tabs { tabs = next }
-        // One part, one window: no tab bar.
-        accessory?.isHidden = next.count < 2
         watches = []
         if let group {
             watches.append(group.observe(\.windows) { [weak self] _, _ in Task { @MainActor in self?.refresh() } })
             watches.append(group.observe(\.selectedWindow) { [weak self] _, _ in Task { @MainActor in self?.refresh() } })
         }
-        for w in windows { watches.append(w.observe(\.title) { [weak self] _, _ in Task { @MainActor in self?.refresh() } }) }
+        for w in windows {
+            watches.append(w.observe(\.title) { [weak self] _, _ in Task { @MainActor in self?.refresh() } })
+            watches.append(w.observe(\.representedURL) { [weak self] _, _ in Task { @MainActor in self?.refresh() } })
+        }
         SystemTabBar.hideSoon()
     }
 
@@ -139,6 +135,19 @@ extension Notification.Name {
     }
 
     func moveToNewWindow(_ id: Int) { window(id)?.moveTabToNewWindow(nil) }
+
+    /// Moves a tab to `index` in its group: the group has no move of its own, so the window is taken out and put back where it goes.
+    /// The tab that was selected stays selected.
+    func move(_ id: Int, to index: Int) {
+        guard let target = window(id), let group = target.tabGroup, let from = group.windows.firstIndex(of: target) else { return }
+        let to = min(max(index, 0), group.windows.count - 1)
+        guard from != to else { return }
+        let selected = group.selectedWindow
+        group.removeWindow(target)
+        group.insertWindow(target, at: to)
+        if let selected { group.selectedWindow = selected }
+        refresh()
+    }
 
     /// A new part, as a tab beside these (made the way File → New makes one).
     func newTab() {
@@ -236,26 +245,42 @@ enum OpenParts {
 }
 
 /// Keeps the system's tab bar hidden. The bar is a titlebar accessory under the toolbar; hiding the accessory takes its row away
-/// too. (`toggleTabBar` does not do it for a window with several tabs, and it is one setting for all the app's windows, which
-/// every window toggling at once made flip back and forth.) A window gets its accessory a moment after it opens, and the system
-/// can put it back when tabs come and go, so this is run again at those times.
+/// too. (`NSWindowTabGroup.isTabBarVisible` is read-only, and `toggleTabBar` does not hide the bar of a window with several tabs; it
+/// is also one setting for all the app's windows, which every window toggling at once made flip back and forth.)
+/// Every tab of a group has such an accessory, and the bar itself moves into the selected tab's: so each part window's accessory is
+/// hidden whether the bar is in it yet or not, or its row comes back the moment another tab is picked. A window gets its accessory a
+/// moment after it joins a group, so this runs again at those times; and should the system show an accessory again, it is hidden
+/// again at once. The app adds no bottom accessory of its own to a part window, so every one there is the system's.
 @MainActor enum SystemTabBar {
+    /// The accessories being watched, so the system showing one again is undone straight away.
+    /// Each with the accessory it is for, held weakly: a new accessory can come at the address of one that is gone.
+    private static var watches: [ObjectIdentifier: (accessory: Weak<NSTitlebarAccessoryViewController>, observation: NSKeyValueObservation)] = [:]
+    struct Weak<T: AnyObject> { weak var object: T? }
+
     static func hideSoon() {
-        for delay in [0.0, 0.1, 0.4] {
+        hideNow()
+        for delay in [0.05, 0.2, 0.5] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { hideNow() }
         }
     }
 
     static func hideNow() {
-        for window in NSApp.windows where window.styleMask.contains(.titled) {
-            for accessory in window.titlebarAccessoryViewControllers where accessory.layoutAttribute == .bottom && !accessory.isHidden {
-                if containsTabBar(accessory.view) { accessory.isHidden = true }
+        var live = Set<ObjectIdentifier>()
+        for window in NSApp.windows where window.styleMask.contains(.titled) && window.tabbingMode == .preferred {
+            for accessory in window.titlebarAccessoryViewControllers where accessory.layoutAttribute == .bottom {
+                let key = ObjectIdentifier(accessory)
+                live.insert(key)
+                if !accessory.isHidden { accessory.isHidden = true }
+                if watches[key]?.accessory.object !== accessory {
+                    let observation = accessory.observe(\.isHidden) { accessory, _ in
+                        MainActor.assumeIsolated { if !accessory.isHidden { accessory.isHidden = true } }
+                    }
+                    watches[key] = (Weak(object: accessory), observation)
+                }
             }
         }
-    }
-
-    private static func containsTabBar(_ view: NSView) -> Bool {
-        view.className.contains("TabBar") || view.subviews.contains { containsTabBar($0) }
+        // Accessories that are gone (their window closed) are not watched any more.
+        watches = watches.filter { live.contains($0.key) }
     }
 }
 
@@ -300,47 +325,221 @@ struct SupportButton: View {
     }
 }
 
-/// The tab strip that hangs from the title bar: a flat row, the tabs and a new-tab button, drawn straight on the title bar's own colour
-/// rather than on glass. (The hairline under it is the window's own title bar separator; drawing a second one here showed as two lines.) It is in the title bar only while the window has two parts or more.
-struct WindowTabStrip: View {
-    let chrome: WindowChrome
+/// How wide the tab strip and its pills are, for a number of tabs in a window of a width. The strip takes at most a share of the
+/// window (`budget`); its pills share that equally, up to `pillMax`. Below `pillMin` (the icon and about eight characters of the
+/// title) a pill drops its title and is only its icon, as Safari's compact tabs do. The toolbar's tools are laid out in what the
+/// strip leaves (see `DocumentWindow.toolRoom`), so they fold into menus sooner rather than run into the tabs.
+struct TabStripLayout: Equatable {
+    static let pillMax: CGFloat = 180
+    static let pillMin: CGFloat = 104
+    static let iconOnly: CGFloat = 32
+    static let pillHeight: CGFloat = 26
+    static let plusWidth: CGFloat = 28
+    /// The track's padding around the pills, and the room between two pills.
+    static let inset: CGFloat = 3
+    static let spacing: CGFloat = 2
 
-    var body: some View {
-        HStack(spacing: DS.Spacing.space1) {
-            ForEach(chrome.tabs) { tab in
-                TabButton(tab: tab, count: chrome.tabs.count, chrome: chrome)
-            }
-            Button { chrome.newTab() } label: {
-                Image(systemName: "plus").font(.system(size: 12, weight: .medium)).frame(width: 26, height: 26).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help("Open a new part in a tab")
-            .accessibilityLabel("New Tab")
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, DS.Spacing.space3)
-        .frame(maxWidth: .infinity)
-        .frame(height: WindowChrome.stripHeight)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Tabs")
+    /// The most the strip may take of a window `windowWidth` wide.
+    static func budget(windowWidth: CGFloat) -> CGFloat { min(max(windowWidth * 0.34, 220), 720) }
+
+    let pillWidth: CGFloat
+    let showsTitles: Bool
+    /// The whole strip: its track, the pills and the + button.
+    let width: CGFloat
+
+    init(count: Int, windowWidth: CGFloat) {
+        let n = CGFloat(max(count, 1))
+        let room = Self.budget(windowWidth: windowWidth) - 2 * Self.inset - Self.plusWidth - Self.spacing * n
+        let share = (room / n).rounded(.down)
+        showsTitles = share >= Self.pillMin
+        pillWidth = showsTitles ? min(share, Self.pillMax) : Self.iconOnly
+        width = 2 * Self.inset + n * (pillWidth + Self.spacing) + Self.plusWidth
     }
 }
 
-private struct TabButton: View {
-    let tab: WindowChrome.Tab
-    let count: Int
+/// The strip as the window toolbar's leading item, right of the window buttons. It draws its own track, so on macOS 26 the
+/// toolbar's shared glass is not put behind it as well.
+struct TabStripToolbarItem: ToolbarContent {
+    let chrome: WindowChrome
+    let layout: TabStripLayout
+
+    var body: some ToolbarContent {
+        if #available(macOS 26.0, *) {
+            item.sharedBackgroundVisibility(.hidden)
+        } else {
+            item
+        }
+    }
+
+    private var item: some ToolbarContent {
+        ToolbarItem(id: "tabs", placement: .navigation) { WindowTabStrip(chrome: chrome, layout: layout) }
+    }
+}
+
+/// The open parts as a row of pills on a capsule track (Liquid Glass on macOS 26, the system's material before), and a + for a new
+/// part. The current part's pill is raised; the others are plain, with a faint line between two of them. The raised pill slides to
+/// the part picked. Each window shows the tabs of its own group, which the system keeps in its Window menu too.
+struct WindowTabStrip: View {
+    let chrome: WindowChrome
+    let layout: TabStripLayout
+    @Namespace private var raised
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: TabStripLayout.spacing) {
+            pills
+            NewPartButton(chrome: chrome)
+        }
+        .padding(TabStripLayout.inset)
+        .panelMaterial(in: Capsule())
+        .fixedSize()
+        .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.15), value: chrome.tabs)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Open Parts")
+        .accessibilityAddTraits(.isTabBar)
+    }
+
+    private var pills: some View {
+        HStack(spacing: TabStripLayout.spacing) {
+            ForEach(Array(chrome.tabs.enumerated()), id: \.element.id) { i, tab in
+                TabPill(tab: tab, index: i, chrome: chrome, layout: layout, raised: raised,
+                        divided: i > 0 && !tab.selected && !chrome.tabs[i - 1].selected)
+            }
+        }
+    }
+}
+
+/// The + at the end of the strip: a new part in a tab beside these, as File → New makes one.
+private struct NewPartButton: View {
     let chrome: WindowChrome
     @State private var hovering = false
 
     var body: some View {
-        // A tab in the background has a faint fill of its own, so it reads as a tab and not as loose text.
-        let fill: Color = tab.selected ? Color.primary.opacity(0.12) : hovering ? Color.primary.opacity(0.09) : Color.primary.opacity(0.045)
-        HStack(spacing: DS.Spacing.space2) {
-            // The part's picture, tiny, like a favicon (a cube until the part has one).
+        Button { chrome.newTab() } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 12, weight: .medium))
+                .frame(width: TabStripLayout.plusWidth, height: TabStripLayout.pillHeight)
+                .background { if hovering { Capsule().fill(Color.primary.opacity(0.07)) } }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .onHover { hovering = $0 }
+        .help("Open a new part in a tab")
+        .accessibilityLabel("New Part")
+    }
+}
+
+/// One part in the strip: its icon and name in a pill, raised while it is the current part. Under the pointer the icon gives way to a
+/// close button (the window's own close, so an unsaved part asks first), which keeps the pill the same size as the pointer comes and
+/// goes. A pill can be dragged onto another to move it there.
+private struct TabPill: View {
+    let tab: WindowChrome.Tab
+    let index: Int
+    let chrome: WindowChrome
+    let layout: TabStripLayout
+    let raised: Namespace.ID
+    /// A faint line at its leading edge, between it and the plain pill before it.
+    let divided: Bool
+    @State private var hovering = false
+    @State private var dropTargeted = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// What a dragged pill carries: its window's number, marked so other dragged text is not taken for a tab.
+    private static let dragPrefix = "simplmaker.tab:"
+
+    var body: some View {
+        HStack(spacing: 6) {
+            iconOrClose
+            if layout.showsTitles {
+                Text(tab.title)
+                    .font(.system(size: 12, weight: tab.selected ? .semibold : .regular))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.horizontal, layout.showsTitles ? 8 : 0)
+        .frame(width: layout.pillWidth, height: TabStripLayout.pillHeight)
+        .foregroundStyle(tab.selected ? Color.primary : Color.secondary)
+        .background { background }
+        .overlay(alignment: .leading) {
+            if divided {
+                Rectangle().fill(Color.primary.opacity(0.14)).frame(width: 1, height: 14)
+                    .offset(x: -(TabStripLayout.spacing + 1) / 2)
+                    .allowsHitTesting(false)
+            }
+        }
+        .contentShape(Capsule())
+        .onHover { hovering = $0 }
+        .onTapGesture { chrome.select(tab.id) }
+        // Reachable from the keyboard with Keyboard Navigation on (activate-only: a click doesn't take focus from the viewport).
+        // Space or Return selects the part, the arrow keys its neighbours. The focus ring is the one place the accent shows.
+        .focusable(interactions: .activate)
+        .platformFocusShape(Capsule())
+        .onKeyPress(keys: [.space, .return]) { _ in
+            chrome.select(tab.id)
+            return .handled
+        }
+        .onKeyPress(.leftArrow) { selectNeighbour(-1) }
+        .onKeyPress(.rightArrow) { selectNeighbour(1) }
+        .help(tab.toolTip)
+        .draggable(Self.dragPrefix + String(tab.id))
+        .dropDestination(for: String.self) { items, _ in
+            guard let item = items.first, item.hasPrefix(Self.dragPrefix), let id = Int(item.dropFirst(Self.dragPrefix.count)),
+                  id != tab.id, chrome.tabs.contains(where: { $0.id == id }) else { return false }
+            chrome.move(id, to: index)
+            return true
+        } isTargeted: { dropTargeted = $0 }
+        .contextMenu {
+            Button("Close Tab") { chrome.close(tab.id) }
+            Button("Close Other Tabs") { chrome.closeOthers(than: tab.id) }.disabled(chrome.tabs.count < 2)
+            Divider()
+            Button("Move Tab to New Window") { chrome.moveToNewWindow(tab.id) }.disabled(chrome.tabs.count < 2)
+        }
+        // One element per part, in the strip's tab group: pressing it selects the part, and Close is a named action on every one.
+        // (A tab role proper is not to be had from SwiftUI: the radio buttons of an accessibility representation take no press.)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(tab.selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityLabel(tab.title)
+        .accessibilityHint(tab.toolTip == tab.title ? "" : tab.toolTip)
+        .accessibilityAction { chrome.select(tab.id) }
+        .accessibilityAction(named: "Close") { chrome.close(tab.id) }
+    }
+
+    /// The raised pill of the current part, which slides from pill to pill; a faint one under the pointer or a dragged pill.
+    @ViewBuilder private var background: some View {
+        if tab.selected {
+            // Neutral, not the accent: a brighter capsule over the track, lifted by a soft shadow.
+            Capsule()
+                .fill(Color.white.opacity(colorScheme == .dark ? 0.16 : 0.85))
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.12), radius: 1.5, y: 0.5)
+                .matchedGeometryEffect(id: "raised", in: raised)
+        } else if hovering || dropTargeted {
+            Capsule().fill(Color.primary.opacity(0.07))
+        }
+    }
+
+    /// The part's picture, tiny like a favicon (its file's icon, or a cube, until it has one); a close button under the pointer.
+    @ViewBuilder private var iconOrClose: some View {
+        if hovering {
+            Button { chrome.close(tab.id) } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .bold))
+                    .frame(width: 16, height: 16)
+                    .background(Circle().fill(Color.primary.opacity(0.1)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Close \(tab.title)")
+            .accessibilityLabel("Close \(tab.title)")
+        } else {
             Group {
                 if let image = TabIcons.shared.images[tab.id] {
                     Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
+                } else if let url = tab.fileURL {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().scaledToFit()
                 } else {
                     Image(systemName: "cube").font(.system(size: 11)).foregroundStyle(.tertiary)
                 }
@@ -348,48 +547,14 @@ private struct TabButton: View {
             .frame(width: 16, height: 16)
             .clipShape(RoundedRectangle(cornerRadius: 3))
             .accessibilityHidden(true)
-            Text(tab.title)
-                .font(.system(size: 12, weight: tab.selected ? .medium : .regular))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            // The close button always has its room (only its look changes), so the tab keeps its size as the pointer comes and goes.
-            let showsClose = hovering || tab.selected
-            Button { chrome.close(tab.id) } label: {
-                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).frame(width: 16, height: 16).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .opacity(showsClose ? 1 : 0)
-            .allowsHitTesting(showsClose)
-            .help("Close this part")
         }
-        .foregroundStyle(tab.selected ? Color.primary : Color.secondary)
-        .padding(.horizontal, DS.Spacing.space3)
-        .frame(minWidth: 96, maxWidth: 200, minHeight: 26, maxHeight: 26)
-        .background(fill, in: RoundedRectangle(cornerRadius: DS.Radius.md))
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .onTapGesture { chrome.select(tab.id) }
-        // Reachable from the keyboard with Keyboard Navigation on (activate-only: a click doesn't take focus from the viewport);
-        // Space or Return selects the tab.
-        .focusable(interactions: .activate)
-        .platformFocusShape(RoundedRectangle(cornerRadius: DS.Radius.md))
-        .onKeyPress(keys: [.space, .return]) { _ in
-            chrome.select(tab.id)
-            return .handled
-        }
-        .contextMenu {
-            Button("Close Tab") { chrome.close(tab.id) }
-            Button("Close Other Tabs") { chrome.closeOthers(than: tab.id) }.disabled(count < 2)
-            Divider()
-            Button("Move Tab to New Window") { chrome.moveToNewWindow(tab.id) }.disabled(count < 2)
-        }
-        // One element per tab: pressing it selects the tab, and Close is a named action on every tab, selected or not.
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(tab.selected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityLabel(tab.title)
-        .accessibilityAction { chrome.select(tab.id) }
-        .accessibilityAction(named: "Close") { chrome.close(tab.id) }
+    }
+
+    private func selectNeighbour(_ step: Int) -> KeyPress.Result {
+        let next = index + step
+        guard chrome.tabs.indices.contains(next) else { return .ignored }
+        chrome.select(chrome.tabs[next].id)
+        return .handled
     }
 }
 #endif
