@@ -1406,6 +1406,28 @@ enum AITools {
                 handler: { args in try await changeTool("set_visibility", service: service, args) }),
 
             MCPTool(
+                name: "set_version", title: "Save or switch versions of a design",
+                description: """
+                Versions are named sets of parameter values for one design, such as "Pencil USB-C" and "Pencil Pro" for one dock: the \
+                features are shared, only the sizes differ. save keeps every parameter's value as it is now under the name (replacing a \
+                version of that name); use sets the parameters to a saved version and rebuilds; delete removes one. get_document lists \
+                versions and active_version. Make a version for each size the user wants instead of a copy of the part.
+
+                Arguments: document_id; action (required: "save", "use" or "delete"); name (required); expected_revision.
+
+                Changes the document (one undo step). Returns {success, document_id, revision, message, bodies}. Fails with \
+                FEATURE_NOT_FOUND (no such version), INVALID_ARGUMENTS, INVALID_VALUE, REBUILD_FAILED, USER_BUSY or STALE_REVISION.
+                """,
+                inputSchema: object([
+                    "document_id": ["type": "string", "description": "The part to change, from list_documents."],
+                    "action": ["type": "string", "enum": ["save", "use", "delete"], "description": "What to do."],
+                    "name": ["type": "string", "description": "The version's name."],
+                    "expected_revision": expectedRevision,
+                ], ["document_id", "action", "name"]),
+                readOnly: false, destructive: false, idempotent: false,
+                handler: { args in try await changeTool("set_version", service: service, args) }),
+
+            MCPTool(
                 name: "create_image", title: "Place a reference picture",
                 description: """
                 Puts a picture file from this Mac on a plane or flat face as a reference image (a Canvas), like the Canvas tool: to trace over \

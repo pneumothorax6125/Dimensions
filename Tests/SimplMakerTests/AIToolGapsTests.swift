@@ -61,6 +61,25 @@ import Testing
         #expect(throws: AIError.self) { _ = try AIOperationParser.parse(tool: "create_hole", arguments: ["document_id": "d", "face": "face:b/b.end", "preset": "m9-mystery"]) }
     }
 
+    @Test func versionsSwitchTheSizesAndRebuild() async throws {
+        let t = await open()
+        _ = try await t.service.batch(documentID: t.id, expectedRevision: nil, label: nil, [
+            SetParameterOperation(name: "Width", value: "20 mm", unit: nil, comment: nil),
+            try AIOperationParser.parse(tool: "create_box", arguments: ["document_id": .string(t.id), "width": "Width", "length": 10, "height": 10, "id": "box"]),
+            SetVersionOperation(action: .save, name: "Small"),
+        ])
+        _ = try await t.service.setParameter(documentID: t.id, name: "Width", value: "50 mm", unit: nil, comment: nil)
+        _ = try await t.service.change(documentID: t.id, expectedRevision: nil, SetVersionOperation(action: .save, name: "Large"))
+        _ = try await t.service.change(documentID: t.id, expectedRevision: nil, SetVersionOperation(action: .use, name: "Small"))
+        await t.model.rebuilt()
+        #expect(abs((t.model.result?.bodies.first?.body.volume ?? 0) - 2000) < 1e-6, "back to 20 × 10 × 10")
+        let d = try await t.service.getDocument(id: t.id)
+        #expect(d.versions.map(\.name) == ["Small", "Large"] && d.activeVersion == "Small")
+        await #expect(throws: AIError.self) {
+            _ = try await t.service.change(documentID: t.id, expectedRevision: nil, SetVersionOperation(action: .use, name: "Huge"))
+        }
+    }
+
     @Test func aBatchCanHaveAHundredSteps() {
         #expect(AITools.batchStepLimit == 100)
     }

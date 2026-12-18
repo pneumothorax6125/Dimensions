@@ -49,7 +49,7 @@ extension AIArguments {
 
 enum AIOperationParser {
     /// The tools that make changes, which a batch can run.
-    static let changeTools = ["create_box", "create_sketch", "edit_sketch", "create_extrude", "create_fillet", "create_chamfer", "create_hole", "create_shell", "create_mirror", "create_pattern", "create_combine", "create_revolve", "create_sweep", "create_twist_sweep", "create_loft", "create_sections", "create_thread", "create_draft", "create_plane", "create_move", "create_scale", "create_rib", "create_pipe", "create_split", "create_lay_on_floor", "create_project", "create_image", "set_body", "set_visibility", "import_file", "modify_feature", "set_parameter", "delete_feature"]
+    static let changeTools = ["create_box", "create_sketch", "edit_sketch", "create_extrude", "create_fillet", "create_chamfer", "create_hole", "create_shell", "create_mirror", "create_pattern", "create_combine", "create_revolve", "create_sweep", "create_twist_sweep", "create_loft", "create_sections", "create_thread", "create_draft", "create_plane", "create_move", "create_scale", "create_rib", "create_pipe", "create_split", "create_lay_on_floor", "create_project", "create_image", "set_body", "set_visibility", "set_version", "import_file", "modify_feature", "set_parameter", "delete_feature"]
 
     /// `names` are the part's feature names by id, for naming steps in Undo.
     static func parse(tool: String, arguments: JSONValue, names: [FeatureID: String] = [:]) throws -> any AIOperation {
@@ -398,6 +398,14 @@ enum AIOperationParser {
             try a.rejectUnknown(["document_id", "body", "name", "color", "visible", "expected_revision"], in: tool)
             return SetBodyOperation(body: try a.requiredString("body", hint: "A body id from get_document."), newName: try a.string("name"),
                                     color: try a.string("color"), visible: try a.bool("visible"))
+
+        case "set_version":
+            try a.rejectUnknown(["document_id", "action", "name", "expected_revision"], in: tool)
+            let actionText = try a.requiredString("action", hint: "\"save\", \"use\" or \"delete\".")
+            guard let action = SetVersionOperation.Action(rawValue: actionText) else {
+                throw AIError(.invalidArguments, "action \"\(actionText)\" is not save, use or delete.")
+            }
+            return SetVersionOperation(action: action, name: try a.requiredString("name", hint: "The version's name, such as \"Pencil Pro\"."))
 
         case "set_visibility":
             try a.rejectUnknown(["document_id", "items", "visible", "expected_revision"], in: tool)
