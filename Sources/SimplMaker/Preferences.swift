@@ -35,9 +35,33 @@ enum Preferences {
     static let printerCustomY = "printerCustomY"
     static let printerCustomZ = "printerCustomZ"
 
+    /// The id that follows the printer picked in Bambu Studio (see BambuStudioPrinter.swift).
+    static let bambuStudioPrinterID = "bambu-studio"
+
+    /// Until a printer is chosen: Bambu Studio's when it is installed, else the list's default.
+    static var defaultPrinterID: String {
+        FileManager.default.fileExists(atPath: BambuStudioPrinter.defaultFolder.appendingPathComponent("BambuStudio.conf").path)
+            ? bambuStudioPrinterID : PrinterPreset.defaultID
+    }
+
     static var printerID: String {
-        let id = UserDefaults.standard.string(forKey: printer) ?? PrinterPreset.defaultID
-        return id == PrinterPreset.customID || PrinterPreset.preset(id) != nil ? id : PrinterPreset.defaultID
+        let id = UserDefaults.standard.string(forKey: printer) ?? defaultPrinterID
+        return id == PrinterPreset.customID || id == bambuStudioPrinterID || PrinterPreset.preset(id) != nil ? id : PrinterPreset.defaultID
+    }
+
+    /// The printer picked in Bambu Studio, read again at most every few seconds (reading scans its profiles).
+    static var bambuStudioPrinter: BambuStudioPrinter? { BambuStudioCache.shared.printer }
+
+    private final class BambuStudioCache: @unchecked Sendable {
+        static let shared = BambuStudioCache()
+        private let lock = NSLock()
+        private var value: BambuStudioPrinter?
+        private var readAt = Date.distantPast
+        var printer: BambuStudioPrinter? {
+            lock.lock(); defer { lock.unlock() }
+            if Date().timeIntervalSince(readAt) > 5 { value = BambuStudioPrinter.read(); readAt = Date() }
+            return value
+        }
     }
 
     /// The typed-in volume, 200 mm each way until something else is typed.
@@ -49,7 +73,11 @@ enum Preferences {
 
     /// The chosen printer's build volume (mm).
     static var printerVolume: SIMD3<Double> {
-        PrinterPreset.preset(printerID)?.volume ?? printerCustomVolume
+        let id = printerID
+        if id == bambuStudioPrinterID {  // when Bambu Studio can't say, the list's default
+            return bambuStudioPrinter?.volume ?? PrinterPreset.preset(PrinterPreset.defaultID)!.volume
+        }
+        return PrinterPreset.preset(id)?.volume ?? printerCustomVolume
     }
 
     /// The gap on each side that makes two printed parts slide together on this printer (mm), found with File ▸ New Fit Test.
@@ -64,7 +92,9 @@ enum Preferences {
 
     /// The chosen printer's name, for messages.
     static var printerTitle: String {
-        PrinterPreset.preset(printerID)?.title ?? "your printer"
+        let id = printerID
+        if id == bambuStudioPrinterID { return bambuStudioPrinter?.name ?? "your printer" }
+        return PrinterPreset.preset(id)?.title ?? "your printer"
     }
 
     /// The tools pinned to a toolbar group (see ToolGroups.swift), by the group's id.

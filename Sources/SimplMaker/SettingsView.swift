@@ -18,7 +18,7 @@ struct SettingsView: View {
     @AppStorage(Preferences.panelStyle) private var panelStyle = Preferences.defaultPanelStyle
     @AppStorage(Preferences.panelMaterial) private var panelMaterial = Preferences.defaultPanelMaterial
     @AppStorage(Preferences.sendUsageStatistics) private var sendUsageStatistics = true
-    @AppStorage(Preferences.printer) private var printerID = PrinterPreset.defaultID
+    @AppStorage(Preferences.printer) private var printerID = Preferences.defaultPrinterID
     @AppStorage(Preferences.fitClearance) private var fitClearance = 0.2
     @AppStorage(Preferences.filamentPricePerKg) private var filamentPrice = 0.0
     @AppStorage(Preferences.printerCustomX) private var printerX = 200.0
@@ -285,6 +285,8 @@ struct SettingsView: View {
         Form {
             VStack(alignment: .leading, spacing: 8) {  // one row, so no divider between them
                 Picker("Printer", selection: $printerID) {
+                    Text("Get from Bambu Studio").tag(Preferences.bambuStudioPrinterID)
+                    Divider()
                     ForEach(Self.printerMakers, id: \.self) { maker in
                         Section(maker) {
                             ForEach(PrinterPreset.catalog.filter { $0.maker == maker }) { p in
@@ -294,6 +296,16 @@ struct SettingsView: View {
                     }
                     Divider()
                     Text("Custom size").tag(PrinterPreset.customID)
+                }
+                if printerID == Preferences.bambuStudioPrinterID {
+                    if let p = Preferences.bambuStudioPrinter {
+                        Text("Bambu Studio is set to \(p.name), \(PrinterPreset("", "", "", p.volume.x, p.volume.y, p.volume.z).sizeText). Pick another printer there and Dimensions follows.")
+                            .font(.caption)
+                    } else {
+                        Text("Bambu Studio isn't installed or hasn't picked a printer yet, so Dimensions uses \(PrinterPreset.preset(PrinterPreset.defaultID)!.sizeText) until it does.")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
                 }
                 Text("The printer you print on. Check for Printing measures the parts against its build volume, exporting for printing lays the parts out on its bed, and new splits cut pieces that fit it.")
                     .font(.caption)
