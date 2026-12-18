@@ -43,7 +43,7 @@ import simd
                         yaw: Float = -.pi / 3, pitch: Float = 0.55, orthographic: Bool = true,
                         distance: Float = 260, materials: [UInt32] = [], colors: [SIMD4<Float>?] = [], roughness: [Float] = [], focus: SIMD3<Float>? = nil, selected: [UInt32] = [], faceLooks: [[Int: Renderer.FaceLook]] = [], opacity: [Float] = [],
                         target: SIMD3<Float> = SIMD3(45, 20, 15), printLook: Renderer.PrintLook? = nil,
-                        sketches: Bool = true) async throws -> (Picture, Renderer, ViewportMTKView) {
+                        sketches: Bool = true, printedBeads: [PrintedBeads?] = []) async throws -> (Picture, Renderer, ViewportMTKView) {
         let view = ViewportMTKView(frame: NSRect(origin: .zero, size: size), device: nil)
         let renderer = try #require(Renderer())
         view.device = renderer.device
@@ -67,6 +67,7 @@ import simd
         renderer.bodyColors = colors
         renderer.faceLooks = faceLooks
         renderer.bodyOpacity = opacity
+        renderer.printedBeads = printedBeads
         renderer.sceneBounds = model.sceneBounds
         renderer.camera.orthographic = orthographic
         renderer.camera.target = target

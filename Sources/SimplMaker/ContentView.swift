@@ -229,6 +229,7 @@ struct DocumentWindow: View {
                              visualStyle: model.visualStyle, printPreview: model.printPreview,
                              printLayer: model.printLayer, printNozzle: model.printNozzle,
                              renderSettings: model.renderView ? model.renderSettings : nil,
+                             printedRevision: model.printedModel.revision,
                              spinning: model.renderView && model.renderSpinning && model.sketchSession == nil,
                              sectionPlane: model.sectionClip, explodeOffsets: model.explodeOffsets, sketchSlice: model.sketchSlicePlane,
                              showGrid: model.hasOwnGridSetting ? model.workspaceShowsGrid : showGrid, gridSetting: "\(unitSystem.rawValue)/\(gridSizeMetric)/\(gridSizeUS)", sketchPaper: sketchPaper, showAxes: showAxes && model.sketchSession == nil, showConstraints: showConstraints,

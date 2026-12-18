@@ -363,6 +363,10 @@ final class DocumentModel {
     var renderSettings = RenderSettings.load() {
         didSet { renderSettings.save() }
     }
+    #if os(macOS)
+    /// The printed look's real beads: the shown bodies sliced by Bambu Studio (the viewport asks for them while it shows the look).
+    let printedModel = PrintedModel()
+    #endif
     var showRenderOptions = false
     /// Whether Custom was clicked in the Render toolbar since the last preset: it stays marked even while the settings still
     /// match a preset (they are about to be changed in the options it opens).
