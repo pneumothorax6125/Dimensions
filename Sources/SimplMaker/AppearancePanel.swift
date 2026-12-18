@@ -50,6 +50,14 @@ struct AppearancePanel: View {
     /// A custom colour being picked: shown on the bodies at once, kept (one undo step) once the
     /// picking pauses, so dragging round the colour wheel doesn't fill the undo list.
     @State private var pending: PendingColor?
+    /// The Bambu Lab filament line whose colours are shown (its name); the first line until one is picked.
+    @AppStorage("filamentLine") private var filamentLineName = ""
+
+    /// Bambu Lab's filament colours, read once a launch from the user's own Bambu Studio. Empty without it.
+    static let filamentLines = BambuStudioFilaments.read()
+    private var filamentLine: BambuStudioFilaments.Line? {
+        Self.filamentLines.first { $0.name == filamentLineName } ?? Self.filamentLines.first
+    }
 
     struct PendingColor: Equatable {
         var color: BodyColor
@@ -106,6 +114,7 @@ struct AppearancePanel: View {
                     }
                 }
                 .panelRow()
+                if let line = filamentLine { filamentRows(line) }
                 materialRow.panelRow()
                 if isFaces {
                     if faceTargets.contains(where: { model.ownLook(of: $0) != nil }) {
@@ -130,6 +139,32 @@ struct AppearancePanel: View {
         }
         .onDisappear { if let p = pending { commit(p) } }
         .onChange(of: model.showAppearance) { _, open in if !open, let p = pending { commit(p) } }  // folded: keep what is picked
+    }
+
+    /// Bambu Lab's filament colours, one line at a time. A colour gives bodies the filament's colour and its line's finish (matte,
+    /// silk...); faces get the colour only.
+    @ViewBuilder private func filamentRows(_ line: BambuStudioFilaments.Line) -> some View {
+        HStack {
+            Text("Filament").fixedSize()
+            Spacer(minLength: DS.Spacing.space2)
+            Picker("Filament", selection: Binding(get: { line.name }, set: { filamentLineName = $0 })) {
+                ForEach(Self.filamentLines) { Text($0.name).tag($0.name) }
+            }
+            .labelsHidden()
+            .help("Bambu Lab filament colours, from Bambu Studio")
+        }
+        .panelRow()
+        LazyVGrid(columns: columns, spacing: DS.Spacing.space2) {
+            ForEach(line.colors) { filament in
+                ColorSwatch(color: filament.color.color, name: "\(line.name) \(filament.name)", current: isCurrent(filament.color)) {
+                    if let p = pending { commit(p) }
+                    if isFaces { model.setFaceColor(filament.color, of: faceTargets) }
+                    else { model.applyFilament(filament, finish: line.finish, to: targets) }
+                }
+            }
+        }
+        .panelRow()
+        Text("Colours from Bambu Studio").font(.caption).foregroundStyle(.tertiary).panelRow()
     }
 
     /// Plain, metal, glass or wood for the selected bodies. Materials show in the Render view.

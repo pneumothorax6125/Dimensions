@@ -61,8 +61,9 @@ import Testing
         ]))
         defer { window.close() }
         let daylight = try #require(find("Daylight", in: window), "a segment VoiceOver can find")
-        #expect(daylight.role == Self.button, "a segment is announced as a button")
-        #expect(daylight.perform("accessibilityPerformPress"), "VoiceOver can press it")
+        // The system's segmented control: each segment is a radio button, pressed with the AXPress action.
+        #expect(daylight.role == NSAccessibility.Role.radioButton.rawValue, "a segment is announced as one of a set")
+        daylight.object.accessibilityPerformAction(.press)
         #expect(chosen == "Daylight")
     }
 

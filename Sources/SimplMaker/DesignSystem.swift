@@ -13,10 +13,11 @@ import UniformTypeIdentifiers
 /// materials and fonts, so this only covers the numeric scale (spacing, radii, control heights,
 /// motion) that hand-built views need to line up with.
 enum DS {
-    /// SimplMaker's own accent colour (#EB5729). What the UI actually uses is `\.accent` (below), which is this
-    /// or the system's, by the setting, and always the system's while sketching.
-    static let brand = Color(red: 0xEB / 255, green: 0x57 / 255, blue: 0x29 / 255)
-    static let brandNS = NSColor(srgbRed: 0xEB / 255, green: 0x57 / 255, blue: 0x29 / 255, alpha: 1)
+    /// Dimensions' own accent colour: the system's mint, which has its own shade in light and dark mode (SimplMaker's was orange,
+    /// #EB5729). What the UI actually uses is `\.accent` (below), which is this or the system's, by the setting, and always the
+    /// system's while sketching.
+    static let brandNS = NSColor.systemMint
+    static let brand = Color(nsColor: brandNS)
 
     /// The 8-step spacing scale, in points.
     enum Spacing {
@@ -102,7 +103,7 @@ extension Preferences {
     enum AccentSource: String, CaseIterable, Identifiable {
         case simplMaker, system
         var id: String { rawValue }
-        var title: String { self == .simplMaker ? "Dimensions orange" : "Same as system" }
+        var title: String { self == .simplMaker ? "Dimensions mint" : "Same as system" }
     }
     static let accentSource = "accentSource"
     static var accentSourceSetting: AccentSource {

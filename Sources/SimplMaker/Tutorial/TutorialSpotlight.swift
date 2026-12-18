@@ -47,7 +47,7 @@ private struct TutorialSpot: ViewModifier {
     }
 }
 
-/// An orange ring that breathes, white inside so it reads on the tinted toolbar of Sketch mode too.
+/// A ring in the app's own colour that breathes, white inside so it reads on the tinted toolbar of Sketch mode too.
 private struct SpotRing: View {
     let cornerRadius: CGFloat
     let filled: Bool
@@ -57,10 +57,10 @@ private struct SpotRing: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         shape
-            .fill(Color.orange.opacity(filled ? (lit ? 0.14 : 0.05) : 0))
-            .overlay { shape.strokeBorder(Color.orange, lineWidth: 2.5) }
+            .fill(DS.brand.opacity(filled ? (lit ? 0.14 : 0.05) : 0))
+            .overlay { shape.strokeBorder(DS.brand, lineWidth: 2.5) }
             .overlay { shape.strokeBorder(Color.white.opacity(0.85), lineWidth: 1).padding(2.5) }
-            .shadow(color: Color.orange.opacity(lit ? 0.85 : 0.3), radius: lit ? 7 : 2)
+            .shadow(color: DS.brand.opacity(lit ? 0.85 : 0.3), radius: lit ? 7 : 2)
             .onAppear {
                 if reduceMotion { lit = true; return }
                 withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { lit = true }

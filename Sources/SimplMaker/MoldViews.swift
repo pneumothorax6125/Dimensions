@@ -46,8 +46,8 @@ struct MoldGroup<Content: View>: View {
 
 extension ToolSection {
     /// A section made of any view: one native toolbar group.
-    init<V: View>(_ id: String, @ViewBuilder _ view: () -> V) {
-        self.init(id: id, view: AnyView(view()))
+    init<V: View>(_ id: String, ownBackground: Bool = false, @ViewBuilder _ view: () -> V) {
+        self.init(id: id, view: AnyView(view()), ownBackground: ownBackground)
     }
 }
 
