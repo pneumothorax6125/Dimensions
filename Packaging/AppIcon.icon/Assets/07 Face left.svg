@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="1024" height="1024" viewBox="0 0 100 100">
+  <defs><clipPath id="tile"><rect width="100" height="100" rx="23"/></clipPath></defs>
+  <g id="Face-left" inkscape:label="Face left" inkscape:groupmode="layer">
+    <polygon points="28.75,41.2 47,51.73 47,72.8 28.75,62.27" fill="#5B5BD6" stroke="#5B5BD6" stroke-width="3" stroke-linejoin="round"/>
+  </g>
+</svg>

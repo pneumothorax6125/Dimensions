@@ -1,3 +1,13 @@
+# Dimensions
+
+This project is a fork of the excellent SimplMaker by Atle Mo (https://simplmaker.com, source: https://github.com/atlemo/SimplMaker).
+Please visit that project first: it is the original, and most people will want it rather than this fork. It is not affiliated
+with or endorsed by the SimplMaker project.
+
+The rest of this README is SimplMaker's own.
+
+---
+
 # SimplMaker
 
 ![SimplMaker: a parametric phone case with the browser, parameters and inspector open](docs/images/screenshot.webp)
