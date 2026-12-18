@@ -19,6 +19,7 @@ struct SettingsView: View {
     @AppStorage(Preferences.panelMaterial) private var panelMaterial = Preferences.defaultPanelMaterial
     @AppStorage(Preferences.sendUsageStatistics) private var sendUsageStatistics = true
     @AppStorage(Preferences.printer) private var printerID = PrinterPreset.defaultID
+    @AppStorage(Preferences.fitClearance) private var fitClearance = 0.2
     @AppStorage(Preferences.printerCustomX) private var printerX = 200.0
     @AppStorage(Preferences.printerCustomY) private var printerY = 200.0
     @AppStorage(Preferences.printerCustomZ) private var printerZ = 200.0
@@ -294,6 +295,14 @@ struct SettingsView: View {
                     Text("Custom size").tag(PrinterPreset.customID)
                 }
                 Text("The printer you print on. Check for Printing measures the parts against its build volume, exporting for printing lays the parts out on its bed, and new splits cut pieces that fit it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 8) {  // one row, so no divider between them
+                Picker("Fit clearance", selection: $fitClearance) {
+                    ForEach(CADDocument.fitTestClearances, id: \.self) { Text(String(format: "%g mm", $0)).tag($0) }
+                }
+                Text("The gap on each side that lets two printed parts slide together. Print File ▸ New Fit Test once and choose the hole the peg slides into snugly (one dot is 0.1 mm, five dots 0.4 mm). The assistant sizes lids, pegs and pockets with it.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

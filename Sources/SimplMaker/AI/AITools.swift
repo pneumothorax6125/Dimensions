@@ -219,7 +219,11 @@ enum AITools {
 
                 Arguments: none. Read-only: it changes nothing.
 
-                Returns {documents: [{id, name, path, is_active, feature_count}]}. path is null for a part that has not been \
+                Also gives printing: {printer, bed, fit_clearance}, the user's printer and the gap on each side that makes two printed \
+                parts slide together on it (from their own fit test): size lids, pegs, pockets and sliding fits with fit_clearance, and \
+                keep every part within bed.
+
+                Returns {documents: [{id, name, path, is_active, feature_count}], printing}. path is null for a part that has not been \
                 saved; is_active marks the part in the front window. An empty list means no part is open.
                 """,
                 inputSchema: object([:], []), readOnly: true,

@@ -42,6 +42,16 @@ struct DocumentSummary: Encodable, Equatable {
 
 struct DocumentList: Encodable, Equatable {
     var documents: [DocumentSummary]
+    /// The user's printer and fit, from Settings ▸ Printing: what parts should fit and be sized for.
+    var printing: PrintingInfo? = nil
+}
+
+struct PrintingInfo: Encodable, Equatable {
+    var printer: String
+    /// The build volume, x y z in mm.
+    var bed: [Double]
+    /// The gap on each side that makes two printed parts slide together on this printer (mm).
+    var fitClearance: Double
 }
 
 struct ParameterInfo: Encodable, Equatable {
