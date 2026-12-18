@@ -83,6 +83,9 @@ import Testing
     }
 
     @Test func aSplitFollowsItsBodyWhenAParameterChanges() async throws {
+        // The sizes below are for a 256 mm printer, whatever printer Bambu Studio on this Mac has picked.
+        UserDefaults.standard.set(PrinterPreset.defaultID, forKey: Preferences.printer)
+        defer { UserDefaults.standard.removeObject(forKey: Preferences.printer) }
         try await finishing {
             let model = try await part()
             model.makeSplit(of: "box")
