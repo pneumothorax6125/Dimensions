@@ -56,22 +56,26 @@ import simd
         let views = RenderViewTests()
 
         var realistic = RenderSettings.fresh
-        realistic.apply(.realistic)
+        realistic.apply(RenderSettings.Quality.studio)
         var photo = RenderSettings.fresh
-        photo.apply(.photo)
+        photo.apply(RenderSettings.Quality.studio)  // the old Photo quality is folded into Studio; the file names stay, so before and after line up
+        // The printed pictures use the Render view's printed look, with the print settings picked in Bambu Studio on this Mac.
+        let printLook = Renderer.PrintLook.render(process: BambuStudioProcess.read(), layer: 0.2, nozzle: 0.4)
 
         for look in Self.looks {
             let c = BodyColor(hex: look.hex)!.components
             let colour = SIMD4(Float(c.0), Float(c.1), Float(c.2), 1)
-            for (label, settings, print) in [("realistic", realistic, false), ("realistic-print", realistic, true), ("photo-print", photo, true)] {
+            for (label, plainSettings, print) in [("realistic", realistic, false), ("realistic-print", realistic, true), ("photo-print", photo, true)] {
+                var settings = plainSettings
+                settings.printedLook = print
                 // The whole part, then a close-up of one edge, where layer lines and the top pattern show.
                 for (shot, distance, target) in [("whole", size * 1.6, centre), ("close", size * 0.45, SIMD3(bounds.max.x, centre.y, bounds.max.z))] {
                     let (picture, _, _) = try await views.render(
-                        model, name: "\(look.name)-\(label)-\(shot)", settings: settings, grid: false, print: print,
+                        model, name: "\(look.name)-\(label)-\(shot)", settings: settings, grid: false,
                         size: NSSize(width: 1000, height: 700), yaw: -.pi / 3, pitch: 0.5, orthographic: false,
                         distance: Float(distance), materials: Array(repeating: look.material, count: count),
                         colors: Array(repeating: colour, count: count), roughness: Array(repeating: look.roughness, count: count),
-                        target: SIMD3<Float>(Float(target.x), Float(target.y), Float(target.z)))
+                        target: SIMD3<Float>(Float(target.x), Float(target.y), Float(target.z)), printLook: printLook)
                     try views.dump(picture, to: dir + "/\(look.name)-\(label)-\(shot).png")
                 }
             }

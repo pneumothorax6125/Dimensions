@@ -11,12 +11,12 @@ import Testing
         let model = DocumentModel()
         let saved = model.renderSettings
         defer { model.renderSettings = saved }  // the settings are kept between launches
-        model.chooseRenderQuality(.photo)
-        #expect(model.renderQualityShown == .photo)
+        model.chooseRenderQuality(.rayTraced)
+        #expect(model.renderQualityShown == .rayTraced)
         model.chooseRenderQuality(nil)
         #expect(model.renderQualityShown == nil, "Custom is marked")
         #expect(model.showRenderOptions, "Custom opens the options, where the mix is made")
-        model.chooseRenderQuality(.simple)
-        #expect(model.renderQualityShown == .simple)
+        model.chooseRenderQuality(.fast)
+        #expect(model.renderQualityShown == .fast)
     }
 }

@@ -42,7 +42,7 @@ import simd
     func render(_ model: DocumentModel, name: String, settings: RenderSettings?, grid: Bool = true, print: Bool = false, size: NSSize = NSSize(width: 800, height: 560),
                         yaw: Float = -.pi / 3, pitch: Float = 0.55, orthographic: Bool = true,
                         distance: Float = 260, materials: [UInt32] = [], colors: [SIMD4<Float>?] = [], roughness: [Float] = [], focus: SIMD3<Float>? = nil, selected: [UInt32] = [], faceLooks: [[Int: Renderer.FaceLook]] = [], opacity: [Float] = [],
-                        target: SIMD3<Float> = SIMD3(45, 20, 15)) async throws -> (Picture, Renderer, ViewportMTKView) {
+                        target: SIMD3<Float> = SIMD3(45, 20, 15), printLook: Renderer.PrintLook? = nil) async throws -> (Picture, Renderer, ViewportMTKView) {
         let view = ViewportMTKView(frame: NSRect(origin: .zero, size: size), device: nil)
         let renderer = try #require(Renderer())
         view.device = renderer.device
@@ -58,6 +58,7 @@ import simd
         renderer.showAxes = grid
         renderer.renderSettings = settings
         renderer.printPreview = print
+        if let printLook { renderer.renderPrint = printLook }
         renderer.bodyMaterials = materials
         renderer.bodyRoughness = roughness
         renderer.focusPoint = focus
@@ -481,7 +482,7 @@ import simd
         let model = DocumentModel(document: CADDocument())
         model.renderSettings.floor = .mid
         model.renderSettings.softness = 0.95
-        model.renderSettings.apply(.photo)
+        model.renderSettings.apply(.rayTraced)
         for tab in [RenderPanel.Tab.simple, .advanced] {
         let content = RenderPanel(model: model, tab: tab)
             .padding(30)
@@ -746,7 +747,7 @@ import simd
         var s = RenderSettings()
         s.apply(.dramatic)
         #expect(s.brightness > RenderSettings().brightness && s.ambient < RenderSettings().ambient)
-        s.apply(.studio)
+        s.apply(RenderSettings.Preset.studio)
         #expect(s == RenderSettings())
     }
 
@@ -808,24 +809,55 @@ import simd
 
     @Test func theQualityPresetsAreRecognisedAndLeaveTheLightAlone() {
         var s = RenderSettings()
-        #expect(s.matchingQuality == .simple)
+        #expect(s.matchingQuality == .fast)
         s.direction = 40
-        s.apply(.photo)
-        #expect(s.matchingQuality == .photo)
+        s.apply(RenderSettings.Quality.studio)
+        #expect(s.matchingQuality == .studio)
         #expect(s.direction == 40, "a quality preset does not move the light")
         #expect(s.physicalLight && s.occlusion > 0.5 && s.refraction)
         #expect(s.depthOfField == 0, "no quality preset turns the depth blur on")
         s.bloom = 0.9
         #expect(s.matchingQuality == nil, "one advanced change leaves the preset for Custom")
-        s.apply(.realistic)
-        #expect(s.matchingQuality == .realistic)
-        #expect(RenderSettings.fresh.matchingQuality == .realistic)
+        s.apply(RenderSettings.Quality.studio)
+        #expect(s.matchingQuality == .studio)
+        #expect(RenderSettings.fresh.matchingQuality == .studio)
+    }
+
+    @Test func theQualitiesAreFastStudioAndRayTracedAndTheOldNamesStillWork() {
+        #expect(RenderSettings.Quality.allCases.map(\.title) == ["Fast", "Studio", "Ray Traced"])
+        #expect(RenderSettings.Quality(named: "simple") == .fast)
+        #expect(RenderSettings.Quality(named: "realistic") == .studio)
+        #expect(RenderSettings.Quality(named: "photo") == .studio, "Photo is folded into Studio")
+        #expect(RenderSettings.Quality(named: "rayTraced") == .rayTraced)
+        #expect(RenderSettings.Quality(named: "nonsense") == nil)
+    }
+
+    @Test func rayTracedIsAPresetOfItsOwnWithStudiosSettingsForNow() throws {
+        var studio = RenderSettings(), traced = RenderSettings()
+        studio.apply(RenderSettings.Quality.studio)
+        traced.apply(.rayTraced)
+        #expect(traced.rayTraced && !studio.rayTraced)
+        #expect(traced.matchingQuality == .rayTraced && studio.matchingQuality == .studio, "picking one does not mark the other")
+        var same = traced
+        same.rayTraced = false
+        #expect(same == studio, "the same settings as Studio, apart from the ray tracing")
+        let back = try JSONDecoder().decode(RenderSettings.self, from: JSONEncoder().encode(traced))
+        #expect(back.matchingQuality == .rayTraced, "kept between launches")
+        traced.apply(.fast)
+        #expect(!traced.rayTraced, "another quality turns it off")
+    }
+
+    @Test func settingsSavedAtTheOldPhotoQualityLoadAsStudio() throws {
+        let photo = #"{"physicalLight":true,"exposure":0,"finish":0.6,"softbox":0.5,"occlusion":0.85,"occlusionRadius":0.6,"contactShadows":0.8,"bloom":0.35,"vignette":0.3,"refraction":true,"exportQuality":"maximum","floor":"sand"}"#
+        let s = try JSONDecoder().decode(RenderSettings.self, from: Data(photo.utf8))
+        #expect(s.matchingQuality == .studio)
+        #expect(s.floor == .sand, "the rest is kept")
     }
 
     @Test func settingsFromBeforeTheQualityPresetsLoadAsSimple() throws {
         let old = #"{"floor":"sand","brightness":0.9,"noise":0.2}"#
         let s = try JSONDecoder().decode(RenderSettings.self, from: Data(old.utf8))
-        #expect(s.matchingQuality == .simple)
+        #expect(s.matchingQuality == .fast)
         #expect(s.floor == .sand && s.environment == .studio && s.exportQuality == .standard)
         let again = try JSONDecoder().decode(RenderSettings.self, from: JSONEncoder().encode(RenderSettings.fresh))
         #expect(again == RenderSettings.fresh)
@@ -846,7 +878,7 @@ import simd
     @Test func thePhysicalFloorIsTheColourTheSettingsWorkOut() async throws {
         let model = try await loaded()
         var settings = RenderSettings.quiet
-        settings.apply(.realistic)
+        settings.apply(RenderSettings.Quality.studio)
         settings.vignette = 0
         settings.bloom = 0
         settings.occlusion = 0
@@ -858,10 +890,165 @@ import simd
         #expect(settings.floorColor.x < 1, "the filmic curve keeps a white floor from clipping: \(settings.floorColor)")
     }
 
+    @Test func thePrintedLookIsKeptAndIsNotPartOfTheQuality() throws {
+        var s = RenderSettings.fresh
+        s.printedLook = true
+        let back = try JSONDecoder().decode(RenderSettings.self, from: JSONEncoder().encode(s))
+        #expect(back.printedLook, "kept between launches")
+        let old = try JSONDecoder().decode(RenderSettings.self, from: Data(#"{"floor":"sand"}"#.utf8))
+        #expect(!old.printedLook, "off in settings kept by an older version")
+        #expect(s.matchingQuality == .studio, "turning it on does not leave the quality preset")
+    }
+
+    /// Light minus the average of its neighbours, up and down a column of pixels: how strong the finest bands across it are.
+    private func banding(_ picture: Picture, x: Int, ys: ClosedRange<Int>) -> Float {
+        func luma(_ y: Int) -> Float { let c = picture.color(x, y); return 0.3 * c.x + 0.59 * c.y + 0.11 * c.z }
+        var strongest: Float = 0
+        for y in ys {
+            let around = (1...6).reduce(Float(0)) { $0 + luma(y - $1) + luma(y + $1) } / 12
+            strongest = max(strongest, abs(luma(y) - around))
+        }
+        return strongest
+    }
+
+    @Test func thePrintedLookKeepsTheRealisticRenderAndShowsLayerLines() async throws {
+        let model = try await loaded()
+        var settings = RenderSettings.quiet
+        settings.apply(RenderSettings.Quality.studio)
+        settings.vignette = 0; settings.bloom = 0; settings.occlusion = 0; settings.contactShadows = 0
+        var printed = settings
+        printed.printedLook = true
+        // The floor and backdrop are the Render view's, not the design view's background.
+        let (whole, renderer, view) = try await render(model, name: "printed-whole", settings: printed, grid: false)
+        let a = pixel(of: SIMD3(-10, 80, 0), whole, renderer, view)
+        #expect(abs(whole.color(a.x, a.y).x - printed.floorColor.x) < 0.04, "the floor: \(whole.color(a.x, a.y)) vs \(printed.floorColor)")
+        // Close to the box's front wall (y = 0, which faces the camera): a plain render is smooth there, a printed one has layer
+        // lines, light and dark bands a layer apart.
+        let close = SIMD3<Float>(30, 0, 15)
+        let (plain, r1, v1) = try await render(model, name: "printed-close-off", settings: settings, grid: false, distance: 30, target: close)
+        let (lined, r2, v2) = try await render(model, name: "printed-close-on", settings: printed, grid: false, distance: 30, target: close)
+        let p1 = pixel(of: close, plain, r1, v1), p2 = pixel(of: close, lined, r2, v2)
+        let smooth = banding(plain, x: p1.x, ys: p1.y - 40...p1.y + 40)
+        let bands = banding(lined, x: p2.x, ys: p2.y - 40...p2.y + 40)
+        #expect(smooth < 0.01, "a plain wall is smooth: \(smooth)")
+        #expect(bands > 0.03, "a printed wall shows its layers: \(bands)")
+    }
+
+    /// Hue (degrees) and saturation (0 to 1) of a colour.
+    private func hueSaturation(_ c: SIMD3<Float>) -> (hue: Float, saturation: Float) {
+        let hi = max(c.x, c.y, c.z), lo = min(c.x, c.y, c.z), d = hi - lo
+        guard d > 1e-4, hi > 0 else { return (0, 0) }
+        var h: Float
+        if hi == c.x { h = (c.y - c.z) / d } else if hi == c.y { h = 2 + (c.z - c.x) / d } else { h = 4 + (c.x - c.y) / d }
+        h *= 60
+        if h < 0 { h += 360 }
+        return (h, d / hi)
+    }
+
+    /// A glossy coloured plastic keeps its colour: the room's reflection is narrow bright streaks along the printed lines, not a
+    /// pale veil over the whole body.
+    @Test func silkPlasticKeepsItsColourWithThePrintedLook() async throws {
+        let model = try await loaded()
+        var settings = RenderSettings.quiet
+        settings.apply(RenderSettings.Quality.studio)
+        settings.vignette = 0; settings.bloom = 0
+        settings.printedLook = true
+        let gold = SIMD4<Float>(0.957, 0.663, 0.145, 1)  // #F4A925, Bambu PLA Silk gold
+        let (picture, renderer, view) = try await render(model, name: "silk-gold", settings: settings, grid: false,
+                                                         materials: [4, 4], colors: [gold, gold], roughness: [0.12, 0.12])
+        // The box (60 × 40 × 30 mm round the origin): its top and the two walls that face the camera.
+        var spots: [SIMD3<Float>] = []
+        for i in 0..<10 { for j in 0..<6 {
+            let u = Float(i) / 9, v = Float(j) / 5
+            spots.append(SIMD3(-25 + 50 * u, -15 + 30 * v, 30))
+            spots.append(SIMD3(-25 + 50 * u, -20, 3 + 24 * v))
+            spots.append(SIMD3(30, -15 + 30 * u, 3 + 24 * v))
+        } }
+        let mean = spots.reduce(SIMD3<Float>(repeating: 0)) { sum, p in
+            let q = pixel(of: p, picture, renderer, view)
+            return sum + picture.color(q.x, q.y)
+        } / Float(spots.count)
+        let (hue, saturation) = hueSaturation(mean)
+        let base = hueSaturation(SIMD3(gold.x, gold.y, gold.z))
+        #expect(abs(hue - base.hue) < 12, "the body's hue \(hue) is the gold's \(base.hue) (mean colour \(mean))")
+        // A matte body of this gold comes out at about 0.72 here (the tone curve and the room's light take some), the washed-out
+        // silk was 0.52.
+        #expect(saturation > 0.6, "the body stays clearly gold, not cream (the gold's own is \(base.saturation)): saturation \(saturation) (mean colour \(mean))")
+    }
+
+    /// How much the brightness changes along a run of points, as the picture shows them: its variance about the straight line
+    /// that fits it best, so a slow change of shading across the face does not count, only stripes.
+    private func variance(_ points: [SIMD3<Float>], _ picture: Picture, _ renderer: Renderer, _ view: ViewportMTKView) -> Float {
+        let values = points.map { p -> Float in
+            let q = pixel(of: p, picture, renderer, view)
+            let c = picture.color(q.x, q.y)
+            return 0.3 * c.x + 0.59 * c.y + 0.11 * c.z
+        }
+        let n = Float(values.count)
+        let xs = values.indices.map { Float($0) }
+        let mx = xs.reduce(0, +) / n, my = values.reduce(0, +) / n
+        let sxy = zip(xs, values).reduce(Float(0)) { $0 + ($1.0 - mx) * ($1.1 - my) }
+        let sxx = xs.reduce(Float(0)) { $0 + ($1 - mx) * ($1 - mx) }
+        let slope = sxy / sxx
+        return zip(xs, values).reduce(Float(0)) { sum, xv in
+            let r = xv.1 - (my + slope * (xv.0 - mx))
+            return sum + r * r
+        } / n
+    }
+
+    /// Bambu Studio's monotonic top is parallel lines one way: along them the brightness hardly changes, across them it goes
+    /// light and dark. On a flat top that holds; and on a surface that is nearly flat but curved (here a sphere, 20° off flat)
+    /// the layer lines show, not the layer lines and the top's diagonal lines over each other in a crosshatch.
+    @Test func aMonotonicTopIsLinesOneWayAndNearlyFlatCurvesDoNotCrosshatch() async throws {
+        let boxes = try await loaded()
+        var d = CADDocument()
+        d.features = [Feature(id: "s", name: "Sphere1", .primitive(PrimitiveFeature(kind: .sphere, plane: .xy, diameter: "80")))]
+        let ball = DocumentModel(document: d)
+        try await settle(ball)
+        var settings = RenderSettings.quiet
+        settings.apply(RenderSettings.Quality.studio)
+        settings.vignette = 0; settings.bloom = 0; settings.occlusion = 0; settings.contactShadows = 0; settings.shadows = false
+        settings.printedLook = true
+        let matte = SIMD4<Float>(0.6, 0.6, 0.62, 1)
+        /// The variance along the lines over the variance across them, over runs of 3 mm each way from `p`: `along(offset, s)` is
+        /// the point `s` mm along a line that lies `offset` mm across from `p`, `across(s)` the point `s` mm across the lines.
+        /// A run right on the edge of a groove would flip between groove and line as the pixels round, so the runs along are
+        /// taken at a few offsets a fraction of a line apart, and the steadiest counts.
+        func ratio(_ model: DocumentModel, at p: SIMD3<Float>, name: String, along: (Float, Float) -> SIMD3<Float>,
+                   across: (Float) -> SIMD3<Float>) async throws -> Float {
+            let (picture, renderer, view) = try await render(model, name: name, settings: settings, grid: false, distance: 25,
+                                                             materials: [4, 4], colors: [matte, matte], roughness: [0.85, 0.85], target: p)
+            let steps = (-60...60).map { Float($0) * 0.05 }
+            let a = [Float(0.05), 0.15, 0.25, 0.35].map { offset in
+                variance(steps.map { along(offset, $0) }, picture, renderer, view)
+            }.min()!
+            let b = variance(steps.map { across($0) }, picture, renderer, view)
+            return a / max(b, 1e-9)
+        }
+        // The box's top: the lines run along (1, -1).
+        let top = SIMD3<Float>(0, 0, 30)
+        let lineWay = simd_normalize(SIMD3<Float>(1, -1, 0)), crossWay = simd_normalize(SIMD3<Float>(1, 1, 0))
+        let flat = try await ratio(boxes, at: top, name: "monotonic-flat", along: { top + crossWay * $0 + lineWay * $1 },
+                                   across: { top + crossWay * $0 })
+        #expect(flat < 0.05, "the box's top is lines one way: along / across \(flat)")
+        // The sphere, at a point 20° from its top on the side that faces the camera: the layer lines run round it, level, so a
+        // run along them turns round the sphere's axis, and a run across goes down the sphere.
+        let bounds = try #require(ball.sceneBounds)
+        let centre = (bounds.min + bounds.max) / 2, r = (bounds.max.x - bounds.min.x) / 2
+        let tilt = Float(20 * Double.pi / 180), heading = -Float.pi / 3
+        func onBall(_ polar: Float, _ azimuth: Float) -> SIMD3<Float> {
+            centre + r * SIMD3(sin(polar) * cos(azimuth), sin(polar) * sin(azimuth), cos(polar))
+        }
+        let curved = try await ratio(ball, at: onBall(tilt, heading), name: "monotonic-curved",
+                                     along: { onBall(tilt + $0 / r, heading + $1 / (r * sin(tilt + $0 / r))) },
+                                     across: { onBall(tilt + $0 / r, heading) })
+        #expect(curved < 0.05, "a nearly flat curve shows one set of lines: along / across \(curved)")
+    }
+
     @Test func occlusionDarkensTheFloorAtTheFootOfABody() async throws {
         let model = try await loaded()
         var off = RenderSettings.quiet
-        off.apply(.realistic)
+        off.apply(RenderSettings.Quality.studio)
         off.vignette = 0; off.bloom = 0; off.contactShadows = 0; off.shadows = false
         var on = off
         on.occlusion = 1
@@ -885,7 +1072,7 @@ import simd
     @Test func theVignetteDarkensTheCornersAndTheGlowStaysWithinWhite() async throws {
         let model = try await loaded()
         var plain = RenderSettings.quiet
-        plain.apply(.realistic)
+        plain.apply(RenderSettings.Quality.studio)
         plain.vignette = 0; plain.bloom = 0
         var shaded = plain
         shaded.vignette = 1
@@ -900,7 +1087,7 @@ import simd
     @Test func depthBlurSoftensWhatIsOutOfFocusAndKeepsThePartSharp() async throws {
         let model = try await loaded()
         var sharp = RenderSettings.quiet
-        sharp.apply(.realistic)
+        sharp.apply(RenderSettings.Quality.studio)
         sharp.vignette = 0; sharp.bloom = 0; sharp.occlusion = 0; sharp.contactShadows = 0
         var blurred = sharp
         blurred.depthOfField = 1
@@ -947,7 +1134,7 @@ import simd
         let model = DocumentModel(document: d)
         try await settle(model)
         let colors: [SIMD4<Float>?] = [SIMD4(0.75, 0.78, 0.82, 1), SIMD4(0.79, 0.8, 0.82, 1), SIMD4(0.71, 0.51, 0.31, 1), SIMD4(0.95, 0.75, 0.3, 1)]
-        for quality in [RenderSettings.Quality.simple, .realistic, .photo] {
+        for quality in RenderSettings.Quality.allCases {
             var settings = RenderSettings()
             settings.apply(quality)
             settings.noise = 0
@@ -965,7 +1152,7 @@ import simd
         let glassModel = DocumentModel(document: g)
         try await settle(glassModel)
         let glassColors: [SIMD4<Float>?] = [SIMD4(0.15, 0.17, 0.2, 1), SIMD4(0.71, 0.51, 0.31, 1), SIMD4(0.75, 0.87, 0.92, 1), SIMD4(0.75, 0.87, 0.92, 1)]
-        for quality in [RenderSettings.Quality.simple, .realistic, .photo] {
+        for quality in RenderSettings.Quality.allCases {
             var settings = RenderSettings()
             settings.apply(quality)
             settings.noise = 0
@@ -1053,7 +1240,7 @@ import simd
         let model = DocumentModel(document: d)
         try await settle(model)
         let red = SIMD4<Float>(0.8, 0.12, 0.1, 1)
-        for quality in [RenderSettings.Quality.simple, .realistic] {
+        for quality in [RenderSettings.Quality.fast, .studio] {
             var settings = RenderSettings()
             settings.apply(quality)
             settings.noise = 0
@@ -1088,7 +1275,7 @@ import simd
     @Test func theFocusPointMovesTheSharpDistance() async throws {
         let model = try await loaded()
         var settings = RenderSettings.quiet
-        settings.apply(.realistic)
+        settings.apply(RenderSettings.Quality.studio)
         settings.vignette = 0; settings.bloom = 0; settings.occlusion = 0; settings.contactShadows = 0
         settings.depthOfField = 1
         // Focus on the floor at the middle of the view, then on the floor far away: the box's edge is sharp in the first, blurred in the second.
@@ -1153,7 +1340,7 @@ import simd
         let b = try #require(model.sceneBounds)
         let mid = (b.min + b.max) / 2
         var settings = RenderSettings()
-        settings.apply(env["RENDER_QUALITY"].flatMap { RenderSettings.Quality(rawValue: $0) } ?? .realistic)
+        settings.apply(env["RENDER_QUALITY"].flatMap { RenderSettings.Quality(named: $0) } ?? .studio)
         settings.noise = 0
         if env["RENDER_NO_REFRACTION"] != nil { settings.refraction = false }
         if env["RENDER_NO_AO"] != nil { settings.occlusion = 0; settings.contactShadows = 0 }
@@ -1165,7 +1352,7 @@ import simd
     @Test func glassBendsTheFloorBehindItAndIsDarkerWhereItIsThick() async throws {
         let model = try await loaded()
         var plain = RenderSettings.quiet
-        plain.apply(.realistic)
+        plain.apply(RenderSettings.Quality.studio)
         plain.refraction = false
         var bent = plain
         bent.refraction = true

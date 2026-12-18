@@ -1,0 +1,268 @@
+// Slicing with the user's own Bambu Studio: its command line is run on an STL with the presets picked in the app.
+// Copyright © 2026 pneumothorax6125
+// SPDX-License-Identifier: GPL-3.0-or-later
+#if os(macOS)
+import Foundation
+
+/// Why a slice could not be made, in words the user can act on.
+public enum BambuStudioSlicerError: Error, Equatable, LocalizedError {
+    /// No Bambu Studio at this path.
+    case notInstalled(String)
+    /// Bambu Studio has no printer, process or filament picked (it has never been set up).
+    case noPickedPresets
+    /// A preset, or one it inherits from, is not among Bambu Studio's profiles.
+    case profileNotFound(kind: String, name: String)
+    /// Bambu Studio ran but made no G-code; the message is what it said.
+    case failed(status: Int32, message: String)
+    case timedOut(seconds: Double)
+
+    public var errorDescription: String? {
+        switch self {
+        case .notInstalled(let path): "Bambu Studio was not found at \(path)."
+        case .noPickedPresets: "Bambu Studio has no printer, process and filament picked. Open it once and pick them."
+        case .profileNotFound(let kind, let name): "Bambu Studio's \(kind) preset \"\(name)\" was not found."
+        case .failed(let status, let message): "Bambu Studio could not slice the part (exit \(status)). \(message)"
+        case .timedOut(let seconds): "Bambu Studio did not finish slicing within \(Int(seconds)) seconds."
+        }
+    }
+}
+
+/// Runs the user's installed Bambu Studio as a separate program to slice a part, the way they would slice it themselves, so the
+/// render can show the beads the printer will really lay. Nothing of Bambu Studio is part of this app: it is started, given an
+/// STL and settings files, and its G-code is read.
+///
+/// Bambu Studio's command line does not follow a preset's "inherits" chain (a system process preset holds only what differs from
+/// its parent, and the rest silently falls back to built-in defaults, such as a line width of 0), so each picked preset is
+/// flattened into one complete settings file first.
+public enum BambuStudioSlicer {
+    public static let defaultApp = URL(fileURLWithPath: "/Applications/BambuStudio.app")
+
+    /// The presets to slice with, by their names in Bambu Studio.
+    public struct Presets: Equatable, Sendable {
+        public var machine: String
+        public var process: String
+        /// One per filament slot; a single-colour part uses the first.
+        public var filaments: [String]
+        public init(machine: String, process: String, filaments: [String]) {
+            self.machine = machine; self.process = process; self.filaments = filaments
+        }
+    }
+
+    public enum Kind: String, Sendable { case machine, process, filament }
+
+    /// A finished slice. The folder is the caller's to delete once the G-code has been read.
+    public struct Output: Sendable {
+        public var gcode: URL
+        public var folder: URL
+        /// How long Bambu Studio took, start to exit.
+        public var seconds: Double
+    }
+
+    /// The printer, process and filaments picked in Bambu Studio ("presets" in BambuStudio.conf).
+    public static func selectedPresets(in folder: URL = BambuStudioPrinter.defaultFolder) -> Presets? {
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent("BambuStudio.conf")),
+              let conf = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let presets = conf["presets"] as? [String: Any],
+              let machine = presets["machine"] as? String, !machine.isEmpty,
+              let process = presets["process"] as? String, !process.isEmpty,
+              let filaments = presets["filaments"] as? [String], !filaments.isEmpty else { return nil }
+        return Presets(machine: machine, process: process, filaments: filaments)
+    }
+
+    /// A preset with everything it inherits filled in: its parents' settings first, then the templates it includes, then its
+    /// own, which win. The result has no "inherits" or "include" left, so Bambu Studio's command line reads it whole.
+    public static func resolvedProfile(_ kind: Kind, named name: String, in folder: URL = BambuStudioPrinter.defaultFolder) throws
+        -> [String: Any] {
+        var library = ProfileLibrary(folder: folder, kind: kind)
+        var resolved = try library.flatten(name, seen: [])
+        resolved["name"] = name
+        return resolved
+    }
+
+    /// Slices an STL with Bambu Studio and returns its G-code. The presets default to the ones picked in Bambu Studio. Bambu
+    /// Studio places the part on the middle of the bed, so the G-code is in bed coordinates, not the STL's. Cancelling the task
+    /// stops Bambu Studio.
+    public static func slice(stl: URL, presets: Presets? = nil, app: URL = defaultApp,
+                             profiles: URL = BambuStudioPrinter.defaultFolder, timeout: Duration = .seconds(300)) async throws -> Output {
+        let executable = app.appendingPathComponent("Contents/MacOS/BambuStudio")
+        guard FileManager.default.isExecutableFile(atPath: executable.path) else { throw BambuStudioSlicerError.notInstalled(app.path) }
+        guard let presets = presets ?? selectedPresets(in: profiles) else { throw BambuStudioSlicerError.noPickedPresets }
+
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent("dimensions-slice-\(UUID().uuidString)")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        var succeeded = false
+        defer { if !succeeded { try? fm.removeItem(at: folder) } }
+
+        func write(_ kind: Kind, _ name: String, _ file: String) throws -> String {
+            let url = folder.appendingPathComponent(file)
+            let profile = try resolvedProfile(kind, named: name, in: profiles)
+            try JSONSerialization.data(withJSONObject: profile, options: [.prettyPrinted, .sortedKeys]).write(to: url)
+            return url.path
+        }
+        // The lists are separated by ';', which the temporary folder's path never contains.
+        let settings = [try write(.machine, presets.machine, "machine.json"), try write(.process, presets.process, "process.json")]
+        let filaments = try presets.filaments.enumerated().map { try write(.filament, $0.element, "filament-\($0.offset + 1).json") }
+        let arguments = ["--slice", "0",
+                         "--load-settings", settings.joined(separator: ";"),
+                         "--load-filaments", filaments.joined(separator: ";"),
+                         // A part that dips below the bed is lifted onto it, as Bambu Studio does when one is dropped in.
+                         "--ensure-on-bed",
+                         "--outputdir", folder.path,
+                         stl.path]
+
+        let log = folder.appendingPathComponent("bambu-studio.log")
+        let start = Date()
+        let run = Run(executable: executable, arguments: arguments, folder: folder, log: log)
+        let status = try await run.wait(timeout: timeout)
+        let seconds = Date().timeIntervalSince(start)
+        try Task.checkCancellation()
+        if run.timedOut {
+            let c = timeout.components
+            throw BambuStudioSlicerError.timedOut(seconds: Double(c.seconds) + Double(c.attoseconds) * 1e-18)
+        }
+
+        let gcode = folder.appendingPathComponent("plate_1.gcode")
+        guard status == 0, fm.fileExists(atPath: gcode.path) else {
+            throw BambuStudioSlicerError.failed(status: status, message: failureMessage(folder: folder, log: log))
+        }
+        succeeded = true
+        return Output(gcode: gcode, folder: folder, seconds: seconds)
+    }
+
+    /// What Bambu Studio said went wrong: the error in its result.json, and the error lines of its log.
+    private static func failureMessage(folder: URL, log: URL) -> String {
+        var parts: [String] = []
+        if let data = try? Data(contentsOf: folder.appendingPathComponent("result.json")),
+           let result = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+           let error = result["error_string"] as? String, !error.isEmpty, error != "Success." {
+            parts.append(error)
+        }
+        let lines = ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n")
+        let errors = lines.filter { $0.contains("[error]") || $0.localizedCaseInsensitiveContains("failed") }
+        parts.append(contentsOf: (errors.isEmpty ? lines : errors).suffix(5).map(String.init))
+        return parts.joined(separator: "\n")
+    }
+
+    /// Bambu Studio's profiles of one kind, found by name: system ones under system/<vendor>/<kind>, the user's own under
+    /// user/<id>/<kind>, where the user's win over a system one of the same name. A file is usually named after its preset, so
+    /// that is tried first; the whole folder is read only when a name does not match its file.
+    private struct ProfileLibrary {
+        let folder: URL
+        let kind: Kind
+        private var index: [String: [String: Any]]?
+
+        init(folder: URL, kind: Kind) { self.folder = folder; self.kind = kind }
+
+        private var kindFolders: [URL] {
+            let fm = FileManager.default
+            return ["user", "system"].flatMap { top -> [URL] in
+                let base = folder.appendingPathComponent(top)
+                return ((try? fm.contentsOfDirectory(atPath: base.path)) ?? []).sorted()
+                    .map { base.appendingPathComponent($0).appendingPathComponent(kind.rawValue) }
+            }
+        }
+
+        private static func json(_ url: URL) -> [String: Any]? {
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        }
+
+        mutating func profile(_ name: String) -> [String: Any]? {
+            for dir in kindFolders {
+                if let p = Self.json(dir.appendingPathComponent("\(name).json")), p["name"] as? String == name { return p }
+            }
+            if index == nil {
+                var all: [String: [String: Any]] = [:]
+                // Reversed, so the user's folders (listed first) are read last and replace a system profile of the same name.
+                for dir in kindFolders.reversed() {
+                    let files = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil)
+                    while let url = files?.nextObject() as? URL {
+                        guard url.pathExtension == "json", let p = Self.json(url), let n = p["name"] as? String else { continue }
+                        all[n] = p
+                    }
+                }
+                index = all
+            }
+            return index?[name]
+        }
+
+        mutating func flatten(_ name: String, seen: Set<String>) throws -> [String: Any] {
+            guard !seen.contains(name), let own = profile(name) else {
+                throw BambuStudioSlicerError.profileNotFound(kind: kind.rawValue, name: name)
+            }
+            let seen = seen.union([name])
+            var result: [String: Any] = [:]
+            if let parent = own["inherits"] as? String, !parent.isEmpty {
+                result = try flatten(parent, seen: seen)
+            }
+            for template in own["include"] as? [String] ?? [] {
+                result.merge(try flatten(template, seen: seen)) { _, new in new }
+            }
+            result.merge(own) { _, new in new }
+            result.removeValue(forKey: "inherits")
+            result.removeValue(forKey: "include")
+            return result
+        }
+    }
+
+    /// One run of Bambu Studio. Its output goes to a log file rather than a pipe, which could fill up and stall it.
+    private final class Run: @unchecked Sendable {
+        private let process = Process()
+        private let lock = NSLock()
+        private var didTimeOut = false
+        private let logHandle: FileHandle?
+
+        var timedOut: Bool { lock.withLock { didTimeOut } }
+
+        init(executable: URL, arguments: [String], folder: URL, log: URL) {
+            FileManager.default.createFile(atPath: log.path, contents: nil)
+            logHandle = try? FileHandle(forWritingTo: log)
+            process.executableURL = executable
+            process.arguments = arguments
+            process.currentDirectoryURL = folder
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = logHandle ?? FileHandle.nullDevice
+            process.standardError = logHandle ?? FileHandle.nullDevice
+        }
+
+        deinit { try? logHandle?.close() }
+
+        /// Its exit status once it has quit, stopping it when the task is cancelled or the time is up.
+        func wait(timeout: Duration) async throws -> Int32 {
+            let timer = Task { [self] in
+                try await Task.sleep(for: timeout)
+                lock.withLock { didTimeOut = true }
+                stop()
+            }
+            defer { timer.cancel() }
+            return try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { (done: CheckedContinuation<Int32, Error>) in
+                    process.terminationHandler = { done.resume(returning: $0.terminationStatus) }
+                    do {
+                        try process.run()
+                    } catch {
+                        process.terminationHandler = nil
+                        done.resume(throwing: BambuStudioSlicerError.failed(status: -1, message: error.localizedDescription))
+                        return
+                    }
+                    // A cancel that came before the program started found nothing to stop.
+                    if Task.isCancelled { stop() }
+                }
+            } onCancel: {
+                stop()
+            }
+        }
+
+        /// Asks Bambu Studio to quit, and kills it if it has not after a few seconds.
+        func stop() {
+            guard process.isRunning else { return }
+            process.terminate()
+            let pid = process.processIdentifier
+            DispatchQueue.global().asyncAfter(deadline: .now() + 3) { [self] in
+                if process.isRunning { kill(pid, SIGKILL) }
+            }
+        }
+    }
+}
+#endif

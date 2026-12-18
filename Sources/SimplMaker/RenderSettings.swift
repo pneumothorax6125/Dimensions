@@ -50,17 +50,33 @@ struct RenderSettings: Codable, Equatable {
         var title: String { rawValue.capitalized }
     }
 
-    /// How much work the picture is worth: "Simple" is the fast everyday look; the others switch on, together, the
-    /// settings of the Advanced tab that make it look photographed. Not stored: it is what the settings add up to.
+    /// How much work the picture is worth: "Fast" is the quick everyday look; "Studio" switches on, together, the settings of
+    /// the Advanced tab that make it look photographed; "Ray Traced" has Studio's settings and, from step 4 of the render work
+    /// on, has the picture made by a path tracer instead (`rayTraced`). Not stored: it is what the settings add up to.
     enum Quality: String, CaseIterable, Identifiable {
-        case simple, realistic, photo
+        case fast, studio, rayTraced
         var id: String { rawValue }
-        var title: String { rawValue.capitalized }
+        var title: String {
+            switch self {
+            case .fast: return "Fast"
+            case .studio: return "Studio"
+            case .rayTraced: return "Ray Traced"
+            }
+        }
         var detail: String {
             switch self {
-            case .simple: return "Fast. Flat light, soft shadows and a reflection."
-            case .realistic: return "Physically based light, occlusion, contact shadows, a little glow."
-            case .photo: return "Everything on and a little stronger. Slower; export is the best."
+            case .fast: return "Fast. Flat light, soft shadows and a reflection."
+            case .studio: return "Physically based light, occlusion, contact shadows, a little glow."
+            case .rayTraced: return "Studio's light, traced ray by ray. Slower; the most lifelike."
+            }
+        }
+
+        /// A quality by its name, also the names earlier versions used: Simple is Fast, and Realistic and Photo are Studio.
+        init?(named name: String) {
+            switch name {
+            case "simple": self = .fast
+            case "realistic", "photo": self = .studio
+            default: self.init(rawValue: name)
             }
         }
     }
@@ -178,6 +194,13 @@ struct RenderSettings: Codable, Equatable {
     /// Glass bends what is behind it (the floor and the room), and thicker glass is darker.
     var refraction = false
     var exportQuality = ExportQuality.standard
+    /// Bodies look FDM printed: layer lines on the walls, the top surface's pattern and the seam, from the print settings picked
+    /// in Bambu Studio when it is installed (else the print preview's layer height and nozzle). Not part of a quality preset:
+    /// it is what the part is made of, not how much work the picture is worth.
+    var printedLook = false
+    /// The Ray Traced quality: Studio's settings, with the picture made by a path tracer once step 4 of the render work adds
+    /// it. Until then it draws as Studio does; it is kept so the choice is remembered and the toolbar marks it.
+    var rayTraced = false
 
     init() {}
 
@@ -210,20 +233,39 @@ struct RenderSettings: Codable, Equatable {
         depthOfField = try c.decodeIfPresent(Double.self, forKey: .depthOfField) ?? d.depthOfField
         refraction = try c.decodeIfPresent(Bool.self, forKey: .refraction) ?? d.refraction
         exportQuality = try c.decodeIfPresent(ExportQuality.self, forKey: .exportQuality) ?? d.exportQuality
+        printedLook = try c.decodeIfPresent(Bool.self, forKey: .printedLook) ?? d.printedLook
+        rayTraced = try c.decodeIfPresent(Bool.self, forKey: .rayTraced) ?? d.rayTraced
+        // The Photo quality is gone (folded into Studio): settings kept at it load as Studio, so they keep a quality the toolbar marks.
+        if matches(Self.oldPhoto) { apply(Quality.studio) }
+    }
+
+    /// The settings the Photo quality of earlier versions set (see `apply`).
+    private static var oldPhoto: RenderSettings {
+        var s = RenderSettings()
+        s.physicalLight = true; s.exposure = 0; s.finish = 0.6; s.softbox = 0.5; s.occlusion = 0.85; s.occlusionRadius = 0.6
+        s.contactShadows = 0.8; s.bloom = 0.35; s.vignette = 0.3; s.refraction = true; s.exportQuality = .maximum
+        return s
     }
 
     mutating func apply(_ quality: Quality) {
         switch quality {
-        case .simple:
+        case .fast:
             physicalLight = false; exposure = 0; finish = 0.5; softbox = 0; occlusion = 0; occlusionRadius = 0.5
             contactShadows = 0; bloom = 0; vignette = 0; refraction = false; exportQuality = .standard
-        case .realistic:
+        case .studio, .rayTraced:
             physicalLight = true; exposure = 0; finish = 0.5; softbox = 0.35; occlusion = 0.6; occlusionRadius = 0.5
             contactShadows = 0.6; bloom = 0.25; vignette = 0.2; refraction = true; exportQuality = .high
-        case .photo:
-            physicalLight = true; exposure = 0; finish = 0.6; softbox = 0.5; occlusion = 0.85; occlusionRadius = 0.6
-            contactShadows = 0.8; bloom = 0.35; vignette = 0.3; refraction = true; exportQuality = .maximum
         }
+        rayTraced = quality == .rayTraced
+    }
+
+    /// Whether the settings a quality preset sets are the same as `other`'s.
+    private func matches(_ other: RenderSettings) -> Bool {
+        other.physicalLight == physicalLight && abs(other.exposure - exposure) < 0.01 && abs(other.finish - finish) < 0.01
+            && abs(other.softbox - softbox) < 0.01 && abs(other.occlusion - occlusion) < 0.01
+            && abs(other.occlusionRadius - occlusionRadius) < 0.01 && abs(other.contactShadows - contactShadows) < 0.01
+            && abs(other.bloom - bloom) < 0.01 && abs(other.vignette - vignette) < 0.01
+            && other.refraction == refraction && other.exportQuality == exportQuality && other.rayTraced == rayTraced
     }
 
     /// The quality preset the settings are exactly at, if any (else they are the user's own: "Custom").
@@ -231,11 +273,7 @@ struct RenderSettings: Codable, Equatable {
         Quality.allCases.first { quality in
             var t = self
             t.apply(quality)
-            return t.physicalLight == physicalLight && abs(t.exposure - exposure) < 0.01 && abs(t.finish - finish) < 0.01
-                && abs(t.softbox - softbox) < 0.01 && abs(t.occlusion - occlusion) < 0.01
-                && abs(t.occlusionRadius - occlusionRadius) < 0.01 && abs(t.contactShadows - contactShadows) < 0.01
-                && abs(t.bloom - bloom) < 0.01 && abs(t.vignette - vignette) < 0.01
-                && t.refraction == refraction && t.exportQuality == exportQuality
+            return matches(t)
         }
     }
 
@@ -325,10 +363,10 @@ struct RenderSettings: Codable, Equatable {
 
     static let key = "renderSettings"
 
-    /// What a new user starts with, and what Reset goes back to: the Realistic quality.
+    /// What a new user starts with, and what Reset goes back to: the Studio quality.
     static var fresh: RenderSettings {
         var s = RenderSettings()
-        s.apply(.realistic)
+        s.apply(Quality.studio)  // not the light preset of the same name
         return s
     }
 
