@@ -51,16 +51,25 @@ enum Preferences {
 
     /// The printer picked in Bambu Studio, read again at most every few seconds (reading scans its profiles).
     static var bambuStudioPrinter: BambuStudioPrinter? { BambuStudioCache.shared.printer }
+    /// The print settings (process) picked in Bambu Studio, for the Render view's printed look; read again at most every few seconds.
+    static var bambuStudioProcess: BambuStudioProcess? { BambuStudioCache.shared.process }
 
     private final class BambuStudioCache: @unchecked Sendable {
         static let shared = BambuStudioCache()
         private let lock = NSLock()
         private var value: BambuStudioPrinter?
         private var readAt = Date.distantPast
+        private var processValue: BambuStudioProcess?
+        private var processReadAt = Date.distantPast
         var printer: BambuStudioPrinter? {
             lock.lock(); defer { lock.unlock() }
             if Date().timeIntervalSince(readAt) > 5 { value = BambuStudioPrinter.read(); readAt = Date() }
             return value
+        }
+        var process: BambuStudioProcess? {
+            lock.lock(); defer { lock.unlock() }
+            if Date().timeIntervalSince(processReadAt) > 5 { processValue = BambuStudioProcess.read(); processReadAt = Date() }
+            return processValue
         }
     }
 

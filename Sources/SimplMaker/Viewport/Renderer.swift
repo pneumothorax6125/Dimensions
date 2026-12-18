@@ -211,6 +211,11 @@ struct Uniforms {
     var floorShadow: SIMD4<Float> = .zero
     var floorBack: SIMD4<Float> = .zero
     var floorCenter: SIMD4<Float> = .zero
+    /// The print look (see printLook in the shader): x = the top surface's pattern, y = the seam, z = how many walls; and the
+    /// seam's ray (xy where it starts, zw its direction). The defaults are the design view's print preview: lines crossing on
+    /// every other layer, two walls, no seam.
+    var printStyle = SIMD4<Float>(0, 0, 2, 0)
+    var printSeam: SIMD4<Float> = .zero
 }
 
 /// The Render view's finishing touches, as the post shaders read them (see PostParams there).
@@ -576,6 +581,42 @@ final class Renderer {
     }
     private var bodies: [GPUBody] = []
 
+    /// How bodies look FDM printed (see printLook in the shader): layer height and line width in mm, the top surface's lines,
+    /// the seam and the number of walls.
+    struct PrintLook: Equatable {
+        /// The shader's top surface patterns: lines crossing on every other layer (the design view's print preview), lines all
+        /// one way, concentric lines, a Hilbert curve.
+        enum Top: Float { case crossing = 0, oneWay = 1, concentric = 2, hilbert = 3 }
+        enum Seam { case none, aligned, back, random }
+        var layer: Float = 0.2
+        var lineWidth: Float = 0.4
+        var top = Top.crossing
+        var seam = Seam.none
+        var walls = 2
+
+        /// The Render view's printed look: the print settings picked in Bambu Studio, or without them the print preview's
+        /// layer height and nozzle with Bambu Studio's own defaults (a monotonic top, an aligned seam, two walls).
+        static func render(process: BambuStudioProcess?, layer: Double, nozzle: Double) -> PrintLook {
+            guard let process else { return PrintLook(layer: Float(layer), lineWidth: Float(nozzle), top: .oneWay, seam: .aligned) }
+            let top: Top
+            switch process.topPattern {
+            case .concentric: top = .concentric
+            case .hilbert: top = .hilbert
+            // Monotonic and rectilinear tops differ in the order the lines are laid, not in how the last layer looks. The
+            // spirals and chords have no look of their own here yet.
+            case .monotonic, .monotonicLine, .rectilinear, .alignedRectilinear, .archimedeanChords, .octagramSpiral: top = .oneWay
+            }
+            let seam: Seam
+            switch process.seam {
+            case .aligned, .nearest: seam = .aligned  // "nearest" picks a corner per layer, which mostly lines up too
+            case .back: seam = .back
+            case .random: seam = .random
+            }
+            return PrintLook(layer: Float(process.layerHeight), lineWidth: Float(process.lineWidth), top: top, seam: seam,
+                             walls: process.wallLoops)
+        }
+    }
+
     /// How one face is drawn when it differs from its body: colour (nil = the palette's), material and roughness, settled
     /// from the face's own look and the body's (see DocumentModel.faceLooks).
     struct FaceLook: Hashable {
@@ -687,6 +728,8 @@ final class Renderer {
     /// The print preview's layer height and nozzle width, in mm.
     var printLayer: Float = 0.2
     var printNozzle: Float = 0.4
+    /// The Render view's printed look (RenderSettings.printedLook): what it draws, from Bambu Studio's print settings when it can.
+    var renderPrint = PrintLook.render(process: nil, layer: 0.2, nozzle: 0.4)
     /// The Render view's floor and light; nil: not rendering. Only for the shaded styles, and not while sketching.
     var renderSettings: RenderSettings?
     /// What the bodies take up, for the size of the Render view's floor.
@@ -1711,8 +1754,11 @@ final class Renderer {
 
         let aspect = Float(size.width / size.height)
         if (showGrid || showAxes) && sketchGrid == nil && renderSettings == nil { updateWorldGrid(viewSize: view.bounds.size) }
-        let printing = printPreview && visualStyle.isShaded
-        var look = visualStyle.isShaded && sketchGrid == nil && !printing ? renderSettings : nil
+        // The print preview of the design view draws its own way, without the Render view; the Render view's printed look
+        // draws the same print look inside the Render view, with its floor, light and effects.
+        let renderPrinting = renderSettings?.printedLook == true && sketchGrid == nil && visualStyle.isShaded
+        let printing = (printPreview || renderPrinting) && visualStyle.isShaded
+        var look = visualStyle.isShaded && sketchGrid == nil && (!printing || renderPrinting) ? renderSettings : nil
         if matte != nil { look?.noise = 0; look?.bloom = 0; look?.vignette = 0 }
         if let c = matte ?? look?.backdropColor {
             pass.colorAttachments[0].clearColor = MTLClearColor(red: Double(c.x), green: Double(c.y), blue: Double(c.z), alpha: 1)
@@ -1725,6 +1771,21 @@ final class Renderer {
                                 wholeBodies: wholeBodies ? 1 : 0,
                                 printLayer: printLayer, printNozzle: printNozzle)
         uniforms.evenLight = sketchGrid != nil ? 1 : 0
+        if renderPrinting {
+            let style = renderPrint
+            uniforms.printLayer = style.layer
+            uniforms.printNozzle = style.lineWidth
+            uniforms.printStyle = SIMD4(style.top.rawValue, style.seam == .none ? 0 : style.seam == .random ? 2 : 1, Float(style.walls), 0)
+            // The seam's ray runs from the middle of the part: to its back left corner (aligned), or straight back (+Y).
+            if let b = sceneBounds {
+                let middle = SIMD2((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2)
+                let toward = style.seam == .back ? SIMD2(middle.x, b.max.y) : SIMD2(b.min.x, b.max.y)
+                let d = simd_length(toward - middle) > 1e-3 ? simd_normalize(toward - middle) : SIMD2<Float>(0, 1)
+                uniforms.printSeam = SIMD4(middle.x, middle.y, d.x, d.y)
+            } else if style.seam != .random {
+                uniforms.printStyle.y = 0
+            }
+        }
         var shadowing = false
         if let look {
             uniforms.lightDir = SIMD4(look.lightDirection, Float(look.brightness))
@@ -1767,9 +1828,14 @@ final class Renderer {
         }
         let clipStyle: UInt32 = sectioning ? DrawStyle.clipped : 0
         let tints = bodies.indices.map { Self.tint(bodyColors[safe: $0].flatMap { $0 }, palette: palette) }
-        // Materials show in the Render view only, and not in the section analysis or print preview, which draw their own way.
-        let materialsShown = look != nil && !sectioning && !printing
-        let materials: [UInt32] = bodies.indices.map { materialsShown ? bodyMaterials[safe: $0] ?? 0 : 0 }
+        // Materials show in the Render view only, and not in the section analysis or the design view's print preview, which
+        // draw their own way. A printed body is solid: glass (a translucent filament) is drawn as plastic there.
+        let materialsShown = look != nil && !sectioning
+        let materials: [UInt32] = bodies.indices.map { i -> UInt32 in
+            guard materialsShown else { return 0 }
+            let m = bodyMaterials[safe: i] ?? 0
+            return printing && m == 2 ? 4 : m
+        }
         // See-through bodies (the Appearance panel's Opacity): in the plain shaded view and the Render view, not in the section
         // analysis or the print preview, which draw their own way.
         let seeThrough = !sectioning && !printing && (look != nil || visualStyle.isShaded)
@@ -1861,12 +1927,15 @@ final class Renderer {
             let bg = palette.background
             for (i, b) in bodies.enumerated() {
                 guard let faces = b.faces, b.indices != nil else { continue }
-                if printing && !wireframe {
+                // The print look's own triangles go only to its own pipelines; the other passes (shadow, reflection, the ids under
+                // the finished picture) take the plain faces.
+                if printing && !wireframe && (pipeline === printFacePipeline || pipeline === sectionPrintPipeline) {
                     if glassOnly { continue }
                     if b.printFaces == nil, b.printVertexCount == 0 { makePrintFaces(of: i) }
                     guard let printFaces = bodies[i].printFaces else { continue }
                     var params = DrawParams(color: tints[i].face, hoverColor: tints[i].faceHover, selectColor: tints[i].faceSelected,
-                                            thickness: 0, depthBias: 0, pickable: 1, style: capsOnly ? DrawStyle.capsOnly : 0)
+                                            thickness: 0, depthBias: 0, pickable: 1, style: capsOnly ? DrawStyle.capsOnly : 0,
+                                            material: materials[i], roughness: materialsShown ? bodyRoughness[safe: i] ?? -1 : -1)
                     enc.setFragmentBytes(&params, length: MemoryLayout<DrawParams>.stride, index: 3)
                     enc.setVertexBuffer(printFaces, offset: 0, index: 0)
                     enc.setFragmentBuffer(bodies[i].printCorners, offset: 0, index: 4)
@@ -1958,7 +2027,7 @@ final class Renderer {
             // The picture apart: bodies, floor, reflection, glass. Then the glow made from it, and a new pass into the view
             // that lays it in, with blur, glow and darker corners, and draws the bodies' depth and IDs (no colour) for the
             // edges, picking and everything drawn over.
-            drawFaces(facePipeline, wireframe: false)
+            drawFaces(printing ? printFacePipeline : facePipeline, wireframe: false)
             drawRenderScene(look)
             enc.endEncoding()
             let part = max(sceneBounds.map { simd_length($0.max - $0.min) } ?? 100, 20)

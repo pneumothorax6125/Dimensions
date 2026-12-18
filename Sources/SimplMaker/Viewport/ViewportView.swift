@@ -2697,6 +2697,10 @@ struct ViewportView: NSViewRepresentable {
         renderer.printPreview = printPreview
         renderer.printLayer = Float(printLayer)
         renderer.printNozzle = Float(printNozzle)
+        // The Render view's printed look follows the print settings picked in Bambu Studio; without it, the print preview's.
+        if renderSettings?.printedLook == true {
+            renderer.renderPrint = .render(process: Preferences.bambuStudioProcess, layer: printLayer, nozzle: printNozzle)
+        }
         renderer.renderSettings = renderSettings
         renderer.sceneBounds = model.explodedSceneBounds
         view.setSpinning(spinning)

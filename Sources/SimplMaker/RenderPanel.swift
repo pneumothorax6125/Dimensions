@@ -82,6 +82,8 @@ struct RenderPanel: View {
                 shadowsGroup
                 Divider()
                 switchRow("Show edges", isOn: $model.renderSettings.showEdges, help: "Draw the lines along the edges of the bodies")
+                switchRow("Printed look", isOn: $model.renderSettings.printedLook,
+                          help: "Show the bodies as FDM printed: layer lines, the top surface's pattern and the seam, from the print settings picked in Bambu Studio")
                 Text("The quality, turntable and export are in the toolbar. While rendering, the floor replaces the grid. Double-click any control to reset it.")
                     .font(.callout)
                     .foregroundStyle(.tertiary)

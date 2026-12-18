@@ -48,6 +48,8 @@ enum Shaders {
         float4 floorShadow;     // rgb = in shadow, w = where the fade ends
         float4 floorBack;       // rgb = the backdrop
         float4 floorCenter;     // xy = the middle of the floor
+        float4 printStyle;      // print look: x = top pattern (0 crossing per layer, 1 one direction, 2 concentric, 3 Hilbert curve), y = seam (0 none, 1 a line, 2 random), z = walls
+        float4 printSeam;       // print look: xy = where the seam's ray starts, zw = its direction (see printLook)
     };
 
     struct FloorParams {
@@ -153,18 +155,75 @@ enum Shaders {
         return float2(tilt, groove) * gain;
     }
 
+    // Where cell (x, y) of an n × n grid (n a power of two) comes along a Hilbert curve through the grid.
+    static uint hilbertIndex(uint n, uint x, uint y) {
+        uint d = 0;
+        for (uint s = n / 2; s > 0; s /= 2) {
+            uint rx = (x & s) != 0 ? 1u : 0u, ry = (y & s) != 0 ? 1u : 0u;
+            d += s * s * ((3u * rx) ^ ry);
+            if (ry == 0) {
+                if (rx == 1) { x = n - 1 - x; y = n - 1 - y; }
+                uint t = x; x = y; y = t;
+            }
+        }
+        return d;
+    }
+
+    // Bambu Studio's Hilbert curve top surface: one line a nozzle wide that winds through a grid of cells a nozzle apart,
+    // filling it. Each cell holds the line's bend or straight piece: from its middle toward the one or two cells next to it
+    // that come just before and after it along the curve. `coord` is the point in cells. Returns the tilt of the surface
+    // across the line (xy) and how dark the groove is (z). The grid repeats every 64 cells; where it repeats, the curve's
+    // two ends meet, so no seam shows.
+    static float3 hilbertLines(float2 coord) {
+        const uint n = 64u;
+        float2 cell = floor(coord);
+        float2 f = coord - cell;
+        uint2 c = uint2(int2(cell) & int(n - 1));
+        uint d = hilbertIndex(n, c.x, c.y);
+        float2 nearest = float2(0.5);
+        float best = 1e9;
+        const int2 steps[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
+        for (int i = 0; i < 4; i++) {
+            uint2 m = uint2((int2(c) + steps[i]) & int(n - 1));
+            uint e = hilbertIndex(n, m.x, m.y);
+            uint gap = d > e ? d - e : e - d;
+            if (gap != 1u && gap != n * n - 1u) continue;
+            // The piece of line from the cell's middle to the edge it shares with that neighbour.
+            float2 a = float2(0.5), b = float2(0.5) + float2(steps[i]) * 0.5;
+            float2 ab = b - a;
+            float2 q = a + ab * clamp(dot(f - a, ab) / dot(ab, ab), 0.0, 1.0);
+            float dist = length(f - q);
+            if (dist < best) { best = dist; nearest = q; }
+        }
+        float t = clamp(best * 2.0, 0.0, 1.0);  // 0 on the line's middle, 1 where it meets the next line
+        float2 away = best > 1e-4 ? (f - nearest) / best : float2(0.0);
+        return float3(away * beadTilt(t), smoothstep(0.7, 1.0, t));
+    }
+
     // What an FDM print looks like at this point: horizontal layer lines on walls and slopes, and on flat
-    // faces two perimeter lines along the edges with the diagonal lines of the top skin inside them.
-    // Changes the normal and returns how much light the grooves between lines let in. `ring` is how far
-    // the point is from the face's edge (mm). Approximate: nothing is sliced.
-    static float printLook(thread float3& n, float3 world, float layer, float nozzle, float ring) {
+    // faces perimeter lines along the edges with the lines of the top skin inside them. Changes the normal
+    // and returns how much light the grooves between lines let in. `ring` is how far the point is from the
+    // face's edge (mm). Approximate: nothing is sliced.
+    // `style` (see Uniforms.printStyle) picks the top skin: 0, lines at 45 degrees that cross on every other layer (the design
+    // view's print preview); 1, lines in one direction on every top surface (Bambu Studio's monotonic and rectilinear tops look
+    // like this, as the last layer is all that shows); 2, concentric lines following the face's outline, the perimeters
+    // carried on inward; 3, a Hilbert curve. It also gives the number of perimeters and the seam.
+    // The seam is an approximation: Bambu Studio puts it at a corner it picks per layer. Here it is a thin ridge on the walls
+    // where they cross a ray from the part's middle (`seam`: xy where it starts, zw its direction), which for "aligned" points
+    // at the part's back left corner and for "back" straight back. "Random" puts a short blob at a new spot on every layer.
+    static float printLook(thread float3& n, float3 world, float layer, float nozzle, float ring, float4 style, float4 seam) {
         float zl = world.z / layer;
-        float flatness = smoothstep(0.9, 0.98, abs(n.z));  // 0 on walls and slopes, 1 on tops and bottoms
+        // Where the top skin's lines show (flat tops and bottoms) and where the layer lines do (walls and slopes). They do not
+        // overlap: on a nearly flat curve both at once drew a crosshatch, where a print shows its layer lines (each layer's
+        // edge, the steps of a gentle slope). Between the two (a slope of about 6 to 10 degrees) the lines fade out.
+        float flatness = smoothstep(0.985, 0.995, abs(n.z));
+        float sloped = 1.0 - smoothstep(0.97, 0.985, abs(n.z));
         float2 wall = printLines(zl, 4.0);
+        int pattern = int(style.x + 0.5);
 
         // Perimeters: lines one nozzle wide, counted from the edge in. Zoomed out they widen to stay about
         // four pixels each.
-        float perimeters = 2.0;
+        float perimeters = max(style.z, 1.0);
         float scale = max(1.0, 4.0 * fwidth(ring) / nozzle);
         float rd = ring / (nozzle * scale);
         float aa = fwidth(rd);
@@ -172,18 +231,73 @@ enum Shaders {
         float ringLine = smoothstep(0.7, 1.0, abs(2.0 * fract(rd) - 1.0)) * inRing;
         float divider = 1.0 - smoothstep(0.0, 0.12 + aa, abs(rd - perimeters));
 
-        // Top skin: lines a nozzle wide, crossing at 45 degrees on every other layer, inside the perimeters.
-        float side = (int(floor(zl - 0.002)) & 1) != 0 ? 1.0 : -1.0;
+        // Top skin: lines a nozzle wide at 45 degrees inside the perimeters, crossing on every other layer or all one way.
+        float side = pattern == 0 && (int(floor(zl - 0.002)) & 1) != 0 ? 1.0 : -1.0;
         float2 across = float2(-side, 1.0) * 0.70710678;
         float2 skin = printLines(dot(world.xy, across) / nozzle, 4.0);
-        skin *= 1.0 - inRing;
+        float2 skinTilt = across * (0.3 * skin.x);
+        float skinGroove = skin.y;
+        float skinArea = 1.0 - inRing;  // where the skin's lines show: inside the perimeters
+        if (pattern == 2) {
+            // Concentric: the lines run along the outline, so they tilt the way the distance to the edge grows. That way is
+            // worked out from how the distance and the point change between neighbouring pixels. Triangles that know no
+            // edge (ring is huge) keep the straight lines.
+            float2 gx = dfdx(world.xy), gy = dfdy(world.xy);
+            float rx = dfdx(ring), ry = dfdy(ring);
+            float det = gx.x * gy.y - gx.y * gy.x;
+            float2 grad = abs(det) > 1e-12 ? float2(rx * gy.y - gx.y * ry, gx.x * ry - rx * gy.x) / det : float2(0.0);
+            float2 inward = length(grad) > 1e-4 ? normalize(grad) : float2(0.0);
+            float2 rings = printLines(min(ring, 1e5) / nozzle, 4.0);
+            float known = ring < 1e5 ? 1.0 : 0.0;
+            skinTilt = mix(skinTilt, inward * (0.3 * rings.x), known);
+            skinGroove = mix(skinGroove, rings.y, known);
+            ringLine *= 1.0 - known;  // the perimeters are just the outermost rings
+            divider *= 1.0 - known;
+            skinArea = mix(skinArea, 1.0, known);
+        } else if (pattern == 3) {
+            float2 coord = world.xy / nozzle;
+            float w = max(fwidth(coord.x), fwidth(coord.y));   // cells per pixel
+            float shown = 1.0 - smoothstep(0.25, 0.5, w);      // below about two pixels a cell, the curve would shimmer
+            float3 h = hilbertLines(coord);
+            skinTilt = h.xy * (0.3 * shown);
+            skinGroove = h.z * shown;
+        }
+        skinTilt *= skinArea;
+        skinGroove *= skinArea;
 
-        float2 skinTilt = across * (0.3 * skin.x * flatness);
-        n = normalize(n + float3(skinTilt, wall.x * (1.0 - flatness)));
-        return 1.0 - 0.1 * wall.y * (1.0 - flatness)
-                   - 0.04 * skin.y * flatness
+        // The seam: on walls only, a small ridge a little wider than a line, rougher on some layers than others.
+        float seamGroove = 0.0;
+        float2 seamTilt = float2(0.0);
+        if (style.y > 0.5) {
+            float2 dir = seam.zw;
+            if (style.y > 1.5) {
+                float a = 6.2831853 * fract(sin(floor(zl) * 12.9898) * 43758.5453);
+                dir = float2(cos(a), sin(a));
+            }
+            float2 rel = world.xy - seam.xy;
+            float acrossSeam = (rel.x * dir.y - rel.y * dir.x) / nozzle;  // in line widths, signed
+            float fade = 1.0 - smoothstep(0.5, 1.5, fwidth(acrossSeam));   // thinner than a pixel or two: left out
+            float s = clamp(acrossSeam / 0.9, -1.0, 1.0);
+            float jitter = 0.6 + 0.4 * fract(sin(floor(zl) * 78.233) * 43758.5453);
+            float bump = (1.0 - s * s) * jitter * fade * sloped * step(0.0, dot(rel, dir));
+            if (style.y > 1.5) bump *= 1.0 - smoothstep(0.3, 0.5, abs(fract(zl) - 0.5));  // a blob, not the whole layer
+            // Along the wall, the way acrossSeam grows: the ridge's sides tilt away from its middle.
+            float2 along = length(n.xy) > 1e-3 ? normalize(float2(-n.y, n.x)) : float2(0.0);
+            along *= dot(along, float2(dir.y, -dir.x)) < 0.0 ? -1.0 : 1.0;
+            seamTilt = along * (0.6 * s * bump);
+            seamGroove = bump * smoothstep(0.4, 1.0, abs(s)) + 0.3 * bump;
+        }
+
+        // The layer lines tilt the surface up and down the slope: straight up on a wall, along the surface on a gentle slope
+        // (where tilting toward +Z would hardly move a normal that already points up).
+        float3 uphill = float3(0.0, 0.0, 1.0) - n * n.z;
+        uphill = length(uphill) > 1e-4 ? normalize(uphill) : float3(0.0, 0.0, 1.0);
+        n = normalize(n + float3(skinTilt * flatness + seamTilt, 0.0) + uphill * (wall.x * sloped));
+        return 1.0 - 0.1 * wall.y * sloped
+                   - 0.04 * skinGroove * flatness
                    - 0.07 * ringLine * flatness
-                   - 0.1 * divider * flatness;
+                   - 0.1 * divider * flatness
+                   - 0.12 * seamGroove;
     }
 
     // The render view's shadow map: depth seen from the main light. A pixel is lit when nothing nearer the light is
@@ -395,9 +509,13 @@ enum Shaders {
 
     // Light on a body, in linear light: the main light (with a GGX highlight), a fill, ambient light from the room and
     // the softbox (dimmed by occlusion), and the room reflected in it, more at grazing angles and blurrier the rougher
-    // the finish. Returns what the screen shows.
+    // the finish. Returns what the screen shows. `groove` (1 = none) is how much light reaches the bottom of the grooves
+    // between printed lines (see printLook): it shuts out mostly the light from the room (like occlusion), the main light
+    // a little, and the room's reflection, which a groove's walls hide.
     static float3 physicalShade(float3 n, float3 v, float3 world, float3 base, uint material, float lit, float ao,
-                                float roughness, constant Uniforms& u) {
+                                float roughness, constant Uniforms& u, float groove = 1.0) {
+        float g = clamp(groove, 0.0, 1.0);
+        ao *= g * g;
         Env e = envOf(u);
         float3 L = normalize(u.lightDir.xyz);
         float3 albedo = toLinear(base);
@@ -413,7 +531,7 @@ enum Shaders {
         float3 sky = e.zenith * 0.8 + e.skyHorizon * 0.2;
         float3 ambient = mix(e.groundHorizon * 0.5, sky, 0.5 + 0.5 * n.z) * (u.renderParams.y * 0.28);
         float soft = u.look1.z * 0.3 * max(n.z, 0.0);
-        float3 irradiance = key * (nl * lit) + float3(fill) + (ambient + float3(soft)) * ao;
+        float3 irradiance = key * (nl * lit * mix(1.0, g, 0.5)) + float3(fill * g) + (ambient + float3(soft)) * ao;
         float3 f0 = metal ? albedo : float3(0.04);
         float3 diffuse = metal ? float3(0.0) : albedo * 0.96;
         float3 hv = normalize(L + v);
@@ -431,12 +549,17 @@ enum Shaders {
         else {
             // The lights in a room are far brighter than the walls: a glossy plastic shows them as clear streaks and dots, a rough
             // one only as a faint sheen (the room is blurred and flattened by the roughness, above, and the boost fades with it).
+            // Only what is brighter than the sky is a light. Boosting the whole room (the sky overhead is about 1) laid a pale veil
+            // over every face of a glossy coloured plastic, which washed silk gold out to cream; the sky stays as it is, so the
+            // body keeps its colour and the lights show as streaks (across the printed lines, as bands).
             float gloss = 1.0 - rough;
-            room = mix(room, pow(max(room, float3(0.0)), float3(2.2)) * 3.5, gloss * gloss);
+            float3 lights = max(room - float3(1.1), float3(0.0));
+            room += lights * (3.5 * gloss * gloss);
         }  // a polished metal is all contrast: dark where the room is dim, bright where it is lit
         float3 fEnv = f0 + (max(float3(1.0 - rough), f0) - f0) * pow(1.0 - nv, 5.0);
-        float3 reflected = room * fEnv * mix(1.0, ao, 0.85);
-        return display(diffuse * irradiance + highlight + reflected, u.look1.y);
+        float3 reflected = room * fEnv * mix(1.0, ao, 0.85) * g;
+        // What the surface reflects does not also go into the plastic underneath: the colour beneath gets the rest.
+        return display(diffuse * irradiance * (1.0 - fEnv) + highlight + reflected, u.look1.y);
     }
 
     // What a glass body shows of what lies behind it when the glass bends the light: the view ray is turned as it enters
@@ -482,7 +605,7 @@ enum Shaders {
         if ((p.style & 4096u) != 0u && turnedAway) discard_fragment();
         if (turnedAway) n = -n;
         float groove = 1.0;
-        if (print) groove = printLook(n, world, max(u.printLayer, 0.01), max(u.printNozzle, 0.05), ring);
+        if (print) groove = printLook(n, world, max(u.printLayer, 0.01), max(u.printNozzle, 0.05), ring, u.printStyle, u.printSeam);
         // The key light sits up and to the right of the camera. The offset is in the camera's own axes: a world-space
         // offset added to the view vector swings the light round the model as the camera orbits, so a face seen from
         // behind the offset lit and darkened from one angle to the next.
@@ -504,7 +627,7 @@ enum Shaders {
             spec = pow(max(dot(reflect(-L, n), v), 0.0), 40.0) * 0.2 * u.lightDir.w * step(0.001, mainLight) * lit;
         }
         if (u.evenLight != 0) spec = 0.0;
-        if (p.material == 4u && u.renderParams.x > 0.5 && u.evenLight == 0 && !print) {
+        if (p.material == 4u && u.renderParams.x > 0.5 && u.evenLight == 0) {
             // Plastic without physical light: the main light's highlight, tight and bright when it is glossy and broad and dull when it
             // is rough, and a little sheen at grazing angles.
             float r = p.roughness >= 0.0 ? p.roughness : 0.35;
@@ -526,12 +649,14 @@ enum Shaders {
         FragOut o;
         o.color = (p.style & 4u) != 0 ? float4(base, 1.0) : float4(base * lighting * groove + spec, 1.0);
         float opacity = 1.0;
-        bool physical = u.look1.x > 0.5 && (p.style & 4u) == 0 && !print && u.renderParams.x > 0.5 && u.evenLight == 0;
+        // The print look takes part in the Render view's light too: its tilted normal breaks the highlights and the room's
+        // reflection into bands, one per printed line, and its grooves shade like occlusion (see physicalShade).
+        bool physical = u.look1.x > 0.5 && (p.style & 4u) == 0 && u.renderParams.x > 0.5 && u.evenLight == 0;
         if (physical && p.material != 2u) {
             // Physical light: plain, metal and wood bodies are all lit the same way, only the finish differs.
             float3 surface = p.material == 3u ? base * mix(0.6, 1.12, woodGrain(world)) : base;
-            o.color = float4(physicalShade(n, v, world, surface, p.material, lit, occlusion, p.roughness, u), 1.0);
-        } else if (p.material != 0u && p.material != 4u && (p.style & 4u) == 0 && !print && u.renderParams.x > 0.5 && u.evenLight == 0) {
+            o.color = float4(physicalShade(n, v, world, surface, p.material, lit, occlusion, p.roughness, u, groove), 1.0);
+        } else if (p.material != 0u && p.material != 4u && (p.style & 4u) == 0 && u.renderParams.x > 0.5 && u.evenLight == 0) {
             // Materials (render view). The colour is the metal's colour, the glass's tint, the wood's base shade.
             float3 L = normalize(u.lightDir.xyz);
             float ndv = clamp(dot(n, v), 0.0, 1.0);
@@ -541,10 +666,10 @@ enum Shaders {
                 // The studio is a room round the part, not at infinity, so a big flat face reflects a gradient (the lookup runs from the room's middle).
                 float3 env = studioEnv(normalize((world - u.sceneCenter.xyz) + normalize(mix(r, n, 0.2)) * u.sceneCenter.w), L, u.lightDir.w, lit, 28.0, 0.0, envOf(u)) * mix(0.6, 1.0, lit);
                 float3 F = base + (1.0 - base) * fresnel;
-                o.color.rgb = F * env * 0.9 + base * lighting * 0.1;
+                o.color.rgb = (F * env * 0.9 + base * lighting * 0.1) * groove;
             } else if (p.material == 3u) {
                 float3 wood = base * mix(0.6, 1.12, woodGrain(world));
-                o.color.rgb = wood * lighting + spec * 0.8;
+                o.color.rgb = wood * lighting * groove + spec * 0.8;
             } else {
                 // Glass: see-through and tinted, with the studio mirrored in it (a little head-on, a lot at grazing angles), a hard
                 // highlight from the main light, and the inside of the far wall seen through the near one (drawn first, `glassBack`).
@@ -880,6 +1005,23 @@ enum Shaders {
         if ((bayer[q.y * 4u + q.x] + 0.5) / 16.0 >= opacity) discard_fragment();
     }
 
+    // The Render view's shadow, contact shadow and occlusion at a point of a body: x = how much of the main light reaches it,
+    // y = how open it is to the room. Occlusion and contact shadows read the depth the camera sees, so they are left out of
+    // the mirrored view (the reflection), and glass and see-through bodies (drawn in the glass passes) are left out of them.
+    static float2 renderShading(float3 normal, float3 world, float2 pixel, constant Uniforms& u, constant DrawParams& p,
+                                depth2d<float> shadowMap, depth2d<float> viewDepth, texture2d<float> occlusionMap) {
+        if (u.renderParams.x < 0.5) return float2(1.0);
+        float3 fn = facing(normal, world, u);
+        float lit = shadowVisibility(world, fn, u, shadowMap);
+        float occlusion = 1.0;
+        if (u.renderParams.z < 0.5 && u.evenLight == 0 && p.material != 2u && (p.style & 6144u) == 0u) {
+            constexpr sampler nearestSampler(coord::normalized, filter::nearest, address::clamp_to_edge);
+            if (u.look2.x > 0.0) occlusion = occlusionMap.sample(nearestSampler, pixel / u.viewport).r;
+            lit = min(lit, contactShadow(world, fn, pixel, u, viewDepth));
+        }
+        return float2(lit, occlusion);
+    }
+
     fragment FragOut faceFragment(FaceOut in [[stage_in]],
                                   constant Uniforms& u [[buffer(1)]],
                                   constant uint* sel [[buffer(2)]],
@@ -889,24 +1031,14 @@ enum Shaders {
                                   depth2d<float> glassBack [[texture(4)]],
                                   texture2d<float> occlusionMap [[texture(5)]]) {
         if (u.clipOn != 0 && dot(in.world, u.clipPlane.xyz) - u.clipPlane.w > 1e-4) discard_fragment();
-        bool render = u.renderParams.x > 0.5;
-        float3 fn = facing(in.normal, in.world, u);
-        float lit = render ? shadowVisibility(in.world, fn, u, shadowMap) : 1.0;
-        float occlusion = 1.0;
+        float2 shade = renderShading(in.normal, in.world, in.position.xy, u, p, shadowMap, viewDepth, occlusionMap);
         float4 refraction = float4(0.0);
-        // Occlusion and contact shadows read the depth the camera sees, so they are left out of the mirrored view (the reflection).
-        if (render && u.renderParams.z < 0.5 && u.evenLight == 0) {
-            float2 uv = in.position.xy / u.viewport;
-            // Glass and see-through bodies (drawn in the glass passes) are left out of what the occlusion and contact shadows read.
-            if (p.material != 2u && (p.style & 6144u) == 0u) {
-                constexpr sampler nearestSampler(coord::normalized, filter::nearest, address::clamp_to_edge);
-                if (u.look2.x > 0.0) occlusion = occlusionMap.sample(nearestSampler, uv).r;
-                lit = min(lit, contactShadow(in.world, fn, in.position.xy, u, viewDepth));
-            } else if (p.material == 2u && u.look1.x > 0.5 && u.look3.z > 0.0 && (p.style & 4096u) != 0u) {
-                refraction = glassRefraction(in.world, fn, toViewer(in.world, u), uv, p.color.rgb, u, shadowMap, viewDepth, glassBack);
-            }
+        if (u.renderParams.x > 0.5 && u.renderParams.z < 0.5 && u.evenLight == 0
+            && p.material == 2u && u.look1.x > 0.5 && u.look3.z > 0.0 && (p.style & 4096u) != 0u) {
+            refraction = glassRefraction(in.world, facing(in.normal, in.world, u), toViewer(in.world, u), in.position.xy / u.viewport,
+                                         p.color.rgb, u, shadowMap, viewDepth, glassBack);
         }
-        return shadeFace(in.normal, in.world, in.id, false, 1e9, u, sel, p, lit, occlusion, refraction);
+        return shadeFace(in.normal, in.world, in.id, false, 1e9, u, sel, p, shade.x, shade.y, refraction);
     }
 
     // The print preview draws each triangle on its own, with what it takes to tell how far a point is from the
@@ -970,9 +1102,14 @@ enum Shaders {
                                        constant Uniforms& u [[buffer(1)]],
                                        constant uint* sel [[buffer(2)]],
                                        constant DrawParams& p [[buffer(3)]],
-                                       device const PrintCorner* corners [[buffer(4)]]) {
+                                       device const PrintCorner* corners [[buffer(4)]],
+                                       depth2d<float> shadowMap [[texture(1)]],
+                                       depth2d<float> viewDepth [[texture(3)]],
+                                       texture2d<float> occlusionMap [[texture(5)]]) {
         if (u.clipOn != 0 && dot(in.world, u.clipPlane.xyz) - u.clipPlane.w > 1e-4) discard_fragment();
-        return shadeFace(in.normal, in.world, in.id, true, printRing(in, corners), u, sel, p);
+        // In the Render view (its printed look) a printed body is lit like any other: shadows, contact shadows and occlusion.
+        float2 shade = renderShading(in.normal, in.world, in.position.xy, u, p, shadowMap, viewDepth, occlusionMap);
+        return shadeFace(in.normal, in.world, in.id, true, printRing(in, corners), u, sel, p, shade.x, shade.y);
     }
 
     // Section analysis: the bodies are cut by a plane. Faces on the cut-away side are discarded. Where the camera
