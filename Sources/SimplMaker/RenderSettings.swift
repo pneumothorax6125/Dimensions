@@ -81,9 +81,11 @@ struct RenderSettings: Codable, Equatable {
         }
     }
 
-    /// The room the shiny things reflect, and the light's colour. Made in the shader, not photographs.
+    /// The room the shiny things reflect, and the light's colour. The first five are drawn by the shader; the others are
+    /// photographed rooms (HDRIs from Poly Haven, see Resources/HDRI/CREDITS.md), which light the view with physical light on.
     enum Environment: String, Codable, CaseIterable, Identifiable {
         case studio, lightTent, overcast, sunset, darkStudio
+        case softboxStudio, photoStudio, warmStudio, overcastSky
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -92,6 +94,25 @@ struct RenderSettings: Codable, Equatable {
             case .overcast: return "Overcast"
             case .sunset: return "Sunset"
             case .darkStudio: return "Dark studio"
+            case .softboxStudio: return "Softbox studio"
+            case .photoStudio: return "Photo studio"
+            case .warmStudio: return "Warm studio"
+            case .overcastSky: return "Overcast sky"
+            }
+        }
+
+        /// The drawn rooms and the photographed ones, as the picker groups them.
+        static var drawn: [Environment] { allCases.filter { $0.hdri == nil } }
+        static var photographed: [Environment] { allCases.filter { $0.hdri != nil } }
+
+        /// The photograph a photographed room is lit by.
+        var hdri: HDRIAsset? {
+            switch self {
+            case .studio, .lightTent, .overcast, .sunset, .darkStudio: return nil
+            case .softboxStudio: return HDRIAsset(file: "studio_small_09_1k", author: "Sergej Majboroda")
+            case .photoStudio: return HDRIAsset(file: "photo_studio_01_1k", author: "Sergej Majboroda")
+            case .warmStudio: return HDRIAsset(file: "brown_photostudio_02_1k", author: "Sergej Majboroda")
+            case .overcastSky: return HDRIAsset(file: "kloofendal_overcast_puresky_1k", author: "Greg Zaal")
             }
         }
 
@@ -103,8 +124,13 @@ struct RenderSettings: Codable, Equatable {
             var tint: SIMD3<Float>
         }
 
+        /// The drawn room's colours. A photographed room has the drawn room nearest to it: the Fast quality (no physical light)
+        /// draws that one, and so does every quality if the photograph cannot be read.
         var colors: Colors {
             switch self {
+            case .softboxStudio, .photoStudio: return Environment.studio.colors
+            case .warmStudio: return Environment.lightTent.colors
+            case .overcastSky: return Environment.overcast.colors
             case .studio:  // the colours the shader always had
                 return Colors(zenith: SIMD3(1.05, 1.07, 1.1), skyHorizon: SIMD3(0.34, 0.37, 0.43), groundHorizon: SIMD3(0.62, 0.63, 0.65),
                               groundDown: SIMD3(0.2, 0.21, 0.24), strips: 1.5, key: 2.2, tint: SIMD3(1, 1, 1))
@@ -176,7 +202,13 @@ struct RenderSettings: Codable, Equatable {
     var exposure: Double = 0
     /// How glossy plain and wooden bodies are, 0 (matte) to 1 (polished). Needs physical light.
     var finish: Double = 0.5
-    var environment = Environment.studio
+    /// A photographed studio: what makes the Studio quality look like a product photo.
+    var environment = Environment.softboxStudio
+    /// A photographed room turned about the vertical, in degrees: where its lights (and so the shadows) come from. At 0 its
+    /// brightest part stands where the main light does by default (see `keyAzimuth`), whichever room it is.
+    var environmentRotation: Double = 0
+    /// How bright a photographed room is, 0.25 to 2 (1 = as bright as the drawn Studio room).
+    var environmentIntensity: Double = 1
     /// A big soft light overhead, 0 to 1. Needs physical light.
     var softbox: Double = 0
     /// Ambient occlusion: how dark the corners and gaps get (0 = off), and how far it reaches, as a part of the size of the model.
@@ -223,7 +255,10 @@ struct RenderSettings: Codable, Equatable {
         physicalLight = try c.decodeIfPresent(Bool.self, forKey: .physicalLight) ?? d.physicalLight
         exposure = try c.decodeIfPresent(Double.self, forKey: .exposure) ?? d.exposure
         finish = try c.decodeIfPresent(Double.self, forKey: .finish) ?? d.finish
-        environment = try c.decodeIfPresent(Environment.self, forKey: .environment) ?? d.environment
+        // A room this version does not know (kept by a newer one) leaves the default, not the whole of the settings.
+        environment = (try? c.decodeIfPresent(Environment.self, forKey: .environment)) ?? d.environment
+        environmentRotation = try c.decodeIfPresent(Double.self, forKey: .environmentRotation) ?? d.environmentRotation
+        environmentIntensity = try c.decodeIfPresent(Double.self, forKey: .environmentIntensity) ?? d.environmentIntensity
         softbox = try c.decodeIfPresent(Double.self, forKey: .softbox) ?? d.softbox
         occlusion = try c.decodeIfPresent(Double.self, forKey: .occlusion) ?? d.occlusion
         occlusionRadius = try c.decodeIfPresent(Double.self, forKey: .occlusionRadius) ?? d.occlusionRadius
@@ -277,6 +312,10 @@ struct RenderSettings: Codable, Equatable {
         }
     }
 
+    /// Whether a photographed room lights the view: it needs physical light. Its brightest part is then the main light, so the
+    /// light's direction and height come from the photograph (turned by `environmentRotation`), not from their own settings.
+    var usesHDRI: Bool { physicalLight && environment.hdri != nil }
+
     /// Whether the picture is made in its own pass and then touched up (glow, blur, darker corners).
     var usesPostEffects: Bool { bloom > 0.005 || vignette > 0.005 || depthOfField > 0.005 }
 
@@ -309,6 +348,20 @@ struct RenderSettings: Codable, Equatable {
         }
     }
 
+    /// Where a photographed room's brightest part (its key light) stands, in degrees round the part as `direction` is: the
+    /// default light's direction, turned by `environmentRotation`. The room is turned to put its key there.
+    var keyAzimuth: Double { RenderSettings().direction + environmentRotation }
+
+    /// The key's place as a compass bearing, for the dial (see `bearing`). Setting it turns the room.
+    var keyBearing: Double {
+        get { let b = (90 - keyAzimuth).truncatingRemainder(dividingBy: 360); return b < 0 ? b + 360 : b }
+        set {
+            var r = (90 - newValue - RenderSettings().direction).truncatingRemainder(dividingBy: 360)
+            if r > 180 { r -= 360 } else if r <= -180 { r += 360 }
+            environmentRotation = r
+        }
+    }
+
     /// The way to the main light, as a unit vector (Z up).
     var lightDirection: SIMD3<Float> {
         let az = Float(direction * .pi / 180), el = Float(height * .pi / 180)
@@ -325,8 +378,16 @@ struct RenderSettings: Codable, Equatable {
     static func decode(_ c: SIMD3<Float>) -> SIMD3<Float> { SIMD3(pow(max(c.x, 0), 2.2), pow(max(c.y, 0), 2.2), pow(max(c.z, 0), 2.2)) }
     static func encode(_ c: SIMD3<Float>) -> SIMD3<Float> { SIMD3(pow(max(c.x, 0), 1 / 2.2), pow(max(c.y, 0), 1 / 2.2), pow(max(c.z, 0), 1 / 2.2)) }
     static func filmic(_ x: SIMD3<Float>) -> SIMD3<Float> {
+        func curve(_ a: SIMD3<Float>) -> SIMD3<Float> {
+            simd_clamp((a * (2.51 * a + 0.03)) / (a * (2.43 * a + 0.59) + 0.14), .zero, SIMD3(repeating: 1))
+        }
+        // As the shader does it: through the curve as the brightest channel keeps the hue, and only light well past white goes
+        // over to the curve on each channel (see `display` there).
         let a = simd_max(x, .zero)
-        return simd_clamp((a * (2.51 * a + 0.03)) / (a * (2.43 * a + 0.59) + 0.14), .zero, SIMD3(repeating: 1))
+        let peak = max(a.x, a.y, a.z)
+        let kept = a * (curve(SIMD3(repeating: peak)).x / max(peak, 1e-5))
+        let t = min(max((peak - 0.8) / 2.2, 0), 1)
+        return simd_mix(kept, curve(a), SIMD3(repeating: t * t * (3 - 2 * t)))
     }
     /// What a linear colour looks like on the screen.
     func display(_ linear: SIMD3<Float>) -> SIMD3<Float> { Self.encode(Self.filmic(linear * exposureScale)) }

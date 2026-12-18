@@ -50,6 +50,10 @@ enum Shaders {
         float4 floorCenter;     // xy = the middle of the floor
         float4 printStyle;      // print look: x = top pattern (0 crossing per layer, 1 one direction, 2 concentric, 3 Hilbert curve), y = seam (0 none, 1 a line, 2 random), z = walls
         float4 printSeam;       // print look: xy = where the seam's ray starts, zw = its direction (see printLook)
+        float4 envParams;       // a photographed room (EnvironmentLight): x = its brightness (0 = none), y = the cube's roughest mip, zw = cos and sin of its turn about Z
+        float4 envKey;          // rgb = its key light (irradiance / pi on a face turned to it; the key's direction is lightDir)
+        float4 envFloor;        // rgb = the floor's light, linear: what it throws up onto the bodies, and what shiny faces show of it
+        float4 envSH[9];        // its diffuse light without the key, from the upper half, as irradiance / pi in SH coefficients
     };
 
     struct FloorParams {
@@ -424,9 +428,15 @@ enum Shaders {
     // Colours as light: the shader works in linear light and shows it through a filmic curve (the same as
     // RenderSettings.display), so highlights roll off instead of clipping.
     static float3 toLinear(float3 c) { return pow(max(c, float3(0.0)), float3(2.2)); }
+    static float3 filmicCurve(float3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+    // The curve on each channel alone bends a saturated colour as it brightens (gold goes lemon, as the strong channel is squeezed
+    // and the weak ones are not). Put through the curve as its brightest channel, with the others scaled alike, a colour keeps its
+    // hue; only light well past the screen's white goes over to the per-channel curve and so to white, as on film.
     static float3 display(float3 lin, float exposure) {
         float3 x = max(lin * exposure, float3(0.0));
-        float3 t = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+        float peak = max(max(x.r, x.g), x.b);
+        float3 kept = x * (filmicCurve(float3(peak)).r / max(peak, 1e-5));
+        float3 t = mix(kept, filmicCurve(x), smoothstep(0.8, 3.0, peak));
         return pow(t, float3(1.0 / 2.2));
     }
 
@@ -507,13 +517,76 @@ enum Shaders {
         return a2 / (3.14159265 * d * d + 1e-5);
     }
 
+    // MARK: render view, a photographed room (an HDRI, baked by EnvironmentBaker)
+
+    // From the world into the photograph's own frame: it is turned about Z by the angle whose cos and sin are envParams.zw.
+    static float3 toEnvironment(float3 d, constant Uniforms& u) {
+        float c = u.envParams.z, s = u.envParams.w;
+        return float3(c * d.x + s * d.y, -s * d.x + c * d.y, d.z);
+    }
+
+    // The diffuse light a face turned toward n gets, as irradiance / pi, without the key: the photograph's upper half (its SH),
+    // and below the horizon the Render view's own floor (an even floor of radiance F gives a face F (1 - n.z) / 2). The floor
+    // right round a body lies mostly in its shadow, so it throws up the floor's light without the key (envFloor.w of it).
+    static float3 hdriDiffuse(float3 n, constant Uniforms& u) {
+        float3 d = toEnvironment(n, u);
+        float b[9] = {0.282095, 0.488603 * d.y, 0.488603 * d.z, 0.488603 * d.x, 1.092548 * d.x * d.y, 1.092548 * d.y * d.z,
+                      0.315392 * (3.0 * d.z * d.z - 1.0), 1.092548 * d.x * d.z, 0.546274 * (d.x * d.x - d.y * d.y)};
+        float3 e = float3(0.0);
+        for (int i = 0; i < 9; i++) e += u.envSH[i].rgb * b[i];
+        return max(e, float3(0.0)) + u.envFloor.rgb * (u.envFloor.w * (0.5 - 0.5 * n.z));
+    }
+
+    // What a surface of this roughness reflects along r: the cube's mip for it. A ray that points down meets the Render view's
+    // floor (its studio sweep), not the floor of the photographed room, so it shows the floor's own light; the change is as
+    // soft as the reflection is blurred.
+    static float3 hdriSpecular(float3 r, float rough, constant Uniforms& u, texturecube<float> envMap) {
+        constexpr sampler s(filter::linear, mip_filter::linear);
+        float3 c = envMap.sample(s, toEnvironment(r, u), level(rough * u.envParams.y)).rgb * u.envParams.x;
+        float below = 1.0 - smoothstep(-0.06 - 0.35 * rough, 0.02 + 0.35 * rough, r.z);
+        return mix(c, u.envFloor.rgb, below);
+    }
+
+    // Light on a body from a photographed room, image-based: the diffuse light (SH, plus the key, which is what shadows take away)
+    // and the room reflected, split-sum (the cube's mip for the roughness times the BRDF table's scale and bias on F0). Energy
+    // stays right: the diffuse layer gets only what the reflection leaves (1 - its directional albedo), and a metal has none.
+    static float3 hdriShade(float3 n, float3 v, float3 albedo, bool metal, float rough, float lit, float ao, float g,
+                            constant Uniforms& u, texturecube<float> envMap, texture2d<float> envLUT) {
+        constexpr sampler table(filter::linear, address::clamp_to_edge);
+        float3 L = normalize(u.lightDir.xyz);
+        float nv = max(dot(n, v), 1e-3);
+        float nl = max(dot(n, L), 0.0);
+        float3 irradiance = hdriDiffuse(n, u) * ao + u.envKey.rgb * (nl * lit * mix(1.0, g, 0.5));
+        float3 f0 = metal ? albedo : float3(0.04);
+        float2 ab = envLUT.sample(table, float2(nv, rough)).rg;
+        float3 directional = f0 * ab.x + ab.y;
+        // The single-scattering table loses the light that bounces between microfacets more than once, which darkens rough
+        // metals; this adds it back (Fdez-Agüera 2019).
+        float3 multiple = 1.0 + f0 * (1.0 / max(ab.x + ab.y, 0.05) - 1.0);
+        float3 r = reflect(-v, n);
+        // The lobe of a rough surface leans toward the normal (its peak is off the mirror direction).
+        float3 rd = normalize(mix(r, n, rough * rough));
+        float3 room = hdriSpecular(rd, rough, u, envMap);
+        // Where the reflection looks at the key and the key is shadowed here, the reflection of the key is shadowed too.
+        float keyward = smoothstep(0.55, 0.95, dot(rd, L)) * (1.0 - rough * 0.5);
+        room *= mix(1.0, lit, keyward);
+        float3 reflected = room * directional * multiple * mix(1.0, ao, 0.85) * g;
+        // A photo studio's walls are white and close (a real product shot flags them black), and a rough plastic reflects all of
+        // them a little: a pale haze over its colour that a print does not show. The broad reflection of a rough dielectric is
+        // damped; a glossy one keeps its crisp reflections of the lights, and a metal (all reflection) is left as it is.
+        if (!metal) reflected *= mix(0.45, 1.0, (1.0 - rough) * (1.0 - rough));
+        float3 diffuse = metal ? float3(0.0) : albedo * (1.0 - directional) * irradiance;
+        return display(diffuse + reflected, u.look1.y);
+    }
+
     // Light on a body, in linear light: the main light (with a GGX highlight), a fill, ambient light from the room and
     // the softbox (dimmed by occlusion), and the room reflected in it, more at grazing angles and blurrier the rougher
     // the finish. Returns what the screen shows. `groove` (1 = none) is how much light reaches the bottom of the grooves
     // between printed lines (see printLook): it shuts out mostly the light from the room (like occlusion), the main light
-    // a little, and the room's reflection, which a groove's walls hide.
+    // a little, and the room's reflection, which a groove's walls hide. A photographed room lights it its own way (hdriShade).
     static float3 physicalShade(float3 n, float3 v, float3 world, float3 base, uint material, float lit, float ao,
-                                float roughness, constant Uniforms& u, float groove = 1.0) {
+                                float roughness, constant Uniforms& u, texturecube<float> envMap, texture2d<float> envLUT,
+                                float groove = 1.0) {
         float g = clamp(groove, 0.0, 1.0);
         ao *= g * g;
         Env e = envOf(u);
@@ -522,6 +595,7 @@ enum Shaders {
         bool metal = material == 1u;
         float rough = metal ? 0.2 : (material == 3u ? 0.5 : mix(0.85, 0.12, u.look1.w));
         if (roughness >= 0.0) rough = mix(0.05, 0.95, roughness);  // plastic and metal: 0 polished, 1 matte
+        if (u.envParams.x > 0.0) return hdriShade(n, v, albedo, metal, rough, lit, ao, g, u, envMap, envLUT);
         float nl = max(dot(n, L), 0.0), nv = max(dot(n, v), 1e-3);
         float brightness = u.lightDir.w;
         float3 key = e.tint * (brightness * 1.5);
@@ -568,7 +642,8 @@ enum Shaders {
     // darker. rgb = what is seen (as it shows on the screen), a = how much of the picture it replaces: 0 where a body
     // stands behind (that one is not bent, it is only seen through the glass).
     static float4 glassRefraction(float3 world, float3 n, float3 v, float2 uv, float3 tint, constant Uniforms& u,
-                                  depth2d<float> shadowMap, depth2d<float> sceneDepth, depth2d<float> backDepth) {
+                                  depth2d<float> shadowMap, depth2d<float> sceneDepth, depth2d<float> backDepth,
+                                  texturecube<float> envMap) {
         constexpr sampler nearest(coord::normalized, filter::nearest, address::clamp_to_edge);
         if (sceneDepth.sample(nearest, uv) < 1.0) return float4(0.0);
         float room = u.sceneCenter.w;
@@ -584,6 +659,8 @@ enum Shaders {
             float lit = shadowVisibility(hit, float3(0.0, 0.0, 1.0), u, shadowMap);
             float fade = smoothstep(u.floorLit.w, u.floorShadow.w, length(hit.xy - u.floorCenter.xy));
             color = mix(mix(u.floorShadow.rgb, u.floorLit.rgb, lit), u.floorBack.rgb, fade);
+        } else if (u.envParams.x > 0.0) {
+            color = display(hdriSpecular(leaving, 0.1, u, envMap), u.look1.y);
         } else {
             color = display(studioEnv(leaving, normalize(u.lightDir.xyz), u.lightDir.w, 1.0, 40.0, 0.2, envOf(u)) * 0.9, u.look1.y);
         }
@@ -594,7 +671,8 @@ enum Shaders {
     // Lighting, hover and selection colours; `print` gives the surface the look of an FDM print. `lit` is how much of
     // the main light of the render view reaches the point (1 without shadows).
     static FragOut shadeFace(float3 normal, float3 world, uint id, bool print, float ring,
-                             constant Uniforms& u, constant uint* sel, constant DrawParams& p, float lit = 1.0, float occlusion = 1.0,
+                             constant Uniforms& u, constant uint* sel, constant DrawParams& p,
+                             texturecube<float> envMap, texture2d<float> envLUT, float lit = 1.0, float occlusion = 1.0,
                              float4 refraction = float4(0.0)) {
         float3 n = normalize(normal);
         float3 v = toViewer(world, u);
@@ -655,7 +733,7 @@ enum Shaders {
         if (physical && p.material != 2u) {
             // Physical light: plain, metal and wood bodies are all lit the same way, only the finish differs.
             float3 surface = p.material == 3u ? base * mix(0.6, 1.12, woodGrain(world)) : base;
-            o.color = float4(physicalShade(n, v, world, surface, p.material, lit, occlusion, p.roughness, u, groove), 1.0);
+            o.color = float4(physicalShade(n, v, world, surface, p.material, lit, occlusion, p.roughness, u, envMap, envLUT, groove), 1.0);
         } else if (p.material != 0u && p.material != 4u && (p.style & 4u) == 0 && u.renderParams.x > 0.5 && u.evenLight == 0) {
             // Materials (render view). The colour is the metal's colour, the glass's tint, the wood's base shade.
             float3 L = normalize(u.lightDir.xyz);
@@ -675,6 +753,8 @@ enum Shaders {
                 // highlight from the main light, and the inside of the far wall seen through the near one (drawn first, `glassBack`).
                 float3 rr = normalize((world - u.sceneCenter.xyz) + r * u.sceneCenter.w);
                 float3 room = studioEnv(rr, L, 0.0, 1.0, 1.0, 0.0, envOf(u)) * 1.35;
+                // A photographed room is reflected as it is, from the side of the glass that faces it (no room-sized parallax).
+                if (physical && u.envParams.x > 0.0) room = hdriSpecular(r, 0.03, u, envMap);
                 if (physical) room = display(room, u.look1.y);
                 float F = 0.11 + 0.89 * pow(1.0 - ndv, 3.5);
                 float highlight = clamp(u.lightDir.w * lit * 2.5 * pow(max(dot(rr, L), 0.0), 220.0), 0.0, 0.9);
@@ -750,10 +830,12 @@ enum Shaders {
                                        constant Uniforms& u [[buffer(1)]],
                                        constant uint* sel [[buffer(2)]],
                                        constant DrawParams& p [[buffer(3)]],
-                                       depth2d<float> shadowMap [[texture(1)]]) {
+                                       depth2d<float> shadowMap [[texture(1)]],
+                                       texturecube<float> envMap [[texture(6)]],
+                                       texture2d<float> envLUT [[texture(7)]]) {
         if (u.clipOn != 0 && dot(in.world, u.clipPlane.xyz) - u.clipPlane.w > 1e-4) discard_fragment();
         float lit = shadowVisibility(in.world, facing(in.normal, in.world, u), u, shadowMap);
-        float3 color = shadeFace(in.normal, in.world, in.id, false, 1e9, u, sel, p, lit).color.rgb;
+        float3 color = shadeFace(in.normal, in.world, in.id, false, 1e9, u, sel, p, envMap, envLUT, lit).color.rgb;
         float seen = p.material == 2u ? 0.35 : 1.0 - (1.0 - p.color.a) * (1.0 - p.color.a);
         float a = seen * u.renderParams.w * (1.0 - smoothstep(0.0, max(u.shadowExtent.w, 1.0), in.world.z - u.floorCenter.z));
         return float4(color * a, a);
@@ -1029,16 +1111,18 @@ enum Shaders {
                                   depth2d<float> shadowMap [[texture(1)]],
                                   depth2d<float> viewDepth [[texture(3)]],
                                   depth2d<float> glassBack [[texture(4)]],
-                                  texture2d<float> occlusionMap [[texture(5)]]) {
+                                  texture2d<float> occlusionMap [[texture(5)]],
+                                  texturecube<float> envMap [[texture(6)]],
+                                  texture2d<float> envLUT [[texture(7)]]) {
         if (u.clipOn != 0 && dot(in.world, u.clipPlane.xyz) - u.clipPlane.w > 1e-4) discard_fragment();
         float2 shade = renderShading(in.normal, in.world, in.position.xy, u, p, shadowMap, viewDepth, occlusionMap);
         float4 refraction = float4(0.0);
         if (u.renderParams.x > 0.5 && u.renderParams.z < 0.5 && u.evenLight == 0
             && p.material == 2u && u.look1.x > 0.5 && u.look3.z > 0.0 && (p.style & 4096u) != 0u) {
             refraction = glassRefraction(in.world, facing(in.normal, in.world, u), toViewer(in.world, u), in.position.xy / u.viewport,
-                                         p.color.rgb, u, shadowMap, viewDepth, glassBack);
+                                         p.color.rgb, u, shadowMap, viewDepth, glassBack, envMap);
         }
-        return shadeFace(in.normal, in.world, in.id, false, 1e9, u, sel, p, shade.x, shade.y, refraction);
+        return shadeFace(in.normal, in.world, in.id, false, 1e9, u, sel, p, envMap, envLUT, shade.x, shade.y, refraction);
     }
 
     // The print preview draws each triangle on its own, with what it takes to tell how far a point is from the
@@ -1105,11 +1189,13 @@ enum Shaders {
                                        device const PrintCorner* corners [[buffer(4)]],
                                        depth2d<float> shadowMap [[texture(1)]],
                                        depth2d<float> viewDepth [[texture(3)]],
-                                       texture2d<float> occlusionMap [[texture(5)]]) {
+                                       texture2d<float> occlusionMap [[texture(5)]],
+                                       texturecube<float> envMap [[texture(6)]],
+                                       texture2d<float> envLUT [[texture(7)]]) {
         if (u.clipOn != 0 && dot(in.world, u.clipPlane.xyz) - u.clipPlane.w > 1e-4) discard_fragment();
         // In the Render view (its printed look) a printed body is lit like any other: shadows, contact shadows and occlusion.
         float2 shade = renderShading(in.normal, in.world, in.position.xy, u, p, shadowMap, viewDepth, occlusionMap);
-        return shadeFace(in.normal, in.world, in.id, true, printRing(in, corners), u, sel, p, shade.x, shade.y);
+        return shadeFace(in.normal, in.world, in.id, true, printRing(in, corners), u, sel, p, envMap, envLUT, shade.x, shade.y);
     }
 
     // Section analysis: the bodies are cut by a plane. Faces on the cut-away side are discarded. Where the camera
@@ -1119,7 +1205,8 @@ enum Shaders {
     // face it is seen on, so what is nearer along the same line of sight (a face the line meets on the way
     // to it) still hides it. Surfaces right at the plane get a dark outline, which gives the cut its edge.
     static FragOut sectionFace(float3 normal, float3 world, uint id, bool print, float ring,
-                               constant Uniforms& u, constant uint* sel, constant DrawParams& p) {
+                               constant Uniforms& u, constant uint* sel, constant DrawParams& p,
+                               texturecube<float> envMap, texture2d<float> envLUT) {
         float3 n = u.clipPlane.xyz;
         float3 dir = u.viewDir.w > 0.5 ? u.viewDir.xyz : normalize(world - u.eye.xyz);
         float nd = dot(n, dir);
@@ -1150,7 +1237,7 @@ enum Shaders {
             o.color = float4(mix(fill, float3(0.2, 0.06, 0.18), hatch * 0.75), 1.0);
             return o;
         }
-        FragOut f = shadeFace(normal, world, id, print, ring, u, sel, p);
+        FragOut f = shadeFace(normal, world, id, print, ring, u, sel, p, envMap, envLUT);
         float3 color = f.color.rgb;
         if ((p.style & 4u) == 0 && heightStep > 1e-7) {
             float band = 1.0 - smoothstep(0.5, 1.6, -height / heightStep);
@@ -1164,16 +1251,20 @@ enum Shaders {
     fragment FragOut sectionFaceFragment(FaceOut in [[stage_in]],
                                             constant Uniforms& u [[buffer(1)]],
                                             constant uint* sel [[buffer(2)]],
-                                            constant DrawParams& p [[buffer(3)]]) {
-        return sectionFace(in.normal, in.world, in.id, false, 1e9, u, sel, p);
+                                            constant DrawParams& p [[buffer(3)]],
+                                            texturecube<float> envMap [[texture(6)]],
+                                            texture2d<float> envLUT [[texture(7)]]) {
+        return sectionFace(in.normal, in.world, in.id, false, 1e9, u, sel, p, envMap, envLUT);
     }
 
     fragment FragOut sectionPrintFragment(PrintOut in [[stage_in]],
                                              constant Uniforms& u [[buffer(1)]],
                                              constant uint* sel [[buffer(2)]],
                                              constant DrawParams& p [[buffer(3)]],
-                                             device const PrintCorner* corners [[buffer(4)]]) {
-        return sectionFace(in.normal, in.world, in.id, true, printRing(in, corners), u, sel, p);
+                                             device const PrintCorner* corners [[buffer(4)]],
+                                             texturecube<float> envMap [[texture(6)]],
+                                             texture2d<float> envLUT [[texture(7)]]) {
+        return sectionFace(in.normal, in.world, in.id, true, printRing(in, corners), u, sel, p, envMap, envLUT);
     }
 
     // Sketch profiles: translucent fills on the sketch plane, pulled slightly toward the camera

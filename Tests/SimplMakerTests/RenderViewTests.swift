@@ -42,7 +42,8 @@ import simd
     func render(_ model: DocumentModel, name: String, settings: RenderSettings?, grid: Bool = true, print: Bool = false, size: NSSize = NSSize(width: 800, height: 560),
                         yaw: Float = -.pi / 3, pitch: Float = 0.55, orthographic: Bool = true,
                         distance: Float = 260, materials: [UInt32] = [], colors: [SIMD4<Float>?] = [], roughness: [Float] = [], focus: SIMD3<Float>? = nil, selected: [UInt32] = [], faceLooks: [[Int: Renderer.FaceLook]] = [], opacity: [Float] = [],
-                        target: SIMD3<Float> = SIMD3(45, 20, 15), printLook: Renderer.PrintLook? = nil) async throws -> (Picture, Renderer, ViewportMTKView) {
+                        target: SIMD3<Float> = SIMD3(45, 20, 15), printLook: Renderer.PrintLook? = nil,
+                        sketches: Bool = true) async throws -> (Picture, Renderer, ViewportMTKView) {
         let view = ViewportMTKView(frame: NSRect(origin: .zero, size: size), device: nil)
         let renderer = try #require(Renderer())
         view.device = renderer.device
@@ -72,7 +73,8 @@ import simd
         renderer.camera.distance = distance
         renderer.camera.yaw = yaw
         renderer.camera.pitch = pitch
-        renderer.setOverlay(model.sketchOverlay())
+        // Without sketches the picture shows the part alone, as the Render workspace does (its overlay leaves them out).
+        renderer.setOverlay(sketches ? model.sketchOverlay() : SketchOverlay())
 
         var picture = Picture(width: 0, height: 0, bgra: [])
         var last: [UInt8] = []
@@ -858,7 +860,7 @@ import simd
         let old = #"{"floor":"sand","brightness":0.9,"noise":0.2}"#
         let s = try JSONDecoder().decode(RenderSettings.self, from: Data(old.utf8))
         #expect(s.matchingQuality == .fast)
-        #expect(s.floor == .sand && s.environment == .studio && s.exportQuality == .standard)
+        #expect(s.floor == .sand && s.environment == RenderSettings().environment && s.exportQuality == .standard)
         let again = try JSONDecoder().decode(RenderSettings.self, from: JSONEncoder().encode(RenderSettings.fresh))
         #expect(again == RenderSettings.fresh)
     }
@@ -879,6 +881,7 @@ import simd
         let model = try await loaded()
         var settings = RenderSettings.quiet
         settings.apply(RenderSettings.Quality.studio)
+        settings.environment = .studio  // the drawn room, whose floor RenderSettings works out (a photographed one lights it itself)
         settings.vignette = 0
         settings.bloom = 0
         settings.occlusion = 0
@@ -916,6 +919,7 @@ import simd
         var settings = RenderSettings.quiet
         settings.apply(RenderSettings.Quality.studio)
         settings.vignette = 0; settings.bloom = 0; settings.occlusion = 0; settings.contactShadows = 0
+        settings.environment = .studio  // the drawn room, whose floor RenderSettings works out
         var printed = settings
         printed.printedLook = true
         // The floor and backdrop are the Render view's, not the design view's background.

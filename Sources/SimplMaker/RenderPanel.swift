@@ -172,25 +172,44 @@ struct RenderPanel: View {
             PresetPicker(current: model.renderSettings.matchingPreset) { model.renderSettings.apply($0) }
             row("Room") {
                 Picker("Room", selection: $model.renderSettings.environment) {
-                    ForEach(RenderSettings.Environment.allCases) { Text($0.title).tag($0) }
+                    Section("Photographed") {
+                        ForEach(RenderSettings.Environment.photographed) { Text($0.title).tag($0) }
+                    }
+                    Section("Drawn") {
+                        ForEach(RenderSettings.Environment.drawn) { Text($0.title).tag($0) }
+                    }
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
-                .help("The room that shiny bodies reflect, and the colour of the light")
+                .help("The room that shiny bodies reflect, and the colour of the light. A photographed room (a Poly Haven HDRI) lights the part itself with Physical light on")
             }
+            if photographedRoom {
+                sliderRow("Intensity", value: $model.renderSettings.environmentIntensity, range: 0.25...2,
+                          reset: defaults.environmentIntensity, show: percent)
+                    .help("How bright the photographed room is")
+            }
+            // With a photographed room the dial turns the room, so its brightest light (and the shadows) comes from there.
+            let bearing = photographedRoom ? $model.renderSettings.keyBearing : $model.renderSettings.bearing
             row("Direction") {
-                DirectionDial(bearing: $model.renderSettings.bearing, reset: defaults.bearing)
-                Text("Drag to rotate").foregroundStyle(.tertiary)
+                DirectionDial(bearing: bearing, reset: photographedRoom ? defaults.keyBearing : defaults.bearing)
+                Text(photographedRoom ? "Drag to turn the room" : "Drag to rotate").foregroundStyle(.tertiary)
                 Spacer(minLength: 0)
-                Text("\(Int(model.renderSettings.bearing.rounded()) % 360)°").monospacedDigit().foregroundStyle(.secondary)
+                Text("\(Int(bearing.wrappedValue.rounded()) % 360)°").monospacedDigit().foregroundStyle(.secondary)
                     .frame(width: valueWidth, alignment: .trailing)
             }
-            .help("Which way the main light shines from, seen from above (0° is the far side of the part)")
+            .help(photographedRoom ? "Turns the photographed room: where its brightest light, and so the shadows, come from, seen from above"
+                                   : "Which way the main light shines from, seen from above (0° is the far side of the part)")
             sliderRow("Brightness", value: $model.renderSettings.brightness, range: 0.2...1.5, reset: defaults.brightness, show: percent)
             sliderRow("Height", value: $model.renderSettings.height, range: 5...90, reset: defaults.height) { "\(Int($0.rounded()))°" }
+                .disabled(photographedRoom)
+                .opacity(photographedRoom ? DS.opacityDisabled : 1)
+                .help(photographedRoom ? "A photographed room's light stands as high as it was photographed" : "How high the main light stands")
             sliderRow("Ambient", value: $model.renderSettings.ambient, range: 0...1, reset: defaults.ambient, show: percent)
         }
     }
+
+    /// A photographed room lights the view (it needs physical light).
+    private var photographedRoom: Bool { model.renderSettings.usesHDRI }
 
     private var shadowsGroup: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.space5) {
@@ -221,7 +240,8 @@ struct RenderPanel: View {
                 }
                 .help("How glossy plain and wooden bodies are")
                 sliderRow("Softbox", value: $model.renderSettings.softbox, range: 0...1, reset: defaults.softbox, show: percent)
-                    .help("A big soft light overhead, which also shows in shiny bodies")
+                    .help(photographedRoom ? "A photographed room brings its own lights" : "A big soft light overhead, which also shows in shiny bodies")
+                    .disabled(photographedRoom)
             }
             .disabled(!model.renderSettings.physicalLight)
             .opacity(model.renderSettings.physicalLight ? 1 : DS.opacityDisabled)
