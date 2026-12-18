@@ -116,10 +116,13 @@ enum AboutPanel {
 
         // The copyright line is already under the credits, from Info.plist.
         add("Acknowledgements", font: .boldSystemFont(ofSize: small + 1))
-        add("SimplMaker is free software, released under the GNU General Public License, version 3 or later.",
+        add("Dimensions is a fork of SimplMaker by Atle Mo. It is not affiliated with or endorsed by the SimplMaker project.",
             color: .secondaryLabelColor)
         add("github.com/atlemo/SimplMaker", link: "https://github.com/atlemo/SimplMaker")
-        add("SimplMaker makes use of facilities provided by the Open CASCADE Technology software.",
+        add("github.com/pneumothorax6125/Dimensions", link: "https://github.com/pneumothorax6125/Dimensions")
+        add("Both are free software, released under the GNU General Public License, version 3 or later.",
+            color: .secondaryLabelColor)
+        add("Dimensions makes use of facilities provided by the Open CASCADE Technology software.",
             color: .secondaryLabelColor)
         for c in components {
             add("")

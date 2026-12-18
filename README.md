@@ -26,9 +26,9 @@ You need a Mac with Apple silicon, Xcode 26 or later (Swift 6.2), and CMake and 
 
 ```sh
 brew install cmake ninja
-git clone https://github.com/atlemo/SimplMaker.git && cd SimplMaker
+git clone https://github.com/pneumothorax6125/Dimensions.git && cd Dimensions
 scripts/build-occt.sh                  # once: builds OpenCASCADE 8.0.1 into ThirdParty/occt (30 to 60 minutes)
-scripts/bundle-app.sh --debug --open   # builds dist/SimplMaker.app and launches it
+scripts/bundle-app.sh --debug --open   # builds dist/Dimensions.app and launches it
 ```
 
 Launch the bundle rather than using `swift run`: the bundle declares the `.simplmaker` document type, which Open Recent, autosave

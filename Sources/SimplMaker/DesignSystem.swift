@@ -102,7 +102,7 @@ extension Preferences {
     enum AccentSource: String, CaseIterable, Identifiable {
         case simplMaker, system
         var id: String { rawValue }
-        var title: String { self == .simplMaker ? "SimplMaker orange" : "Same as system" }
+        var title: String { self == .simplMaker ? "Dimensions orange" : "Same as system" }
     }
     static let accentSource = "accentSource"
     static var accentSourceSetting: AccentSource {

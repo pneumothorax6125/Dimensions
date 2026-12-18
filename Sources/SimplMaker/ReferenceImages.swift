@@ -162,7 +162,7 @@ extension DocumentModel {
             return nil
         }
         guard let image = ReferenceImage.decode(data) else {
-            alert = AlertInfo(title: "\(url.lastPathComponent) isn't an image SimplMaker can show",
+            alert = AlertInfo(title: "\(url.lastPathComponent) isn't an image Dimensions can show",
                               message: "Choose a PNG, JPEG, HEIC or TIFF file.")
             return nil
         }

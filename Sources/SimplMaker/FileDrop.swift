@@ -35,7 +35,7 @@ extension DocumentModel {
         if known.isEmpty {
             let names = unknown.prefix(3).map(\.lastPathComponent).joined(separator: ", ")
             alert = AlertInfo(title: unknown.count == 1 ? "\(names) can't be imported" : "Those files can't be imported",
-                              message: "SimplMaker imports STEP (.step, .stp) and STL (.stl) files as bodies, and SVG and DXF files as sketches.")
+                              message: "Dimensions imports STEP (.step, .stp) and STL (.stl) files as bodies, and SVG and DXF files as sketches.")
             return
         }
         Task {

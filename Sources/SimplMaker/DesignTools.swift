@@ -526,7 +526,7 @@ extension DocumentModel {
             // with its prompt in the Inspector, instead of looking as if it had worked.
             guard addEdgeFeature(fillet: tool == .fillet) else {
                 selection = []
-                alert = AlertInfo(title: "Pick the edges again", message: "SimplMaker could not use the edges or faces that were selected. Click the ones to \(tool.rawValue.lowercased()), then press Return.")
+                alert = AlertInfo(title: "Pick the edges again", message: "Dimensions could not use the edges or faces that were selected. Click the ones to \(tool.rawValue.lowercased()), then press Return.")
                 return false
             }
         case .move:

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds SimplMaker.app into dist/ (ad-hoc signed, for local use / self-distribution).
+# Builds Dimensions.app into dist/ (ad-hoc signed, for local use / self-distribution).
 #   scripts/bundle-app.sh           release build
 #   scripts/bundle-app.sh --debug   debug build (faster to build)
 #   scripts/bundle-app.sh --release release build signed with a Developer ID (see below), ready to notarize
@@ -26,7 +26,7 @@
 #
 # --release signs with a Developer ID Application certificate: SIGN_IDENTITY, or the only one in the keychain.
 # Then notarize and staple (scripts/release.sh):
-#   xcrun notarytool submit … && xcrun stapler staple dist/SimplMaker.app
+#   xcrun notarytool submit … && xcrun stapler staple dist/Dimensions.app
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -60,7 +60,7 @@ swift build -c "$CONFIG" --product SimplMakerThumbnail "${LINK_SDK[@]}"
 swift build -c "$CONFIG" --product SimplMakerPreview "${LINK_SDK[@]}"
 BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
 BIN="$BIN_DIR/SimplMaker"
-APP="$ROOT/dist/SimplMaker.app"
+APP="$ROOT/dist/Dimensions.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/SimplMaker"

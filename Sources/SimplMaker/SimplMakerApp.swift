@@ -119,7 +119,7 @@ struct SimplMakerCommands: Commands {
                 .keyboardShortcut(",")
         }
         CommandGroup(replacing: .appInfo) {
-            Button("About SimplMaker") { AboutPanel.show() }
+            Button("About Dimensions") { AboutPanel.show() }
             if updater.isAvailable {
                 Button("Check for Updates…") { updater.checkForUpdates() }
                     .disabled(!updater.canCheckForUpdates)
@@ -128,7 +128,7 @@ struct SimplMakerCommands: Commands {
         CommandGroup(replacing: .help) {
             Button(guide?.canResume == true ? "Resume Tutorial: Desk Organizer" : "Tutorial: Make a Desk Organizer") { startTutorial() }
             Divider()
-            Button("SimplMaker Docs") { NSWorkspace.shared.open(URL(string: "https://simplmaker.com/docs/")!) }
+            Button("SimplMaker Docs (the original app)") { NSWorkspace.shared.open(URL(string: "https://simplmaker.com/docs/")!) }
             Button("Video Tutorials on YouTube") { NSWorkspace.shared.open(URL(string: "https://www.youtube.com/@SimplMaker")!) }
         }
         CommandGroup(before: .saveItem) {

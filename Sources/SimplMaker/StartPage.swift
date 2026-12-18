@@ -69,7 +69,7 @@ struct StartPage: View {
                 .interpolation(.high)
                 .frame(width: icon, height: icon)
             VStack(alignment: .leading, spacing: 2) {
-                Text("SimplMaker")
+                Text("Dimensions")
                     .font(.system(size: icon * 0.42, weight: .bold))
                     .tracking(-0.4)
                     .lineLimit(1)
