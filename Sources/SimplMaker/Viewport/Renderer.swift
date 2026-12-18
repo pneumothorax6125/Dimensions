@@ -700,6 +700,53 @@ final class Renderer {
     var printedBeads: [PrintedBeads?] = []
     /// Where depth of field is sharp, in the world; nil = the middle of the part.
     var focusPoint: SIMD3<Float>?
+
+    // MARK: ray tracing state
+
+    /// A picture traced to the end in one frame (an export, or a test), with its own sample patterns (`seed`).
+    struct TraceExport {
+        var samples: Int
+        var seed: UInt32
+    }
+    /// Set around a frame that must come out traced to the end rather than refined over many frames.
+    var traceExport: TraceExport?
+    /// Samples per pixel of an exported picture at Ray Traced, and of the picture the view refines to while it stays still.
+    static let exportTraceSamples = 1024
+    static let viewTraceSamples = 512
+    /// The path tracer, made the first time the Ray Traced quality is drawn (nil before, or where the GPU cannot trace rays).
+    private(set) var pathTracer: PathTracer?
+    private var pathTracerFailed = false
+    /// Whether the renderer has asked the view for another frame (to settle, or to add samples).
+    private(set) var traceRedrawPending = false
+    /// Everything a traced picture depends on: when it changes the picture starts over (and the raster one stands in meanwhile).
+    struct TraceKey: Equatable {
+        struct Piece: Equatable {
+            var vertices: ObjectIdentifier
+            var indices: ObjectIdentifier
+            var start: Int
+            var count: Int
+            var look: PathTracer.Look
+        }
+        var viewProj: simd_float4x4
+        var width: Int
+        var height: Int
+        var settings: RenderSettings
+        var pieces: [Piece]
+        var matte: SIMD3<Float>?
+        var turn: Double
+        var focus: SIMD3<Float>?
+        var floorHeight: Float
+        var print: PrintLook
+        var seed: UInt32
+    }
+    private(set) var traceProgress = TraceProgress<TraceKey>()
+    /// The clock the Ray Traced quality's wait for stillness is measured by (seconds; the tests turn their own).
+    var traceClock: () -> Double = { ProcessInfo.processInfo.systemUptime }
+    /// What the toolbar shows of the tracing (set by the view to its document's).
+    var traceStatus: TraceStatus?
+    private var traceStatusShownAt: Double = -.infinity
+    /// How long from the view standing still to its first traced picture done on the GPU (seconds), for timing.
+    nonisolated(unsafe) private(set) var firstTracedFrameSeconds: Double?
     /// How long the GPU took over the last frame, in seconds (for timing tests).
     nonisolated(unsafe) private(set) var lastGPUSeconds: Double = 0
     /// The photographed room the Render view is lit by, baked when the room changes and kept while it stays (nil: a drawn room).
@@ -1778,7 +1825,8 @@ final class Renderer {
                 d.textureType = .type2DMultisample
                 d.sampleCount = samples
             }
-            d.usage = shaderRead ? [.renderTarget, .shaderRead] : .renderTarget
+            // The path tracer writes its picture into the same texture the raster one is drawn in (see PathTracer.resolve).
+            d.usage = shaderRead ? [.renderTarget, .shaderRead, .shaderWrite] : .renderTarget
             d.storageMode = .private
             return device.makeTexture(descriptor: d)
         }
@@ -2057,6 +2105,24 @@ final class Renderer {
             postPath = look.usesPostEffects && !sectioning && size.width >= 16 && size.height >= 16
                 && prepareSceneTargets(Int(size.width), Int(size.height))
         }
+        // The Ray Traced quality: path traced once the view has been still a moment, the raster (Studio) picture while it moves.
+        // A traced frame needs none of the raster's shadow map, occlusion or reflection passes.
+        var traced: (tracer: PathTracer, frame: PathTracer.Frame, pass: MTLCommandBuffer?)?
+        if let look, look.rayTraced, !sectioning, !bodies.isEmpty, size.width >= 16, size.height >= 16,
+           prepareSceneTargets(Int(size.width), Int(size.height)), let tracer = makePathTracer() {
+            traced = traceFrame(tracer, look: look, environment: environment, turn: environmentTurn, uniforms: uniforms, size: size,
+                                pieces: pieces, beaded: beaded, printing: renderPrinting, view: view)
+        }
+        let tracing = traced != nil
+        if tracing {
+            shadowing = false
+            cameraDepth = false
+        } else if traceStatus != nil {
+            let active = look?.rayTraced == true
+            MainActor.assumeIsolated {
+                if traceStatus?.active != active || traceStatus?.samples != 0 { traceStatus?.active = active; traceStatus?.samples = 0 }
+            }
+        }
         var sel = Array(selected.prefix(256))
         let group = Array(hoverGroup.prefix(256))
         sel += group  // after the selected ids, which are the first `selectedCount`
@@ -2073,14 +2139,22 @@ final class Renderer {
         if occluding { drawOcclusion(cmd, uniforms, size: size, pieces: facePieces, floor: matte == nil ? look : nil) }
         // A reflection with blur is made in its own passes first; without, it is drawn straight into the view.
         let blurredReflection = look.map { $0.reflectionStrength > 0 && $0.reflectionBlur > 0.02 && !sectioning && !bodies.isEmpty
-                                          && !camera.isBelowGround && matte == nil } ?? false
+                                          && !camera.isBelowGround && matte == nil && !tracing } ?? false
         if blurredReflection, let look {
             drawBlurredReflection(cmd, uniforms, strength: look.reflectionStrength, blur: Float(look.reflectionBlur), size: size,
                                   pieces: facePieces, shadowing: shadowing)
         }
         // With the finishing touches the picture (floor, bodies, glass) is drawn apart first, then laid into the view.
         var enc: MTLRenderCommandEncoder
-        if postPath, look != nil, let scene = cmd.makeRenderCommandEncoder(descriptor: sceneRenderPass(clear: matte ?? floorTones.backdrop)) {
+        // A traced picture is the path tracer's accumulation turned into `sceneColor`, then given the same glow as the raster one.
+        let floorLuma = floorTones.lit.x * 0.3 + floorTones.lit.y * 0.59 + floorTones.lit.z * 0.11
+        let glowThreshold = min(max(floorLuma + 0.03, 0.7), 0.98)  // only what is brighter than the floor glows
+        if let traced, let look, let sceneColor {
+            traced.tracer.resolve(traced.frame, into: sceneColor, on: cmd)
+            if look.bloom > 0.005 { drawGlow(cmd, threshold: glowThreshold) }
+            guard let main = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }
+            enc = main
+        } else if postPath, look != nil, let scene = cmd.makeRenderCommandEncoder(descriptor: sceneRenderPass(clear: matte ?? floorTones.backdrop)) {
             enc = scene
         } else {
             postPath = false
@@ -2249,7 +2323,22 @@ final class Renderer {
         // after them it would show through at full strength).
         let gridBeforeGhosts = ghosting && !sectioning && !printing && visualStyle.isShaded && look == nil && sketchGrid == nil
             && showGrid && matte == nil && worldGrid != nil
-        if postPath, let look {
+        if tracing, let look {
+            // The traced picture laid into the view with the glow and darker corners (its depth of field is the lens's own), and
+            // the bodies' depth and IDs (no colour) for the edges, picking and everything drawn over.
+            let part = max(sceneBounds.map { simd_length($0.max - $0.min) } ?? 100, 20)
+            var post = PostParams(effects: SIMD4(Float(look.bloom), Float(look.vignette), 0, 1),
+                                  scene: SIMD4(part, view.pixelScale, glowThreshold, 0), step: .zero)
+            enc.setRenderPipelineState(compositePipeline)
+            enc.setDepthStencilState(overEverythingDepthState)
+            enc.setFragmentBytes(&post, length: MemoryLayout<PostParams>.stride, index: 3)
+            enc.setFragmentTexture(sceneColor, index: 0)
+            enc.setFragmentTexture(glow[0], index: 1)
+            enc.setFragmentTexture(glow[2], index: 2)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            enc.setDepthStencilState(depthState)
+            drawFaces(idPipeline, wireframe: false, withGlass: true, faces: true)
+        } else if postPath, let look {
             // The picture apart: bodies, floor, reflection, glass. Then the glow made from it, and a new pass into the view
             // that lays it in, with blur, glow and darker corners, and draws the bodies' depth and IDs (no colour) for the
             // edges, picking and everything drawn over.
@@ -2258,8 +2347,7 @@ final class Renderer {
             drawRenderScene(look)
             enc.endEncoding()
             let part = max(sceneBounds.map { simd_length($0.max - $0.min) } ?? 100, 20)
-            let floorLuma = floorTones.lit.x * 0.3 + floorTones.lit.y * 0.59 + floorTones.lit.z * 0.11
-            let threshold = min(max(floorLuma + 0.03, 0.7), 0.98)  // only what is brighter than the floor glows
+            let threshold = glowThreshold
             if look.bloom > 0.005 { drawGlow(cmd, threshold: threshold) }
             guard let main = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }
             enc = main
@@ -2344,7 +2432,7 @@ final class Renderer {
             line(b.axisU, 1, p.sketchAxisU, 1.2)
             line(b.axisV, 1, p.sketchAxisV, 1.2)
         } else if let look {
-            if !postPath { drawRenderScene(look) }
+            if !postPath && !tracing { drawRenderScene(look) }
             // Grain over all of it: the backdrop, the floor, the bodies and the reflection (not what is drawn after, like edges).
             if look.noise > 0 {
                 enc.setDepthStencilState(overEverythingDepthState)
@@ -2674,5 +2762,258 @@ final class Renderer {
         cmd.addCompletedHandler { [weak self] c in self?.lastGPUSeconds = c.gpuEndTime - c.gpuStartTime }
         cmd.present(drawable)
         cmd.commit()
+    }
+}
+
+// MARK: - ray tracing
+
+extension Renderer {
+    /// The path tracer, made the first time it is wanted; nil where the GPU cannot trace rays (the raster picture stays then).
+    fileprivate func makePathTracer() -> PathTracer? {
+        if let pathTracer { return pathTracer }
+        guard !pathTracerFailed else { return nil }
+        pathTracer = PathTracer(device: device, queue: queue)
+        pathTracerFailed = pathTracer == nil
+        return pathTracer
+    }
+
+    /// Whether an export of the view now is path traced (and so made from one picture traced to the end, not many averaged).
+    var tracesExports: Bool {
+        renderSettings?.rayTraced == true && sectionPlane == nil && sketchSlice == nil && !bodies.isEmpty && makePathTracer() != nil
+    }
+
+    /// This frame of the Ray Traced quality: what the controller says (raster while the view changes, else tracing more samples or
+    /// showing the finished picture), the pass of samples sent, and the next frame asked for. Nil: draw the raster picture.
+    private func traceFrame(_ tracer: PathTracer, look: RenderSettings, environment: EnvironmentLight?, turn: Double,
+                                uniforms: Uniforms, size: CGSize, pieces: [[FacePiece]], beaded: [Bool], printing: Bool,
+                                view: MTKView) -> (tracer: PathTracer, frame: PathTracer.Frame, pass: MTLCommandBuffer?)? {
+        let scene = tracedPieces(pieces, printing: printing, look: look)
+        guard !scene.isEmpty else { return nil }
+        let w = Int(size.width), h = Int(size.height)
+        let frame = traceSettings(look, environment: environment, turn: turn, uniforms: uniforms, width: w, height: h)
+        let key = TraceKey(viewProj: uniforms.viewProj, width: w, height: h, settings: look,
+                           pieces: scene.map { TraceKey.Piece(vertices: ObjectIdentifier($0.vertices), indices: ObjectIdentifier($0.indices),
+                                                              start: $0.start, count: $0.count, look: $0.look) },
+                           matte: matte, turn: turn, focus: focusPoint, floorHeight: floorHeight, print: renderPrint, seed: frame.seed)
+        let now = traceClock()
+        if let export = traceExport {
+            // Traced to the end now, in passes of a few samples (each its own command buffer, so none runs long on the GPU).
+            if traceProgress.key != key || tracer.sampleCount < export.samples {
+                prepareTraceRoom(tracer, look: look, environment: environment)
+                tracer.setScene(scene)
+                var done = 0
+                while done < export.samples {
+                    let n = min(8, export.samples - done)
+                    tracer.trace(frame, samples: n, fresh: done == 0)
+                    done += n
+                }
+                traceProgress.adopt(key, samples: done, now: now)
+            }
+            traceRedrawPending = false
+            return tracer.sampleCount > 0 ? (tracer, frame, nil) : nil
+        }
+        switch traceProgress.step(key, now: now) {
+        case .raster(let again):
+            showTraceStatus(samples: 0)
+            requestFrame(view, after: again)
+            return nil
+        case .trace(let fresh):
+            prepareTraceRoom(tracer, look: look, environment: environment)
+            tracer.setScene(scene)
+            let restart = fresh || tracer.sampleCount == 0
+            let perSample = tracer.lastPassSamples > 0 ? tracer.lastPassSeconds / Double(tracer.lastPassSamples) : nil
+            let n = restart ? 1 : traceProgress.samplesForNextFrame(secondsPerSample: perSample)
+            var after = traceProgress
+            after.added(n)
+            let more = !after.isFinished
+            // What follows the pass on the GPU, handed to the tracer before it commits the pass: the time from the moment the view
+            // stopped to the first traced picture, and the next frame (so frames of samples follow one another as fast as the GPU
+            // makes them, never piling up).
+            let stoppedAt = traceProgress.changedAt
+            nonisolated(unsafe) let me = self
+            nonisolated(unsafe) let target = view
+            guard let pass = tracer.trace(frame, samples: n, fresh: restart, onDone: {
+                if restart { me.firstTracedFrameSeconds = ProcessInfo.processInfo.systemUptime - stoppedAt }
+                if more { Task { @MainActor in target.needsDisplay = true } }
+            }) else { return nil }
+            traceProgress = after
+            traceRedrawPending = more
+            showTraceStatus(samples: tracer.sampleCount)
+            return (tracer, frame, pass)
+        case .done:
+            traceRedrawPending = false
+            guard tracer.sampleCount > 0 else {
+                // The picture was lost (the tracer started over for another view): trace it again.
+                traceProgress = TraceProgress()
+                requestFrame(view, after: 0)
+                return nil
+            }
+            showTraceStatus(samples: tracer.sampleCount)
+            return (tracer, frame, nil)
+        }
+    }
+
+    /// Asks the view for another frame after `seconds`.
+    private func requestFrame(_ view: MTKView, after seconds: Double = 0) {
+        traceRedrawPending = true
+        nonisolated(unsafe) let target = view
+        let wait = Int(max(seconds, 0) * 1000) + 1
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(wait))
+            target.needsDisplay = true
+        }
+    }
+
+    /// Tells the toolbar how far the picture is, a few times a second at most (and at once when it starts over or is finished).
+    private func showTraceStatus(samples: Int) {
+        guard let traceStatus else { return }
+        let now = traceClock(), target = traceProgress.target
+        let due = samples == 0 || samples >= target || now - traceStatusShownAt >= 0.25
+        MainActor.assumeIsolated {
+            guard !traceStatus.active || traceStatus.target != target || (due && traceStatus.samples != samples) else { return }
+            traceStatus.active = true
+            traceStatus.target = target
+            traceStatus.samples = samples
+        }
+        traceStatusShownAt = now
+    }
+
+    /// The pieces as the tracer sees them: each with its material, roughness and colour settled as physicalShade settles them, so
+    /// the traced picture shows the same plastic, metal, wood and glass as the raster one.
+    private func tracedPieces(_ pieces: [[FacePiece]], printing: Bool, look: RenderSettings) -> [PathTracer.Piece] {
+        let room = max(sceneBounds.map { simd_length($0.max - $0.min) } ?? 100, 20) * 1.2
+        var out: [PathTracer.Piece] = []
+        for bodyPieces in pieces {
+            for piece in bodyPieces where piece.count >= 3 {
+                let shown = SIMD3(piece.tint.face.x, piece.tint.face.y, piece.tint.face.z)
+                let bead = piece.broad != nil
+                let own: Float? = piece.roughness >= 0 ? 0.05 + 0.9 * piece.roughness : nil
+                var traced: PathTracer.Look
+                switch piece.material {
+                case 1:
+                    traced = PathTracer.Look(kind: .metal, color: RenderSettings.decode(shown), roughness: own ?? 0.2)
+                case 2 where bead:
+                    // A translucent filament's beads scatter the light they let through, as a print in it looks milky; each bead
+                    // wall it crosses deepens the colour.
+                    traced = PathTracer.Look(kind: .translucent, color: RenderSettings.decode(shown), roughness: own ?? 0.3)
+                case 2:
+                    // Glass takes on its colour as light goes through it, more the thicker it is: as thick as the raster glass's
+                    // reference for a solid body.
+                    traced = PathTracer.Look(kind: .glass, color: shown, roughness: own ?? 0, absorption: 0.45 * room)
+                case 3:
+                    traced = PathTracer.Look(kind: .wood, color: RenderSettings.decode(shown), roughness: own ?? 0.5)
+                default:
+                    traced = PathTracer.Look(kind: .plastic, color: RenderSettings.decode(shown),
+                                             roughness: own ?? 0.85 + (0.12 - 0.85) * Float(look.finish))
+                }
+                traced.opacity = piece.opacity
+                traced.printed = printing && !bead
+                out.append(PathTracer.Piece(vertices: piece.vertices, indices: piece.buffer, start: piece.start, count: piece.count, look: traced))
+            }
+        }
+        return out
+    }
+
+    /// The camera, floor, room and tone of this frame, for the tracer.
+    private func traceSettings(_ look: RenderSettings, environment: EnvironmentLight?, turn: Double, uniforms: Uniforms,
+                               width: Int, height: Int) -> PathTracer.Frame {
+        let forward = camera.forward
+        var lens = PathTracer.Camera(invViewProj: uniforms.invViewProj, eye: camera.eye, forward: forward, right: camera.right,
+                                     up: camera.up, orthographic: camera.orthographic)
+        if look.depthOfField > 0.005, !camera.orthographic {
+            let middle = focusPoint ?? sceneBounds.map { ($0.min + $0.max) * 0.5 } ?? .zero
+            let focus = max(simd_dot(middle - camera.eye, forward), 1)
+            lens.focusDistance = focus
+            lens.lensRadius = Float(look.depthOfField) * focus * 0.012
+        }
+        var floor: PathTracer.Floor?
+        if !camera.isBelowGround {
+            let f = floorParams(look)
+            // The floor's coat: as glossy as the raster floor's reflection is strong, as blurred as it is blurred.
+            floor = PathTracer.Floor(color: RenderSettings.decode(look.floorRGB), height: floorHeight,
+                                     coat: 0.04 + 0.12 * Float(look.reflection), roughness: 0.08 + 0.5 * Float(look.reflectionBlur),
+                                     center: SIMD2(f.centerHalf.x, f.centerHalf.y), fadeStart: f.lit.w, fadeEnd: f.backdrop.w)
+        }
+        var frame = PathTracer.Frame(camera: lens, width: width, height: height, floor: floor)
+        if let environment {
+            // As applyEnvironment scales the raster's light: the room by its intensity, the key and the rest by the Lighting panel's
+            // brightness and ambient (relative to their defaults).
+            let defaults = RenderSettings()
+            let gain = environment.normalisation * Float(look.environmentIntensity)
+            frame.keyGain = gain * Float(look.brightness / defaults.brightness)
+            frame.roomGain = gain * Float(look.ambient / defaults.ambient)
+            frame.turn = Float(turn)
+        }
+        frame.exposure = look.exposureScale
+        frame.backdrop = matte ?? floorTones.backdrop
+        frame.matte = matte != nil
+        frame.printLayer = renderPrint.layer
+        frame.printLine = renderPrint.lineWidth
+        frame.seed = traceExport?.seed ?? 0
+        return frame
+    }
+
+    /// Hands the tracer the room: the photograph (its key marked, as the bake finds it), or the drawn room made into one.
+    private func prepareTraceRoom(_ tracer: PathTracer, look: RenderSettings, environment: EnvironmentLight?) {
+        if let environment, let image = HDRILibrary.image(environment.file) {
+            let id = "hdri:" + environment.file
+            guard tracer.environmentID != id else { return }
+            let guess = EnvironmentBaker.guessKey(image)
+            var key: [Bool]?
+            if guess.found {
+                let cone = cos(Float(30) * .pi / 180)
+                var mask = [Bool](repeating: false, count: image.width * image.height)
+                for y in 0..<image.height {
+                    for x in 0..<image.width {
+                        let d = EnvironmentLight.direction(u: (Float(x) + 0.5) / Float(image.width), v: (Float(y) + 0.5) / Float(image.height))
+                        let lum = simd_dot(image.pixel(x, y), SIMD3(0.2126, 0.7152, 0.0722))
+                        mask[y * image.width + x] = simd_dot(d, guess.direction) > cone && lum > guess.threshold
+                    }
+                }
+                key = mask
+            }
+            tracer.setEnvironment(id: id, width: image.width, height: image.height, pixels: image.pixels, key: key, upperOnly: true)
+        } else {
+            let id = "drawn:\(look.environment.rawValue):\(look.brightness):\(look.direction):\(look.height):\(look.softbox):\(look.ambient)"
+            guard tracer.environmentID != id else { return }
+            let (w, h) = (512, 256)
+            tracer.setEnvironment(id: id, width: w, height: h, pixels: Self.drawnRoom(look, width: w, height: h), upperOnly: true)
+        }
+    }
+
+    /// A drawn room (RenderSettings.Environment.colors) as a picture to trace by: the raster's studioEnv seen sharp, dimmed to about
+    /// the ambient light the raster gives, with the main light as a small bright disc that lights a face turned to it as the
+    /// raster's key does.
+    static func drawnRoom(_ look: RenderSettings, width: Int, height: Int) -> [Float] {
+        func smooth(_ a: Float, _ b: Float, _ x: Float) -> Float {
+            let t = min(max((x - a) / (b - a), 0), 1)
+            return t * t * (3 - 2 * t)
+        }
+        func mix(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ t: Float) -> SIMD3<Float> { a + (b - a) * t }
+        let e = look.environment.colors
+        let light = look.lightDirection
+        let keyCone = cos(Float(8) * .pi / 180)
+        let keyRadiance = e.tint * (RenderSettings.keyScale * Float(look.brightness) * .pi / (2 * .pi * (1 - keyCone)))
+        let roomScale = 0.35 * Float(look.ambient / RenderSettings().ambient)
+        var out = [Float](repeating: 0, count: width * height * 3)
+        for y in 0..<height {
+            for x in 0..<width {
+                let d = EnvironmentLight.direction(u: (Float(x) + 0.5) / Float(width), v: (Float(y) + 0.5) / Float(height))
+                let up = d.z, az = atan2(d.y, d.x)
+                let sky = mix(e.skyHorizon, e.zenith, smooth(0.15, 0.95, up))
+                let ground = mix(e.groundHorizon, e.groundDown, smooth(-0.1, -0.85, up))
+                var c = mix(ground, sky, smooth(-0.12, 0.12, up))
+                let strips = smooth(0.86, 0.96, cos(az * 2.5 + 0.7))
+                c += SIMD3(repeating: e.strips * strips * smooth(-0.3, 0.1, up) * smooth(0.85, 0.5, up))
+                c += SIMD3(repeating: Float(look.softbox) * 1.6 * smooth(0.78, 0.93, up))
+                c *= roomScale
+                if simd_dot(d, light) > keyCone { c += keyRadiance }
+                let i = (y * width + x) * 3
+                out[i] = c.x
+                out[i + 1] = c.y
+                out[i + 2] = c.z
+            }
+        }
+        return out
     }
 }

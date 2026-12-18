@@ -367,6 +367,8 @@ final class DocumentModel {
     /// The printed look's real beads: the shown bodies sliced by Bambu Studio (the viewport asks for them while it shows the look).
     let printedModel = PrintedModel()
     #endif
+    /// How far the Ray Traced quality's picture is refined (the viewport's renderer reports it; the Render toolbar shows it).
+    @ObservationIgnored let traceStatus = TraceStatus()
     var showRenderOptions = false
     /// Whether Custom was clicked in the Render toolbar since the last preset: it stays marked even while the settings still
     /// match a preset (they are about to be changed in the options it opens).

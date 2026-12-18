@@ -43,7 +43,8 @@ import simd
                         yaw: Float = -.pi / 3, pitch: Float = 0.55, orthographic: Bool = true,
                         distance: Float = 260, materials: [UInt32] = [], colors: [SIMD4<Float>?] = [], roughness: [Float] = [], focus: SIMD3<Float>? = nil, selected: [UInt32] = [], faceLooks: [[Int: Renderer.FaceLook]] = [], opacity: [Float] = [],
                         target: SIMD3<Float> = SIMD3(45, 20, 15), printLook: Renderer.PrintLook? = nil,
-                        sketches: Bool = true, printedBeads: [PrintedBeads?] = []) async throws -> (Picture, Renderer, ViewportMTKView) {
+                        sketches: Bool = true, printedBeads: [PrintedBeads?] = [],
+                        traceSamples: Int? = nil) async throws -> (Picture, Renderer, ViewportMTKView) {
         let view = ViewportMTKView(frame: NSRect(origin: .zero, size: size), device: nil)
         let renderer = try #require(Renderer())
         view.device = renderer.device
@@ -76,6 +77,9 @@ import simd
         renderer.camera.pitch = pitch
         // Without sketches the picture shows the part alone, as the Render workspace does (its overlay leaves them out).
         renderer.setOverlay(sketches ? model.sketchOverlay() : SketchOverlay())
+        // The Ray Traced quality traces its picture to this many samples in the first frame, as an export does, instead of refining
+        // it over many frames while the view stays still.
+        if let traceSamples { renderer.traceExport = Renderer.TraceExport(samples: traceSamples, seed: 0) }
 
         var picture = Picture(width: 0, height: 0, bgra: [])
         var last: [UInt8] = []

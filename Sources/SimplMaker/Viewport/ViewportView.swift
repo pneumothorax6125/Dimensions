@@ -340,6 +340,15 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         window.contentView = hidden
         ViewportSnapshot.pin(hidden, width: Int(pixels.width), height: Int(pixels.height))
         defer { withExtendedLifetime(window) {} }
+        // The Ray Traced quality exports one picture path traced to the end (its samples already spread over each pixel), each
+        // export with its own sample patterns.
+        var frames = frames
+        if renderer.tracesExports {
+            frames = 1
+            exportSeed &+= 1
+            renderer.traceExport = Renderer.TraceExport(samples: Renderer.exportTraceSamples, seed: exportSeed)
+        }
+        defer { renderer.traceExport = nil }
         var sum: [Float] = []
         var size = (w: 0, h: 0)
         var used = 0
@@ -389,6 +398,8 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     }
 
     private var isExporting = false
+    /// Turns the sample patterns of each Ray Traced export, so two exports are independent pictures.
+    private var exportSeed: UInt32 = 0
 
     /// The view's picture as a file's data: PNG or JPEG, from `frames` pictures averaged. With `transparent` (PNG only) the backdrop is
     /// left out: the view is drawn twice, over black and over white, and what the white one shows more of than the black one is what the
@@ -2645,6 +2656,7 @@ struct ViewportView: NSViewRepresentable {
         view.isPaused = true
         view.enableSetNeedsDisplay = true
         renderer.onPick = { [weak view] raw, pixel in view?.pickResult(raw, at: pixel) }
+        renderer.traceStatus = model.traceStatus
         return view
     }
 

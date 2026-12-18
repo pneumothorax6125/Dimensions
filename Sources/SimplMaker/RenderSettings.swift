@@ -51,8 +51,8 @@ struct RenderSettings: Codable, Equatable {
     }
 
     /// How much work the picture is worth: "Fast" is the quick everyday look; "Studio" switches on, together, the settings of
-    /// the Advanced tab that make it look photographed; "Ray Traced" has Studio's settings and, from step 4 of the render work
-    /// on, has the picture made by a path tracer instead (`rayTraced`). Not stored: it is what the settings add up to.
+    /// the Advanced tab that make it look photographed; "Ray Traced" has Studio's settings and has the picture made by a path
+    /// tracer once the view is still (`rayTraced`, see PathTracer). Not stored: it is what the settings add up to.
     enum Quality: String, CaseIterable, Identifiable {
         case fast, studio, rayTraced
         var id: String { rawValue }
@@ -230,8 +230,8 @@ struct RenderSettings: Codable, Equatable {
     /// in Bambu Studio when it is installed (else the print preview's layer height and nozzle). Not part of a quality preset:
     /// it is what the part is made of, not how much work the picture is worth.
     var printedLook = false
-    /// The Ray Traced quality: Studio's settings, with the picture made by a path tracer once step 4 of the render work adds
-    /// it. Until then it draws as Studio does; it is kept so the choice is remembered and the toolbar marks it.
+    /// The Ray Traced quality: Studio's settings, with the picture made by a path tracer (PathTracer) once the view has been
+    /// still a moment; while it moves, and where the GPU cannot trace rays, it draws as Studio does.
     var rayTraced = false
 
     init() {}
