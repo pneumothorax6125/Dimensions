@@ -179,6 +179,32 @@ import Testing
         #expect(NavModifier([.command]) == .plain)
     }
 
+    /// A scroll event as macOS delivers it. `phase` is the gesture phase only a touch surface reports (1 = began).
+    private func scroll(_ units: CGScrollEventUnit, dy: Int32, dx: Int32 = 0, phase: Int64 = 0, momentum: Int64 = 0) throws -> NSEvent {
+        let event = try #require(CGEvent(scrollWheelEvent2Source: nil, units: units, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0))
+        event.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+        event.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
+        return try #require(NSEvent(cgEvent: event))
+    }
+
+    /// A smooth wheel (a Logitech MX Master with Logi Options+) scrolls in points like a trackpad, but has no gesture phase.
+    @Test func aSmoothWheelIsAWheel() throws {
+        let event = try scroll(.pixel, dy: 20)
+        #expect(event.hasPreciseScrollingDeltas && event.phase.isEmpty && event.momentumPhase.isEmpty, "what the mouse sends")
+        let smooth = ScrollMovement(event)
+        #expect(smooth.input == .wheel)
+        #expect(smooth.dy == 2, "points become lines, or one turn of the wheel would zoom by thousands")
+        #expect(ScrollMovement(try scroll(.pixel, dy: 0, dx: 20)).dy == 2, "sideways with ⇧, like any other wheel")
+    }
+
+    @Test func aNotchedWheelIsAWheelAndFingersAreATrackpad() throws {
+        #expect(ScrollMovement(try scroll(.line, dy: 1)).input == .wheel)
+        let fingers = ScrollMovement(try scroll(.pixel, dy: 20, phase: 1))
+        #expect(fingers.input == .trackpad && fingers.dy == 20)
+        #expect(ScrollMovement(try scroll(.pixel, dy: 20, momentum: 1)).input == .trackpad, "gliding on after the fingers lift")
+        #expect(ScrollMovement(try scroll(.pixel, dy: 0, dx: 20, phase: 1)).dx == 20, "sideways stays sideways")
+    }
+
     @Test func roundTripsThroughJSON() throws {
         var c = NavigationConfig.preset(.solidWorks)
         c.invertOrbitVertical = true
