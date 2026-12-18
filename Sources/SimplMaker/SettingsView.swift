@@ -271,7 +271,7 @@ struct SettingsView: View {
                 Picker("Antialiasing", selection: $antialiasing) {
                     ForEach(Preferences.antialiasingChoices, id: \.samples) { Text($0.title).tag($0.samples) }
                 }
-                Text("Smooths the jagged edges of lines and bodies. Takes effect the next time SimplMaker starts. Higher is smoother but uses more graphics memory; 4× is hardly noticeable on a Mac with Apple silicon.")
+                Text("Smooths the jagged edges of lines and bodies. Takes effect the next time Dimensions starts. Higher is smoother but uses more graphics memory; 4× is hardly noticeable on a Mac with Apple silicon.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

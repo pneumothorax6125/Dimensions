@@ -122,7 +122,7 @@ enum NavigationPreset: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .simplMaker: return "SimplMaker"
+        case .simplMaker: return "Dimensions"
         case .blender: return "Blender"
         case .fusion: return "Fusion"
         case .onshape: return "Onshape"

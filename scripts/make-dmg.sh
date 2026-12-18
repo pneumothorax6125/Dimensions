@@ -19,8 +19,8 @@ DMG_DIR="${DMG_DIR:-$HOME/SimplMakerReleases/dmg}"
 WEB_ROOT="${WEB_ROOT:-webroots/by-route/simplmaker.com_}"
 SITE_URL="${SITE_URL:-https://simplmaker.com}"
 VERSION="$(tr -d '[:space:]' < VERSION)"
-APP="$ROOT/dist/SimplMaker.app"
-DMG="$DMG_DIR/SimplMaker-$VERSION.dmg"
+APP="$ROOT/dist/Dimensions.app"
+DMG="$DMG_DIR/Dimensions-$VERSION.dmg"
 
 NOTARIZE=1 UPLOAD=""
 for arg in "$@"; do
@@ -53,9 +53,9 @@ TMP="$(mktemp -d -t simplmaker-dmg)"
 trap 'rm -rf "$TMP"' EXIT
 
 echo "==> Building $DMG"
-ditto "$APP" "$TMP/SimplMaker.app"   # ditto keeps the signature and the stapled ticket intact
-create-dmg --volname "SimplMaker" --window-size 600 400 --icon-size 100 \
-  --icon "SimplMaker.app" 150 190 --app-drop-link 450 190 \
+ditto "$APP" "$TMP/Dimensions.app"   # ditto keeps the signature and the stapled ticket intact
+create-dmg --volname "Dimensions" --window-size 600 400 --icon-size 100 \
+  --icon "Dimensions.app" 150 190 --app-drop-link 450 190 \
   --codesign "$IDENTITY" "$DMG" "$TMP" >/dev/null
 # create-dmg once packed the whole current folder when its source path was wrong; a real DMG is about the app's size.
 SIZE="$(stat -f %z "$DMG")"

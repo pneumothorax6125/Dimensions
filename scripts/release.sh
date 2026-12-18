@@ -24,7 +24,7 @@ RELEASES_DIR="${RELEASES_DIR:-$HOME/SimplMakerReleases/v1}"
 UPDATES_URL="${UPDATES_URL:-https://simplmaker.com/updates/v1}"
 VERSION="$(tr -d '[:space:]' < VERSION)"
 ARCHIVE="$RELEASES_DIR/SimplMaker-$VERSION.zip"
-APP="$ROOT/dist/SimplMaker.app"
+APP="$ROOT/dist/Dimensions.app"
 
 # A release comes from committed code, so the build number identifies exactly what shipped.
 # Changes to tracked files count, and so do new files that go into the build; unrelated untracked folders (website/) do not.

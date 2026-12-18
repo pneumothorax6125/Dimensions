@@ -34,7 +34,7 @@ struct AISettingsPane: View {
         Form {
             Section {
                 VStack(alignment: .leading, spacing: 8) {  // one row, so no divider between them
-                    Toggle("Let AI assistants work with SimplMaker", isOn: Binding(get: { ai.isEnabled }, set: { ai.setEnabled($0) }))
+                    Toggle("Let AI assistants work with Dimensions", isOn: Binding(get: { ai.isEnabled }, set: { ai.setEnabled($0) }))
                     Text("An assistant such as Claude can see the parts you have open and change them while you watch. Each change is one step in Undo, and the status bar says when it is working. It can't see anything else on your Mac.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -184,7 +184,7 @@ struct AISettingsPane: View {
             Text(ClaudeDesktopApp.isRunning ? "Added. Restart Claude to finish." : "Added. Open Claude to start using it.")
                 .font(.caption).foregroundStyle(.secondary)
         } else if relay == nil {
-            Text("Needs the packaged SimplMaker app.").font(.caption).foregroundStyle(.secondary)
+            Text("Needs the packaged Dimensions app.").font(.caption).foregroundStyle(.secondary)
         } else {
             Text("Not connected yet.").font(.caption).foregroundStyle(.secondary)
         }
@@ -223,7 +223,7 @@ struct AISettingsPane: View {
                 } else if current {
                     Text("Added. It connects when you start Claude Code.").font(.caption).foregroundStyle(.secondary)
                 } else if stale {
-                    Text("Set up for another copy of SimplMaker. Copy the command to update it.").font(.caption).foregroundStyle(.secondary)
+                    Text("Set up for another copy of the app (SimplMaker or Dimensions). Copy the command to update it.").font(.caption).foregroundStyle(.secondary)
                 } else {
                     Text("Copy the command and paste it into a terminal once.").font(.caption).foregroundStyle(.secondary)
                 }

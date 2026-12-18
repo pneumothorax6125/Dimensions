@@ -3556,7 +3556,7 @@ final class DocumentModel {
         let alert = NSAlert()
         alert.messageText = "\(fileName) has \(format(count)) triangles"
         alert.informativeText = (tooMany
-            ? "SimplMaker imports meshes of up to \(format(KBody.maxSTLTriangles)) triangles. "
+            ? "Dimensions imports meshes of up to \(format(KBody.maxSTLTriangles)) triangles. "
             : "A mesh this size takes a while to import and is slow to work with. ")
             + "It can reduce the mesh first: flat faces and sharp edges stay as they are, and curved surfaces get a little coarser."
         let popup = NSPopUpButton(frame: .zero, pullsDown: false)

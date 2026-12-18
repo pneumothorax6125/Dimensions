@@ -143,7 +143,7 @@ struct TutorialCard: View {
                 Spacer(minLength: 0)
                 Button("Do it for me") { Task { await guide.assist(step, in: model) } }
                     .disabled(guide.isAssisting || step.assist == nil)
-                    .help("SimplMaker does this step for you, and the guide moves on")
+                    .help("Dimensions does this step for you, and the guide moves on")
             }
         }
         #if os(iOS)
