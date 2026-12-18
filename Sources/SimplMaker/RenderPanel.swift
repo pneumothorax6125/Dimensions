@@ -93,6 +93,8 @@ struct RenderPanel: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 #endif
+                switchRow("Load and heat meter", isOn: $model.renderSettings.showMeter,
+                          help: "Show what each quality costs: GPU time per frame, frame rate, app CPU and memory, and macOS's thermal state")
                 Text("The quality, turntable and export are in the toolbar. While rendering, the floor replaces the grid. Double-click any control to reset it.")
                     .font(.callout)
                     .foregroundStyle(.tertiary)
