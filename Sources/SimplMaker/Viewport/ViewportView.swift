@@ -1335,10 +1335,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             switch event.keyCode {
             case 53: session.escape(); refreshOverlay(); return                                      // Esc
             case 51, 117:                                                                             // ⌫ ⌦
-                if session.isPatterning { model.commitSketch(session.deletePattern()) }
-                else if session.isMirroring { model.commitSketch(session.deleteMirror()) }
-                else if session.isOffsetting { session.cancelOffset() }  // takes the offset back, rather than deleting what it came from
-                else { model.sketchCommand { $0.deleteSelection() } }
+                model.deleteInSketch()
                 refreshOverlay()
                 return
             case 36, 76:                                                                              // Return
@@ -1384,6 +1381,12 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             return
         }
         super.keyDown(with: event)
+    }
+
+    /// Edit ▸ Delete (sent down the responder chain): the same as ⌫ while sketching.
+    @objc func delete(_ sender: Any?) {
+        guard let model, model.deleteInSketch() else { return NSSound.beep() }
+        refreshOverlay()
     }
 
     /// A click on a viewport label: picks the plane it names, or opens the dimension it belongs to.
@@ -1904,6 +1907,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         panel.edgeInsets = NSEdgeInsets(top: DS.Spacing.space2, left: DS.Spacing.labelGap, bottom: DS.Spacing.space2, right: DS.Spacing.space2)
         panel.wantsLayer = true
         panel.layer?.cornerRadius = DS.Radius.sm
+        panel.installBackdrop(cornerRadius: DS.Radius.sm)
         // An accent outline and a shadow set it apart from the panels around the viewport.
         panel.layer?.borderWidth = 1.5
         panel.applyColors()
@@ -2236,6 +2240,20 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     }
 }
 
+extension DocumentModel {
+    /// What ⌫ (and Edit ▸ Delete) does in an open sketch: removes the pattern or mirror being set up, takes back an offset
+    /// being set up (rather than deleting what it came from), or deletes the selection. False when no sketch is open.
+    @discardableResult
+    func deleteInSketch() -> Bool {
+        guard let session = sketchSession else { return false }
+        if session.isPatterning { commitSketch(session.deletePattern()) }
+        else if session.isMirroring { commitSketch(session.deleteMirror()) }
+        else if session.isOffsetting { session.cancelOffset() }
+        else { sketchCommand { $0.deleteSelection() } }
+        return true
+    }
+}
+
 /// A small clickable constraint symbol.
 final class ConstraintGlyphView: NSTextField {
     var onClick: ((_ additive: Bool) -> Void)?
@@ -2310,6 +2328,17 @@ final class ConstraintGlyphView: NSTextField {
 
     override func mouseDown(with event: NSEvent) {
         onClick?(event.modifierFlags.contains(.shift) || event.modifierFlags.contains(.command))
+    }
+
+    // It acts as a button, so VoiceOver gets one: named by the tooltip's first part ("Parallel constraint"), not the symbol.
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+    override func accessibilityLabel() -> String? {
+        toolTip?.components(separatedBy: " · ").first ?? stringValue
+    }
+    override func accessibilityPerformPress() -> Bool {
+        guard let onClick else { return false }
+        onClick(false)
+        return true
     }
 }
 
@@ -2392,6 +2421,17 @@ final class DimensionLabelView: NSTextField {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override func mouseDown(with event: NSEvent) { onClick?() }
+
+    // A clickable label is a button to VoiceOver; a readout that lets clicks through stays plain text.
+    override func accessibilityRole() -> NSAccessibility.Role? { passesClicks ? .staticText : .button }
+    override func accessibilityLabel() -> String? {
+        isDimension ? "Dimension \(stringValue)" : isReference ? "Measured size \(stringValue)" : stringValue
+    }
+    override func accessibilityPerformPress() -> Bool {
+        guard !passesClicks, let onClick else { return false }
+        onClick()
+        return true
+    }
 
     /// A little more than the label itself answers a click: a value is small, and often next to a curve.
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -2494,10 +2534,37 @@ final class ValueField: NSTextField, ParameterCompleting {
 /// so they are set again whenever the appearance it is drawn in changes; otherwise a fill picked in the light
 /// appearance stays under the dark appearance's white text.
 final class SketchFieldPanel: NSStackView {
+    private var backdrop: NSView?
+
+    /// The system's material behind the fields (Liquid Glass on macOS 26, the HUD material before), instead of a painted fill.
+    /// Not an arranged view: it only fills the panel, under the fields.
+    func installBackdrop(cornerRadius: CGFloat) {
+        guard backdrop == nil else { return }
+        let view: NSView
+        if #available(macOS 26, *) {
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = cornerRadius
+            view = glass
+        } else {
+            let effect = NSVisualEffectView()
+            effect.material = .hudWindow
+            effect.blendingMode = .withinWindow
+            effect.state = .active
+            effect.wantsLayer = true
+            effect.layer?.cornerRadius = cornerRadius
+            effect.layer?.masksToBounds = true
+            view = effect
+        }
+        view.frame = bounds
+        view.autoresizingMask = [.width, .height]
+        addSubview(view, positioned: .below, relativeTo: nil)
+        backdrop = view
+    }
+
     func applyColors() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.92).cgColor
-            layer?.borderColor = Preferences.sketchAccentNS().cgColor
+            layer?.backgroundColor = backdrop == nil ? NSColor.windowBackgroundColor.withAlphaComponent(0.92).cgColor : nil
+            layer?.borderColor = Preferences.sketchAccentNS().cgColor  // the accent rim stays: it sets the panel apart
         }
     }
 

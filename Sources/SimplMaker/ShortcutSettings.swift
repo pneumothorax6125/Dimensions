@@ -24,14 +24,11 @@ struct ShortcutsPane: View {
         VStack(spacing: 0) {
             Form {
                 ForEach(ShortcutCommand.sections) { section in
-                    Section {
-                        if !collapsed.contains(section.title) {
-                            ForEach(section.commands) { command in
-                                ShortcutRow(command: command, store: store, notice: $notice)
-                            }
+                    // The system's collapsible section: its own chevron, animation and accessibility.
+                    Section(section.title, isExpanded: expanded(section.title)) {
+                        ForEach(section.commands) { command in
+                            ShortcutRow(command: command, store: store, notice: $notice)
                         }
-                    } header: {
-                        sectionHeader(section.title)
                     }
                 }
             }
@@ -50,29 +47,10 @@ struct ShortcutsPane: View {
         }
     }
 
-    /// A category's title with its chevron on the right; the whole row folds the category up or opens it.
-    private func sectionHeader(_ title: String) -> some View {
-        let open = !collapsed.contains(title)
-        return Button {
-            withAnimation(.easeInOut(duration: DS.Duration.base)) {
-                if open { collapsed.insert(title) } else { collapsed.remove(title) }
-            }
-        } label: {
-            HStack {
-                Text(title)
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(open ? 0 : -90))
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .padding(.bottom, open ? 0 : DS.Spacing.space4)  // a folded category has no rows to keep the next title apart
-        .accessibilityValue(open ? "expanded" : "collapsed")
+    /// Whether a category is open; all are, until folded.
+    private func expanded(_ title: String) -> Binding<Bool> {
+        Binding(get: { !collapsed.contains(title) },
+                set: { open in if open { collapsed.remove(title) } else { collapsed.insert(title) } })
     }
 }
 
@@ -118,22 +96,27 @@ private struct ShortcutRecorder: View {
     var body: some View {
         let _ = store.watch()
         let chord = Shortcuts.chord(command)
-        Button { start() } label: {
+        let button = Button { start() } label: {
             Text(recording ? "Press keys…" : chord?.label ?? "None")
-                .foregroundStyle(recording ? accent : chord == nil ? .secondary : .primary)
                 .frame(width: 96)
         }
-        .buttonStyle(.bordered)
-        .overlay(RoundedRectangle(cornerRadius: DS.Radius.md, style: .continuous)
-            .strokeBorder(accent, lineWidth: recording ? 2 : 0))
+        Group {
+            // Recording is the prominent, accent-filled state of the same button, not a painted outline.
+            if recording {
+                button.buttonStyle(.borderedProminent).tint(accent)
+            } else {
+                button.buttonStyle(.bordered).foregroundStyle(chord == nil ? .secondary : .primary)
+            }
+        }
         .accessibilityLabel("\(command.title) shortcut")
-        .accessibilityValue(chord?.label ?? "None")
+        .accessibilityValue(recording ? "Recording, press the new keys" : chord?.label ?? "None")
         .onDisappear { stop() }
     }
 
     private func start() {
         guard monitor == nil else { return }
         recording = true
+        AccessibilityNotification.Announcement("Recording. Press the new keys for \(command.title).").post()
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { event in
             // Any click (outside, or on this button again) ends the recording.
             if event.type == .leftMouseDown { MainActor.assumeIsolated { stop() }; return event }
@@ -186,17 +169,23 @@ private struct ShortcutRecorder: View {
     var body: some View {
         let _ = store.watch()
         let chord = Shortcuts.chord(command)
-        Button { recording.toggle() } label: {
+        let button = Button {
+            recording.toggle()
+            if recording { AccessibilityNotification.Announcement("Recording. Press the new keys for \(command.title).").post() }
+        } label: {
             Text(recording ? "Press keys…" : chord?.label ?? "None")
-                .foregroundStyle(recording ? accent : chord == nil ? .secondary : .primary)
                 .frame(width: 110, height: 32)
         }
-        .buttonStyle(.bordered)
-        .overlay(RoundedRectangle(cornerRadius: DS.Radius.md, style: .continuous)
-            .strokeBorder(accent, lineWidth: recording ? 2 : 0))
+        Group {
+            if recording {
+                button.buttonStyle(.borderedProminent).tint(accent)
+            } else {
+                button.buttonStyle(.bordered).foregroundStyle(chord == nil ? .secondary : .primary)
+            }
+        }
         .background(KeyCatcher(active: recording) { key in handle(key) })
         .accessibilityLabel("\(command.title) shortcut")
-        .accessibilityValue(chord?.label ?? "None")
+        .accessibilityValue(recording ? "Recording, press the new keys" : chord?.label ?? "None")
     }
 
     /// Esc cancels, ⌫ removes the shortcut, anything else is tried as the new one. True when the key was used.

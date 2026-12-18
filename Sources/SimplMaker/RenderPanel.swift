@@ -39,7 +39,7 @@ struct RenderPanel: View {
                     Text("Render").font(.headline)
                     Spacer()
                     Button("Reset") { model.renderSettings = RenderSettings.fresh }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.borderless)
                         .foregroundStyle(.secondary)
                         .disabled(model.renderSettings == RenderSettings.fresh)
                         .help("Put every render setting back to its default")
@@ -255,7 +255,7 @@ struct RenderPanel: View {
                 Spacer(minLength: 0)
                 if model.renderFocusPoint != nil {
                     Button("Auto") { model.setRenderFocus(nil) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.borderless)
                         .foregroundStyle(.secondary)
                         .help("Focus on the middle of the part again")
                 }
@@ -299,12 +299,15 @@ struct RenderPanel: View {
                            show: @escaping (Double) -> String) -> some View {
         row(title) {
             Slider(value: value, in: range).tint(accent)
+                .accessibilityAction(named: "Reset") { value.wrappedValue = reset }
             Text(show(value.wrappedValue)).monospacedDigit().foregroundStyle(.secondary)
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .frame(width: valueWidth, alignment: .trailing)
         }
         .contentShape(Rectangle())
+        // A double-click puts it back; so does the menu, which says so.
         .simultaneousGesture(TapGesture(count: 2).onEnded { value.wrappedValue = reset })
+        .contextMenu { Button("Reset to Default") { value.wrappedValue = reset } }
     }
 
     private func switchRow(_ title: String, isOn: Binding<Bool>, help: String) -> some View {
@@ -335,14 +338,22 @@ struct DirectionDial: View {
     @Binding var bearing: Double
     let reset: Double
     @Environment(\.accent) private var accent
+    @FocusState private var focused: Bool
     private let size: CGFloat = 34
+
+    /// Turns the dial by `degrees`, clockwise for positive, keeping it in 0..<360.
+    private func turn(_ degrees: Double) {
+        let b = (bearing + degrees).truncatingRemainder(dividingBy: 360)
+        bearing = b < 0 ? b + 360 : b
+    }
 
     var body: some View {
         let radius = size / 2 - 7
         let a = bearing * .pi / 180
         let dot = CGPoint(x: size / 2 + radius * sin(a), y: size / 2 - radius * cos(a))
         ZStack {
-            Circle().strokeBorder(Color.primary.opacity(0.3), lineWidth: 1)
+            // With the keyboard on it, the rim turns to the accent (the system's square ring is off: the dial is round).
+            Circle().strokeBorder(focused ? accent : Color.primary.opacity(0.3), lineWidth: focused ? 2 : 1)
             Path { p in
                 p.move(to: CGPoint(x: size / 2, y: size / 2))
                 p.addLine(to: dot)
@@ -359,14 +370,20 @@ struct DirectionDial: View {
             bearing = b < 0 ? b + 360 : b
         })
         .simultaneousGesture(TapGesture(count: 2).onEnded { bearing = reset })
+        .contextMenu { Button("Reset to Default") { bearing = reset } }
+        // Tab to it, then ← → turn it 5° a step (→ clockwise).
+        .focusable()
+        .focusEffectDisabled()
+        .focused($focused)
+        .onKeyPress(.rightArrow) { turn(5); return .handled }
+        .onKeyPress(.leftArrow) { turn(-5); return .handled }
         .accessibilityLabel("Light direction")
         .accessibilityValue("\(Int(bearing.rounded())) degrees")
-        // VoiceOver (and the keyboard through it) turns the dial 5° a step, clockwise for up.
+        // VoiceOver turns the dial 5° a step, clockwise for up.
         .accessibilityAdjustableAction { direction in
-            let step = direction == .increment ? 5.0 : direction == .decrement ? -5.0 : 0
-            let b = (bearing + step).truncatingRemainder(dividingBy: 360)
-            bearing = b < 0 ? b + 360 : b
+            turn(direction == .increment ? 5 : direction == .decrement ? -5 : 0)
         }
+        .accessibilityAction(named: "Reset") { bearing = reset }
     }
 }
 

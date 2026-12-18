@@ -87,17 +87,6 @@ extension Notification.Name {
         controller.isHidden = true  // until the window has a second part
         window.addTitlebarAccessoryViewController(controller)
         accessory = controller
-        installSupportButton(in: window)
-    }
-
-    /// "Support this project", at the right end of the title bar's own row (the traffic lights' row), on every part window.
-    private func installSupportButton(in window: NSWindow) {
-        let host = NSHostingView(rootView: SupportButton())
-        host.frame = NSRect(origin: .zero, size: host.fittingSize)
-        let controller = NSTitlebarAccessoryViewController()
-        controller.view = host
-        controller.layoutAttribute = .trailing
-        window.addTitlebarAccessoryViewController(controller)
     }
 
     /// Reads the group again and watches it: its windows, which is selected, and each window's title (a part gets its name when it
@@ -288,7 +277,7 @@ struct WindowChromeAttach: NSViewRepresentable {
         }
     }
 }
-/// The button at the right of the title bar that opens the project's GitHub Sponsors page in the browser.
+/// Opens the project's GitHub Sponsors page in the browser (Help ▸ Support SimplMaker).
 struct SupportButton: View {
     static let url = URL(string: "https://github.com/sponsors/atlemo")!
 
@@ -373,8 +362,6 @@ private struct TabButton: View {
             .opacity(showsClose ? 1 : 0)
             .allowsHitTesting(showsClose)
             .help("Close this part")
-            .accessibilityLabel("Close \(tab.title)")
-            .accessibilityHidden(!showsClose)
         }
         .foregroundStyle(tab.selected ? Color.primary : Color.secondary)
         .padding(.horizontal, DS.Spacing.space3)
@@ -383,15 +370,26 @@ private struct TabButton: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { chrome.select(tab.id) }
+        // Reachable from the keyboard with Keyboard Navigation on (activate-only: a click doesn't take focus from the viewport);
+        // Space or Return selects the tab.
+        .focusable(interactions: .activate)
+        .platformFocusShape(RoundedRectangle(cornerRadius: DS.Radius.md))
+        .onKeyPress(keys: [.space, .return]) { _ in
+            chrome.select(tab.id)
+            return .handled
+        }
         .contextMenu {
             Button("Close Tab") { chrome.close(tab.id) }
             Button("Close Other Tabs") { chrome.closeOthers(than: tab.id) }.disabled(count < 2)
             Divider()
             Button("Move Tab to New Window") { chrome.moveToNewWindow(tab.id) }.disabled(count < 2)
         }
-        .accessibilityElement(children: .combine)
+        // One element per tab: pressing it selects the tab, and Close is a named action on every tab, selected or not.
+        .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(tab.selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityLabel(tab.title)
+        .accessibilityAction { chrome.select(tab.id) }
+        .accessibilityAction(named: "Close") { chrome.close(tab.id) }
     }
 }
 #endif

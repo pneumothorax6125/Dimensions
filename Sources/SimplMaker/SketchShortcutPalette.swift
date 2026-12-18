@@ -50,6 +50,7 @@ struct SketchShortcutPalette: View {
     @State private var dragStart: CGSize?
     @State private var windowSize = CGSize(width: 1200, height: 800)
     @FocusState private var searchFocused: Bool
+    @Environment(\.accent) private var accent
 
     private static let columns = Array(repeating: GridItem(.fixed(40), spacing: DS.Spacing.space2), count: 6)
 
@@ -90,9 +91,7 @@ struct SketchShortcutPalette: View {
         }
         .padding(DS.Spacing.space5)
         .frame(width: 302)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: DS.Radius.window))
-        .overlay(RoundedRectangle(cornerRadius: DS.Radius.window).strokeBorder(Color.primary.opacity(0.12)))
-        .shadow(color: .black.opacity(0.25), radius: 24, y: 8)
+        .panelMaterial(in: .rect(cornerRadius: DS.Radius.window))
         .contentShape(RoundedRectangle(cornerRadius: DS.Radius.window))
         .onHover { over in
             // The viewport under the panel sets the sketch tool's cursor; over the panel it is a normal arrow.
@@ -114,9 +113,9 @@ struct SketchShortcutPalette: View {
                 .font(.system(size: 15, weight: .medium))
             Spacer(minLength: DS.Spacing.space4)
             Button(customizing ? "Done" : "Customize") { customizing.toggle() }
-                .buttonStyle(.plain)
+                .buttonStyle(.link)
                 .font(.system(size: 12))
-                .foregroundStyle(DS.brand)
+                .tint(accent)
                 .toolTip(customizing ? "Go back to the shortcuts" : "Choose which tools this panel shows")
         }
     }
@@ -210,7 +209,7 @@ struct SketchShortcutPalette: View {
                         }
                         .padding(.horizontal, DS.Spacing.space3)
                         .frame(height: 28)
-                        .background(index == 0 ? DS.brand.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: DS.Radius.menuItem))
+                        .background(index == 0 ? accent.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: DS.Radius.menuItem))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -240,9 +239,9 @@ struct SketchShortcutPalette: View {
                 }
             }
             Button("Reset to Default") { stored = "" }
-                .buttonStyle(.plain)
+                .buttonStyle(.link)
                 .font(.system(size: 12))
-                .foregroundStyle(DS.brand)
+                .tint(accent)
                 .disabled(!stored.hasPrefix("v1:"))
         }
     }
@@ -269,17 +268,18 @@ private struct ShortcutCell: View {
     let marked: Bool?
     let current: Bool
     @State private var hovered = false
+    @Environment(\.accent) private var accent
 
     var body: some View {
         Icon(tool.symbol, size: 18, renderedStroke: Icon.toolStroke)
-            .foregroundStyle(current ? DS.brand : .primary)
+            .foregroundStyle(current ? accent : .primary)
             .frame(width: 40, height: 36)
             .background(background, in: RoundedRectangle(cornerRadius: DS.Radius.menuItem))
             .overlay(alignment: .topTrailing) {
                 if let marked {
                     Image(systemName: marked ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 10))
-                        .foregroundStyle(marked ? DS.brand : Color.secondary.opacity(0.5))
+                        .foregroundStyle(marked ? accent : Color.secondary.opacity(0.5))
                         .padding(2)
                 }
             }
@@ -289,7 +289,7 @@ private struct ShortcutCell: View {
     }
 
     private var background: Color {
-        if current { return DS.brand.opacity(hovered ? 0.28 : 0.18) }
+        if current { return accent.opacity(hovered ? 0.28 : 0.18) }
         return hovered ? Color.primary.opacity(0.1) : Color.clear
     }
 }

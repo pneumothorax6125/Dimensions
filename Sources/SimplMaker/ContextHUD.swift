@@ -74,6 +74,7 @@ struct FeatureHUD: View {
                 }
                 .toggleStyle(.button)
                 .help("Flip the direction")
+                .accessibilityLabel("Flip Direction")
             }
             let pivots = model.draftPivotOptions(id)
             if !pivots.isEmpty {
@@ -92,6 +93,7 @@ struct FeatureHUD: View {
                 if let other = model.oppositeDraftPivot(id) {
                     Button { model.setDraftPivot(other, of: id) } label: { Image(systemName: "arrow.left.arrow.right") }
                         .help("Flip the pull direction: pivot about the face on the other side of the body")
+                        .accessibilityLabel("Flip Pull Direction")
                 }
             }
             if model.canStartOnFace(id) {
@@ -174,6 +176,7 @@ struct SketchPatternHUD: View {
                         session.cancelPattern()
                         model.overlayRevision += 1
                     }
+                    .help("Take the pattern back (Esc)")
                     Button("OK") { model.commitSketchTyped() }
                         .help("Keep the pattern (Return)")
                 }
@@ -189,6 +192,7 @@ struct SketchPatternHUD: View {
 /// The sketch Mirror tool's choices: the line is clicked in the sketch, or an axis is chosen here.
 struct SketchMirrorBar: View {
     let model: DocumentModel
+    @Environment(\.accent) private var accent
 
     var body: some View {
         if let session = model.sketchSession, let setup = session.mirrorSetup {
@@ -232,8 +236,9 @@ struct SketchMirrorBar: View {
             model.overlayRevision += 1
         }
         .buttonStyle(.bordered)
-        .tint(setup.line == axis ? .accentColor : nil)
+        .tint(setup.line == axis ? accent : nil)
         .help(help)
+        .accessibilityAddTraits(setup.line == axis ? .isSelected : [])
     }
 }
 

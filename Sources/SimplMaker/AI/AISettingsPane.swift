@@ -33,11 +33,9 @@ struct AISettingsPane: View {
     var body: some View {
         Form {
             Section {
-                VStack(alignment: .leading, spacing: 8) {  // one row, so no divider between them
-                    Toggle("Let AI assistants work with Dimensions", isOn: Binding(get: { ai.isEnabled }, set: { ai.setEnabled($0) }))
+                Toggle(isOn: Binding(get: { ai.isEnabled }, set: { ai.setEnabled($0) })) {
+                    Text("Let AI assistants work with Dimensions")
                     Text("An assistant such as Claude can see the parts you have open and change them while you watch. Each change is one step in Undo, and the status bar says when it is working. It can't see anything else on your Mac.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
                 statusRow
             }
@@ -54,6 +52,7 @@ struct AISettingsPane: View {
                             Text("“\(prompt)”").font(.callout)
                             Spacer(minLength: 8)
                             copyButton(icon: true, text: prompt, id: prompt)
+                                .accessibilityLabel(copied == prompt ? "Copied" : "Copy “\(prompt)”")
                         }
                     }
                     Text("The first time an assistant changes your part it asks you for permission. Choose Always allow to stop it asking each time.")
@@ -101,6 +100,7 @@ struct AISettingsPane: View {
                     Image(systemName: entry.isError ? "xmark.octagon.fill" : (entry.readOnly ? "eye" : "checkmark.circle.fill"))
                         .foregroundStyle(entry.isError ? Color.red : (entry.readOnly ? Color.secondary : Color.green))
                         .frame(width: 18)
+                        .accessibilityLabel(entry.isError ? "Failed" : (entry.readOnly ? "Looked" : "Done"))
                     VStack(alignment: .leading, spacing: 1) {
                         Text(entry.summary).font(.callout).lineLimit(3)
                         Text(detail(entry)).font(.caption).foregroundStyle(.secondary)
@@ -108,6 +108,7 @@ struct AISettingsPane: View {
                     Spacer(minLength: 4)
                     Text(entry.date, format: .dateTime.hour().minute().second()).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
+                .accessibilityElement(children: .combine)  // one row for VoiceOver: "Done, Made a box, …"
             }
             if entries.count > 12 {
                 Text("\(entries.count - 12) older not shown. Copy has them all.").font(.caption).foregroundStyle(.secondary)
@@ -195,7 +196,7 @@ struct AISettingsPane: View {
             let connected = ai.lastConnected("Claude Desktop") != nil
             let added = desktop == .added || ClaudeDesktopConfig.isInstalled(command: relay)
             if connected {
-                Button("Connected") {}.buttonStyle(.bordered).disabled(true)
+                doneLabel("Connected")
             } else if added {
                 Button(ClaudeDesktopApp.isRunning ? "Restart Claude" : "Open Claude") {
                     if ClaudeDesktopApp.isRunning { confirmRestart = true } else { ClaudeDesktopApp.open() }
@@ -230,9 +231,9 @@ struct AISettingsPane: View {
             }
             Spacer(minLength: 8)
             if connected {
-                Button("Connected") {}.buttonStyle(.bordered).disabled(true)
+                doneLabel("Connected")
             } else if current {
-                Button("Added") {}.buttonStyle(.bordered).disabled(true)
+                doneLabel("Added")
             } else if let add {
                 copyButton(title: "Copy Command", text: ClaudeCodeConfig.command(add: add, replacing: codeRegistration), id: "code", prominent: true,
                            preparing: { ai.setEnabled(true) })
@@ -292,6 +293,12 @@ struct AISettingsPane: View {
         }
     }
 
+    /// A state that is reached, not something to click: a plain label, not a disabled button.
+    private func doneLabel(_ text: String) -> some View {
+        Label(text, systemImage: "checkmark.circle.fill")
+            .foregroundStyle(.green)
+    }
+
     @ViewBuilder
     private func copyButton(title: String? = nil, icon: Bool = false, text: String, id: String, prominent: Bool = false,
                             preparing: (() -> Void)? = nil) -> some View {
@@ -300,6 +307,10 @@ struct AISettingsPane: View {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
             copied = id
+            Task { @MainActor in  // "Copied" is a moment's confirmation, then the button reads as itself again
+                try? await Task.sleep(for: .seconds(2))
+                if copied == id { copied = nil }
+            }
         }
         let label = copied == id ? "Copied" : (title ?? "Copy")
         if icon {

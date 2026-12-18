@@ -13,6 +13,7 @@ struct StartPage: View {
     let guide: TutorialGuide
     @Environment(\.newDocument) private var newDocument
     @AppStorage(Preferences.tutorialCompleted) private var tutorialCompleted = false
+    @Environment(\.accent) private var accent
 
     /// How far past the block the shadow's mask reaches.
     private static let shadowBleed: CGFloat = 120
@@ -87,7 +88,7 @@ struct StartPage: View {
                 // The system's big buttons (extra large is macOS 14+): New Part filled with the brand colour, Open bordered.
                 Button { newPart() } label: { Label("New Part", systemImage: "plus").frame(minWidth: 140) }
                     .buttonStyle(.borderedProminent)
-                    .tint(DS.brand)
+                    .tint(accent)
                 Button { OpenedFiles.choose() } label: { Label("Open…", systemImage: "folder").frame(minWidth: 140) }
                     .buttonStyle(.bordered)
             }
@@ -98,7 +99,7 @@ struct StartPage: View {
                 Button { startTutorial() } label: {
                     HStack(spacing: DS.Spacing.space2) {
                         Text("New here?").foregroundStyle(.secondary)
-                        Text("Take the tutorial").foregroundStyle(DS.brand)
+                        Text("Take the tutorial").foregroundStyle(accent)
                     }
                     .font(.callout)
                 }

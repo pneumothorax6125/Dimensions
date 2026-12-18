@@ -30,14 +30,19 @@ private struct TutorialSpot: ViewModifier {
     @Environment(\.tutorialSpotlight) private var spotlight
 
     func body(content: Content) -> some View {
+        let lit = ids.contains(where: spotlight.contains)
         content.overlay {
-            if ids.contains(where: spotlight.contains) {
-                SpotRing(cornerRadius: cornerRadius, filled: filled)
-                    .padding(-outset)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                    .transition(.opacity)
+            ZStack {
+                if lit {
+                    SpotRing(cornerRadius: cornerRadius, filled: filled)
+                        .padding(-outset)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
+                }
             }
+            // The spotlight is set without an animation, so the fade is scoped here or the ring just pops.
+            .animation(.smooth(duration: 0.2), value: lit)
         }
     }
 }

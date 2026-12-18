@@ -9,7 +9,14 @@ struct RenderToolbar: View {
     @Bindable var model: DocumentModel
 
     var body: some View {
-        HStack(spacing: DS.Spacing.space3) {
+        SectionRow(sections: sections)
+            .workspaceRowHeight()
+            .fixedSize()
+    }
+
+    /// The tools, one native toolbar group each (with a divider between each two in the ribbon).
+    var sections: [ToolSection] {
+        [ToolSection("quality") {
             // No title and no group: the names of the segments say what it is, and it centres in the bar's whole height
             // (the tools' groups carry a label under them, which lifts their icons).
             SegmentedRow(items: RenderSettings.Quality.allCases.map { q in
@@ -18,7 +25,8 @@ struct RenderToolbar: View {
                          compact: true)
                 .padding(.horizontal, DS.Spacing.space2)
                 .help(model.renderSettings.matchingQuality?.detail ?? "Your own mix of the Advanced settings")
-            RibbonDivider()
+        },
+        ToolSection("view") {
             MoldGroup(title: "View") {
                 ToolButton(title: "Turntable", icon: model.renderSpinning ? "pause" : "play", active: model.renderSpinning,
                            help: model.renderSpinning ? "Pause the turntable" : "Slowly turn the part around so every side comes into view") {
@@ -33,14 +41,13 @@ struct RenderToolbar: View {
                     model.showRenderOptions.toggle()
                 }
             }
-            RibbonDivider()
+        },
+        ToolSection("export") {
             MoldGroup(title: "Export") {
                 ToolButton(title: "Export", icon: "download", help: "Save what the view shows as a picture, with or without the background") {
                     model.exportImageWithDialog()
                 }
             }
-        }
-        .workspaceRowHeight()
-        .fixedSize()
+        }]
     }
 }

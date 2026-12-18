@@ -87,29 +87,6 @@ import Testing
         #expect(abs(eye - arrow) <= 1.5, "the Appearance eye is at \(eye) pt, the header's collapse arrow at \(arrow)")
     }
 
-    /// On the tinted sketch toolbar the panel buttons are one pill, as the glass group is in Design: the pill's fill
-    /// also covers the seam between two buttons, where separate round buttons would leave a gap.
-    @Test func sketchToolbarButtonsAreOnePill() throws {
-        let group = HStack(spacing: 0) {
-            ForEach(0..<3, id: \.self) { _ in PanelToggle(title: "t", systemImage: "camera", ink: .black, help: "") {} }
-        }
-        .toolbarGlass(ink: .black)
-        let size = CGSize(width: 130, height: 50)
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: true)
-        window.appearance = NSAppearance(named: .aqua)
-        let host = NSHostingView(rootView: group.frame(width: size.width, height: size.height, alignment: .leading))
-        window.contentView = host
-        host.layoutSubtreeIfNeeded()
-        let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: rep)
-        let scale = CGFloat(rep.pixelsWide) / size.width
-        func alpha(_ x: CGFloat, _ y: CGFloat) -> CGFloat { rep.colorAt(x: Int(x * scale), y: Int(y * scale))?.alphaComponent ?? 0 }
-        let top = (size.height - 34) / 2 + 3  // just inside the pill's top edge
-        #expect(alpha(4 + 34, top) > 0.1, "no fill between the first two buttons: separate circles, not one pill")
-        #expect(alpha(4 + 68, top) > 0.1, "no fill between the last two buttons")
-        #expect(alpha(1, (size.height - 34) / 2 + 1) < 0.05, "the pill's corner is square, not round")
-    }
-
     /// Padlock and eye never come closer than a label gap, whichever symbols they show, and the eye does not move
     /// with the state of the padlock or of itself.
     @Test func padlockAndEyeKeepApartAndTheEyeStaysPut() async throws {

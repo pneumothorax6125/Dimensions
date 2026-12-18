@@ -189,20 +189,8 @@ struct PathPlanePanel: View {
             }
             if let draft = model.pathPlane {
                 LabeledContent("Path") {
-                    HStack(spacing: DS.Spacing.space3) {
-                        Text(draft.path.map { model.featureName($0.sketch) } ?? "Click a curve")
-                            .foregroundStyle(draft.path == nil ? .secondary : .primary)
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
-                        if draft.path != nil {
-                            Button { model.clearPlanePath() } label: { Image(systemName: "xmark") }
-                                .buttonStyle(.plain)
-                                .help("Pick another path")
-                        }
-                    }
-                    .padding(.horizontal, DS.Spacing.space4)
-                    .frame(width: 140, height: DS.ControlHeight.regular, alignment: .leading)
-                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: DS.Radius.control))
+                    PickChip(draft.path.map { model.featureName($0.sketch) } ?? "Click a curve", filled: draft.path != nil,
+                             clearLabel: "Clear Path", clearHelp: "Pick another path") { model.clearPlanePath() }
                 }
                 .font(.callout)
                 Group {

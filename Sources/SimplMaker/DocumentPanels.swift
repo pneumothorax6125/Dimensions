@@ -82,6 +82,24 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
         PanelTouch.panelToggleRoom == 0 ? 0 : (model.renderView ? 176 : PanelTouch.panelToggleRoom + 10)
     }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The side panels' and timeline's slide; what floats beside them follows with the same one, so nothing jumps.
+    private var panelSlide: Animation { reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.35) }
+    /// A floating panel or card fading in or out.
+    private var fade: Animation { .easeOut(duration: DS.Duration.fast) }
+    /// A palette popping up over the view.
+    private var paletteAnimation: Animation { reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.2) }
+
+    /// A side panel slides in from its edge; under Reduce Motion it only fades.
+    private func slide(from edge: Edge) -> AnyTransition {
+        reduceMotion ? .opacity : .move(edge: edge).combined(with: .opacity)
+    }
+
+    private var paletteTransition: AnyTransition {
+        reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: .top))
+    }
+
     var body: some View {
         // The viewport fills the window, under the toolbar too; the browser and the inspector float
         // over it as glass panels, like the sidebars of current macOS apps. The toolbar has no
@@ -95,26 +113,26 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
                 if model.showSidebar {
                     if model.workspace == .split {
                         SplitSidebar(model: model)
-                            .transition(.move(edge: .leading).combined(with: .opacity))
+                            .transition(slide(from: .leading))
                     } else if model.workspace == .mold {
                         MoldSidebar(model: model)
-                            .transition(.move(edge: .leading).combined(with: .opacity))
+                            .transition(slide(from: .leading))
                     } else {
                         Sidebar(model: model)
-                            .transition(.move(edge: .leading).combined(with: .opacity))
+                            .transition(slide(from: .leading))
                     }
                 }
                 Spacer(minLength: 0)  // empty: clicks go through to the viewport
                 if model.showInspector {
                     if model.workspace == .split {
                         SplitInspectorColumn(model: model)
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                            .transition(slide(from: .trailing))
                     } else if model.workspace == .mold {
                         MoldInspectorColumn(model: model)
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                            .transition(slide(from: .trailing))
                     } else {
                         InspectorColumn(model: model)
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                            .transition(slide(from: .trailing))
                     }
                 }
             }
@@ -123,134 +141,146 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
             .frame(maxHeight: .infinity, alignment: .top)
             if model.showTimeline {
                 TimelineBar(model: model)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(slide(from: .bottom))
             }
             }
             .padding(Panel.inset)
             .padding(.top, topChrome)
-            .animation(.easeOut(duration: DS.Duration.base), value: model.showTimeline)
-            .animation(.easeOut(duration: DS.Duration.base), value: model.showSidebar)
-            .animation(.easeOut(duration: DS.Duration.base), value: model.showInspector)
-            if model.uiHidden {
-                // The one control left: it brings the panels and toolbar back.
-                VStack {
-                    HStack {
-                        Spacer()
-                        Button { model.toggleUIHidden() } label: {
-                            Image(systemName: "rectangle.on.rectangle")
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundStyle(.primary)
-                                .frame(width: 38, height: 38)
-                                .background(Color.platformControlBackground, in: Circle())
-                                .overlay(Circle().strokeBorder(.primary.opacity(0.25), lineWidth: 1))
-                                .shadow(color: .black.opacity(0.2), radius: 4, y: 1)
-                        }
-                        .buttonStyle(.plain)
-                        .help(shortcutHelp("Show the panels and toolbar again", .hideUI))
-                        .accessibilityLabel("Show UI")
-                    }
-                    Spacer()
+            .followsPanels(model, panelSlide)
+            // The one control left while the UI is hidden: it brings the panels and toolbar back.
+            ZStack {
+                if model.uiHidden {
+                    showUIButton.transition(.opacity)
                 }
-                .padding(.trailing, 62)  // where the toolbar's button was: left of the Inspector button
-                .padding(.top, 7)
-                .ignoresSafeArea()  // the titlebar's room is still reserved at the top; the button sits in it
             }
-            if model.showPalette {
-                CommandPaletteView(model: model)
+            .animation(fade, value: model.uiHidden)
+            ZStack {
+                if model.showPalette {
+                    CommandPaletteView(model: model)
+                        .transition(paletteTransition)
+                }
             }
-            if model.showSketchShortcuts, model.sketchSession != nil {
-                SketchShortcutPalette(model: model)
+            .animation(paletteAnimation, value: model.showPalette)
+            ZStack {
+                if model.showSketchShortcuts, model.sketchSession != nil {
+                    SketchShortcutPalette(model: model)
+                        .transition(paletteTransition)
+                }
             }
+            .animation(paletteAnimation, value: model.showSketchShortcuts && model.sketchSession != nil)
         }
         // An empty part says how to begin, in the middle of the free space.
         .overlay {
-            if showsStartCard, model.document.features.isEmpty, model.sketchSession == nil, model.pendingTool == nil,
-               !model.isPickingSketchPlane, !guide.isActive, !model.isImporting {
-                StartCard(model: model, guide: guide)
-                    .padding(.leading, model.showSidebar ? Panel.sidebarWidth + Panel.margin : 0)
-                    .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : 0)
-                    .transition(.opacity)
+            ZStack {
+                if showsStartCard, model.document.features.isEmpty, model.sketchSession == nil, model.pendingTool == nil,
+                   !model.isPickingSketchPlane, !guide.isActive, !model.isImporting {
+                    StartCard(model: model, guide: guide)
+                        .padding(.leading, model.showSidebar ? Panel.sidebarWidth + Panel.margin : 0)
+                        .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : 0)
+                        .transition(.opacity)
+                }
             }
+            .followsPanels(model, panelSlide)
         }
         // A part that takes a while to open says what it is building, until the first model is on screen.
         .overlay {
-            if model.result == nil, let progress = model.regenProgress {
-                LoadingCard(progress: progress)
-                    .padding(.leading, model.showSidebar ? Panel.sidebarWidth + Panel.margin : 0)
-                    .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : 0)
-                    .transition(.opacity)
+            ZStack {
+                if model.result == nil, let progress = model.regenProgress {
+                    LoadingCard(progress: progress)
+                        .padding(.leading, model.showSidebar ? Panel.sidebarWidth + Panel.margin : 0)
+                        .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : 0)
+                        .transition(.opacity)
+                }
             }
+            .animation(fade, value: model.regenProgress != nil)
+            .followsPanels(model, panelSlide)
         }
         // A big mesh being reduced and turned into a solid says so the same way.
         .overlay {
-            if let progress = model.importProgress {
-                LoadingCard(title: progress.title, fraction: progress.fraction, detail: progress.detail)
-                    .padding(.leading, model.showSidebar ? Panel.sidebarWidth + Panel.margin : 0)
-                    .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : 0)
-                    .transition(.opacity)
+            ZStack {
+                if let progress = model.importProgress {
+                    LoadingCard(title: progress.title, fraction: progress.fraction, detail: progress.detail)
+                        .padding(.leading, model.showSidebar ? Panel.sidebarWidth + Panel.margin : 0)
+                        .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : 0)
+                        .transition(.opacity)
+                }
             }
+            .animation(fade, value: model.importProgress != nil)
+            .followsPanels(model, panelSlide)
         }
-        .animation(.easeOut(duration: DS.Duration.fast), value: model.regenProgress != nil)
-        .animation(.easeOut(duration: DS.Duration.fast), value: model.importProgress != nil)
         // The status bar floats at the bottom, between the panels. The Render view is for looking at the part, so it goes there, unless
         // a tool or a sketch is waiting for something and the bar is where it says what.
         .overlay(alignment: .bottom) {
-            if !model.viewerOnly, !model.renderView || model.pendingTool != nil || model.sketchSession != nil {
-                StatusBar(model: model)
-                    .padding(.leading, model.showSidebar ? Panel.sidebarWidth + Panel.margin : Panel.inset)
-                    .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : Panel.inset)
-                    .padding(.bottom, model.showTimeline ? TimelineBar.height + 2 * Panel.inset : Panel.inset)
-                    .transition(.opacity)
+            ZStack {
+                if !model.viewerOnly, !model.renderView || model.pendingTool != nil || model.sketchSession != nil {
+                    StatusBar(model: model)
+                        .padding(.leading, model.showSidebar ? Panel.sidebarWidth + Panel.margin : Panel.inset)
+                        .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : Panel.inset)
+                        .padding(.bottom, model.showTimeline ? TimelineBar.height + 2 * Panel.inset : Panel.inset)
+                        .transition(.opacity)
+                }
             }
+            .animation(fade, value: model.renderView)
+            .followsPanels(model, panelSlide)
         }
-        .animation(.easeOut(duration: DS.Duration.fast), value: model.renderView)
         // The Measure tool's readout floats at the top right, beside the inspector (on the iPad it keeps clear of the inspector's
         // show/hide button, which floats at the corner while the inspector is closed).
         .overlay(alignment: .topTrailing) {
-            if model.pendingTool == .measure, model.sketchSession == nil {
-                MeasurePanel(model: model)
-                    .padding(.top, Panel.inset + topChrome)
-                    .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : Panel.inset + toggleRoom)
-                    .transition(.opacity)
+            ZStack {
+                if model.pendingTool == .measure, model.sketchSession == nil {
+                    MeasurePanel(model: model)
+                        .padding(.top, Panel.inset + topChrome)
+                        .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : Panel.inset + toggleRoom)
+                        .transition(.opacity)
+                }
             }
+            .animation(fade, value: model.pendingTool == .measure)
+            .followsPanels(model, panelSlide)
         }
-        .animation(.easeOut(duration: DS.Duration.fast), value: model.pendingTool == .measure)
         // The Plane Along Path tool's options float at the top right too, so the path on the left stays in view.
         .overlay(alignment: .topTrailing) {
-            if model.pathPlane != nil, model.pendingTool == .planeAlongPath, model.sketchSession == nil {
-                PathPlanePanel(model: model)
-                    .padding(.top, Panel.inset + topChrome)
-                    .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : Panel.inset + toggleRoom)
-                    .transition(.opacity)
+            ZStack {
+                if model.pathPlane != nil, model.pendingTool == .planeAlongPath, model.sketchSession == nil {
+                    PathPlanePanel(model: model)
+                        .padding(.top, Panel.inset + topChrome)
+                        .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : Panel.inset + toggleRoom)
+                        .transition(.opacity)
+                }
             }
+            .animation(fade, value: model.pendingTool == .planeAlongPath)
+            .followsPanels(model, panelSlide)
         }
-        .animation(.easeOut(duration: DS.Duration.fast), value: model.pendingTool == .planeAlongPath)
         // So do the Plane at Angle tool's.
         .overlay(alignment: .topTrailing) {
-            if model.anglePlane != nil, model.pendingTool == .planeAtAngle, model.sketchSession == nil {
-                AnglePlanePanel(model: model)
-                    .padding(.top, Panel.inset + topChrome)
-                    .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : Panel.inset + toggleRoom)
-                    .transition(.opacity)
+            ZStack {
+                if model.anglePlane != nil, model.pendingTool == .planeAtAngle, model.sketchSession == nil {
+                    AnglePlanePanel(model: model)
+                        .padding(.top, Panel.inset + topChrome)
+                        .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : Panel.inset + toggleRoom)
+                        .transition(.opacity)
+                }
             }
+            .animation(fade, value: model.pendingTool == .planeAtAngle)
+            .followsPanels(model, panelSlide)
         }
-        .animation(.easeOut(duration: DS.Duration.fast), value: model.pendingTool == .planeAtAngle)
         // A feature with no drag handle gets its OK and Cancel here, above the status bar.
         .overlay(alignment: .bottom) {
             FeatureDoneBar(model: model)
                 .padding(.leading, model.showSidebar ? Panel.sidebarWidth + Panel.margin : Panel.inset)
                 .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : Panel.inset)
                 .padding(.bottom, (model.showTimeline ? TimelineBar.height + 2 * Panel.inset : Panel.inset) + DS.ControlHeight.large + Panel.inset)
+                .animation(fade, value: model.featureWithoutHandle)
+                .followsPanels(model, panelSlide)
         }
-        .animation(.easeOut(duration: DS.Duration.fast), value: model.featureWithoutHandle)
         // The sketch Mirror tool's choices (the axes, Delete, Cancel and OK) float in the same place.
         .overlay(alignment: .bottom) {
             SketchMirrorBar(model: model)
                 .padding(.leading, model.showSidebar ? Panel.sidebarWidth + Panel.margin : Panel.inset)
                 .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : Panel.inset)
                 .padding(.bottom, (model.showTimeline ? TimelineBar.height + 2 * Panel.inset : Panel.inset) + DS.ControlHeight.large + Panel.inset)
+                .animation(fade, value: model.sketchSession?.isMirroring == true)
+                .followsPanels(model, panelSlide)
         }
-        .animation(.easeOut(duration: DS.Duration.fast), value: model.sketchSession?.isMirroring == true)
         // The print preview's, Render and other options float at the top left of the view, above the status bar (a tall
         // panel covers it rather than hiding behind it, and scrolls when the window is shorter still).
         .overlay(alignment: .topLeading) {
@@ -290,13 +320,16 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
             .padding(.bottom, (model.showTimeline ? TimelineBar.height + 2 * Panel.inset : Panel.inset)
                               + (!model.renderView || model.pendingTool != nil || model.sketchSession != nil ? DS.ControlHeight.large + Panel.inset : 0))
 #endif
+            // The stacked panels share one glass layer.
+            .panelGlassGroup(spacing: 0)
             .padding(.leading, model.showSidebar ? Panel.sidebarWidth + Panel.margin : Panel.inset)
+            .animation(fade, value: model.showPrintOptions && model.printPreview)
+            .animation(fade, value: model.showRenderOptions && model.renderView)
+            .animation(fade, value: model.section != nil)
+            .animation(fade, value: model.showPrintCheck)
+            .animation(fade, value: model.explodeOn && model.showExplodeOptions)
+            .followsPanels(model, panelSlide)
         }
-        .animation(.easeOut(duration: DS.Duration.fast), value: model.showPrintOptions && model.printPreview)
-        .animation(.easeOut(duration: DS.Duration.fast), value: model.showRenderOptions && model.renderView)
-        .animation(.easeOut(duration: DS.Duration.fast), value: model.section != nil)
-        .animation(.easeOut(duration: DS.Duration.fast), value: model.showPrintCheck)
-        .animation(.easeOut(duration: DS.Duration.fast), value: model.explodeOn && model.showExplodeOptions)
         // The cursor's prompt goes above everything, panels included.
         .overlay { CursorPrompt(model: model) }
         // The tutorial's card is the last layer of all, above the status bar, the OK bar and every panel, so that nothing floats over it.
@@ -307,5 +340,52 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
             if cardHere { TutorialCardLayer(model: model, guide: guide) }
         }
         // (On the iPad the panels stay above the bottom safe area, where the system's swipe bar is: the editor adds that room to `Panel.bottomInset`.)
+    }
+
+    /// The button that brings the panels and toolbar back while the UI is hidden: a glass circle where Liquid Glass exists.
+    private var showUIButton: some View {
+        VStack {
+            HStack {
+                Spacer()
+                if #available(macOS 26, iOS 26, *) {
+                    Button { model.toggleUIHidden() } label: {
+                        Image(systemName: "rectangle.on.rectangle")
+                            .font(.system(size: 16, weight: .medium))
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .controlSize(.large)
+                    .help(shortcutHelp("Show the panels and toolbar again", .hideUI))
+                    .accessibilityLabel("Show UI")
+                } else {
+                    Button { model.toggleUIHidden() } label: {
+                        Image(systemName: "rectangle.on.rectangle")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .frame(width: 38, height: 38)
+                            .background(Color.platformControlBackground, in: Circle())
+                            .overlay(Circle().strokeBorder(.primary.opacity(0.25), lineWidth: 1))
+                            .shadow(color: .black.opacity(0.2), radius: 4, y: 1)
+                    }
+                    .buttonStyle(.plain)
+                    .help(shortcutHelp("Show the panels and toolbar again", .hideUI))
+                    .accessibilityLabel("Show UI")
+                }
+            }
+            Spacer()
+        }
+        .padding(.trailing, 62)  // where the toolbar's button was: left of the Inspector button
+        .padding(.top, 7)
+        .ignoresSafeArea()  // the titlebar's room is still reserved at the top; the button sits in it
+    }
+}
+
+private extension View {
+    /// Moves with the side panels and the timeline: what is padded clear of them slides along instead of jumping.
+    func followsPanels(_ model: DocumentModel, _ animation: Animation) -> some View {
+        self
+            .animation(animation, value: model.showSidebar)
+            .animation(animation, value: model.showInspector)
+            .animation(animation, value: model.showTimeline)
     }
 }

@@ -10,7 +10,7 @@ extension Workspace {
     var symbol: String {
         switch self {
         case .start: "house"
-        case .design: "pen-tool"
+        case .design: "box"  // a solid: the pen is Sketch's
         case .split: "puzzle"
         case .mold: "split-body"
         case .render: "camera"

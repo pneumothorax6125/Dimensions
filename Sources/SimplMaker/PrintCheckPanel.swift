@@ -31,7 +31,7 @@ struct PrintCheckPanel: View {
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: DS.Spacing.space3) {
-                            ForEach(Array(findings.enumerated()), id: \.offset) { _, f in row(f) }
+                            ForEach(findings, id: \.rowID) { f in row(f) }
                         }
                     }
                     .frame(maxHeight: 360)
@@ -94,7 +94,17 @@ struct PrintCheckPanel: View {
         }
         .buttonStyle(.plain)
         .help("Select what this is about")
-        .accessibilityLabel("\(f.severity): \(f.message)")
+        .accessibilityLabel("\(Self.severityWord(f.severity)): \(f.message)")
+        .accessibilityHint(Self.advice[f.code] ?? "")
+    }
+
+    /// The severity as VoiceOver says it.
+    static func severityWord(_ severity: String) -> String {
+        switch severity {
+        case "error": return "Problem"
+        case "warning": return "Warning"
+        default: return "Note"
+        }
     }
 
     static func symbol(_ severity: String) -> String {
@@ -134,6 +144,11 @@ struct PrintCheckPanel: View {
     /// on it when exported for printing.
     static let printCodes: Set<String> = ["FEATURE_ERROR", "INVALID_BODY", "TOO_BIG", "NEEDS_ROTATING", "OVERHANG", "SHORT_BRIDGES",
                                           "PRINT_ORIENTATION", "THIN_WALL", "NARROW_GAP", "CLEARANCE"]
+}
+
+private extension DesignFinding {
+    /// What the row is about, as its identity in the list: the same finding keeps its row when the list is checked again.
+    var rowID: String { "\(code)|\(about.joined(separator: ","))|\(message)" }
 }
 
 extension DocumentModel {
