@@ -52,6 +52,13 @@ enum Preferences {
         PrinterPreset.preset(printerID)?.volume ?? printerCustomVolume
     }
 
+    /// The gap on each side that makes two printed parts slide together on this printer (mm), found with File ▸ New Fit Test.
+    static let fitClearance = "fitClearance"
+    static var fitClearanceValue: Double {
+        let v = UserDefaults.standard.double(forKey: fitClearance)
+        return v > 0 && v < 2 ? v : 0.2
+    }
+
     /// The chosen printer's name, for messages.
     static var printerTitle: String {
         PrinterPreset.preset(printerID)?.title ?? "your printer"

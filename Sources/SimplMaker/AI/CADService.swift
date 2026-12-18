@@ -47,7 +47,13 @@ final class CADService {
         return DocumentList(documents: registry.documents.map { id, model in
             DocumentSummary(id: id, name: Self.name(of: model), path: model.fileURL?.path, isActive: id == front,
                             featureCount: model.document.features.count)
-        })
+        }, printing: Self.printingInfo)
+    }
+
+    /// The user's printer and fit clearance, from the Settings.
+    static var printingInfo: PrintingInfo {
+        let v = Preferences.printerVolume
+        return PrintingInfo(printer: Preferences.printerTitle, bed: [v.x, v.y, v.z], fitClearance: Preferences.fitClearanceValue)
     }
 
     func getDocument(id: String? = nil) async throws -> DocumentDescription {
