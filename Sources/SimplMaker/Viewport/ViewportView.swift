@@ -2601,6 +2601,8 @@ struct ViewportView: NSViewRepresentable {
     var printNozzle = 0.4
     /// The Render view's floor and light; nil: not rendering.
     var renderSettings: RenderSettings?
+    /// Goes up when the printed look's real beads change (PrintedModel.revision), so they are handed to the renderer.
+    var printedRevision = 0
     /// The Render view's turntable: the camera circles the part by itself.
     var spinning = false
     /// Section analysis: the cutting plane (see Renderer.sectionPlane).
@@ -2702,6 +2704,13 @@ struct ViewportView: NSViewRepresentable {
             renderer.renderPrint = .render(process: Preferences.bambuStudioProcess, layer: printLayer, nozzle: printNozzle)
         }
         renderer.renderSettings = renderSettings
+        // The printed look's real beads: sliced in the background once edits settle, drawn once ready (the drawn print look
+        // until then). A body of a translucent filament gets its inside beads too, to show through its walls.
+        let printedOn = renderSettings?.printedLook == true && model.sketchSession == nil && visualStyle.isShaded
+        let shown = model.visibleMeshes
+        let translucent = Set(shown.filter { model.displayMaterial(of: $0.id) == .glass }.map(\.id))
+        model.printedModel.request(shown, revision: sceneRevision, active: printedOn, insideShown: translucent)
+        renderer.printedBeads = printedOn ? model.printedModel.beads(for: shown) : []
         renderer.sceneBounds = model.explodedSceneBounds
         view.setSpinning(spinning)
         renderer.sectionPlane = sectionPlane

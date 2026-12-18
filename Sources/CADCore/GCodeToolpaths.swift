@@ -118,6 +118,43 @@ public struct GCodeToolpaths: Equatable, Sendable {
         return out
     }
 
+    /// The features that belong to the part itself: everything but the printer's own lines (purge line, skirt, brim) and supports.
+    static func isPart(_ f: Feature) -> Bool { f != .other && f != .support }
+
+    /// How far to move the beads so they lie on the model they were sliced from, whose box is `modelMin`…`modelMax`. Bambu Studio
+    /// centres the part on the bed and stands it on the bed, so the G-code is in bed coordinates. The part's own beads (no purge
+    /// line, skirt, brim or support) are centred on the model's box across, and their lowest bead's bottom goes to the model's
+    /// bottom. The outer walls lie half a bead inside the model's outline on every side, so their middle is the model's middle.
+    /// Nil when there are no beads of the part.
+    public func offset(toModelMin modelMin: SIMD3<Float>, max modelMax: SIMD3<Float>) -> SIMD3<Float>? {
+        var lo = SIMD2<Float>(repeating: .infinity), hi = SIMD2<Float>(repeating: -.infinity)
+        var bottom = Float.infinity
+        for i in 0..<count where Self.isPart(features[i]) {
+            let a = SIMD2(points[6 * i], points[6 * i + 1]), b = SIMD2(points[6 * i + 3], points[6 * i + 4])
+            lo = pointwiseMin(lo, pointwiseMin(a, b))
+            hi = pointwiseMax(hi, pointwiseMax(a, b))
+            // The G-code's height is the nozzle's, at the top of the bead.
+            bottom = Swift.min(bottom, Swift.min(points[6 * i + 2], points[6 * i + 5]) - heights[i])
+        }
+        guard bottom.isFinite else { return nil }
+        let across = (SIMD2(modelMin.x, modelMin.y) + SIMD2(modelMax.x, modelMax.y)) / 2 - (lo + hi) / 2
+        return SIMD3(across.x, across.y, modelMin.z - bottom)
+    }
+
+    /// The same beads moved by `offset` (mm), the layers' heights with them.
+    public func translated(by offset: SIMD3<Float>) -> GCodeToolpaths {
+        var out = self
+        for i in 0..<count {
+            for k in 0..<2 {
+                out.points[6 * i + 3 * k] += offset.x
+                out.points[6 * i + 3 * k + 1] += offset.y
+                out.points[6 * i + 3 * k + 2] += offset.z
+            }
+        }
+        out.layerZ = layerZ.map { $0 + offset.z }
+        return out
+    }
+
     private mutating func reserve(_ n: Int) {
         points.reserveCapacity(6 * n); widths.reserveCapacity(n); heights.reserveCapacity(n)
         features.reserveCapacity(n); layers.reserveCapacity(n)

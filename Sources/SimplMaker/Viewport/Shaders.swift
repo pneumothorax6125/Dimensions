@@ -1125,6 +1125,63 @@ enum Shaders {
         return shadeFace(in.normal, in.world, in.id, false, 1e9, u, sel, p, envMap, envLUT, shade.x, shade.y, refraction);
     }
 
+    // The beads of a real slice (see BeadMesh): laid out like a body's faces, with each corner's broad normal (the surface the
+    // bead is part of, without its roundness) in a buffer of its own.
+    struct BeadOut {
+        float4 position [[position]];
+        float3 normal;
+        float3 world;
+        uint id [[flat]];
+        float3 broad;
+    };
+
+    vertex BeadOut beadVertex(uint vid [[vertex_id]],
+                              device const FaceVertex* verts [[buffer(0)]],
+                              constant Uniforms& u [[buffer(1)]],
+                              device const char4* broad [[buffer(5)]]) {
+        FaceOut f = transformFace(verts[vid], u);
+        BeadOut o;
+        o.position = f.position;
+        o.normal = f.normal;
+        o.world = f.world;
+        o.id = f.id;
+        o.broad = float3(broad[vid].xyz) / 127.0;
+        return o;
+    }
+
+    // The normal a bead is lit with. Up close it is the bead's own, round, so each layer catches the light as a ridge; where a
+    // layer is only a pixel or two high those ridges would shimmer as moiré, so it gives way to the broad normal, and the
+    // surface reads as smooth plastic, as a print does from across the room.
+    static float3 beadNormal(BeadOut in, constant Uniforms& u) {
+        float3 n = normalize(in.normal);
+        float footprint = length(fwidth(in.world));  // mm across a pixel here
+        float layerPixels = max(u.printLayer, 0.04) / max(footprint, 1e-6);
+        float3 b = length(in.broad) > 0.5 ? normalize(in.broad) : n;
+        return normalize(mix(b, n, smoothstep(1.2, 3.5, layerPixels)));
+    }
+
+    fragment FragOut beadFragment(BeadOut in [[stage_in]],
+                                  constant Uniforms& u [[buffer(1)]],
+                                  constant uint* sel [[buffer(2)]],
+                                  constant DrawParams& p [[buffer(3)]],
+                                  depth2d<float> shadowMap [[texture(1)]],
+                                  depth2d<float> viewDepth [[texture(3)]],
+                                  depth2d<float> glassBack [[texture(4)]],
+                                  texture2d<float> occlusionMap [[texture(5)]],
+                                  texturecube<float> envMap [[texture(6)]],
+                                  texture2d<float> envLUT [[texture(7)]]) {
+        if (u.clipOn != 0 && dot(in.world, u.clipPlane.xyz) - u.clipPlane.w > 1e-4) discard_fragment();
+        float3 n = beadNormal(in, u);
+        float2 shade = renderShading(n, in.world, in.position.xy, u, p, shadowMap, viewDepth, occlusionMap);
+        float4 refraction = float4(0.0);
+        if (u.renderParams.x > 0.5 && u.renderParams.z < 0.5 && u.evenLight == 0
+            && p.material == 2u && u.look1.x > 0.5 && u.look3.z > 0.0 && (p.style & 4096u) != 0u) {
+            refraction = glassRefraction(in.world, facing(n, in.world, u), toViewer(in.world, u), in.position.xy / u.viewport,
+                                         p.color.rgb, u, shadowMap, viewDepth, glassBack, envMap);
+        }
+        return shadeFace(n, in.world, in.id, false, 1e9, u, sel, p, envMap, envLUT, shade.x, shade.y, refraction);
+    }
+
     // The print preview draws each triangle on its own, with what it takes to tell how far a point is from the
     // edge of its face: which of its corners lie on the face's boundary, and the mesh vertex of each corner, to
     // look up the boundary segments that run from it (see Renderer.makePrintFaces).

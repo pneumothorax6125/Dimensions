@@ -83,7 +83,16 @@ struct RenderPanel: View {
                 Divider()
                 switchRow("Show edges", isOn: $model.renderSettings.showEdges, help: "Draw the lines along the edges of the bodies")
                 switchRow("Printed look", isOn: $model.renderSettings.printedLook,
-                          help: "Show the bodies as FDM printed: layer lines, the top surface's pattern and the seam, from the print settings picked in Bambu Studio")
+                          help: "Show the bodies as FDM printed: Bambu Studio slices them with the presets picked in it, and the beads it lays are drawn, with their layer lines, top surface and seam")
+                #if os(macOS)
+                // While Bambu Studio slices, or when it cannot, the drawn print look stands in: say so, quietly.
+                if model.renderSettings.printedLook, let status = model.printedModel.status.message {
+                    Text(status)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                #endif
                 Text("The quality, turntable and export are in the toolbar. While rendering, the floor replaces the grid. Double-click any control to reset it.")
                     .font(.callout)
                     .foregroundStyle(.tertiary)

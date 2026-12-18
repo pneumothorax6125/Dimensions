@@ -64,8 +64,21 @@ import simd
             realistic.environment = room
             photo.environment = room
         }
-        // The printed pictures use the Render view's printed look, with the print settings picked in Bambu Studio on this Mac.
+        // The printed pictures use the Render view's printed look, with the print settings picked in Bambu Studio on this Mac,
+        // and the beads of the part as Bambu Studio really slices it (the inside too, for the translucent filament). Without
+        // Bambu Studio they fall back to the drawn print look, as the app does.
         let printLook = Renderer.PrintLook.render(process: BambuStudioProcess.read(), layer: 0.2, nozzle: 0.4)
+        var beads: [PrintedBeads?] = []
+        if FileManager.default.fileExists(atPath: "/Applications/BambuStudio.app") {
+            let start = Date()
+            beads = try await PrintedRenderTests.slice(model, inside: Set(model.visibleMeshes.map(\.id)))
+            let segments = beads.reduce(0) { $0 + ($1?.mesh.outerSegments ?? 0) }
+            let inside = beads.reduce(0) { $0 + ($1?.mesh.innerSegments ?? 0) }
+            let slicing = beads.reduce(0) { $0 + ($1?.sliceSeconds ?? 0) }, building = beads.reduce(0) { $0 + ($1?.buildSeconds ?? 0) }
+            print("SHOWCASE sliced \(count) bodies in \(String(format: "%.2f", Date().timeIntervalSince(start))) s (Bambu Studio "
+                  + "\(String(format: "%.2f", slicing)) s, beads \(String(format: "%.2f", building)) s): \(segments) outside and "
+                  + "\(inside) inside segments")
+        }
 
         for look in Self.looks {
             let c = BodyColor(hex: look.hex)!.components
@@ -81,7 +94,7 @@ import simd
                         distance: Float(distance), materials: Array(repeating: look.material, count: count),
                         colors: Array(repeating: colour, count: count), roughness: Array(repeating: look.roughness, count: count),
                         target: SIMD3<Float>(Float(target.x), Float(target.y), Float(target.z)), printLook: printLook,
-                        sketches: false)
+                        sketches: false, printedBeads: print ? beads : [])
                     try views.dump(picture, to: dir + "/\(look.name)-\(label)-\(shot).png")
                 }
             }
