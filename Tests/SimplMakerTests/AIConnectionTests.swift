@@ -154,8 +154,8 @@ import Testing
         let list = try await post(endpoint, token: token, rpc(2, "tools/list"))
         let tools = try #require(list.json?["result"]?["tools"]?.array)
         let names = tools.compactMap { $0["name"]?.string }
-        #expect(names == ["list_documents", "get_document", "get_feature", "get_selection", "list_parameters",
-                          "create_box", "modify_feature", "set_parameter", "create_sketch", "edit_sketch", "create_extrude", "create_fillet", "create_chamfer", "create_hole", "create_shell", "create_mirror", "create_pattern", "create_combine", "create_revolve", "create_sweep", "create_loft", "create_sections", "create_twist_sweep", "create_thread", "create_draft", "create_plane", "create_move", "create_scale", "create_rib", "create_pipe", "create_split", "create_lay_on_floor", "create_project", "set_body", "create_image",
+        #expect(names == ["list_documents", "new_document", "save_document", "get_document", "get_feature", "get_selection", "list_parameters",
+                          "create_box", "modify_feature", "set_parameter", "create_sketch", "edit_sketch", "create_extrude", "create_fillet", "create_chamfer", "create_hole", "create_shell", "create_mirror", "create_pattern", "create_combine", "create_revolve", "create_sweep", "create_loft", "create_sections", "create_twist_sweep", "create_thread", "create_draft", "create_plane", "create_move", "create_scale", "create_rib", "create_pipe", "create_split", "create_lay_on_floor", "create_project", "set_body", "set_visibility", "create_image",
                           "import_file", "export_file", "delete_feature", "batch",
                           "get_body", "measure", "slice_body", "get_viewport_image", "check_design", "get_design_guide", "undo", "redo",
                           "create_mold", "get_mold", "export_mold"])
@@ -353,7 +353,7 @@ import Testing
         let picture = answers[3]["result"]?["content"]?.array?.first { $0["type"]?.string == "image" }
         #expect((picture?["data"]?.string?.count ?? 0) > 10_000, "a whole picture comes through the relay")
         #expect(answers[0]["result"]?["serverInfo"]?["name"] == "SimplMaker")
-        #expect(answers[1]["result"]?["tools"]?.array?.count == 50)
+        #expect(answers[1]["result"]?["tools"]?.array?.count == 53)
         #expect(answers[2]["result"]?["structuredContent"]?["features"]?.array?.count == 6)
     }
 

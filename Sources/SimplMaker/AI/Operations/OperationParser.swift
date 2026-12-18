@@ -49,7 +49,7 @@ extension AIArguments {
 
 enum AIOperationParser {
     /// The tools that make changes, which a batch can run.
-    static let changeTools = ["create_box", "create_sketch", "edit_sketch", "create_extrude", "create_fillet", "create_chamfer", "create_hole", "create_shell", "create_mirror", "create_pattern", "create_combine", "create_revolve", "create_sweep", "create_twist_sweep", "create_loft", "create_sections", "create_thread", "create_draft", "create_plane", "create_move", "create_scale", "create_rib", "create_pipe", "create_split", "create_lay_on_floor", "create_project", "create_image", "set_body", "import_file", "modify_feature", "set_parameter", "delete_feature"]
+    static let changeTools = ["create_box", "create_sketch", "edit_sketch", "create_extrude", "create_fillet", "create_chamfer", "create_hole", "create_shell", "create_mirror", "create_pattern", "create_combine", "create_revolve", "create_sweep", "create_twist_sweep", "create_loft", "create_sections", "create_thread", "create_draft", "create_plane", "create_move", "create_scale", "create_rib", "create_pipe", "create_split", "create_lay_on_floor", "create_project", "create_image", "set_body", "set_visibility", "import_file", "modify_feature", "set_parameter", "delete_feature"]
 
     /// `names` are the part's feature names by id, for naming steps in Undo.
     static func parse(tool: String, arguments: JSONValue, names: [FeatureID: String] = [:]) throws -> any AIOperation {
@@ -384,6 +384,16 @@ enum AIOperationParser {
             try a.rejectUnknown(["document_id", "body", "name", "color", "visible", "expected_revision"], in: tool)
             return SetBodyOperation(body: try a.requiredString("body", hint: "A body id from get_document."), newName: try a.string("name"),
                                     color: try a.string("color"), visible: try a.bool("visible"))
+
+        case "set_visibility":
+            try a.rejectUnknown(["document_id", "items", "visible", "expected_revision"], in: tool)
+            guard let list = try a.array("items") else { throw AIError(.invalidArguments, "items is required: the ids to show or hide.") }
+            let items = try list.enumerated().map { index, item in
+                guard let text = item.string else { throw AIError(.invalidArguments, "items[\(index)] must be an id.") }
+                return text
+            }
+            guard let visible = try a.bool("visible") else { throw AIError(.invalidArguments, "visible is required: true to show, false to hide.") }
+            return SetVisibilityOperation(items: items, visible: visible)
 
         case "create_image":
             try a.rejectUnknown(["document_id", "path", "plane", "u", "v", "width", "angle", "opacity", "name", "id", "expected_revision"], in: tool)

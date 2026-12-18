@@ -158,6 +158,8 @@ struct DocumentWindow: View {
             if guide.isActive, model.workspace == .start { model.setWorkspace(.design) }  // a part opened to its tutorial
             #if os(macOS)
             importPendingFile()
+            model.hostDocument = { [weak chrome] in chrome?.document }  // so an assistant can save the part
+            model.nameHostDocument = { [weak chrome] in chrome?.nameUnsavedPart($0) }
             #endif
         }
         .onChange(of: undoManager) { model.undoManager = undoManager }

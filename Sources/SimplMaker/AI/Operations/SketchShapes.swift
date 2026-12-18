@@ -259,6 +259,11 @@ enum SketchBuilder {
             }
             let values2 = try points.enumerated().map { try point($1, "points[\($0)]", values) }
             let ids = values2.map { sk.addPoint($0.x, $0.y) }
+            // A path written with parameters keeps following them: each corner is pinned by two named dimensions from the origin
+            // ("<id>.p1.x", "<id>.p1.y"), so changing a parameter moves it. Those pins fix the path completely, so it gets no
+            // horizontal or vertical constraints on top. A path of plain numbers stays as before: free, with its square sides kept square.
+            func usesParameters(_ text: String) -> Bool { (try? Expressions.parse(text))?.references.isEmpty == false }
+            let parametric = points.contains { usesParameters($0.x) || usesParameters($0.y) }
             let count = closed ? ids.count : ids.count - 1
             for i in 0..<count {
                 let j = (i + 1) % ids.count
@@ -267,8 +272,13 @@ enum SketchBuilder {
                 }
                 let name = "\(id).\(i + 1)"
                 sk.addLine(ids[i], ids[j], id: name)
-                addAlignment(name, values2[i], values2[j], in: &sk)
+                if !parametric { addAlignment(name, values2[i], values2[j], in: &sk) }
                 result.curves.append(name)
+            }
+            if parametric {
+                for (n, pointID) in ids.enumerated() {
+                    result.dimensions += place(pointID, at: points[n], value: values2[n], name: "\(id).p\(n + 1)", in: &sk)
+                }
             }
 
         case .spline(_, let points, let closed):

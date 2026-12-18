@@ -20,6 +20,9 @@ enum AITools {
     tools are exact and undoable, and the window updates by itself. If a tool you need is not in your list, say so instead of \
     falling back to the screen: the user may need to restart this chat client so that it reloads SimplMaker's tools.
 
+    A new design goes in a new part: new_document opens one (give it a name), and save_document saves it (a path the first time). \
+    When a design is done, hide the helper planes and the sketches the bodies were made from with set_visibility, so the user sees the part.
+
     Work in this order: understand (list_documents, get_document), inspect (get_feature, list_parameters, get_selection, get_viewport_image), \
     plan, change, and then check the result (including a picture). Look before you act. Prefer changing an existing feature or parameter over \
     making a new one: "make it 20 mm wider" means modify_feature on the box, not a new box.
@@ -69,6 +72,9 @@ enum AITools {
 
     Errors come back as {success: false, error: {code, message, reason, recoverable}}. Read the reason and adjust.
     """
+
+    /// The most steps one batch can have.
+    static let batchStepLimit = 100
 
     private static func object(_ properties: [String: JSONValue], _ required: [String]) -> JSONValue {
         ["type": "object", "properties": .object(properties), "required": .array(required.map { .string($0) }),
@@ -218,6 +224,47 @@ enum AITools {
                 """,
                 inputSchema: object([:], []), readOnly: true,
                 handler: { _ in try JSONValue(encoding: try await service.listDocuments()) }),
+
+            MCPTool(
+                name: "new_document", title: "Open a new part",
+                description: """
+                Opens a new, empty part in a new tab, like File ▸ New, and gives back its id. Use it to start a new design instead of asking \
+                the user to open a tab. Build in it with that document_id, then save it with save_document.
+
+                Arguments: name (optional: what the tab and the Save panel call it until it is saved).
+
+                Returns {success, document_id, message, path: null}. Fails with INTERNAL_ERROR if the window does not open.
+                """,
+                inputSchema: object(["name": ["type": "string", "description": "A name for the new part, such as \"Tea dispenser\"."]], []),
+                readOnly: false, destructive: false, idempotent: false,
+                handler: { args in
+                    let a = AIArguments(args)
+                    try a.rejectUnknown(["name"], in: "new_document")
+                    return try JSONValue(encoding: try await service.newDocument(name: try a.string("name")))
+                }),
+
+            MCPTool(
+                name: "save_document", title: "Save a part",
+                description: """
+                Saves a part to a file, like File ▸ Save. A part that already has a file is saved to it (path left out). A part that has never \
+                been saved needs path: an absolute path for a new .simplmaker file in a folder that exists; it then becomes the part's file. \
+                Never saves over another file. Ask the user where they keep their parts if you do not know.
+
+                Arguments: document_id (optional, see list_documents); path (optional: absolute path, ".simplmaker" is added if missing).
+
+                Returns {success, document_id, message, path}. Fails with INVALID_ARGUMENTS (no path for a new part, a file already there, a \
+                folder that does not exist) or INTERNAL_ERROR (the window was not found).
+                """,
+                inputSchema: object([
+                    "document_id": documentID,
+                    "path": ["type": "string", "description": "Absolute path of the .simplmaker file to save as."],
+                ], []),
+                readOnly: false, destructive: false, idempotent: true,
+                handler: { args in
+                    let a = AIArguments(args)
+                    try a.rejectUnknown(["document_id", "path"], in: "save_document")
+                    return try JSONValue(encoding: try await service.saveDocument(documentID: try a.string("document_id"), path: try a.string("path")))
+                }),
 
             MCPTool(
                 name: "get_document", title: "Describe a document",
@@ -1329,6 +1376,28 @@ enum AITools {
                 handler: { args in try await changeTool("set_body", service: service, args) }),
 
             MCPTool(
+                name: "set_visibility", title: "Show or hide planes, sketches and bodies",
+                description: """
+                Shows or hides features in the user's view, like the eye in the browser: helper planes, the sketches a body was made from, \
+                reference pictures, or bodies. Hide helper planes and used sketches when a part is done, so the user sees the part. Changes \
+                nothing about the shape and does not rebuild.
+
+                Arguments: document_id; items (required: feature ids, such as plane, sketch or body ids from get_document); visible \
+                (required: true to show, false to hide); expected_revision.
+
+                Changes the document (one undo step). Returns {success, document_id, revision, message, bodies}. Fails with FEATURE_NOT_FOUND, \
+                INVALID_ARGUMENTS, USER_BUSY or STALE_REVISION.
+                """,
+                inputSchema: object([
+                    "document_id": ["type": "string", "description": "The part to change, from list_documents."],
+                    "items": ["type": "array", "items": ["type": "string"], "description": "Ids of planes, sketches, pictures or bodies."],
+                    "visible": ["type": "boolean", "description": "true to show, false to hide."],
+                    "expected_revision": expectedRevision,
+                ], ["document_id", "items", "visible"]),
+                readOnly: false, destructive: false, idempotent: true,
+                handler: { args in try await changeTool("set_visibility", service: service, args) }),
+
+            MCPTool(
                 name: "create_image", title: "Place a reference picture",
                 description: """
                 Puts a picture file from this Mac on a plane or flat face as a reference image (a Canvas), like the Canvas tool: to trace over \
@@ -1481,7 +1550,9 @@ enum AITools {
                     guard let steps = try a.array("operations"), !steps.isEmpty else {
                         throw AIError(.invalidArguments, "operations is required: a list of steps.", reason: "For example [{\"tool\": \"create_box\", \"arguments\": {\"width\": 10, \"length\": 10, \"height\": 5}}].")
                     }
-                    guard steps.count <= 40 else { throw AIError(.invalidArguments, "A batch can have at most 40 steps (this has \(steps.count)).") }
+                    guard steps.count <= batchStepLimit else {
+                        throw AIError(.invalidArguments, "A batch can have at most \(batchStepLimit) steps (this has \(steps.count)).")
+                    }
                     let names = await service.featureNames(documentID: documentID)
                     var operations: [any AIOperation] = []
                     for (n, step) in steps.enumerated() {

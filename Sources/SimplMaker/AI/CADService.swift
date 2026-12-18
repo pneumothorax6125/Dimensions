@@ -10,7 +10,7 @@ import simd
 
 @MainActor
 final class CADService {
-    private let registry: DocumentRegistry
+    let registry: DocumentRegistry
 
     init(registry: DocumentRegistry = .shared) {
         self.registry = registry
