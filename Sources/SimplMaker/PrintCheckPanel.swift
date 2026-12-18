@@ -40,6 +40,17 @@ struct PrintCheckPanel: View {
             } else {
                 ProgressView().controlSize(.small)
             }
+            if let grams {
+                Divider()
+                VStack(alignment: .leading, spacing: DS.Spacing.space1) {
+                    Text("About \(Self.gramsText(grams)) of PLA" + (Self.costText(grams).map { ", \($0)" } ?? ""))
+                        .font(.callout)
+                    Text("With 15 % infill. A slicer's number can differ by a fifth.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .help("Estimated from the bodies' volume and surface; set a filament price in Settings ▸ Printing to see the cost")
+            }
         }
         .padding(DS.Spacing.space6)
         .frame(width: Self.width)
@@ -48,7 +59,21 @@ struct PrintCheckPanel: View {
         .task(id: model.documentRevision) {
             await model.rebuilt()
             findings = model.printFindings()
+            grams = model.filamentGrams()
         }
+    }
+
+    @State private var grams: Double?
+
+    static func gramsText(_ g: Double) -> String {
+        g < 10 ? String(format: "%.1f g", g) : "\(Int(g.rounded())) g"
+    }
+
+    /// The filament's cost at the price per kilogram set in the Settings; nil when none is set.
+    static func costText(_ grams: Double) -> String? {
+        let perKilo = UserDefaults.standard.double(forKey: Preferences.filamentPricePerKg)
+        guard perKilo > 0 else { return nil }
+        return (grams / 1000 * perKilo).formatted(.currency(code: Locale.current.currency?.identifier ?? "USD").precision(.fractionLength(2)))
     }
 
     private func row(_ f: DesignFinding) -> some View {
@@ -121,6 +146,15 @@ extension DocumentModel {
         return DesignChecker.check(bodies: data, errors: errors, parameterCount: document.parameters.count, fixedSizes: [],
                                    featureCount: document.features.count, bed: [volume.x, volume.y, volume.z], minWall: 1.2, names: names)
             .filter { PrintCheckPanel.printCodes.contains($0.code) }
+    }
+
+    /// About how many grams of PLA the shown bodies take to print (FilamentEstimate); nil with no bodies.
+    func filamentGrams() -> Double? {
+        let shown = bodies.filter { !isHidden($0.id) }
+        guard !shown.isEmpty else { return nil }
+        return shown.reduce(0) { total, b in
+            total + FilamentEstimate.grams(volume: b.body.volume, area: (try? b.body.measure(.body))?.size ?? 0)
+        }
     }
 
     /// The faces and bodies a finding is about, as picks in the viewport.

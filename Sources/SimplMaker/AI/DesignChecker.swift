@@ -26,6 +26,8 @@ struct DesignCheckResult: Encodable, Equatable {
     /// What was checked against.
     var bed: [Double]
     var minWall: Double
+    /// About how much PLA the shown bodies take at 15 % infill (g): for ordering and budgeting, a slicer may differ by a fifth.
+    var filamentGrams: Double? = nil
 }
 
 enum DesignChecker {
@@ -228,7 +230,8 @@ extension CADService {
         let notes = findings.filter { $0.severity == "note" }.count
         let summary = findings.isEmpty ? "No problems found." : [errorsN > 0 ? "\(errorsN) error\(errorsN == 1 ? "" : "s")" : nil, warnings > 0 ? "\(warnings) warning\(warnings == 1 ? "" : "s")" : nil,
                                                               notes > 0 ? "\(notes) note\(notes == 1 ? "" : "s")" : nil].compactMap { $0 }.joined(separator: ", ")
-        return DesignCheckResult(documentId: id, revision: model.documentRevision, summary: summary, findings: findings, bed: bedSize, minWall: wall)
+        return DesignCheckResult(documentId: id, revision: model.documentRevision, summary: summary, findings: findings, bed: bedSize, minWall: wall,
+                                 filamentGrams: model.filamentGrams().map { ($0 * 10).rounded() / 10 })
     }
 
     func designGuide(topic: String?) throws -> JSONValue {
