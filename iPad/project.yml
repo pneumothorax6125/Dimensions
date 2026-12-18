@@ -41,6 +41,7 @@ targets:
           - RenameDocument.swift
           - ExportDialog.swift
           - ExportImageDialog.swift
+          - PrintCheckPanel.swift
           - FileDrop.swift
     dependencies:
       - package: SimplMaker

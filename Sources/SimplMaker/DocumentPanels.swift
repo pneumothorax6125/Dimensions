@@ -272,6 +272,12 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
                     SectionPanel(model: model)
                         .transition(.opacity)
                 }
+#if os(macOS)
+                if model.showPrintCheck, model.sketchSession == nil {
+                    PrintCheckPanel(model: model)
+                        .transition(.opacity)
+                }
+#endif
             }
 #if os(macOS)
             .padding(.top, Panel.inset + topChrome)
@@ -289,6 +295,7 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
         .animation(.easeOut(duration: DS.Duration.fast), value: model.showPrintOptions && model.printPreview)
         .animation(.easeOut(duration: DS.Duration.fast), value: model.showRenderOptions && model.renderView)
         .animation(.easeOut(duration: DS.Duration.fast), value: model.section != nil)
+        .animation(.easeOut(duration: DS.Duration.fast), value: model.showPrintCheck)
         .animation(.easeOut(duration: DS.Duration.fast), value: model.explodeOn && model.showExplodeOptions)
         // The cursor's prompt goes above everything, panels included.
         .overlay { CursorPrompt(model: model) }

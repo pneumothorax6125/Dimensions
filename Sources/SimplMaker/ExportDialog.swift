@@ -10,22 +10,29 @@ struct ExportChoice: Equatable {
     enum Grouping: String { case onePart, individualParts }
     var format: ExportFormat
     var grouping: Grouping
+    /// Each body turned onto its best side, set on the bed and placed beside the others (STL and 3MF; STEP keeps the part as modelled).
+    var layOut = false
 
     var fileExtension: String { format.fileExtension }
+    /// Whether the bodies are laid out for printing in this export.
+    var laysOut: Bool { layOut && format != .step }
 
     private static let formatKey = "exportFormat"
     private static let groupingKey = "exportGrouping"
+    private static let layOutKey = "exportLayOutForPrinting"
 
     /// What was chosen last time, or STL with one part the first time.
     static var remembered: ExportChoice {
         let defaults = UserDefaults.standard
         return ExportChoice(format: ExportFormat(rawValue: defaults.string(forKey: formatKey) ?? "") ?? .stl,
-                            grouping: Grouping(rawValue: defaults.string(forKey: groupingKey) ?? "") ?? .onePart)
+                            grouping: Grouping(rawValue: defaults.string(forKey: groupingKey) ?? "") ?? .onePart,
+                            layOut: defaults.bool(forKey: layOutKey))
     }
 
     func remember() {
         UserDefaults.standard.set(format.rawValue, forKey: Self.formatKey)
         UserDefaults.standard.set(grouping.rawValue, forKey: Self.groupingKey)
+        UserDefaults.standard.set(layOut, forKey: Self.layOutKey)
     }
 }
 
@@ -46,7 +53,7 @@ extension DocumentModel {
         choice.remember()
         switch choice.grouping {
         case .onePart:
-            export(format: choice.format)
+            export(format: choice.format, layOut: choice.laysOut)
         case .individualParts:
             let panel = NSOpenPanel()
             panel.canChooseFiles = false
@@ -55,13 +62,40 @@ extension DocumentModel {
             panel.prompt = "Export"
             panel.message = "Choose where to put the \(all.count) \(choice.fileExtension.uppercased()) files, one for each body."
             guard panel.runModal() == .OK, let folder = panel.url else { return }
-            let written = writeIndividually(all, format: choice.format, into: folder)
+            let written = writeIndividually(all, format: choice.format, into: folder, layOut: choice.laysOut)
             if written.count == all.count { NSWorkspace.shared.activateFileViewerSelecting(written) }
         }
     }
 
+    /// File ▸ Open in Bambu Studio: the bodies laid out for printing in a 3MF file, opened in Bambu Studio to slice.
+    func openInBambuStudio() {
+        let all = bodies
+        guard !all.isEmpty else {
+            alert = AlertInfo(title: "There's nothing to print", message: "Create a body first, for example by extruding a sketch.")
+            return
+        }
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.bambuStudioID) else {
+            alert = AlertInfo(title: "Bambu Studio isn't installed",
+                              message: "Download it from bambulab.com, then try again. Or use File ▸ Export… to save a 3MF file for another slicer.")
+            return
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Dimensions Print", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let name = CADService.safeFileName(fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled")
+        let url = folder.appendingPathComponent("\(name).3mf")
+        guard write(all, format: .threeMF, to: url, layOut: true) else { return }
+        NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            guard let error else { return }
+            Task { @MainActor in self.alert = AlertInfo(title: "Bambu Studio didn't open the part", message: error.localizedDescription) }
+        }
+    }
+
+    static let bambuStudioID = "com.bambulab.bambu-studio"
+
     /// The Export dialog. Nil if the user cancels. With one body there is nothing to group, so that choice is disabled.
-    static func askExportChoice(bodyCount: Int, noun: String = "bodies") -> ExportChoice? {
+    /// `offersLayout` adds the choice to lay the bodies out for printing (the part's own export; split pieces and mold halves
+    /// are laid out by their workspace already).
+    static func askExportChoice(bodyCount: Int, noun: String = "bodies", offersLayout: Bool = false) -> ExportChoice? {
         let last = ExportChoice.remembered
 
         let alert = NSAlert()
@@ -91,18 +125,28 @@ extension DocumentModel {
         note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         note.textColor = .secondaryLabelColor
 
-        let column = NSStackView(views: [formatRow, one, many, note])
+        let layOut = NSButton(checkboxWithTitle: "Lay out for printing (STL and 3MF)", target: nil, action: nil)
+        layOut.state = last.layOut ? .on : .off
+        let layOutNote = NSTextField(wrappingLabelWithString: "Each body is turned onto the side that needs the least support and set "
+            + "on the bed of the \(Preferences.printerTitle), side by side. The part itself stays as it is.")
+        layOutNote.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        layOutNote.textColor = .secondaryLabelColor
+        layOutNote.preferredMaxLayoutWidth = 320
+
+        let column = NSStackView(views: [formatRow, one, many, note] + (offersLayout ? [layOut, layOutNote] : []))
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 8
         column.setCustomSpacing(14, after: formatRow)
+        column.setCustomSpacing(14, after: note)
         column.frame = NSRect(origin: .zero, size: column.fittingSize)
         alert.accessoryView = column
         alert.addButton(withTitle: "Export…")
         alert.addButton(withTitle: "Cancel")
 
         guard alert.runModal() == .alertFirstButtonReturn else { return nil }
-        return ExportChoice(format: formats[format.indexOfSelectedItem], grouping: many.state == .on ? .individualParts : .onePart)
+        return ExportChoice(format: formats[format.indexOfSelectedItem], grouping: many.state == .on ? .individualParts : .onePart,
+                            layOut: offersLayout ? layOut.state == .on : last.layOut)
     }
 
     /// File names for these names in a folder: safe to write, different from each other and from what the folder already holds.
@@ -125,11 +169,11 @@ extension DocumentModel {
     /// Writes each body to a file of its own in the folder, named after the body, never over a file already there.
     /// Returns the files written; it stops and alerts at the first failure.
     @discardableResult
-    func writeIndividually(_ bodies: [BodyResult], format: ExportFormat, into folder: URL) -> [URL] {
+    func writeIndividually(_ bodies: [BodyResult], format: ExportFormat, into folder: URL, layOut: Bool = false) -> [URL] {
         let urls = Self.exportFileURLs(for: bodies.map(\.name), extension: format.fileExtension, in: folder)
         var written: [URL] = []
         for (body, url) in zip(bodies, urls) {
-            guard write([body], format: format, to: url) else { break }
+            guard write([body], format: format, to: url, layOut: layOut) else { break }
             written.append(url)
         }
         return written

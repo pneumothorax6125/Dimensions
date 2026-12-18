@@ -119,6 +119,12 @@ extension DocumentModel {
         add("Inspector", "View", keywords: "properties show hide", shortcut: .inspector, detail: state(showInspector)) { self.showInspector.toggle() }
 
         add("Export…", "File", keywords: "save stl step 3mf print") { self.exportWithDialog() }
+#if os(macOS)
+        add("Open in Bambu Studio", "File", keywords: "print slicer 3mf send bambu lab") { self.openInBambuStudio() }
+        add("Check for Printing", "View", keywords: "print overhang support thin wall bed fits printer check", detail: state(showPrintCheck)) {
+            self.showPrintCheck.toggle()
+        }
+#endif
         add("Export Image…", "File", keywords: "save picture render screenshot png jpeg transparent") { self.exportImageWithDialog() }
         add("Import STEP…", "File", keywords: "open", shortcut: .importSTEP) { self.importSTEP() }
         add("Import STL…", "File", keywords: "open mesh") { self.importSTL() }

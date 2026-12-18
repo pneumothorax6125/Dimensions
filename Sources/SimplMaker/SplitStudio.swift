@@ -172,7 +172,10 @@ extension DocumentModel {
         let taken = Set(document.printSplits.map(\.name))
         var title = "\(name) split", n = 2
         while taken.contains(title) { title = "\(name) split \(n)"; n += 1 }
-        let setup = PrintSplit(name: title, body: bodyID)
+        // Made for the printer chosen in the Settings.
+        let custom = Preferences.printerCustomVolume
+        let setup = PrintSplit(name: title, body: bodyID, printer: Preferences.printerID,
+                               customVolume: [custom.x, custom.y, custom.z].map { String(format: "%g mm", $0) })
         choosingWorkspaceBody = false
         mutate("Make Split") { $0.printSplits.append(setup) }
         activeSplitID = setup.id

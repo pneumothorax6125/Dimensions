@@ -89,7 +89,7 @@ final class DocumentModel {
     #endif
     /// Asks what the Export dialog asks (given the number of bodies). Replaced in tests.
     #if os(macOS)
-    @ObservationIgnored var exportChoice: @MainActor (Int) -> ExportChoice? = { DocumentModel.askExportChoice(bodyCount: $0) }
+    @ObservationIgnored var exportChoice: @MainActor (Int) -> ExportChoice? = { DocumentModel.askExportChoice(bodyCount: $0, offersLayout: true) }
     #endif
 
     var selection: [PickID] = []
@@ -270,6 +270,8 @@ final class DocumentModel {
     var showPrintOptions = false
     static let printLayerHeights = [0.12, 0.16, 0.2, 0.24]
     static let printNozzles = [0.2, 0.4, 0.6, 0.8]
+    /// The Check for Printing panel is open (View ▸ Check for Printing; on the Mac). Not saved.
+    var showPrintCheck = false
 
     /// Section analysis (Inspect ▸ Section Analysis): the plane the bodies are cut by, and whether the cut shows. Not saved.
     var section: SectionCut?
@@ -3742,7 +3744,7 @@ final class DocumentModel {
     #if os(macOS)
     /// Exports the bodies, or just the ones with these ids, to an STL, 3MF or STEP file the user picks. `name` is the
     /// file name offered when the ids are a group (a folder) rather than one body.
-    func export(bodies ids: [FeatureID]? = nil, name: String? = nil, format: ExportFormat) {
+    func export(bodies ids: [FeatureID]? = nil, name: String? = nil, format: ExportFormat, layOut: Bool = false) {
         let wanted = result?.bodies.filter { ids?.contains($0.id) ?? true } ?? []
         guard !wanted.isEmpty else {
             alert = name.map { AlertInfo(title: "There's nothing to export", message: "\($0) has no bodies in it.") }
@@ -3757,7 +3759,7 @@ final class DocumentModel {
             : (wanted.count == 1 ? bodies.first { $0.id == wanted[0].id }?.name : nil) ?? partName)
         panel.nameFieldStringValue = "\(base).\(ext)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        write(wanted, format: format, to: url)
+        write(wanted, format: format, to: url, layOut: layOut)
     }
     #endif
 
@@ -3769,16 +3771,20 @@ final class DocumentModel {
     }
     #endif
 
-    /// Writes bodies to a file, alerting if that fails. False if it did.
+    /// Writes bodies to a file, alerting if that fails. False if it did. `layOut` (STL and 3MF) turns each body onto its best side
+    /// for printing and places them side by side on the bed of the printer chosen in the Settings; the part itself is not changed.
     @discardableResult
-    func write(_ bodies: [BodyResult], format: ExportFormat, to url: URL) -> Bool {
+    func write(_ bodies: [BodyResult], format: ExportFormat, to url: URL, layOut: Bool = false) -> Bool {
         do {
-            let kernel = bodies.map(\.body)
+            let source = bodies.map(\.body)
+            let kernel = layOut && format != .step ? try PrintLayout.arranged(source, bed: Preferences.printerVolume) : source
             switch format {
             case .stl: try KBody.exportSTL(kernel, to: url)
             case .step: try KBody.exportSTEP(kernel, to: url)
             case .threeMF:
-                try ThreeMF.write(bodies.map { (name: $0.name, body: $0.body, color: document.bodyColors[$0.id], faceColors: faceColors(of: $0.id)) }, to: url)
+                try ThreeMF.write(zip(bodies, kernel).map { b, body in
+                    (name: b.name, body: body, color: document.bodyColors[b.id], faceColors: faceColors(of: b.id))
+                }, to: url)
             }
             return true
         } catch {

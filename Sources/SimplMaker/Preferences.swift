@@ -2,6 +2,7 @@
 // so the Mac and the iPad app share them.
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
+import CADCore
 import SwiftUI
 
 enum Preferences {
@@ -27,6 +28,34 @@ enum Preferences {
     static let tutorialCompleted = "tutorialCompleted"
     /// Anonymous usage statistics are sent (see Telemetry.swift); on by default.
     static let sendUsageStatistics = "sendUsageStatistics"
+    /// The printer the parts are made for: a `PrinterPreset` id, or `PrinterPreset.customID` for the volume typed in below. The
+    /// print check, the export's layout for printing and new splits use its build volume.
+    static let printer = "printer"
+    static let printerCustomX = "printerCustomX"
+    static let printerCustomY = "printerCustomY"
+    static let printerCustomZ = "printerCustomZ"
+
+    static var printerID: String {
+        let id = UserDefaults.standard.string(forKey: printer) ?? PrinterPreset.defaultID
+        return id == PrinterPreset.customID || PrinterPreset.preset(id) != nil ? id : PrinterPreset.defaultID
+    }
+
+    /// The typed-in volume, 200 mm each way until something else is typed.
+    static var printerCustomVolume: SIMD3<Double> {
+        let d = UserDefaults.standard
+        func read(_ key: String) -> Double { let v = d.double(forKey: key); return v > 10 && v < 5000 ? v : 200 }
+        return SIMD3(read(printerCustomX), read(printerCustomY), read(printerCustomZ))
+    }
+
+    /// The chosen printer's build volume (mm).
+    static var printerVolume: SIMD3<Double> {
+        PrinterPreset.preset(printerID)?.volume ?? printerCustomVolume
+    }
+
+    /// The chosen printer's name, for messages.
+    static var printerTitle: String {
+        PrinterPreset.preset(printerID)?.title ?? "your printer"
+    }
 
     /// The tools pinned to a toolbar group (see ToolGroups.swift), by the group's id.
     static func toolbarPins(_ group: String) -> String { "toolbarPins.\(group)" }
