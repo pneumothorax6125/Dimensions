@@ -1459,7 +1459,9 @@ struct PanelToggle: View {
     }
 }
 
-/// A small icon button in a sidebar section header (add, expand/collapse), with a hover highlight.
+/// A small icon button in a sidebar section header (add, expand/collapse), with a hover highlight. Drawn here rather than the system's
+/// accessory-bar style: that one adds padding of its own, which moved the buttons out of the columns the rows' eye and padlock share
+/// with them (GridLayoutTests).
 struct HeaderIconButton: View {
     let systemImage: String
     var rotation: Double = 0
