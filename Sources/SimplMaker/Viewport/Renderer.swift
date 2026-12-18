@@ -216,6 +216,14 @@ struct Uniforms {
     /// every other layer, two walls, no seam.
     var printStyle = SIMD4<Float>(0, 0, 2, 0)
     var printSeam: SIMD4<Float> = .zero
+    /// A photographed room (see EnvironmentLight and hdriShade in the shader): x = its brightness (0 = none, the drawn room
+    /// lights the view), y = the cube's roughest mip, zw = cos and sin of its turn about Z; its key light (irradiance / π); the
+    /// floor's light in linear (what it throws up and what shiny faces show of it); and its diffuse light as SH coefficients.
+    var envParams: SIMD4<Float> = .zero
+    var envKey: SIMD4<Float> = .zero
+    var envFloor: SIMD4<Float> = .zero
+    var envSH: (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>,
+                SIMD4<Float>) = (.zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero)
 }
 
 /// The Render view's finishing touches, as the post shaders read them (see PostParams there).
@@ -667,6 +675,25 @@ final class Renderer {
     var focusPoint: SIMD3<Float>?
     /// How long the GPU took over the last frame, in seconds (for timing tests).
     nonisolated(unsafe) private(set) var lastGPUSeconds: Double = 0
+    /// The photographed room the Render view is lit by, baked when the room changes and kept while it stays (nil: a drawn room).
+    private(set) var environmentLight: EnvironmentLight?
+    private var environmentBaker: EnvironmentBaker?
+    /// Bound where no photographed room is wanted, as the shaders always take one: a black cube and a blank BRDF table.
+    private lazy var emptyCube: MTLTexture? = {
+        let d = MTLTextureDescriptor.textureCubeDescriptor(pixelFormat: .rgba16Float, size: 1, mipmapped: false)
+        d.usage = .shaderRead
+        d.storageMode = .private
+        return device.makeTexture(descriptor: d)
+    }()
+    private lazy var emptyTable: MTLTexture? = {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: 1, height: 1, mipmapped: false)
+        d.usage = .shaderRead
+        d.storageMode = .private
+        return device.makeTexture(descriptor: d)
+    }()
+    /// The Render view's floor this frame: lit, in shadow, and the backdrop it fades into (RenderSettings works them out for a
+    /// drawn room; a photographed one lights the floor itself, see `prepareEnvironment`).
+    private var floorTones = (lit: SIMD3<Float>.zero, shadow: SIMD3<Float>.zero, backdrop: SIMD3<Float>.zero)
     /// The ground grid (the XY plane when not sketching): rebuilt as the view moves, to cover what's in view.
     private var worldGrid: (key: WorldGridKey, minor: MTLBuffer?, minorCount: Int, major: MTLBuffer?, majorCount: Int)?
     private var axes: [(MTLBuffer, SIMD4<Float>)] = []
@@ -1400,6 +1427,7 @@ final class Renderer {
             enc.setFragmentBytes(&m, length: MemoryLayout<Uniforms>.stride, index: 1)
             enc.setFragmentBytes(&none, length: MemoryLayout<UInt32>.stride, index: 2)
             enc.setFragmentTexture(shadowing ? shadowMap : emptyShadowMap, index: 1)
+            bindEnvironment(enc)
             for (pipeline, depth) in [(blurDepthPipeline, depthState), (blurAccumulatePipeline, noWriteDepthState)] {
                 enc.setRenderPipelineState(pipeline)
                 enc.setDepthStencilState(depth)
@@ -1474,9 +1502,66 @@ final class Renderer {
         let size = max(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z, 20)
         let fadeStart = size * 1.2, fadeEnd = size * 3.2
         return FloorParams(centerHalf: SIMD4((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, floorHeight, fadeEnd * 1.1),
-                           lit: SIMD4(look.floorColor, fadeStart),
-                           backdrop: SIMD4(look.backdropColor, fadeEnd),
-                           shadowed: SIMD4(look.floorShadowColor, Float(look.reflectionBlur)))
+                           lit: SIMD4(floorTones.lit, fadeStart),
+                           backdrop: SIMD4(floorTones.backdrop, fadeEnd),
+                           shadowed: SIMD4(floorTones.shadow, Float(look.reflectionBlur)))
+    }
+
+    // MARK: photographed rooms
+
+    /// The file of a photographed room that could not be read or baked, so it is not tried again every frame.
+    private var failedEnvironment: String?
+
+    /// The baked photographed room for these settings: the one kept if the room is the same, else baked now (tens of
+    /// milliseconds, once per change of room). Nil when the settings draw the room, or when the photograph cannot be read or
+    /// baked (the drawn room nearest to it stands in, see RenderSettings.Environment.colors).
+    func prepareEnvironment(_ look: RenderSettings) -> EnvironmentLight? {
+        guard look.usesHDRI, let asset = look.environment.hdri, failedEnvironment != asset.file else { return nil }
+        if let light = environmentLight, light.file == asset.file { return light }
+        if environmentBaker == nil { environmentBaker = EnvironmentBaker(device: device) }
+        guard let baker = environmentBaker, let image = HDRILibrary.image(asset.file),
+              let light = baker.bake(image, file: asset.file) else {
+            failedEnvironment = asset.file
+            return nil
+        }
+        environmentLight = light
+        return light
+    }
+
+    /// The photographed room's cube and the BRDF table, for the faces' shaders (textures 6 and 7). The shaders read them only
+    /// when the uniforms say a photographed room lights the view (envParams.x), so the last one baked can stay bound.
+    private func bindEnvironment(_ enc: MTLRenderCommandEncoder) {
+        enc.setFragmentTexture(environmentLight?.cube ?? emptyCube, index: 6)
+        enc.setFragmentTexture((environmentLight != nil ? environmentBaker?.brdfTable : nil) ?? emptyTable, index: 7)
+    }
+
+    /// What a photographed room puts into the uniforms, and the floor it lights: its own light on the floor's colour, with the
+    /// key (from `key`, the way to it in the world) taken away in the shadow. `turn` is how far the room is turned about Z, in
+    /// degrees. The Lighting panel's brightness and ambient still work, relative to their defaults: they scale the key and the
+    /// rest of the room's diffuse light.
+    private func applyEnvironment(_ light: EnvironmentLight, _ look: RenderSettings, turn degrees: Double, key: SIMD3<Float>,
+                                  to u: inout Uniforms) {
+        let defaults = RenderSettings()
+        let gain = light.normalisation * Float(look.environmentIntensity)
+        let keyGain = gain * Float(look.brightness / defaults.brightness)
+        let ambientGain = gain * Float(look.ambient / defaults.ambient)
+        let turn = Float(degrees * .pi / 180)
+        u.envParams = SIMD4(gain, Float(EnvironmentBaker.levels - 1), cos(turn), sin(turn))
+        let keyLight = light.keyLight * keyGain
+        u.envKey = SIMD4(keyLight, 0)
+        let sh = light.sh.map { SIMD4($0 * ambientGain, 0) }
+        u.envSH = (sh[0], sh[1], sh[2], sh[3], sh[4], sh[5], sh[6], sh[7], sh[8])
+        let floor = RenderSettings.decode(look.floorRGB)
+        let sky = light.ambient(SIMD3(0, 0, 1)) * ambientGain  // a turn about Z leaves straight up where it is
+        let litLinear = floor * (sky + keyLight * max(key.z, 0))
+        // The light the floor throws up onto the bodies is that of the floor in their shadow (see hdriDiffuse).
+        let luminance = SIMD3<Float>(0.2126, 0.7152, 0.0722)
+        let shadowShare = simd_dot(sky, luminance) / max(simd_dot(sky + keyLight * max(key.z, 0), luminance), 1e-6)
+        u.envFloor = SIMD4(litLinear, shadowShare)
+        let one = SIMD3<Float>(repeating: 1)
+        let lit = simd_clamp(look.display(litLinear), .zero, one)
+        let shadow = look.shadows ? simd_clamp(look.display(floor * sky), .zero, one) : lit
+        floorTones = (lit, shadow, lit * 0.86)
     }
 
     /// The Render view's floor, drawn behind nothing and in front of everything below it (it writes no depth and no ID,
@@ -1760,9 +1845,11 @@ final class Renderer {
         let printing = (printPreview || renderPrinting) && visualStyle.isShaded
         var look = visualStyle.isShaded && sketchGrid == nil && (!printing || renderPrinting) ? renderSettings : nil
         if matte != nil { look?.noise = 0; look?.bloom = 0; look?.vignette = 0 }
-        if let c = matte ?? look?.backdropColor {
-            pass.colorAttachments[0].clearColor = MTLClearColor(red: Double(c.x), green: Double(c.y), blue: Double(c.z), alpha: 1)
-        }
+        // A photographed room puts the main light where its brightest part is, so the shadows agree with what shiny faces show.
+        let environment = look.flatMap { prepareEnvironment($0) }
+        let environmentTurn = look.flatMap { l in environment?.turn(puttingKeyAt: l.keyAzimuth) } ?? 0
+        let mainLight = look.map { l in environment?.keyDirection(turned: environmentTurn) ?? l.lightDirection } ?? SIMD3(0, 0, 1)
+        if let look { floorTones = (look.floorColor, look.floorShadowColor, look.backdropColor) }
         var uniforms = Uniforms(viewProj: camera.projectionMatrix(aspect: aspect) * camera.viewMatrix(),
                                 eye: SIMD4(camera.eye, 1), viewport: SIMD2(Float(size.width), Float(size.height)),
                                 hovered: hovered, selectedCount: UInt32(min(selected.count, 256)),
@@ -1786,15 +1873,19 @@ final class Renderer {
                 uniforms.printStyle.y = 0
             }
         }
+        if let look, let environment { applyEnvironment(environment, look, turn: environmentTurn, key: mainLight, to: &uniforms) }
+        if let c = matte ?? (look != nil ? floorTones.backdrop : nil) {
+            pass.colorAttachments[0].clearColor = MTLClearColor(red: Double(c.x), green: Double(c.y), blue: Double(c.z), alpha: 1)
+        }
         var shadowing = false
         if let look {
-            uniforms.lightDir = SIMD4(look.lightDirection, Float(look.brightness))
+            uniforms.lightDir = SIMD4(mainLight, Float(look.brightness))
             uniforms.renderParams = SIMD4(1, Float(look.ambient), 0, look.reflectionStrength)
             if let b = sceneBounds {
                 uniforms.sceneCenter = SIMD4((b.min + b.max) * 0.5, max(simd_length(b.max - b.min), 20) * 1.2)
             }
             if look.shadows, let b = sceneBounds, !bodies.isEmpty {
-                let light = Self.lightProjection(toward: look.lightDirection, lo: b.min, hi: b.max)
+                let light = Self.lightProjection(toward: mainLight, lo: b.min, hi: b.max)
                 uniforms.lightViewProj = light.matrix
                 uniforms.shadowParams = SIMD4(1, look.lightWidth, 0, light.depth)
                 uniforms.shadowExtent = SIMD4(light.extent.x, light.extent.y, max(light.extent.x, light.extent.y) / Float(Self.shadowMapSize),
@@ -1896,7 +1987,7 @@ final class Renderer {
         }
         // With the finishing touches the picture (floor, bodies, glass) is drawn apart first, then laid into the view.
         var enc: MTLRenderCommandEncoder
-        if postPath, let look, let scene = cmd.makeRenderCommandEncoder(descriptor: sceneRenderPass(clear: matte ?? look.backdropColor)) {
+        if postPath, look != nil, let scene = cmd.makeRenderCommandEncoder(descriptor: sceneRenderPass(clear: matte ?? floorTones.backdrop)) {
             enc = scene
         } else {
             postPath = false
@@ -1908,6 +1999,7 @@ final class Renderer {
             enc.setFragmentTexture(cameraDepth ? viewDepth : emptyShadowMap, index: 3)
             enc.setFragmentTexture(refractingGlass ? glassBackDepth : emptyShadowMap, index: 4)
             enc.setFragmentTexture(occluding ? occlusionMap : emptyOcclusion, index: 5)
+            bindEnvironment(enc)
             enc.setDepthStencilState(depthState)
             enc.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
             enc.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
@@ -2031,7 +2123,7 @@ final class Renderer {
             drawRenderScene(look)
             enc.endEncoding()
             let part = max(sceneBounds.map { simd_length($0.max - $0.min) } ?? 100, 20)
-            let floorLuma = look.floorColor.x * 0.3 + look.floorColor.y * 0.59 + look.floorColor.z * 0.11
+            let floorLuma = floorTones.lit.x * 0.3 + floorTones.lit.y * 0.59 + floorTones.lit.z * 0.11
             let threshold = min(max(floorLuma + 0.03, 0.7), 0.98)  // only what is brighter than the floor glows
             if look.bloom > 0.005 { drawGlow(cmd, threshold: threshold) }
             guard let main = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }

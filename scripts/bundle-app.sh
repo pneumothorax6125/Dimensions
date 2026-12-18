@@ -70,6 +70,8 @@ if [ "$AI_ENABLED" = 1 ]; then
   cp "$BIN_DIR/simplmaker-mcp" "$APP/Contents/Helpers/simplmaker-mcp"
 fi
 cp "$ROOT/Packaging/Info.plist" "$APP/Contents/Info.plist"
+# The app target's resources (the Render view's HDRIs), in SwiftPM's resource bundle; the app looks for it in Contents/Resources.
+ditto "$BIN_DIR/SimplMaker_SimplMaker.bundle" "$APP/Contents/Resources/SimplMaker_SimplMaker.bundle"
 
 # Version numbers.
 PLIST="$APP/Contents/Info.plist"

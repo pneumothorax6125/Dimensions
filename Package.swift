@@ -89,6 +89,9 @@ let package = Package(
             dependencies: ["CADCore", "CADKernel", .product(name: "Sparkle", package: "Sparkle"),
                            .product(name: "TelemetryDeck", package: "SwiftSDK")],
             path: "Sources/SimplMaker",
+            // The Render view's photographed rooms (Poly Haven HDRIs, CC0), copied as they are into SwiftPM's resource bundle;
+            // bundle-app.sh puts that bundle in the app's Contents/Resources, where HDRILibrary looks first.
+            resources: [.copy("Resources/HDRI")],
             // SwiftPM executables only look for frameworks next to the binary; an .app keeps them in Contents/Frameworks.
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
                              .unsafeFlags(macSDKLinkFlags, .when(platforms: [.macOS]))]

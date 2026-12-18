@@ -59,6 +59,11 @@ import simd
         realistic.apply(RenderSettings.Quality.studio)
         var photo = RenderSettings.fresh
         photo.apply(RenderSettings.Quality.studio)  // the old Photo quality is folded into Studio; the file names stay, so before and after line up
+        // SHOWCASE_ENVIRONMENT picks another room (a RenderSettings.Environment raw value), to compare them.
+        if let name = ProcessInfo.processInfo.environment["SHOWCASE_ENVIRONMENT"], let room = RenderSettings.Environment(rawValue: name) {
+            realistic.environment = room
+            photo.environment = room
+        }
         // The printed pictures use the Render view's printed look, with the print settings picked in Bambu Studio on this Mac.
         let printLook = Renderer.PrintLook.render(process: BambuStudioProcess.read(), layer: 0.2, nozzle: 0.4)
 
@@ -75,7 +80,8 @@ import simd
                         size: NSSize(width: 1000, height: 700), yaw: -.pi / 3, pitch: 0.5, orthographic: false,
                         distance: Float(distance), materials: Array(repeating: look.material, count: count),
                         colors: Array(repeating: colour, count: count), roughness: Array(repeating: look.roughness, count: count),
-                        target: SIMD3<Float>(Float(target.x), Float(target.y), Float(target.z)), printLook: printLook)
+                        target: SIMD3<Float>(Float(target.x), Float(target.y), Float(target.z)), printLook: printLook,
+                        sketches: false)
                     try views.dump(picture, to: dir + "/\(look.name)-\(label)-\(shot).png")
                 }
             }
