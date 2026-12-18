@@ -39,11 +39,11 @@ import simd
         }
     }
 
-    private func render(_ model: DocumentModel, name: String, settings: RenderSettings?, grid: Bool = true,
+    func render(_ model: DocumentModel, name: String, settings: RenderSettings?, grid: Bool = true, print: Bool = false, size: NSSize = NSSize(width: 800, height: 560),
                         yaw: Float = -.pi / 3, pitch: Float = 0.55, orthographic: Bool = true,
                         distance: Float = 260, materials: [UInt32] = [], colors: [SIMD4<Float>?] = [], roughness: [Float] = [], focus: SIMD3<Float>? = nil, selected: [UInt32] = [], faceLooks: [[Int: Renderer.FaceLook]] = [], opacity: [Float] = [],
                         target: SIMD3<Float> = SIMD3(45, 20, 15)) async throws -> (Picture, Renderer, ViewportMTKView) {
-        let view = ViewportMTKView(frame: NSRect(x: 0, y: 0, width: 800, height: 560), device: nil)
+        let view = ViewportMTKView(frame: NSRect(origin: .zero, size: size), device: nil)
         let renderer = try #require(Renderer())
         view.device = renderer.device
         view.renderer = renderer
@@ -57,6 +57,7 @@ import simd
         renderer.showGrid = grid
         renderer.showAxes = grid
         renderer.renderSettings = settings
+        renderer.printPreview = print
         renderer.bodyMaterials = materials
         renderer.bodyRoughness = roughness
         renderer.focusPoint = focus
@@ -90,7 +91,7 @@ import simd
         return (picture, renderer, view)
     }
 
-    private func dump(_ p: Picture, to path: String) throws {
+    func dump(_ p: Picture, to path: String) throws {
         var rgba = p.bgra
         for i in stride(from: 0, to: rgba.count, by: 4) { rgba.swapAt(i, i + 2) }
         let provider = try #require(CGDataProvider(data: Data(rgba) as CFData))
