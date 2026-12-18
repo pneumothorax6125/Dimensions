@@ -212,7 +212,12 @@ struct TimelineBar: View {
                 })
             .contextMenu { TimelineItemMenu(model: model, feature: f, index: index) }
             .id(f.id)
+            // Its own element: the icon hides itself from VoiceOver, which took the name with it. Pressing selects, as a click does.
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(f.name)
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { model.selection = []; model.dismissedSketchBar = nil; model.bringIntoModel(f.id); model.selectedFeature = f.id }
+            .accessibilityAction(named: "Edit") { model.editFeature(f.id) }
     }
 
     /// The marker: drag it left or right to roll the model back or forward.

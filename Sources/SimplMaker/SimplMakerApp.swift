@@ -93,14 +93,15 @@ struct SimplMakerCommands: Commands {
     @FocusedValue(\.tutorialGuide) private var guide
     @Environment(\.newDocument) private var newDocument
     @Environment(\.openWindow) private var openWindow
-    @ObservedObject private var updater = Updater.shared
-    @ObservedObject private var shortcuts = ShortcutStore.shared  // the menus show the user's shortcuts
+    private var updater = Updater.shared
+    private var shortcuts = ShortcutStore.shared  // the menus show the user's shortcuts
     @AppStorage(Preferences.showConstraints) private var showConstraints = true
     @AppStorage(Preferences.snapToGrid) private var snapToGrid = true
     @AppStorage(Preferences.showGrid) private var showGrid = true
     @AppStorage(Preferences.showAxes) private var showAxes = true
 
     var body: some Commands {
+        let _ = shortcuts.watch()
         // File → New (⌘N) makes a part as a tab of the front window, like the other ways to open one.
         CommandGroup(replacing: .newItem) {
             Button("New") {

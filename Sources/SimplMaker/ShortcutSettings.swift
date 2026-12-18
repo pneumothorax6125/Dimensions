@@ -14,7 +14,7 @@ struct ShortcutsPane: View {
 #else
     private static let help = "Tap a shortcut, then press the new keys on a keyboard. ⌫ removes it, Esc cancels."
 #endif
-    @StateObject private var store = ShortcutStore.shared
+    private var store = ShortcutStore.shared
     /// What the last change did to another command ("Fillet lost F"), until the next change.
     @State private var notice: String?
     /// The titles of the categories that are folded up.
@@ -78,10 +78,11 @@ struct ShortcutsPane: View {
 
 private struct ShortcutRow: View {
     let command: ShortcutCommand
-    @ObservedObject var store: ShortcutStore
+    var store: ShortcutStore
     @Binding var notice: String?
 
     var body: some View {
+        let _ = store.watch()
         let custom = Shortcuts.isCustomized(command)
         LabeledContent {
             HStack(spacing: DS.Spacing.space2) {
@@ -108,13 +109,14 @@ private struct ShortcutRow: View {
 /// A button that shows a command's shortcut and, once clicked, takes the next key press as the new one.
 private struct ShortcutRecorder: View {
     let command: ShortcutCommand
-    @ObservedObject var store: ShortcutStore
+    var store: ShortcutStore
     @Binding var notice: String?
     @State private var recording = false
     @State private var monitor: Any?
     @Environment(\.accent) private var accent
 
     var body: some View {
+        let _ = store.watch()
         let chord = Shortcuts.chord(command)
         Button { start() } label: {
             Text(recording ? "Press keys…" : chord?.label ?? "None")
@@ -176,12 +178,13 @@ private struct ShortcutRecorder: View {
 /// A button that shows a command's shortcut and, once tapped, takes the next key press of a hardware keyboard as the new one.
 private struct ShortcutRecorder: View {
     let command: ShortcutCommand
-    @ObservedObject var store: ShortcutStore
+    var store: ShortcutStore
     @Binding var notice: String?
     @State private var recording = false
     @Environment(\.accent) private var accent
 
     var body: some View {
+        let _ = store.watch()
         let chord = Shortcuts.chord(command)
         Button { recording.toggle() } label: {
             Text(recording ? "Press keys…" : chord?.label ?? "None")

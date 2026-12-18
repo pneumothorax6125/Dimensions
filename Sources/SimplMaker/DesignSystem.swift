@@ -222,6 +222,16 @@ extension View {
     func panelMaterial<S: Shape>(in shape: S) -> some View {
         modifier(PanelMaterialBackground(shape: shape))
     }
+
+    /// Panels that sit side by side share one Liquid Glass container: glass can't sample other glass, so separate panels seam
+    /// where they meet and each costs a render pass of its own. Nothing changes on systems without Liquid Glass.
+    @ViewBuilder func panelGlassGroup(spacing: CGFloat) -> some View {
+        if #available(macOS 26.0, iOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) { self }
+        } else {
+            self
+        }
+    }
 }
 
 extension View {

@@ -24,7 +24,19 @@ struct SegmentedRow: View {
         .overlay { RoundedRectangle(cornerRadius: DS.Radius.lg).strokeBorder(Color.primary.opacity(0.1), lineWidth: 1) }
     }
 
-    private func segment(_ item: Item) -> some View {
+    /// A segment with an action is a real button, so the keyboard can reach it and VoiceOver announces and presses it; one without
+    /// is only a label.
+    @ViewBuilder private func segment(_ item: Item) -> some View {
+        if let action = item.action {
+            Button(action: action) { face(item) }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(item.selected ? .isSelected : [])
+        } else {
+            face(item).accessibilityAddTraits(item.selected ? .isSelected : [])
+        }
+    }
+
+    private func face(_ item: Item) -> some View {
         Text(item.title)
             // In a tool row the text is as big as the tools' (13 pt, the Mac's control size): the iPad's default text is larger, and the
             // row is scaled up for a finger as well.
@@ -40,8 +52,6 @@ struct SegmentedRow: View {
                 }
             }
             .contentShape(Rectangle())
-            .onTapGesture { item.action?() }
-            .accessibilityAddTraits(item.selected ? .isSelected : [])
     }
 }
 
