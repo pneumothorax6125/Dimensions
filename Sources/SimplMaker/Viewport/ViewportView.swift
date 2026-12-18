@@ -1460,6 +1460,8 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         for (id, view) in labels where !ids.contains(id) {
             view.removeFromSuperview()
             labels[id] = nil
+            // A label that goes away under the pointer (clicked, say) never hears that the pointer left it.
+            if hoveredPlaneLabel?.labelID == id { labelHover(id, inside: false) }
         }
         // Where each label goes: on its anchor, or for a radius or diameter standing clear of the curve; and
         // never on top of a label placed before it (dimensions first, then the lighter measured sizes).
