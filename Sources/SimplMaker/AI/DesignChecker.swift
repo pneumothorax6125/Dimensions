@@ -64,15 +64,17 @@ enum DesignChecker {
     static func num(_ x: Double) -> String { AIValues.number((x * 100).rounded() / 100) }
 
     static func check(bodies: [BodyData], errors: [(feature: String, message: String)], parameterCount: Int, fixedSizes: [String], featureCount: Int,
-                      bed: [Double], minWall: Double) -> [DesignFinding] {
+                      bed: [Double], minWall: Double, names: [String: String] = [:]) -> [DesignFinding] {
         var out: [DesignFinding] = []
+        /// A body as the messages name it: its name where one is given (the app's panel), else its id (for an assistant to act on).
+        func label(_ id: String) -> String { names[id] ?? id }
 
         for e in errors {
             out.append(DesignFinding(severity: "error", code: "FEATURE_ERROR", message: "\(e.feature) does not build: \(e.message)", about: [e.feature],
                                      fix: "Fix or remove it before anything else."))
         }
         for b in bodies where !b.valid {
-            out.append(DesignFinding(severity: "error", code: "INVALID_BODY", message: "\(b.id) is not a valid solid, so it may not slice or export correctly.", about: [b.id],
+            out.append(DesignFinding(severity: "error", code: "INVALID_BODY", message: "\(label(b.id)) is not a valid solid, so it may not slice or export correctly.", about: [b.id],
                                      fix: "Look for features that only touch (make them overlap by 0.4 mm or more) or sliver faces from a fillet that is almost as big as its faces."))
         }
 
@@ -93,16 +95,16 @@ enum DesignChecker {
             let size = (0..<3).map { b.max[$0] - b.min[$0] }
             if zip(size, bed).allSatisfy({ $0 <= $1 + 1e-6 }) { continue }
             if zip(size.sorted(), bedSorted).allSatisfy({ $0 <= $1 + 1e-6 }) {
-                out.append(DesignFinding(severity: "note", code: "NEEDS_ROTATING", message: "\(b.id) is \(size.map(num).joined(separator: " × ")) mm: it fits a \(bed.map(num).joined(separator: " × ")) mm bed only if turned.", about: [b.id]))
+                out.append(DesignFinding(severity: "note", code: "NEEDS_ROTATING", message: "\(label(b.id)) is \(size.map(num).joined(separator: " × ")) mm: it fits a \(bed.map(num).joined(separator: " × ")) mm bed only if turned.", about: [b.id]))
             } else {
-                out.append(DesignFinding(severity: "warning", code: "TOO_BIG", message: "\(b.id) is \(size.map(num).joined(separator: " × ")) mm: it does not fit a \(bed.map(num).joined(separator: " × ")) mm bed in any orientation.",
+                out.append(DesignFinding(severity: "warning", code: "TOO_BIG", message: "\(label(b.id)) is \(size.map(num).joined(separator: " × ")) mm: it does not fit a \(bed.map(num).joined(separator: " × ")) mm bed in any orientation.",
                                          about: [b.id], fix: "Split it into parts that fit (a joint or a dovetail between them), make it smaller with a scale, or tell the user the bed size you assumed."))
             }
         }
 
         // Where it stands: a body that floats or sinks is not in a print position.
         if bodies.count == 1, let b = bodies.first, b.min.count == 3, abs(b.min[2]) > 0.5 {
-            out.append(DesignFinding(severity: "note", code: "OFF_THE_BED", message: "\(b.id) starts at z = \(num(b.min[2])) mm, not on the build plane z = 0.", about: [b.id],
+            out.append(DesignFinding(severity: "note", code: "OFF_THE_BED", message: "\(label(b.id)) starts at z = \(num(b.min[2])) mm, not on the build plane z = 0.", about: [b.id],
                                      fix: "Fine for a model; for printing, lay it on its flattest face (create_move with dz)."))
         }
 
@@ -127,11 +129,11 @@ enum DesignChecker {
                 let bridge = worst.allSatisfy { f in abs(f.n.z) > 0.99 && min(f.hi.x - f.lo.x, f.hi.y - f.lo.y) <= 5 }
                 out.append(DesignFinding(
                     severity: bridge ? "note" : "warning", code: bridge ? "SHORT_BRIDGES" : "OVERHANG",
-                    message: "\(b.id) printed \(flipped ? "upside down" : "as modelled") has \(num(best.total)) mm² of downward-facing flat faces that are not on the bed" + (flipped ? " (as modelled it would have \(num(up.total)) mm²)" : "") + (bridge ? "; they are short enough to bridge." : "; they need support or a 45° chamfer."),
+                    message: "\(label(b.id)) printed \(flipped ? "upside down" : "as modelled") has \(num(best.total)) mm² of downward-facing flat faces that are not on the bed" + (flipped ? " (as modelled it would have \(num(up.total)) mm²)" : "") + (bridge ? "; they are short enough to bridge." : "; they need support or a 45° chamfer."),
                     about: [b.id] + worst.map(\.id),
                     fix: bridge ? nil : "Make the underside a 45° chamfer (create_chamfer), turn the part so a large flat face is down, or tell the user to print with supports."))
             } else if down.total < up.total * 0.5, up.total > 2 {
-                out.append(DesignFinding(severity: "note", code: "PRINT_ORIENTATION", message: "\(b.id) should be printed upside down: \(num(up.total)) mm² of overhang as modelled, none turned over.", about: [b.id]))
+                out.append(DesignFinding(severity: "note", code: "PRINT_ORIENTATION", message: "\(label(b.id)) should be printed upside down: \(num(up.total)) mm² of overhang as modelled, none turned over.", about: [b.id]))
             }
         }
 
@@ -150,11 +152,11 @@ enum DesignChecker {
                 }
             }
             for (d, a, c) in walls.sorted(by: { $0.0 < $1.0 }).prefix(4) {
-                out.append(DesignFinding(severity: "warning", code: "THIN_WALL", message: "\(b.id) is \(num(d)) mm thick between two faces (less than \(num(minWall)) mm): a 0.4 mm nozzle makes this weak or leaves it out.",
+                out.append(DesignFinding(severity: "warning", code: "THIN_WALL", message: "\(label(b.id)) is \(num(d)) mm thick between two faces (less than \(num(minWall)) mm): a 0.4 mm nozzle makes this weak or leaves it out.",
                                          about: [a.id, c.id], fix: "Thicken it to \(num(minWall)) mm or more (wall parameter), or accept it if it is decoration."))
             }
             for (d, a, c) in gaps.sorted(by: { $0.0 < $1.0 }).prefix(3) {
-                out.append(DesignFinding(severity: "warning", code: "NARROW_GAP", message: "\(b.id) has a gap of \(num(d)) mm between two faces: it will fuse shut when printed.", about: [a.id, c.id],
+                out.append(DesignFinding(severity: "warning", code: "NARROW_GAP", message: "\(label(b.id)) has a gap of \(num(d)) mm between two faces: it will fuse shut when printed.", about: [a.id, c.id],
                                          fix: "Open it to 0.2 mm or more, or close it if it is not meant to be a gap."))
             }
         }
@@ -177,7 +179,7 @@ enum DesignChecker {
                 let g = tightest.0
                 let verdict = g < 0.1 ? "too tight: it will fuse or need sanding" : g < 0.15 ? "a tight press fit" : g <= 0.3 ? "a snug fit" : "loose"
                 out.append(DesignFinding(severity: g < 0.1 ? "warning" : "note", code: "CLEARANCE",
-                                         message: "The closest flat faces of two different bodies are \(num(g)) mm apart (\(verdict)): \(tightest.1.body) and \(tightest.2.body).",
+                                         message: "The closest flat faces of two different bodies are \(num(g)) mm apart (\(verdict)): \(label(tightest.1.body)) and \(label(tightest.2.body)).",
                                          about: [tightest.1.id, tightest.2.id], fix: g < 0.1 ? "Make the clearance 0.2 mm per side for FDM." : nil))
             }
         }
@@ -187,9 +189,23 @@ enum DesignChecker {
     }
 }
 
+extension DesignChecker {
+    /// What the checks read of the part's bodies (all of them, or only the shown ones): sizes and faces.
+    @MainActor static func bodyData(of model: DocumentModel, shownOnly: Bool = false) -> [BodyData] {
+        model.bodies.filter { !shownOnly || !model.isHidden($0.id) }.map { b in
+            // The tight box (what the Measure tool shows), not the quick padded one.
+            let bounds = (try? b.body.measure(.body))?.bounds ?? b.body.bounds
+            return BodyData(id: b.id, valid: b.body.isValid,
+                            min: bounds.map { [$0.min.x, $0.min.y, $0.min.z] } ?? [], max: bounds.map { [$0.max.x, $0.max.y, $0.max.z] } ?? [],
+                            faces: CADService.faceInfos(of: b.body, bodyID: b.id))
+        }
+    }
+}
+
 extension CADService {
     func checkDesign(documentID: String?, bed: [Double]?, minWall: Double?) async throws -> DesignCheckResult {
-        let bedSize = bed ?? [220, 220, 250]
+        let volume = Preferences.printerVolume  // the printer chosen in the Settings, when the assistant names none
+        let bedSize = bed ?? [volume.x, volume.y, volume.z]
         guard bedSize.count == 3, bedSize.allSatisfy({ $0 > 10 && $0 < 5000 }) else {
             throw AIError(.invalidArguments, "bed must be three sizes [x, y, z] in mm, for example [220, 220, 250].")
         }
@@ -197,12 +213,7 @@ extension CADService {
         guard wall > 0.1, wall < 20 else { throw AIError(.invalidArguments, "min_wall must be between 0.1 and 20 mm.") }
         let (id, model) = try resolve(documentID)
         await model.rebuilt()
-        let infos = bodies(of: model)
-        var data: [DesignChecker.BodyData] = []
-        for info in infos {
-            let detail = try? await getBody(documentID: id, bodyID: info.id)
-            data.append(DesignChecker.BodyData(id: info.id, valid: info.isValid, min: info.boundsMin, max: info.boundsMax, faces: detail?.faces ?? []))
-        }
+        let data = DesignChecker.bodyData(of: model)
         let doc = model.document
         let errors = doc.features.compactMap { f in model.result?.errors[f.id].map { (f.name, $0) } }
         var fixed: [String] = []

@@ -173,6 +173,7 @@ struct SimplMakerCommands: Commands {
             .disabled(model == nil)
             Divider()
             Button("Export…") { model?.exportWithDialog() }.disabled(model == nil)
+            Button("Open in Bambu Studio") { model?.openInBambuStudio() }.disabled(model == nil)
             Button("Export Image…") { model?.exportImageWithDialog() }.disabled(model == nil)
         }
         CommandGroup(before: .toolbar) {
@@ -201,6 +202,9 @@ struct SimplMakerCommands: Commands {
             Toggle("FDM 3D Print Preview", isOn: Binding(get: { model?.printPreview ?? false },
                                                          set: { model?.setPrintPreview($0) }))
                 .disabled(model == nil || !(model?.visualStyle.isShaded ?? true))
+            Toggle("Check for Printing", isOn: Binding(get: { model?.showPrintCheck ?? false },
+                                                       set: { model?.showPrintCheck = $0 }))
+                .disabled(model == nil)
             Toggle("Render", isOn: Binding(get: { model?.renderView ?? false },
                                            set: { model?.setRenderView($0) }))
                 .disabled(model == nil)

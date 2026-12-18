@@ -110,6 +110,19 @@ extension CADService {
         return axes.first { simd_dot(n, $0.1) > cos(5 * .pi / 180) }?.0
     }
 
+    /// The first `limit` faces of a body, as get_body lists them (and the design check reads them).
+    static func faceInfos(of body: KBody, bodyID: String, limit: Int = 300) -> [FaceInfo] {
+        body.faceNames.prefix(limit).compactMap { name in
+            guard let m = try? body.measure(.face(name)) else { return nil }
+            let direction = m.direction
+            return FaceInfo(
+                id: AIEntityRef.face(FaceRef(body: bodyID, face: name)).string, shape: shape(m.geometry), area: m.size,
+                facing: m.geometry == .plane ? direction.flatMap(facing) : nil, direction: direction.map(vec),
+                center: vec(m.centroid), radius: [.cylinder, .cone, .sphere, .torus].contains(m.geometry) ? m.radius : nil,
+                boundsMin: vec(m.bounds.min), boundsMax: vec(m.bounds.max))
+        }
+    }
+
     // MARK: get_body
 
     func getBody(documentID: String?, bodyID: String) async throws -> BodyDescription {
@@ -122,16 +135,7 @@ extension CADService {
         }
         let body = built.body
         let faceLimit = 300, edgeLimit = 600
-        var faces: [FaceInfo] = []
-        for name in body.faceNames.prefix(faceLimit) {
-            guard let m = try? body.measure(.face(name)) else { continue }
-            let direction = m.direction
-            faces.append(FaceInfo(
-                id: AIEntityRef.face(FaceRef(body: bodyID, face: name)).string, shape: Self.shape(m.geometry), area: m.size,
-                facing: m.geometry == .plane ? direction.flatMap(Self.facing) : nil, direction: direction.map(Self.vec),
-                center: Self.vec(m.centroid), radius: [.cylinder, .cone, .sphere, .torus].contains(m.geometry) ? m.radius : nil,
-                boundsMin: Self.vec(m.bounds.min), boundsMax: Self.vec(m.bounds.max)))
-        }
+        let faces = Self.faceInfos(of: body, bodyID: bodyID, limit: faceLimit)
         var edges: [EdgeInfo] = []
         for name in body.edgeNames.prefix(edgeLimit) {
             guard let m = try? body.measure(.edge(name)) else { continue }

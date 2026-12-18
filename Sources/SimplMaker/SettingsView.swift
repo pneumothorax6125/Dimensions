@@ -1,6 +1,7 @@
 // App settings (⌘,).
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
+import CADCore
 import SwiftUI
 
 struct SettingsView: View {
@@ -17,17 +18,22 @@ struct SettingsView: View {
     @AppStorage(Preferences.panelStyle) private var panelStyle = Preferences.defaultPanelStyle
     @AppStorage(Preferences.panelMaterial) private var panelMaterial = Preferences.defaultPanelMaterial
     @AppStorage(Preferences.sendUsageStatistics) private var sendUsageStatistics = true
+    @AppStorage(Preferences.printer) private var printerID = PrinterPreset.defaultID
+    @AppStorage(Preferences.printerCustomX) private var printerX = 200.0
+    @AppStorage(Preferences.printerCustomY) private var printerY = 200.0
+    @AppStorage(Preferences.printerCustomZ) private var printerZ = 200.0
 #if os(macOS)
     private var updater = Updater.shared
 #endif
     private enum Pane: String, CaseIterable, Identifiable {
-        case general = "General", navigation = "Navigation", viewport = "Viewport", shortcuts = "Shortcuts", ai = "AI"
+        case general = "General", navigation = "Navigation", viewport = "Viewport", printing = "Printing", shortcuts = "Shortcuts", ai = "AI"
         var id: String { rawValue }
         var icon: String {
             switch self {
             case .general: return "gearshape"
             case .navigation: return "hand.draw"
             case .viewport: return "cube"
+            case .printing: return "printer"
             case .shortcuts: return "keyboard"
             case .ai: return "sparkles"
             }
@@ -79,6 +85,7 @@ struct SettingsView: View {
             case .general: generalPane
             case .navigation: navigationPane
             case .viewport: viewportPane
+            case .printing: printingPane
             case .shortcuts: ShortcutsPane()
 #if os(macOS)
             case .ai: AISettingsPane()
@@ -271,6 +278,50 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
     }
+
+    @ViewBuilder private var printingPane: some View {
+        Form {
+            VStack(alignment: .leading, spacing: 8) {  // one row, so no divider between them
+                Picker("Printer", selection: $printerID) {
+                    ForEach(Self.printerMakers, id: \.self) { maker in
+                        Section(maker) {
+                            ForEach(PrinterPreset.catalog.filter { $0.maker == maker }) { p in
+                                Text("\(p.name) · \(p.sizeText)").tag(p.id)
+                            }
+                        }
+                    }
+                    Divider()
+                    Text("Custom size").tag(PrinterPreset.customID)
+                }
+                Text("The printer you print on. Check for Printing measures the parts against its build volume, exporting for printing lays the parts out on its bed, and new splits cut pieces that fit it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if printerID == PrinterPreset.customID {
+                LabeledContent("Build volume (mm)") {
+                    HStack(spacing: DS.Spacing.space2) {
+                        volumeField("Width", $printerX)
+                        Text("×").foregroundStyle(.secondary)
+                        volumeField("Depth", $printerY)
+                        Text("×").foregroundStyle(.secondary)
+                        volumeField("Height", $printerZ)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func volumeField(_ title: String, _ value: Binding<Double>) -> some View {
+        TextField(title, value: value, format: .number.precision(.fractionLength(0...1)))
+            .frame(width: 64)
+            .multilineTextAlignment(.trailing)
+            .labelsHidden()
+            .accessibilityLabel(title)
+    }
+
+    /// The makers in the printer list, in its order.
+    private static let printerMakers: [String] = PrinterPreset.catalog.reduce(into: []) { if !$0.contains($1.maker) { $0.append($1.maker) } }
 }
 
 private extension Binding where Value == NavBindings {
