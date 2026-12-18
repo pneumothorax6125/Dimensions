@@ -871,6 +871,19 @@ struct HoleInspector: View {
 
     var body: some View {
         Section("Hole") {
+            LabeledContent("Preset") {
+                Menu("Screws, inserts, magnets…") {
+                    ForEach(HolePreset.groups, id: \.self) { group in
+                        Section(group) {
+                            ForEach(HolePreset.all.filter { $0.group == group }) { preset in
+                                Button(preset.title) { edit.update("Use \(preset.title)") { preset.apply(to: &$0) } }
+                            }
+                        }
+                    }
+                }
+                .fixedSize()
+            }
+            .help("Fill in the type and sizes for common hardware; they can be changed afterwards")
             Picker("Type", selection: Binding(get: { hole.kind }, set: { k in edit.update("Change Hole Type") { $0.kind = k } })) {
                 ForEach(HoleKind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }

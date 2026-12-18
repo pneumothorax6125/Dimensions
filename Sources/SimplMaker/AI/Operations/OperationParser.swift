@@ -126,14 +126,25 @@ enum AIOperationParser {
                                        name: try a.string("name"), id: try a.string("id"))
 
         case "create_hole":
-            try a.rejectUnknown(["document_id", "face", "at", "u", "v", "kind", "diameter", "depth", "through_all", "tip_angle", "head_diameter", "head_depth",
+            try a.rejectUnknown(["document_id", "face", "at", "u", "v", "preset", "kind", "diameter", "depth", "through_all", "tip_angle", "head_diameter", "head_depth",
                                  "head_angle", "name", "id", "expected_revision"], in: tool)
-            let kindText = try a.string("kind") ?? "simple"
+            // A preset fills in the type and sizes; anything sent as well overrides it.
+            var preset: HolePreset?
+            if let presetID = try a.string("preset") {
+                guard let found = HolePreset.preset(presetID) else {
+                    throw AIError(.invalidArguments, "preset \"\(presetID)\" is not a hole preset.", reason: "The presets are: \(HolePreset.all.map(\.id).joined(separator: ", ")).")
+                }
+                preset = found
+            }
+            let kindText = try a.string("kind") ?? preset?.kind.rawValue.lowercased() ?? "simple"
             guard let kind = HoleKind.allCases.first(where: { $0.rawValue.lowercased() == kindText }) else {
                 throw AIError(.invalidArguments, "kind \"\(kindText)\" is not one of simple, counterbore, countersink.")
             }
-            let throughAll = try a.bool("through_all") ?? false
-            let depth = try a.quantity("depth", kind: .length)
+            var throughAll = try a.bool("through_all") ?? false
+            var depth = try a.quantity("depth", kind: .length)
+            if let preset, a.json["through_all"] == nil, depth == nil {
+                if let d = preset.depth { depth = d } else { throughAll = true }
+            }
             guard throughAll != (depth != nil) else {
                 throw AIError(.invalidArguments, throughAll ? "Send either depth or through_all, not both." : "depth is required (or through_all: true).",
                               reason: "depth is how far the full diameter goes, in mm; through_all drills through the whole body.")
@@ -148,9 +159,12 @@ enum AIOperationParser {
             }
             return CreateHoleOperation(face: try a.requiredString("face", hint: "A flat face id from get_body, such as \"face:base/base.end\"."),
                                        at: at, u: try a.quantity("u", kind: .length), v: try a.quantity("v", kind: .length), kind: kind,
-                                       diameter: try a.requiredQuantity("diameter", kind: .length), depth: throughAll ? nil : depth,
-                                       tipAngle: try a.quantity("tip_angle", kind: .angle), headDiameter: try a.quantity("head_diameter", kind: .length),
-                                       headDepth: try a.quantity("head_depth", kind: .length), headAngle: try a.quantity("head_angle", kind: .angle),
+                                       diameter: try preset.map { try a.quantity("diameter", kind: .length) ?? $0.diameter } ?? a.requiredQuantity("diameter", kind: .length),
+                                       depth: throughAll ? nil : depth,
+                                       tipAngle: try a.quantity("tip_angle", kind: .angle) ?? preset?.tipAngle,
+                                       headDiameter: try a.quantity("head_diameter", kind: .length) ?? preset?.headDiameter,
+                                       headDepth: try a.quantity("head_depth", kind: .length) ?? preset?.headDepth,
+                                       headAngle: try a.quantity("head_angle", kind: .angle) ?? preset?.headAngle,
                                        name: try a.string("name"), id: try a.string("id"))
 
         case "create_shell":

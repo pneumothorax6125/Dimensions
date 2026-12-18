@@ -52,6 +52,15 @@ import Testing
         #expect(try CADService.savePath("/tmp/part.simplmaker").path.hasSuffix("part.simplmaker"))
     }
 
+    @Test func aHolePresetFillsInTheSizesAndSentSizesWin() throws {
+        let insert = try #require(try AIOperationParser.parse(tool: "create_hole", arguments: ["document_id": "d", "face": "face:b/b.end", "preset": "m3-insert"]) as? CreateHoleOperation)
+        #expect(insert.diameter == "4 mm" && insert.depth == "6.7 mm" && insert.tipAngle == "0 deg")
+        let bolt = try #require(try AIOperationParser.parse(tool: "create_hole", arguments: ["document_id": "d", "face": "face:b/b.end", "preset": "m4-socket-head",
+                                                                                              "diameter": 4.8]) as? CreateHoleOperation)
+        #expect(bolt.kind == .counterbore && bolt.depth == nil && bolt.headDiameter == "8 mm" && bolt.diameter != "4.5 mm")
+        #expect(throws: AIError.self) { _ = try AIOperationParser.parse(tool: "create_hole", arguments: ["document_id": "d", "face": "face:b/b.end", "preset": "m9-mystery"]) }
+    }
+
     @Test func aBatchCanHaveAHundredSteps() {
         #expect(AITools.batchStepLimit == 100)
     }
