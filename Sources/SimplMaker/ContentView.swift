@@ -593,6 +593,7 @@ struct Sidebar: View {
                 divider(room: max(geo.size.height - Panel.inset, 1), browserHeight: h.browser)
                 SidebarPanel(title: "Parameters", open: $model.parametersOpen, accessory: {
                     HStack(spacing: 2) {
+                        VersionsMenu(model: model)
                         HeaderIconButton(systemImage: "folder.badge.plus", help: "Add a folder") {
                             model.parametersOpen = true
                             model.pendingParameterFolderRename = model.newParameterFolder()

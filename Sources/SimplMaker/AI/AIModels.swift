@@ -163,6 +163,9 @@ struct DocumentDescription: Encodable, Equatable {
     var parameters: [ParameterInfo]
     var features: [FeatureInfo]
     var bodies: [BodyInfo]
+    /// Saved versions of the design (named sets of parameter values), and the one the parameters are set to now.
+    var versions: [DesignVariant] = []
+    var activeVersion: String? = nil
 }
 
 struct SelectedEntity: Encodable, Equatable {

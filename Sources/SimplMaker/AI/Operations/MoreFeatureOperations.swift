@@ -251,6 +251,45 @@ struct SetVisibilityOperation: AIOperation {
     }
 }
 
+// MARK: versions
+
+/// Saves the parameters as a named version, switches to a saved one, or deletes one.
+struct SetVersionOperation: AIOperation {
+    enum Action: String { case save, use, delete }
+    let action: Action
+    let name: String
+    var toolName: String { "set_version" }
+    var label: String {
+        switch action {
+        case .save: return "Save Version \(name)"
+        case .use: return "Use \(name)"
+        case .delete: return "Delete Version \(name)"
+        }
+    }
+    var activity: String { label }
+
+    func apply(to doc: inout CADDocument, context: OperationContext) throws -> OperationOutcome {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty, trimmed.count <= 60 else { throw AIError(.invalidValue, "name must be 1 to 60 characters.") }
+        let known = doc.variants.map(\.name)
+        switch action {
+        case .save:
+            guard !doc.parameters.isEmpty else { throw AIError(.invalidArguments, "The part has no parameters to keep as a version.") }
+            doc.saveVariant(trimmed)
+            return OperationOutcome(message: "Saved the \(doc.parameters.count) parameters' values as the version \"\(trimmed)\".")
+        case .use:
+            guard doc.applyVariant(trimmed) else {
+                throw AIError(.featureNotFound, "There is no version \"\(trimmed)\".", reason: known.isEmpty ? "The part has no versions yet." : "The versions are: \(known.joined(separator: ", ")).")
+            }
+            return OperationOutcome(message: "The parameters are now the version \"\(trimmed)\".")
+        case .delete:
+            guard known.contains(trimmed) else { throw AIError(.featureNotFound, "There is no version \"\(trimmed)\".") }
+            doc.deleteVariant(trimmed)
+            return OperationOutcome(message: "Deleted the version \"\(trimmed)\"; the parameters are unchanged.")
+        }
+    }
+}
+
 // MARK: reference image
 
 struct CreateImageOperation: AIOperation {

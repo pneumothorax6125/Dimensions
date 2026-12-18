@@ -67,7 +67,7 @@ final class CADService {
             timelineMarker: doc.rollback.map { min($0, doc.features.count) },
             parameters: parameters(of: model),
             features: doc.features.indices.map { featureInfo(at: $0, in: model, describer: describer) },
-            bodies: bodies(of: model))
+            bodies: bodies(of: model), versions: doc.variants, activeVersion: doc.activeVariant)
     }
 
     func getFeature(documentID: String? = nil, featureID: FeatureID) async throws -> FeatureDescription {
