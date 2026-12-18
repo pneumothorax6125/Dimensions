@@ -233,6 +233,9 @@ struct RenderSettings: Codable, Equatable {
     /// The Ray Traced quality: Studio's settings, with the picture made by a path tracer (PathTracer) once the view has been
     /// still a moment; while it moves, and where the GPU cannot trace rays, it draws as Studio does.
     var rayTraced = false
+    /// The load-and-heat meter floats over the Render view (RenderMeterHUD). Not part of a quality preset, and not part of the
+    /// picture: switching it never starts a traced picture over.
+    var showMeter = false
 
     init() {}
 
@@ -270,6 +273,7 @@ struct RenderSettings: Codable, Equatable {
         exportQuality = try c.decodeIfPresent(ExportQuality.self, forKey: .exportQuality) ?? d.exportQuality
         printedLook = try c.decodeIfPresent(Bool.self, forKey: .printedLook) ?? d.printedLook
         rayTraced = try c.decodeIfPresent(Bool.self, forKey: .rayTraced) ?? d.rayTraced
+        showMeter = try c.decodeIfPresent(Bool.self, forKey: .showMeter) ?? d.showMeter
         // The Photo quality is gone (folded into Studio): settings kept at it load as Studio, so they keep a quality the toolbar marks.
         if matches(Self.oldPhoto) { apply(Quality.studio) }
     }
