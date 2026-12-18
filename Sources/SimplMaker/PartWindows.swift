@@ -47,6 +47,9 @@ extension Notification.Name {
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var watches: [NSKeyValueObservation] = []
 
+    /// The part's document (what saves it), once its window is known.
+    var document: NSDocument? { window?.windowController?.document as? NSDocument }
+
     /// Gives a part that has no file yet a name, which the title, the tab and the Save panel then use.
     func nameUnsavedPart(_ name: String) {
         guard let document = window?.windowController?.document as? NSDocument, document.fileURL == nil else { return }

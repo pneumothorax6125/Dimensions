@@ -230,6 +230,27 @@ struct SetBodyOperation: AIOperation {
     }
 }
 
+// MARK: showing and hiding
+
+/// Shows or hides bodies, sketches, planes and reference pictures, like the eye in the browser: helper planes and the sketches that
+/// made a body can be put out of the way.
+struct SetVisibilityOperation: AIOperation {
+    let items: [String]
+    let visible: Bool
+    var toolName: String { "set_visibility" }
+    var label: String { visible ? "Show" : "Hide" }
+    var activity: String { visible ? "Showing \(items.joined(separator: ", "))" : "Hiding \(items.joined(separator: ", "))" }
+
+    func apply(to doc: inout CADDocument, context: OperationContext) throws -> OperationOutcome {
+        guard !items.isEmpty else { throw AIError(.invalidArguments, "items is empty.", reason: "Send the ids of the planes, sketches or bodies.") }
+        for id in items where !doc.features.contains(where: { $0.id == id }) {
+            throw AIError(.featureNotFound, "There is no plane, sketch or body with the id \(id).", reason: "get_document lists the features and bodies.")
+        }
+        if visible { doc.hidden.subtract(items) } else { doc.hidden.formUnion(items) }
+        return OperationOutcome(message: "\(items.joined(separator: ", ")) \(visible ? "shown" : "hidden"). Only how the part is drawn changed.")
+    }
+}
+
 // MARK: reference image
 
 struct CreateImageOperation: AIOperation {

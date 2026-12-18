@@ -270,6 +270,11 @@ final class DocumentModel {
     var showPrintOptions = false
     static let printLayerHeights = [0.12, 0.16, 0.2, 0.24]
     static let printNozzles = [0.2, 0.4, 0.6, 0.8]
+    #if os(macOS)
+    /// The window's document, which saves the part, and a way to name a part that has no file yet: set by the part's window.
+    @ObservationIgnored var hostDocument: () -> NSDocument? = { nil }
+    @ObservationIgnored var nameHostDocument: (String) -> Void = { _ in }
+    #endif
     /// The Check for Printing panel is open (View ▸ Check for Printing; on the Mac). Not saved.
     var showPrintCheck = false
 
