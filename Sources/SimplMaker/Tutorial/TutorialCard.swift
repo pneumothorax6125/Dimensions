@@ -250,11 +250,18 @@ private struct CardButton: View {
                 .font(.system(size: Self.iconSize, weight: .semibold))
                 .frame(width: Self.size, height: Self.size)
                 .foregroundStyle(.secondary)
+                #if os(iOS)
                 .background(hovering ? Color.primary.opacity(0.1) : .clear, in: Circle())
+                #endif
                 .contentShape(Circle())
         }
+        // The Mac draws the hover highlight itself (macOS 14+); iPad gets a drawn one for the pointer.
+        #if os(macOS)
+        .buttonStyle(.accessoryBarAction)
+        #else
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        #endif
         .help(help)
         .accessibilityLabel(help)
     }

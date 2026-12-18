@@ -84,11 +84,15 @@ struct StartPage: View {
         VStack(alignment: horizontal ? .trailing : .center, spacing: DS.Spacing.space5) {
             let layout = horizontal ? AnyLayout(HStackLayout(spacing: DS.Spacing.space4)) : AnyLayout(VStackLayout(spacing: DS.Spacing.space4))
             layout {
-                Button { newPart() } label: { Label("New Part", systemImage: "plus") }
-                    .buttonStyle(StartButtonStyle(prominent: true))
-                Button { OpenedFiles.choose() } label: { Label("Open…", systemImage: "folder") }
-                    .buttonStyle(StartButtonStyle(prominent: false))
+                // The system's big buttons (extra large is macOS 14+): New Part filled with the brand colour, Open bordered.
+                Button { newPart() } label: { Label("New Part", systemImage: "plus").frame(minWidth: 140) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(DS.brand)
+                Button { OpenedFiles.choose() } label: { Label("Open…", systemImage: "folder").frame(minWidth: 140) }
+                    .buttonStyle(.bordered)
             }
+            .controlSize(.extraLarge)
+            .font(.title3.weight(.semibold))
             // Only until the tutorial has been done once: after that the start page has nothing to say about it (it stays in the Help menu).
             if !tutorialCompleted {
                 Button { startTutorial() } label: {
@@ -193,31 +197,6 @@ private struct PanelHeading: ViewModifier {
             .textCase(.uppercase)
             .tracking(0.8)
             .foregroundStyle(Color.primary.opacity(0.6))
-    }
-}
-
-/// The big buttons of the start page: New Part filled with the brand colour, Open on a quiet fill that shows in both appearances.
-struct StartButtonStyle: ButtonStyle {
-    let prominent: Bool
-    @State private var hovering = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: DS.Radius.lg + 2, style: .continuous)
-        configuration.label
-            .font(.title3.weight(.semibold))
-            .foregroundStyle(prominent ? Color.white : Color.primary)
-            .padding(.horizontal, DS.Spacing.space8)
-            .frame(minWidth: 170, minHeight: 52)
-            .background {
-                if prominent {
-                    shape.fill(DS.brand.opacity(configuration.isPressed ? 0.8 : hovering ? 0.92 : 1))
-                } else {
-                    shape.fill(Color.primary.opacity(configuration.isPressed ? 0.2 : hovering ? 0.15 : 0.1))
-                }
-            }
-            .overlay { if !prominent { shape.strokeBorder(Color.primary.opacity(0.18), lineWidth: 1) } }
-            .contentShape(shape)
-            .onHover { hovering = $0 }
     }
 }
 

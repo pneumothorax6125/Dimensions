@@ -288,7 +288,6 @@ struct WindowChromeAttach: NSViewRepresentable {
 /// The button at the right of the title bar that opens the project's GitHub Sponsors page in the browser.
 struct SupportButton: View {
     static let url = URL(string: "https://github.com/sponsors/atlemo")!
-    @State private var hovering = false
 
     var body: some View {
         Button { NSWorkspace.shared.open(Self.url) } label: {
@@ -296,13 +295,11 @@ struct SupportButton: View {
                 Image(systemName: "heart.fill").font(.system(size: 11)).foregroundStyle(.pink)
                 Text("Support this project").font(.system(size: 12))
             }
-            .padding(.horizontal, DS.Spacing.space4)
-            .padding(.vertical, DS.Spacing.space2)
-            .background(Color.primary.opacity(hovering ? 0.12 : 0.06), in: Capsule())
-            .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
+        // The system's capsule button (shape on macOS 14+), with its own hover and press states.
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .controlSize(.small)
         .padding(.horizontal, DS.Spacing.space4)
         .fixedSize()  // the accessory is as wide as the label, never squeezed
         .help("Sponsor SimplMaker on GitHub")
