@@ -103,7 +103,7 @@ let package = Package(
         // The macOS app (SwiftUI + Metal).
         .executableTarget(
             name: "Dimensions",
-            dependencies: ["CADCore", "CADKernel", .product(name: "Sparkle", package: "Sparkle"),
+            dependencies: ["CADCore", "CADKernel", "CADStress", .product(name: "Sparkle", package: "Sparkle"),
                            .product(name: "TelemetryDeck", package: "SwiftSDK")],
             path: "Sources/Dimensions",
             // The Render view's photographed rooms (Poly Haven HDRIs, CC0), copied as they are into SwiftPM's resource bundle;
