@@ -273,9 +273,13 @@ extension CADDocument {
                 return g.id == id ? "\(g.name) is built from \(name(missing)), so it has to come after it"
                                   : "\(g.name) is built from \(f.name), so \(f.name) has to come before it"
             }
-            // …and so must whatever changes a body it uses before it did.
+            // …and so must whatever changes a body it uses before it did. Only the moved feature changes place, so of the features
+            // before g in the timeline, the ones that end up after it are: the moved one (for any other g), or the ones it jumped
+            // over (for the moved one itself). Looking at just those keeps a check linear, where every earlier feature made it
+            // quadratic (a long timeline's menus stalled).
             if !usesBodies.isEmpty, let own = position[g.id] {
-                for j in 0..<own where !changed[j].isDisjoint(with: usesBodies) && !before.contains(features[j].id) {
+                let candidates = g.id == id ? (to < from ? Array(to..<from) : []) : (from < own ? [from] : [])
+                for j in candidates where !changed[j].isDisjoint(with: usesBodies) && !before.contains(features[j].id) {
                     let h = features[j]
                     return h.id == id ? "\(g.name) uses the body as \(h.name) leaves it, so \(h.name) has to stay before it"
                                       : "\(g.name) uses the body as \(h.name) leaves it, so it has to stay after \(h.name)"
