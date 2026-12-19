@@ -2775,6 +2775,7 @@ struct ViewportView: NSViewRepresentable {
             }
         }
         renderer.setOverlay(model.sketchOverlay())
+        renderer.setStress(model.stressOverlay())
         renderer.selected = highlighted
         renderer.wholeBodies = model.picksWholeBodies
         view.needsDisplay = true

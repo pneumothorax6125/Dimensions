@@ -125,18 +125,69 @@ struct StressPanel: View {
     }
 }
 
-/// The result under the panel's controls; filled in by the next task's colours and margin.
+extension StressPanel {
+    /// The margin as the panel words it: a verdict, the sentence, and the warnings that go with it.
+    static func marginLines(margin: Double, layerMargin: Double, bendsTooFar: Bool)
+        -> (verdict: String, sentence: String, notes: [String]) {
+        let verdict = margin >= 3 ? "Comfortable" : margin >= 1.5 ? "Tight" : "May break"
+        let m = times(margin)
+        var notes: [String] = []
+        if layerMargin < margin {
+            notes.append("Across the layers only \(times(layerMargin))×: printed parts split along layer lines first.")
+        }
+        if bendsTooFar { notes.append("It bends a lot; the real part may behave differently.") }
+        return (verdict, "Safety margin \(m)× (about \(m) times the weight before it breaks)", notes)
+    }
+
+    /// A margin with one decimal ("3.4"), or none past 100.
+    static func times(_ x: Double) -> String {
+        x >= 100 ? String(Int(x.rounded())) : String(format: "%.1f", x)
+    }
+}
+
+/// The result under the panel's controls: the margin, the colours' legend, the bend.
 struct StressResultView: View {
     @Bindable var model: DocumentModel
     var body: some View {
         if let o = model.stressOutcome, !model.stressStale {
-            Text("Largest bend \(o.result.maxDisplacement, format: .number.precision(.fractionLength(2))) mm")
-                .font(.callout)
-            if let line = StressPanel.infillLine(Preferences.bambuStudioProcess?.infill) {
-                Text(line).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            let lines = StressPanel.marginLines(margin: o.margin, layerMargin: o.layerMargin, bendsTooFar: o.bendsTooFar)
+            VStack(alignment: .leading, spacing: DS.Spacing.space2) {
+                Label(lines.verdict, systemImage: o.margin >= 3 ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(o.margin >= 3 ? .green : o.margin >= 1.5 ? .orange : .red)
+                    .font(.callout.weight(.semibold))
+                Text(lines.sentence).font(.callout).fixedSize(horizontal: false, vertical: true)
+                ForEach(lines.notes, id: \.self) { note in
+                    Text(note).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
+                Text("In \(o.material.name). Largest bend \(o.result.maxDisplacement, format: .number.precision(.fractionLength(2))) mm.")
+                    .font(.caption).foregroundStyle(.secondary)
+                legend
+                Toggle("Show the bend", isOn: $model.showStressBend)
+                if model.showStressBend {
+                    Text("Bend shown ×\(Int(StressView.bendScale(o)))").font(.caption).foregroundStyle(.secondary)
+                }
+                if let line = StressPanel.infillLine(Preferences.bambuStudioProcess?.infill) {
+                    Text(line).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
         } else if model.stressOutcome != nil {
             Text("The part changed. Run again.").font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    /// The colour ramp the part is drawn in, from barely worked to the filament's strength.
+    private var legend: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            LinearGradient(colors: [.blue, .cyan, .green, .yellow, .red], startPoint: .leading, endPoint: .trailing)
+                .frame(height: 8)
+                .clipShape(.capsule)
+            HStack {
+                Text("Barely worked")
+                Spacer()
+                Text("At its strength")
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
         }
     }
 }
@@ -216,6 +267,7 @@ extension DocumentModel {
                     guard let self else { return }
                     self.stressOutcome = outcome
                     self.stressRanOn = (identity, setup)
+                    self.stressRun += 1
                     self.stressRunning = false
                     if outcome.missingFaces > 0 {
                         self.stressMessage = outcome.missingFaces == 1 ? "1 face is no longer on the part and was left out."

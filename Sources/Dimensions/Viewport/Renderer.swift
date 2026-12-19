@@ -611,6 +611,15 @@ final class Renderer {
         var beadInnerCount = 0
     }
     private var bodies: [GPUBody] = []
+    /// Each drawn body's index among the meshes (BodyMesh.index), in the same order as `bodies`.
+    private var bodyIndices: [Int] = []
+    /// The stress test's colours, drawn in place of the tested body (see setStress).
+    private var stressBuffer: MTLBuffer?
+    private var stressCount = 0
+    private var stressRunShown = -1
+    private(set) var stressBody: Int?
+    private(set) var stressBendScale: Float = 0
+    private let stressPipeline: MTLRenderPipelineState
     /// How long the last upload of beads took (seconds), and how much GPU memory the beads take now (bytes): for timing tests.
     private(set) var lastBeadUploadSeconds: Double = 0
     var beadBytes: Int {
@@ -962,6 +971,7 @@ final class Renderer {
             planePipeline = try pipeline("regionVertex", "planeFragment", blend: true)
             hiddenPlanePipeline = try pipeline("regionVertex", "planeFragment", blend: true, writesID: false)
             bedPipeline = try pipeline("regionVertex", "bedFragment", blend: true, writesID: false)
+            stressPipeline = try pipeline("stressVertex", "stressFragment")
             imagePipeline = try pipeline("imageVertex", "imageFragment", blend: true, premultiplied: true, writesID: false)
             floorPipeline = try pipeline("floorVertex", "floorFragment", writesID: false)
             reflectDepthPipeline = try pipeline("faceVertex", "faceFragment", writesID: false, writesColor: false)
@@ -1122,7 +1132,26 @@ final class Renderer {
     /// `offsets` shifts each body (same order) as the exploded view asks; empty: every body in place.
     func setScene(_ meshes: [BodyMesh], offsets: [SIMD3<Float>] = []) {
         bodies = meshes.enumerated().map { upload($1, shift: offsets[safe: $0] ?? .zero) }
+        bodyIndices = meshes.map(\.index)
     }
+
+    /// The stress test's colours in place of the tested body, or (nil) the body as it is. A run's vertices go to the GPU once.
+    func setStress(_ s: StressOverlay?) {
+        guard let s, !s.vertices.isEmpty else {
+            stressBuffer = nil; stressCount = 0; stressRunShown = -1; stressBody = nil; stressBendScale = 0
+            return
+        }
+        if s.run != stressRunShown || stressBuffer == nil {
+            stressBuffer = makeBuffer(s.vertices)
+            stressCount = s.vertices.count
+            stressRunShown = s.run
+        }
+        stressBody = s.bodyIndex
+        stressBendScale = s.bendScale
+    }
+
+    /// The body at `i` in `bodies` is the stress-tested one, drawn by its colours instead.
+    private func isStressed(_ i: Int) -> Bool { stressBody != nil && bodyIndices[safe: i] == stressBody }
 
     /// The printer bed's plate, at 90 %: a dark grey at its front edge that lightens subtly toward the back.
     static let bedNear = SIMD4<Float>(0.06, 0.06, 0.06, 0.9)
@@ -2334,7 +2363,7 @@ final class Renderer {
             let beadPipeline: MTLRenderPipelineState? = pipeline === facePipeline || pipeline === printFacePipeline ? self.beadPipeline
                 : pipeline === glassPipeline ? beadGlassPipeline : nil
             for (i, b) in bodies.enumerated() {
-                guard b.faces != nil, b.indices != nil else { continue }
+                guard b.faces != nil, b.indices != nil, !isStressed(i) else { continue }
                 // The print look's own triangles go only to its own pipelines; the other passes (shadow, reflection, the ids under
                 // the finished picture) take the plain faces. A body with beads draws them instead.
                 if printing && !wireframe && !(beaded[i] && !faces) && (pipeline === printFacePipeline || pipeline === sectionPrintPipeline) {
@@ -2505,6 +2534,18 @@ final class Renderer {
                 enc.setDepthBias(0, slopeScale: 0, clamp: 0)
                 enc.setDepthStencilState(depthState)
             }
+        }
+
+        // The stress test: the tested body's surface coloured by how hard it is worked, bent when asked. It takes clicks
+        // as the body's faces would.
+        if let stress = stressBuffer, stressCount > 0, style != .wireframe {
+            var bend = stressBendScale
+            enc.setRenderPipelineState(stressPipeline)
+            enc.setVertexBuffer(stress, offset: 0, index: 0)
+            enc.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
+            enc.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
+            enc.setVertexBytes(&bend, length: MemoryLayout<Float>.stride, index: 3)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: stressCount)
         }
 
         // Depth bias per layer, as a fraction of the view depth (0.001 ≈ 0.2 mm at the default zoom).
@@ -2701,7 +2742,7 @@ final class Renderer {
             enc.setDepthStencilState(cuttingShaded ? hiddenCutState : hiddenDepthState)
             // The colour is picked against what the line is seen through: the body's own colour when shaded,
             // so a dark blue body gets light lines and a pale one dark lines, whatever the theme's edge colour is.
-            for (i, b) in bodies.enumerated() {
+            for (i, b) in bodies.enumerated() where !isStressed(i) {
                 let hidden = Self.hiddenEdgeColor(over: style.isShaded ? tints[i].face : p.background)
                 segments(b.segments, b.segmentCount,
                          DrawParams(color: hidden, hoverColor: hidden, selectColor: hidden, thickness: 1.2 * scale,
@@ -2712,7 +2753,7 @@ final class Renderer {
         // In the Render view without edges, a hovered or selected body shows no outline either: it would hide the very
         // material being judged. (The invisible band above still lets edges be picked.)
         let outlinesHidden = look?.showEdges == false
-        for (i, b) in bodies.enumerated() where !outlinesHidden {
+        for (i, b) in bodies.enumerated() where !outlinesHidden && !isStressed(i) {
             segments(b.segments, b.segmentCount,
                      DrawParams(color: edgeColor, hoverColor: tints[i].edgeHover, selectColor: tints[i].edgeSelected,
                                 thickness: 0.8 * scale, depthBias: 0.0004, pickable: 1,

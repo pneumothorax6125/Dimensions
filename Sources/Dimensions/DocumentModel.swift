@@ -292,6 +292,9 @@ final class DocumentModel {
     /// The body and setup the shown outcome was worked out for; a rebuilt body or a changed setup makes it out of date.
     @ObservationIgnored var stressRanOn: (body: ObjectIdentifier, setup: StressSetup)?
     @ObservationIgnored var stressTask: Task<Void, Never>?
+    /// Counts the runs, so the colours are built (and sent to the GPU) once per run.
+    var stressRun = 0
+    @ObservationIgnored var stressVertexCache: (run: Int, vertices: [StressVertex])?
 
     /// Section analysis (Inspect ▸ Section Analysis): the plane the bodies are cut by, and whether the cut shows. Not saved.
     var section: SectionCut?
