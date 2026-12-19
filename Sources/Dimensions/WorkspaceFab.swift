@@ -9,7 +9,21 @@ import SwiftUI
 struct WorkspaceFab: View {
     @Bindable var model: DocumentModel
     @State private var open = false
+    /// The circle under the pointer, which is grown into a pill with its name: found by one hover over the whole column, from the
+    /// circles' frames (a hover on each glass circle did not reach the ones fanned out).
+    @State private var hovered: String?
+    @State private var frames: [String: CGRect] = [:]
     @Namespace private var glass
+
+    /// The circles' frames as they are laid out, each time one changes: for the tests.
+    var onFrames: (([String: CGRect]) -> Void)?
+
+    init(model: DocumentModel, open: Bool = false, hovered: String? = nil, onFrames: (([String: CGRect]) -> Void)? = nil) {
+        self.onFrames = onFrames
+        _model = Bindable(model)
+        _open = State(initialValue: open)
+        _hovered = State(initialValue: hovered)
+    }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let size: CGFloat = 48
@@ -52,6 +66,7 @@ struct WorkspaceFab: View {
     private var currentTitle: String { sketching ? "Sketch" : model.workspace.rawValue }
 
     private var motion: Animation { reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.35, bounce: 0.15) }
+    private var hoverMotion: Animation { reduceMotion ? .easeOut(duration: 0.12) : .spring(duration: 0.35, bounce: 0.12) }
 
     var body: some View {
         container {
@@ -77,23 +92,38 @@ struct WorkspaceFab: View {
                     .accessibilityLabel("Workspace: \(currentTitle)")
                     .accessibilityValue(open ? "expanded" : "collapsed")
             }
+            // In the window's coordinates, which do not move as the column widens.
+            .onContinuousHover(coordinateSpace: .global) { phase in
+                var under: String?
+                let shown = Set(open ? items.map(\.id) + ["fab"] : ["fab"])
+                if case .active(let p) = phase { under = frames.first { shown.contains($0.key) && $0.value.contains(p) }?.key }
+                // The whole layout moves in one transaction, so the pill's right end stays put while it grows.
+                if under != hovered { withAnimation(hoverMotion) { hovered = under } }
+            }
         }
         .animation(motion, value: open)
         .onExitCommand { open = false }
         .onChange(of: model.workspace) { open = false }
+        .onChange(of: open) { hovered = nil }
     }
 
     /// One glass circle with a glyph, which opens into a pill with its name under the pointer. The current workspace is filled with
     /// the accent.
     private func circle(icon: String, title: String, size: CGFloat, highlighted: Bool, glassID: String,
                         action: @escaping () -> Void) -> some View {
-        FabCircle(icon: icon, title: title, size: size, highlighted: highlighted, glassID: glassID, namespace: glass, action: action)
+        FabCircle(icon: icon, title: title, size: size, highlighted: highlighted, expanded: hovered == glassID, glassID: glassID,
+                  namespace: glass, action: action)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                frames[glassID] = $0
+                onFrames?(frames)
+            }
     }
 
-    /// One glass layer for the whole fan, so the circles can morph into and out of the button (macOS 26).
+    /// One glass layer for the whole fan, so the circles can morph into and out of the button (macOS 26). Its spacing (how near two
+    /// shapes must be to melt into one) is kept under the gap between the circles, so a growing pill does not pull its neighbours in.
     @ViewBuilder private func container<C: View>(@ViewBuilder _ content: () -> C) -> some View {
         if #available(macOS 26.0, *) {
-            GlassEffectContainer(spacing: DS.Spacing.space4) { content() }
+            GlassEffectContainer(spacing: 2) { content() }
         } else {
             content()
         }
@@ -108,16 +138,16 @@ private struct FabCircle: View {
     let title: String
     let size: CGFloat
     let highlighted: Bool
+    /// Under the pointer (see WorkspaceFab.hovered).
+    let expanded: Bool
     let glassID: String
     let namespace: Namespace.ID
     let action: () -> Void
     @Environment(\.accent) private var accent
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hovering = false
     @State private var titleWidth: CGFloat = 0
 
     var body: some View {
-        let expanded = hovering && titleWidth > 0
+        let expanded = expanded && titleWidth > 0
         Button(action: action) {
             HStack(spacing: 0) {
                 Text(title)
@@ -137,8 +167,6 @@ private struct FabCircle: View {
             .fabGlass(highlighted: highlighted, accent: accent, id: glassID, in: namespace)
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .animation(reduceMotion ? .easeOut(duration: 0.12) : .spring(duration: 0.35, bounce: 0.12), value: expanded)
     }
 }
 
