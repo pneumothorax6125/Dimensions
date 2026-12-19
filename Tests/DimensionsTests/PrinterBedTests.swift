@@ -1,8 +1,10 @@
 // Show Printer Bed: whether the part fits the printer, as it stands or turned a quarter on the bed, and what the label says.
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
+import AppKit
 import CADCore
 import Foundation
+import Metal
 import Testing
 @testable import Dimensions
 
@@ -35,6 +37,71 @@ import Testing
         #expect(abs(zs.min()! - b.min.z) < 0.01, "the part stands on the bed")
         let label = try #require(model.dimensionLabels().first { $0.id == "printer-bed" })
         #expect(label.text.hasPrefix("Fits the "))
+    }
+
+    /// The bed plate is filled, so it stands out from the grid: two triangles over the bed's whole outline, at the part's foot.
+    @Test func theBedPlateIsFilled() async throws {
+        let model = try await box("20 mm")
+        model.showPrinterBed = true
+        let o = model.sketchOverlay()
+        #expect(o.bedPlate.count == 6, "two triangles")
+        let b = try #require(model.sceneBounds)
+        #expect(o.bedPlate.allSatisfy { abs($0.pz - b.min.z) < 0.01 }, "flat, under the part")
+        let outline = o.bed.flatMap { [$0.ax, $0.bx] }
+        #expect(o.bedPlate.map(\.px).min() == outline.min() && o.bedPlate.map(\.px).max() == outline.max(), "the whole bed")
+        #expect(Renderer.bedFill == SIMD4(0, 0, 0, 0.9), "black at 90 %")
+    }
+
+    /// As drawn: a spot on the plate beside the part is near black, and the part still shows in front of it.
+    @Test func thePlateIsDrawnDarkWithThePartInFront() async throws {
+        let model = try await box("20 mm")
+        model.showPrinterBed = true
+        let overlay = model.sketchOverlay()
+        let view = ViewportMTKView(frame: NSRect(x: 0, y: 0, width: 800, height: 560), device: nil)
+        let renderer = try #require(Renderer())
+        view.device = renderer.device
+        view.renderer = renderer
+        view.model = model
+        view.colorPixelFormat = Renderer.colorFormat
+        view.depthStencilPixelFormat = Renderer.depthFormat
+        view.framebufferOnly = false
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        renderer.setScene(model.visibleMeshes)
+        renderer.setOverlay(overlay)
+        renderer.showAxes = false
+        let b = try #require(model.sceneBounds)
+        renderer.camera.orthographic = true
+        renderer.camera.target = (b.min + b.max) / 2
+        renderer.camera.distance = 1000
+        renderer.camera.pitch = 1.0
+
+        var bytes: [UInt8] = [], width = 0, last: [UInt8] = []
+        for _ in 0..<40 {
+            view.draw(view.bounds)
+            try await Task.sleep(for: .milliseconds(100))
+            guard let texture = view.fullSizeTexture else { continue }
+            bytes = [UInt8](repeating: 0, count: texture.width * texture.height * 4)
+            texture.getBytes(&bytes, bytesPerRow: texture.width * 4, from: MTLRegionMake2D(0, 0, texture.width, texture.height), mipmapLevel: 0)
+            width = texture.width
+            if bytes == last && !ViewportSnapshot.isBlank(bytes) { break }
+            last = bytes
+        }
+        try #require(width > 0)
+        let scale = CGFloat(width) / view.bounds.width
+        func brightness(_ p: SIMD3<Float>) -> Int {
+            let q = renderer.camera.project(p, viewSize: view.bounds.size)!
+            let i = (Int(q.y * scale) * width + Int(q.x * scale)) * 4
+            return bytes[i..<i + 3].reduce(0) { $0 + Int($1) }
+        }
+        let xs = overlay.bed.flatMap { [$0.ax, $0.bx] }, ys = overlay.bed.flatMap { [$0.ay, $0.by] }
+        let onPlate = SIMD3(xs.min()! + 10, ys.min()! + 10, b.min.z)
+        // Beside the bed is the viewport's own floor; the plate is much darker than it, whichever the theme.
+        let offBed = SIMD3(xs.min()! - 25, ys.min()! + 10, b.min.z)
+        #expect(brightness(onPlate) * 3 < brightness(offBed),
+                "the plate is much darker than the floor beside it: \(brightness(onPlate)) vs \(brightness(offBed))")
+        #expect(brightness(SIMD3((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, b.max.z)) > 3 * 100, "the part's top shows in front")
+        withExtendedLifetime(window) {}
     }
 
     @Test func aPartTooBigIsDrawnAsNotFitting() async throws {

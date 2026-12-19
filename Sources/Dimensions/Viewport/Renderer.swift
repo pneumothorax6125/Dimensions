@@ -148,6 +148,7 @@ struct SketchOverlay {
     var section: [SegmentInstance] = []    // the border of the section analysis's cutting plane
     var bed: [SegmentInstance] = []        // Show Printer Bed: the bed's outline and the build volume's edges
     var bedTooBig = false                  // the part does not fit it: drawn in the invalid colour
+    var bedPlate: [FaceVertex] = []        // the bed's plate, filled (Renderer.bedFill): two triangles
     var handleInvalid = false               // the previewed size can't be built
     var fullyConstrained = false
 }
@@ -818,6 +819,7 @@ final class Renderer {
         var measurePoints: MTLBuffer?, measurePointCount = 0
         var section: MTLBuffer?, sectionCount = 0
         var bed: MTLBuffer?, bedCount = 0, bedTooBig = false
+        var bedPlate: MTLBuffer?, bedPlateCount = 0
         var handleInvalid = false
         var fullyConstrained = false
     }
@@ -1118,6 +1120,9 @@ final class Renderer {
         bodies = meshes.enumerated().map { upload($1, shift: offsets[safe: $0] ?? .zero) }
     }
 
+    /// The printer bed's plate: black at 90 %.
+    static let bedFill = SIMD4<Float>(0, 0, 0, 0.9)
+
     func setOverlay(_ o: SketchOverlay) {
         var g = GPUOverlay()
         g.regions = makeBuffer(o.regionVertices)
@@ -1151,6 +1156,7 @@ final class Renderer {
         g.snap = makeBuffer(o.snap); g.snapCount = o.snap.count
         g.section = makeBuffer(o.section); g.sectionCount = o.section.count
         g.bed = makeBuffer(o.bed); g.bedCount = o.bed.count; g.bedTooBig = o.bedTooBig
+        g.bedPlate = makeBuffer(o.bedPlate); g.bedPlateCount = o.bedPlate.count
         g.measure = makeBuffer(o.measure); g.measureCount = o.measure.count
         g.measurePoints = makeBuffer(o.measurePoints); g.measurePointCount = o.measurePoints.count
         g.handleInvalid = o.handleInvalid
@@ -2557,6 +2563,20 @@ final class Renderer {
             enc.setVertexBytes(&regionParams, length: MemoryLayout<DrawParams>.stride, index: 3)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: overlay.regionIndexCount, indexType: .uint32,
                                       indexBuffer: indices, indexBufferOffset: 0)
+            enc.setDepthStencilState(depthState)
+        }
+
+        // Show Printer Bed: the plate, dark so it stands out from the grid. Over the grid but tested against the bodies, so the
+        // part stands in front of it; it takes no clicks.
+        if let plate = overlay.bedPlate, overlay.bedPlateCount > 0 {
+            var plateParams = DrawParams(color: Self.bedFill, hoverColor: Self.bedFill, selectColor: Self.bedFill,
+                                         thickness: 0, depthBias: fillBias, pickable: 0)
+            enc.setRenderPipelineState(hiddenPlanePipeline)
+            enc.setDepthStencilState(noWriteDepthState)
+            enc.setVertexBuffer(plate, offset: 0, index: 0)
+            enc.setVertexBytes(&plateParams, length: MemoryLayout<DrawParams>.stride, index: 3)
+            enc.setFragmentBytes(&plateParams, length: MemoryLayout<DrawParams>.stride, index: 3)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: overlay.bedPlateCount)
             enc.setDepthStencilState(depthState)
         }
 

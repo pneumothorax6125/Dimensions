@@ -75,6 +75,8 @@ extension DocumentModel {
             line(corner(i, hi.z), corner((i + 1) % 4, hi.z))
             line(corner(i, lo.z), corner(i, hi.z))
         }
+        let plate = [0, 1, 2, 0, 2, 3].map { corner($0, lo.z) }
+        o.bedPlate = plate.map { FaceVertex(px: $0.x, py: $0.y, pz: $0.z, nx: 0, ny: 0, nz: 1, id: 0) }
         o.bedTooBig = !fit.fits
     }
 
