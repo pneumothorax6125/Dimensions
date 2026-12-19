@@ -37,6 +37,15 @@ import Testing
         #expect(p.name == "0.20mm Standard @BBL A1M")
         #expect(p.layerHeight == 0.2 && p.lineWidth == 0.42 && p.wallLoops == 2)
         #expect(p.topPattern == .monotonicLine && p.seam == .aligned)
+        #expect(p.infill == nil, "the profile says no infill: unknown")
+    }
+
+    /// The sparse infill, written as a share ("20%"), for the weight estimate.
+    @Test func readsTheInfill() throws {
+        var profiles = standard
+        profiles["fdm_process_common"]?["sparse_infill_density"] = "20%"
+        let p = try #require(BambuStudioProcess.read(from: try folder(process: "0.20mm Standard @BBL A1M", profiles: profiles)))
+        #expect(p.infill == 0.2)
     }
 
     @Test func aProcessTheUserSavedWinsWhereItSaysSomething() throws {

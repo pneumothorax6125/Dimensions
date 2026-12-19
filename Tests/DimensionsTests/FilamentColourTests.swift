@@ -21,7 +21,7 @@ import Testing
         try await settle(model)
         let body = try #require(model.bodies.first).id
 
-        model.applyFilament(ivory, finish: .matte, to: [body])
+        model.applyFilament(ivory, line: "PLA Matte", finish: .matte, to: [body])
         #expect(model.displayColor(of: body) == ivory.color)
         #expect(model.displayMaterial(of: body) == .plastic)
         #expect(model.displayRoughness(of: body) == DocumentModel.filamentRoughness(.matte))
@@ -29,6 +29,24 @@ import Testing
         undo.undo()
         #expect(model.displayColor(of: body) == nil, "one undo takes the whole filament away")
         #expect(model.displayMaterial(of: body) == nil)
+    }
+
+    /// A body given a PETG filament remembers its line, and weighs as PETG does (heavier than PLA); undo forgets it.
+    @Test func aBodyWeighsAsItsFilamentDoes() async throws {
+        let model = DocumentModel(document: .demo())
+        let undo = UndoManager()
+        model.undoManager = undo
+        try await settle(model)
+        let body = try #require(model.bodies.first).id
+        let pla = try #require(model.filamentGrams(infill: 0.15, walls: 2))
+        model.applyFilament(ivory, line: "PETG HF", finish: .basic, to: [body])
+        #expect(model.document.bodyFilaments[body] == "PETG HF")
+        let petg = try #require(model.filamentGrams(infill: 0.15, walls: 2))
+        #expect(petg > pla, "PETG is denser: \(pla) → \(petg)")
+        #expect(model.filamentLabel == "PETG HF")
+        undo.undo()
+        #expect(model.document.bodyFilaments[body] == nil)
+        #expect(model.filamentLabel == "PLA")
     }
 
     @Test func eachFinishHasTheMaterialThatLooksLikeIt() {

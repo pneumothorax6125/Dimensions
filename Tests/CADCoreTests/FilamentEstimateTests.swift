@@ -19,6 +19,30 @@ import Testing
         #expect(FilamentEstimate.grams(volume: volume, area: area) < volume / 1000 * 1.24 / 2, "far less than solid")
     }
 
+    /// Each filament line weighs what its plastic does; a line the app does not know is taken as PLA.
+    @Test func eachFilamentHasItsOwnDensity() {
+        #expect(FilamentEstimate.density(line: "PLA Basic") == 1.24)
+        #expect(FilamentEstimate.density(line: "PETG HF") == 1.27)
+        #expect(FilamentEstimate.density(line: "ABS") == 1.04)
+        #expect(FilamentEstimate.density(line: "ASA Aero") == 1.07)
+        #expect(FilamentEstimate.density(line: "TPU for AMS") == 1.21)
+        #expect(FilamentEstimate.density(line: "PC FR") == 1.20)
+        #expect(FilamentEstimate.density(line: "PAHT-CF") == 1.12)
+        #expect(FilamentEstimate.density(line: "Something new") == 1.24)
+        #expect(FilamentEstimate.density(line: nil) == 1.24)
+    }
+
+    /// The print settings change the weight: fuller infill weighs more, and so do more walls (each 0.5 mm of solid outside).
+    @Test func theInfillAndWallsChangeTheWeight() {
+        let volume = 64_000.0, area = 9_600.0
+        let standard = FilamentEstimate.grams(volume: volume, area: area)
+        #expect(FilamentEstimate.grams(volume: volume, area: area, infill: 0.15, walls: 2) == standard, "15 % and 2 walls is the default")
+        let fuller = (9_600 + (64_000 - 9_600) * 0.4) / 1000 * 1.24
+        #expect(abs(FilamentEstimate.grams(volume: volume, area: area, infill: 0.4) - fuller) < 1e-9)
+        let fourWalls = (19_200 + (64_000 - 19_200) * 0.15) / 1000 * 1.24
+        #expect(abs(FilamentEstimate.grams(volume: volume, area: area, walls: 4) - fourWalls) < 1e-9)
+    }
+
     @Test func nothingWeighsNothing() {
         #expect(FilamentEstimate.grams(volume: 0, area: 100) == 0)
     }

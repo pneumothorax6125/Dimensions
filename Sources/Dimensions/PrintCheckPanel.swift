@@ -5,6 +5,7 @@
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
+import CADKernel
 import SwiftUI
 
 struct PrintCheckPanel: View {
@@ -43,9 +44,9 @@ struct PrintCheckPanel: View {
             if let grams {
                 Divider()
                 VStack(alignment: .leading, spacing: DS.Spacing.space1) {
-                    Text("About \(Self.gramsText(grams)) of PLA" + (Self.costText(grams).map { ", \($0)" } ?? ""))
+                    Text("About \(Self.gramsText(grams)) of \(model.filamentLabel)" + (Self.costText(grams).map { ", \($0)" } ?? ""))
                         .font(.callout)
-                    Text("With 15 % infill. A slicer's number can differ by a fifth.")
+                    Text("With \(Self.settingsText). A slicer's number can differ by a fifth.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -64,6 +65,13 @@ struct PrintCheckPanel: View {
     }
 
     @State private var grams: Double?
+
+    /// The infill and walls the estimate takes, and where from: "20 % infill and 3 walls, from Bambu Studio".
+    static var settingsText: String {
+        let process = Preferences.bambuStudioProcess
+        let infill = process?.infill ?? FilamentEstimate.infill, walls = process?.wallLoops ?? FilamentEstimate.walls
+        return "\(Int((infill * 100).rounded())) % infill and \(walls) walls" + (process?.infill != nil ? ", from Bambu Studio" : "")
+    }
 
     static func gramsText(_ g: Double) -> String {
         g < 10 ? String(format: "%.1f g", g) : "\(Int(g.rounded())) g"
@@ -163,14 +171,44 @@ extension DocumentModel {
             .filter { PrintCheckPanel.printCodes.contains($0.code) }
     }
 
-    /// About how many grams of PLA the shown bodies take to print (FilamentEstimate); nil with no bodies.
-    func filamentGrams() -> Double? {
+    /// About how many grams of filament the shown bodies take to print (FilamentEstimate): each body in the plastic of the filament
+    /// it was given (PLA when none), at the infill and walls of the print settings picked in Bambu Studio (15 % and 2 without it).
+    /// Nil with no bodies.
+    func filamentGrams(infill: Double? = nil, walls: Int? = nil) -> Double? {
+        let process = infill == nil || walls == nil ? Preferences.bambuStudioProcess : nil
+        let infill = infill ?? process?.infill ?? FilamentEstimate.infill
+        let walls = walls ?? process?.wallLoops ?? FilamentEstimate.walls
         let shown = bodies.filter { !isHidden($0.id) }
         guard !shown.isEmpty else { return nil }
         return shown.reduce(0) { total, b in
-            total + FilamentEstimate.grams(volume: b.body.volume, area: (try? b.body.measure(.body))?.size ?? 0)
+            let (volume, area) = bodyVolumeAndArea(b)
+            return total + FilamentEstimate.grams(volume: volume, area: area, density: FilamentEstimate.density(line: filamentLine(of: b.id)),
+                                                  infill: infill, walls: walls)
         }
     }
+
+    /// The filament line a body was given, or the one of the body it was made from.
+    func filamentLine(of id: FeatureID) -> String? {
+        document.bodyFilaments[id] ?? document.bodyFilaments[Regenerator.rootBody(id)]
+    }
+
+    /// What the shown bodies are printed in: the one filament line they share, "PLA" when none was given, or "filament" for a mix.
+    var filamentLabel: String {
+        let lines = Set(bodies.filter { !isHidden($0.id) }.map { filamentLine(of: $0.id) ?? "PLA" })
+        return lines.count == 1 ? lines.first! : "filament"
+    }
+
+    /// A body's volume and surface area (mm³, mm²), kept for the same kernel body: the area is measured from its faces, which is
+    /// slow for a big body, and the status bar asks on every redraw.
+    private func bodyVolumeAndArea(_ b: BodyResult) -> (Double, Double) {
+        let key = ObjectIdentifier(b.body)
+        if let known = Self.areaCache.value(for: key) { return known }
+        let value = (b.body.volume, (try? b.body.measure(.body))?.size ?? 0)
+        Self.areaCache.set(value, for: key, keeping: b.body)
+        return value
+    }
+
+    static let areaCache = BodyAreaCache()
 
     /// The faces and bodies a finding is about, as picks in the viewport.
     func picks(for finding: DesignFinding) -> [PickID] {
@@ -193,5 +231,23 @@ extension DocumentModel {
         guard !picks.isEmpty else { return }
         selectedFeature = nil
         selection = picks
+    }
+}
+
+/// Bodies' volume and surface area, by kernel body: a body a rebuild did not touch keeps its numbers. Holds the bodies, so an id
+/// is not reused; forgets everything once it holds a few hundred.
+final class BodyAreaCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [ObjectIdentifier: (body: KBody, value: (Double, Double))] = [:]
+
+    func value(for key: ObjectIdentifier) -> (Double, Double)? {
+        lock.lock(); defer { lock.unlock() }
+        return values[key]?.value
+    }
+
+    func set(_ value: (Double, Double), for key: ObjectIdentifier, keeping body: KBody) {
+        lock.lock(); defer { lock.unlock() }
+        if values.count > 400 { values = [:] }
+        values[key] = (body, value)
     }
 }
