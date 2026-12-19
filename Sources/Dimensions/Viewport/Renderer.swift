@@ -148,7 +148,8 @@ struct SketchOverlay {
     var section: [SegmentInstance] = []    // the border of the section analysis's cutting plane
     var bed: [SegmentInstance] = []        // Show Printer Bed: the bed's outline and the build volume's edges
     var bedTooBig = false                  // the part does not fit it: drawn in the invalid colour
-    var bedPlate: [FaceVertex] = []        // the bed's plate, filled (Renderer.bedFill): two triangles
+    var bedPlate: [FaceVertex] = []        // the bed's plate, filled (Renderer.bedNear, bedFar): two triangles
+    var bedTop: [FaceVertex] = []          // the build volume's top, a faint layer (Renderer.bedTopFill): two triangles
     var handleInvalid = false               // the previewed size can't be built
     var fullyConstrained = false
 }
@@ -821,6 +822,7 @@ final class Renderer {
         var section: MTLBuffer?, sectionCount = 0
         var bed: MTLBuffer?, bedCount = 0, bedTooBig = false
         var bedPlate: MTLBuffer?, bedPlateCount = 0
+        var bedTop: MTLBuffer?, bedTopCount = 0
         var handleInvalid = false
         var fullyConstrained = false
     }
@@ -1125,6 +1127,8 @@ final class Renderer {
     /// The printer bed's plate, at 90 %: a dark grey at its front edge that lightens subtly toward the back.
     static let bedNear = SIMD4<Float>(0.06, 0.06, 0.06, 0.9)
     static let bedFar = SIMD4<Float>(0.24, 0.24, 0.24, 0.9)
+    /// The build volume's top: white at 10 %.
+    static let bedTopFill = SIMD4<Float>(1, 1, 1, 0.1)
 
     func setOverlay(_ o: SketchOverlay) {
         var g = GPUOverlay()
@@ -1160,6 +1164,7 @@ final class Renderer {
         g.section = makeBuffer(o.section); g.sectionCount = o.section.count
         g.bed = makeBuffer(o.bed); g.bedCount = o.bed.count; g.bedTooBig = o.bedTooBig
         g.bedPlate = makeBuffer(o.bedPlate); g.bedPlateCount = o.bedPlate.count
+        g.bedTop = makeBuffer(o.bedTop); g.bedTopCount = o.bedTop.count
         g.measure = makeBuffer(o.measure); g.measureCount = o.measure.count
         g.measurePoints = makeBuffer(o.measurePoints); g.measurePointCount = o.measurePoints.count
         g.handleInvalid = o.handleInvalid
@@ -2580,6 +2585,18 @@ final class Renderer {
             enc.setVertexBytes(&plateParams, length: MemoryLayout<DrawParams>.stride, index: 3)
             enc.setFragmentBytes(&plateParams, length: MemoryLayout<DrawParams>.stride, index: 3)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: overlay.bedPlateCount)
+            enc.setDepthStencilState(depthState)
+        }
+        // And the build volume's top: a faint white layer, as high as the printer prints.
+        if let top = overlay.bedTop, overlay.bedTopCount > 0 {
+            var topParams = DrawParams(color: Self.bedTopFill, hoverColor: Self.bedTopFill, selectColor: Self.bedTopFill,
+                                       thickness: 0, depthBias: fillBias, pickable: 0)
+            enc.setRenderPipelineState(hiddenPlanePipeline)
+            enc.setDepthStencilState(noWriteDepthState)
+            enc.setVertexBuffer(top, offset: 0, index: 0)
+            enc.setVertexBytes(&topParams, length: MemoryLayout<DrawParams>.stride, index: 3)
+            enc.setFragmentBytes(&topParams, length: MemoryLayout<DrawParams>.stride, index: 3)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: overlay.bedTopCount)
             enc.setDepthStencilState(depthState)
         }
 

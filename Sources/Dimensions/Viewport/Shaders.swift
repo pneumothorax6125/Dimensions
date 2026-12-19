@@ -1420,13 +1420,19 @@ enum Shaders {
         return o;
     }
 
-    // Show Printer Bed: the plate, a grey that lightens from its front (`color`) to its back (`hoverColor`), as a build plate
-    // looks under a light above and behind. How far along it a point is comes in the vertex's normal.x (0 front, 1 back).
+    // Show Printer Bed: the plate, a dark grey (`color`) that catches the light toward a lighter grey (`hoverColor`) as a satin
+    // build plate does, so it changes as the view turns: more at a low angle (the sheen of a surface seen edge on), and a soft
+    // glint where it mirrors a light above and behind the plate.
     fragment FragOut bedFragment(FaceOut in [[stage_in]],
+                                 constant Uniforms& u [[buffer(1)]],
                                  constant DrawParams& p [[buffer(3)]]) {
-        float t = smoothstep(0.0, 1.0, saturate(in.normal.x));
+        float3 v = u.viewDir.w > 0.5 ? -normalize(u.viewDir.xyz) : normalize(u.eye.xyz - in.world);
+        float facing = saturate(v.z);                       // 1 looking straight down, 0 edge on
+        float sheen = pow(1.0 - facing, 3.0);
+        float3 l = normalize(float3(-0.35, 0.8, 0.9));      // a light above, behind and to the left
+        float glint = pow(saturate(normalize(l + v).z), 64.0) * 0.2;
         FragOut o;
-        o.color = mix(p.color, p.hoverColor, t);
+        o.color = mix(p.color, p.hoverColor, saturate(0.05 + 0.95 * sheen + glint));
         o.id = 0;
         return o;
     }
