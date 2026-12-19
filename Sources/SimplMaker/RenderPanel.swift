@@ -81,6 +81,10 @@ struct RenderPanel: View {
                 Divider()
                 shadowsGroup
                 Divider()
+                if model.renderSettings.rayTraced {
+                    keyLightGroup
+                    Divider()
+                }
                 switchRow("Show edges", isOn: $model.renderSettings.showEdges, help: "Draw the lines along the edges of the bodies")
                 switchRow("Printed look", isOn: $model.renderSettings.printedLook,
                           help: "Show the bodies as FDM printed: Bambu Studio slices them with the presets picked in it, and the beads it lays are drawn, with their layer lines, top surface and seam")
@@ -235,6 +239,32 @@ struct RenderPanel: View {
             sliderRow("Softness", value: $model.renderSettings.softness, range: 0...1, reset: defaults.softness, show: percent)
                 .disabled(!model.renderSettings.shadows)
                 .opacity(model.renderSettings.shadows ? 1 : DS.opacityDisabled)
+        }
+    }
+
+    /// The Ray Traced quality's key light: a softbox where the room's brightest light is, traced with true soft shadows. A drawn
+    /// room has its light drawn in it, so the key light needs a photographed one.
+    private var keyLightGroup: some View {
+        let on = model.renderSettings.keyLight && photographedRoom
+        return VStack(alignment: .leading, spacing: DS.Spacing.space5) {
+            HStack {
+                header("Key light")
+                Spacer()
+                Toggle("Key light", isOn: $model.renderSettings.keyLight)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .disabled(!photographedRoom)
+                    .help(photographedRoom ? "A softbox where the room's brightest light is: a lit side, a shaded side and soft shadows, traced ray by ray"
+                                           : "Needs a photographed room; a drawn room has its main light drawn in it")
+            }
+            Group {
+                sliderRow("Strength", value: $model.renderSettings.keyLightStrength, range: 0...2, reset: defaults.keyLightStrength, show: percent)
+                    .help("How strong the key light is, against the room's own brightest light (100%)")
+                sliderRow("Softness", value: $model.renderSettings.keyLightSoftness, range: 0...1, reset: defaults.keyLightSoftness, show: percent)
+                    .help("How big the softbox is: small gives crisp shadows, large very soft ones")
+            }
+            .disabled(!on)
+            .opacity(on ? 1 : DS.opacityDisabled)
         }
     }
 
