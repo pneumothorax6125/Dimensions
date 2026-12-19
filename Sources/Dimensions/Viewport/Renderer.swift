@@ -1970,6 +1970,38 @@ final class Renderer {
 
     /// Studio and Ray Traced draw fewer pixels while the camera moves, and every pixel once it is still (see `MotionResolution`).
     var motionResolution = MotionResolution()
+    /// The view's own multisampled colour and depth buffers keep their size when the renderer sets the picture's size itself
+    /// (MotionResolution), so a smaller picture was drawn into buffers of the full one, and most of the window was left unpainted
+    /// while orbiting. Buffers of the wrong size are swapped for the renderer's own, made at the picture's size.
+    private var ownColor: MTLTexture?, ownDepth: MTLTexture?
+
+    private func fitPass(_ pass: MTLRenderPassDescriptor, to size: CGSize) {
+        let w = Int(size.width), h = Int(size.height)
+        func matching(_ kept: MTLTexture?, like t: MTLTexture) -> MTLTexture? {
+            if let kept, kept.width == w, kept.height == h, kept.pixelFormat == t.pixelFormat, kept.sampleCount == t.sampleCount {
+                return kept
+            }
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: t.pixelFormat, width: w, height: h, mipmapped: false)
+            d.textureType = t.textureType
+            d.sampleCount = t.sampleCount
+            d.usage = t.usage
+            d.storageMode = t.storageMode
+            return device.makeTexture(descriptor: d)
+        }
+        // The colour buffer is the window's own picture unless it is multisampled; then the picture is what it resolves into.
+        if let t = pass.colorAttachments[0].texture, t.sampleCount > 1, t.width != w || t.height != h {
+            ownColor = matching(ownColor, like: t)
+            pass.colorAttachments[0].texture = ownColor
+        }
+        if let t = pass.depthAttachment.texture, t.width != w || t.height != h {
+            ownDepth = matching(ownDepth, like: t)
+            pass.depthAttachment.texture = ownDepth
+            if pass.stencilAttachment.texture === t { pass.stencilAttachment.texture = ownDepth }
+        }
+    }
+
+    /// Told the size of each frame's buffers and of the picture it draws, as it starts: for the tests.
+    var onFrame: (((pass: CGSize, drawable: CGSize)) -> Void)?
     /// The view this renderer drew smaller; only it is sized here (a picture drawn for an export uses a view of its own).
     private weak var shrunkView: MTKView?
 
@@ -2005,6 +2037,15 @@ final class Renderer {
         guard size.width >= 1, size.height >= 1,
               let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
               let cmd = queue.makeCommandBuffer() else { return }
+        // The picture the window shows must be this size; when it is not yet (just resized), the next frame draws instead.
+        guard drawable.texture.width == Int(size.width), drawable.texture.height == Int(size.height) else {
+            requestFrame(view)
+            return
+        }
+        fitPass(pass, to: size)
+        if let onFrame, let t = pass.colorAttachments[0].texture {
+            onFrame((pass: CGSize(width: t.width, height: t.height), drawable: size))
+        }
 
         if idTexture == nil || idTexture!.width != Int(size.width) || idTexture!.height != Int(size.height) {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Uint, width: Int(size.width),

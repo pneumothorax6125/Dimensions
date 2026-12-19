@@ -136,11 +136,11 @@ import simd
         model.setExplodedView(true)
         let start = model.explodeOffsets.map { abs($0.x) }.max() ?? 0
         #expect(start < abs(full[0].x) * 0.5, "it starts together, not already apart: \(start)")
-        try await Task.sleep(for: .milliseconds(800))
+        await model.explodeSlide?.value  // the slide's end, however busy the machine is
         #expect(model.explodeOffsets == full, "and ends fully apart")
         model.setExplodedView(false)
         #expect(!model.explodeOffsets.isEmpty, "turned off, the bodies are still apart a moment")
-        try await Task.sleep(for: .milliseconds(800))
+        await model.explodeSlide?.value
         #expect(model.explodeOffsets.allSatisfy { $0 == .zero } || model.explodeOffsets.isEmpty, "then back together")
     }
 
