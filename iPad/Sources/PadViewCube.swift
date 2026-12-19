@@ -1,5 +1,5 @@
 // The navigation cube in the corner of the view: it turns with the camera; a tap on a face, an edge or a corner turns the view to look from
-// there, a drag orbits, the house goes home, and the arrows turn the picture a quarter about the line of sight.
+// there, a drag orbits, the viewfinder button goes home, and the arrows turn the picture a quarter about the line of sight.
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
