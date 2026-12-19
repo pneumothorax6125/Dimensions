@@ -1,5 +1,5 @@
 // The navigation cube in the viewport's corner: it turns with the camera, and clicking a face, an
-// edge or a corner turns the view to look from there; dragging it orbits, and the house goes home.
+// edge or a corner turns the view to look from there; dragging it orbits, and the viewfinder button goes home.
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
 import AppKit
@@ -55,7 +55,7 @@ final class ViewCubeView: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        let button = NSButton(image: NSImage(systemSymbolName: "house", accessibilityDescription: "Home view")!,
+        let button = NSButton(image: NSImage(systemSymbolName: "dot.viewfinder", accessibilityDescription: "Home view")!,
                               target: self, action: #selector(goHome))
         button.isBordered = false
         button.contentTintColor = .secondaryLabelColor
