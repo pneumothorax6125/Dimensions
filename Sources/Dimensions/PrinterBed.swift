@@ -70,14 +70,13 @@ extension DocumentModel {
         func line(_ a: SIMD3<Float>, _ b: SIMD3<Float>) {
             o.bed.append(SegmentInstance(ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, id: 0))
         }
-        for i in 0..<4 {
-            line(corner(i, lo.z), corner((i + 1) % 4, lo.z))
-            line(corner(i, hi.z), corner((i + 1) % 4, hi.z))
-            line(corner(i, lo.z), corner(i, hi.z))
+        // The plate's outline; the build volume's top is a faint layer of its own, with no lines up to it.
+        for i in 0..<4 { line(corner(i, lo.z), corner((i + 1) % 4, lo.z)) }
+        func quad(_ z: Float) -> [FaceVertex] {
+            [0, 1, 2, 0, 2, 3].map { corner($0, z) }.map { FaceVertex(px: $0.x, py: $0.y, pz: $0.z, nx: 0, ny: 0, nz: 1, id: 0) }
         }
-        let plate = [0, 1, 2, 0, 2, 3].map { corner($0, lo.z) }
-        // normal.x carries how far back a corner is (0 front, 1 back), for the plate's gradient (bedFragment).
-        o.bedPlate = plate.map { FaceVertex(px: $0.x, py: $0.y, pz: $0.z, nx: $0.y > lo.y ? 1 : 0, ny: 0, nz: 1, id: 0) }
+        o.bedPlate = quad(lo.z)
+        o.bedTop = quad(hi.z)
         o.bedTooBig = !fit.fits
     }
 

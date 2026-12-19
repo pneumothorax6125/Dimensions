@@ -29,7 +29,8 @@ import Testing
         let model = try await box("20 mm")
         model.showPrinterBed = true
         let o = model.sketchOverlay()
-        #expect(o.bed.count == 12, "the bed's outline, the top's and the four uprights")
+        #expect(o.bed.count == 4, "the bed's outline only: no uprights, no lines round the top")
+        #expect(o.bed.allSatisfy { $0.az == $0.bz && $0.az == o.bed[0].az }, "all on the plate")
         #expect(!o.bedTooBig)
         let b = try #require(model.sceneBounds)
         let xs = o.bed.flatMap { [$0.ax, $0.bx] }, zs = o.bed.flatMap { [$0.az, $0.bz] }
@@ -50,15 +51,82 @@ import Testing
         let outline = o.bed.flatMap { [$0.ax, $0.bx] }
         #expect(o.bedPlate.map(\.px).min() == outline.min() && o.bedPlate.map(\.px).max() == outline.max(), "the whole bed")
         #expect(Renderer.bedNear.w == 0.9 && Renderer.bedFar.w == 0.9, "90 % opaque")
-        #expect(Renderer.bedNear.x < Renderer.bedFar.x, "dark grey at the front to lighter at the back")
+        #expect(Renderer.bedNear.x < Renderer.bedFar.x, "dark grey, lighter where it catches the light")
         #expect(Renderer.bedNear.x == Renderer.bedNear.y && Renderer.bedFar.x == Renderer.bedFar.z, "greys, not colours")
+    }
+
+    /// The top of the build volume is a faint white layer, as high above the plate as the printer prints.
+    @Test func theTopIsAFaintWhiteLayer() async throws {
+        let model = try await box("20 mm")
+        model.showPrinterBed = true
+        let o = model.sketchOverlay()
+        #expect(o.bedTop.count == 6, "two triangles")
+        let plate = try #require(o.bedPlate.first).pz
+        #expect(o.bedTop.allSatisfy { abs($0.pz - plate - Float(Preferences.printerVolume.z)) < 0.01 }, "at the printer's height")
+        #expect(Set(o.bedTop.map(\.px)) == Set(o.bedPlate.map(\.px)) && Set(o.bedTop.map(\.py)) == Set(o.bedPlate.map(\.py)))
+        #expect(Renderer.bedTopFill == SIMD4(1, 1, 1, 0.1), "white at 10 %")
+    }
+
+    /// The plate reacts to the camera: looked at from low down it catches more light than from above, as a real plate does.
+    @Test func thePlateChangesAsTheCameraTurns() async throws {
+        let model = try await box("20 mm")
+        model.showPrinterBed = true
+        let overlay = model.sketchOverlay()
+        let b = try #require(model.sceneBounds)
+        let xs = overlay.bed.flatMap { [$0.ax, $0.bx] }, ys = overlay.bed.flatMap { [$0.ay, $0.by] }
+        let spot = SIMD3((xs.min()! + xs.max()!) / 2, ys.min()! + 15, b.min.z)  // on the plate, in front of the part
+        let above = try await Self.brightness(of: spot, model: model, pitch: 1.4)
+        let low = try await Self.brightness(of: spot, model: model, pitch: 0.35)
+        #expect(low > above + 3 * 8, "lighter at a low angle: from above \(above), low \(low)")
+    }
+
+    /// How bright `spot` comes out with the camera tilted `pitch` over the part (the bed shown, no top layer in the way).
+    static func brightness(of spot: SIMD3<Float>, model: DocumentModel, pitch: Float) async throws -> Int {
+        var overlay = model.sketchOverlay()
+        overlay.bedTop = []
+        let view = ViewportMTKView(frame: NSRect(x: 0, y: 0, width: 800, height: 560), device: nil)
+        let renderer = try #require(Renderer())
+        view.device = renderer.device
+        view.renderer = renderer
+        view.model = model
+        view.colorPixelFormat = Renderer.colorFormat
+        view.depthStencilPixelFormat = Renderer.depthFormat
+        view.framebufferOnly = false
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        renderer.setScene(model.visibleMeshes)
+        renderer.setOverlay(overlay)
+        renderer.showAxes = false
+        renderer.showGrid = false
+        let b = try #require(model.sceneBounds)
+        renderer.camera.target = (b.min + b.max) / 2
+        renderer.camera.distance = 400
+        renderer.camera.pitch = pitch
+        var bytes: [UInt8] = [], width = 0, last: [UInt8] = []
+        for _ in 0..<40 {
+            view.draw(view.bounds)
+            try await Task.sleep(for: .milliseconds(100))
+            guard let texture = view.fullSizeTexture else { continue }
+            bytes = [UInt8](repeating: 0, count: texture.width * texture.height * 4)
+            texture.getBytes(&bytes, bytesPerRow: texture.width * 4, from: MTLRegionMake2D(0, 0, texture.width, texture.height), mipmapLevel: 0)
+            width = texture.width
+            if bytes == last && !ViewportSnapshot.isBlank(bytes) { break }
+            last = bytes
+        }
+        try #require(width > 0)
+        let scale = CGFloat(width) / view.bounds.width
+        let q = try #require(renderer.camera.project(spot, viewSize: view.bounds.size))
+        let i = (Int(q.y * scale) * width + Int(q.x * scale)) * 4
+        withExtendedLifetime(window) {}
+        return bytes[i..<i + 3].reduce(0) { $0 + Int($1) }
     }
 
     /// As drawn: a spot on the plate beside the part is near black, and the part still shows in front of it.
     @Test func thePlateIsDrawnDarkWithThePartInFront() async throws {
         let model = try await box("20 mm")
         model.showPrinterBed = true
-        let overlay = model.sketchOverlay()
+        var overlay = model.sketchOverlay()
+        overlay.bedTop = []  // the plate itself, not the faint top layer seen through on the way to it
         let view = ViewportMTKView(frame: NSRect(x: 0, y: 0, width: 800, height: 560), device: nil)
         let renderer = try #require(Renderer())
         view.device = renderer.device
@@ -100,11 +168,8 @@ import Testing
         let onPlate = SIMD3(xs.min()! + 10, ys.min()! + 10, b.min.z)
         // Beside the bed is the viewport's own floor; the plate is much darker than it, whichever the theme.
         let offBed = SIMD3(xs.min()! - 25, ys.min()! + 10, b.min.z)
-        #expect(brightness(onPlate) * 3 < brightness(offBed) * 2,
+        #expect(brightness(onPlate) + 3 * 5 < brightness(offBed),
                 "the plate's front is darker than the floor beside it: \(brightness(onPlate)) vs \(brightness(offBed))")
-        let back = SIMD3(xs.min()! + 10, ys.max()! - 10, b.min.z)
-        #expect(brightness(back) > brightness(onPlate) + 3 * 15,
-                "the plate lightens toward the back: \(brightness(onPlate)) → \(brightness(back))")
         #expect(brightness(SIMD3((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, b.max.z)) > 3 * 100, "the part's top shows in front")
         withExtendedLifetime(window) {}
     }
