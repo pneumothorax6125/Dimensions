@@ -2195,7 +2195,7 @@ final class Renderer {
         let floorLuma = floorTones.lit.x * 0.3 + floorTones.lit.y * 0.59 + floorTones.lit.z * 0.11
         let glowThreshold = min(max(floorLuma + 0.03, 0.7), 0.98)  // only what is brighter than the floor glows
         if let traced, let look, let sceneColor {
-            traced.tracer.resolve(traced.frame, into: sceneColor, on: cmd)
+            traced.tracer.resolve(traced.frame, into: sceneColor, on: cmd, denoise: look.denoise && traceExport == nil)
             if look.bloom > 0.005 { drawGlow(cmd, threshold: glowThreshold) }
             guard let main = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }
             enc = main

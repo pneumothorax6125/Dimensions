@@ -84,6 +84,9 @@ struct RenderPanel: View {
                 if model.renderSettings.rayTraced {
                     keyLightGroup
                     Divider()
+                    switchRow("Denoise", isOn: $model.renderSettings.denoise,
+                              help: "Clean the grain out of the picture while it is still being traced, so it looks finished in a second or two. Very fine detail can soften a little until more samples are in")
+                    Divider()
                 }
                 switchRow("Show edges", isOn: $model.renderSettings.showEdges, help: "Draw the lines along the edges of the bodies")
                 switchRow("Printed look", isOn: $model.renderSettings.printedLook,

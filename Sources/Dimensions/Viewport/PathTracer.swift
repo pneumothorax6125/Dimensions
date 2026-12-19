@@ -125,7 +125,16 @@ final class PathTracer {
     let device: MTLDevice
     private let queue: MTLCommandQueue
     private let tracePipeline: MTLComputePipelineState
+    /// The same kernel, recording the denoiser's guides as well: for the first `guidedSamples` samples of a picture.
+    private let guidedPipeline: MTLComputePipelineState
+    static let guidedSamples = 32
     private let resolvePipeline: MTLComputePipelineState
+    private let denoisePrepare: MTLComputePipelineState
+    private let denoiseStep: MTLComputePipelineState
+    private let denoiseLinear: MTLComputePipelineState
+    private let denoiseResolve: MTLComputePipelineState
+    /// Passes of the denoiser's filter, each twice as wide as the one before (1, 2, 4, 8, 16 pixels apart).
+    static let denoisePasses = 5
     /// Samples per pixel in the accumulation now.
     private(set) var sampleCount = 0
     /// GPU time of the last pass of samples, its samples per pixel, and of the last build of the acceleration structures (s).
@@ -156,13 +165,30 @@ final class PathTracer {
     init?(device: MTLDevice, queue: MTLCommandQueue? = nil) {
         guard device.supportsRaytracing, let queue = queue ?? device.makeCommandQueue(),
               let library = Self.libraries.library(for: device),
-              let trace = library.makeFunction(name: "traceSamples"), let resolve = library.makeFunction(name: "traceResolve"),
-              let tracePipeline = try? device.makeComputePipelineState(function: trace),
+              let resolve = library.makeFunction(name: "traceResolve"),
               let resolvePipeline = try? device.makeComputePipelineState(function: resolve) else { return nil }
+        func tracing(guides: Bool) -> MTLComputePipelineState? {
+            let constants = MTLFunctionConstantValues()
+            var on = guides
+            constants.setConstantValue(&on, type: .bool, index: 0)
+            return (try? library.makeFunction(name: "traceSamples", constantValues: constants))
+                .flatMap { try? device.makeComputePipelineState(function: $0) }
+        }
+        guard let tracePipeline = tracing(guides: false), let guidedPipeline = tracing(guides: true) else { return nil }
+        func pipeline(_ name: String) -> MTLComputePipelineState? {
+            library.makeFunction(name: name).flatMap { try? device.makeComputePipelineState(function: $0) }
+        }
+        guard let prepare = pipeline("denoisePrepare"), let step = pipeline("denoiseStep"), let linear = pipeline("denoiseLinear"),
+              let denoised = pipeline("denoiseResolve") else { return nil }
         self.device = device
         self.queue = queue
         self.tracePipeline = tracePipeline
+        self.guidedPipeline = guidedPipeline
         self.resolvePipeline = resolvePipeline
+        denoisePrepare = prepare
+        denoiseStep = step
+        denoiseLinear = linear
+        denoiseResolve = denoised
     }
 
     // MARK: scene
@@ -411,6 +437,29 @@ final class PathTracer {
 
     private var accumulation: MTLBuffer?
     private var accumulationSize = (width: 0, height: 0)
+    /// For the denoiser, kept with the accumulation: what the camera's rays met first (normal and distance; colour, as half4s),
+    /// the sum of each sample's luminance squared (the noise), and the filter's own two pairs of buffers to go back and forth.
+    private var guideNormals: MTLBuffer?
+    private var guideAlbedos: MTLBuffer?
+    private var moments: MTLBuffer?
+    private var filterColor: [MTLBuffer] = []
+    private var filterVariance: [MTLBuffer] = []
+    /// The samples per pixel the denoised picture was filtered at, and which of `filterColor` holds it (0 samples: none).
+    private var filteredAt = 0
+    private var filteredIndex = 0
+
+    /// Whether the picture is to be filtered again at `samples`: every frame while it is very grainy, then each time it has a
+    /// quarter more samples (the filter costs as much as a few samples, and a picture that is nearly clean changes little).
+    static func refilters(samples: Int, filteredAt: Int) -> Bool {
+        filteredAt == 0 || samples < filteredAt || samples < 16 || samples >= filteredAt + max(4, filteredAt / 4)
+    }
+
+    private struct DenoiseParams {
+        var width: UInt32
+        var height: UInt32
+        var count: UInt32
+        var step: UInt32
+    }
 
     private func params(_ frame: Frame, start: Int, samples: Int) -> Params {
         let c = frame.camera
@@ -441,15 +490,24 @@ final class PathTracer {
     func trace(_ frame: Frame, samples: Int, fresh: Bool, onDone: (@Sendable () -> Void)? = nil) -> MTLCommandBuffer? {
         guard let environment, frame.width > 0, frame.height > 0, samples > 0 else { return nil }
         if accumulationSize != (frame.width, frame.height) || accumulation == nil {
-            accumulation = device.makeBuffer(length: frame.width * frame.height * 16, options: .storageModeShared)
+            let pixels = frame.width * frame.height
+            accumulation = device.makeBuffer(length: pixels * 16, options: .storageModeShared)
+            guideNormals = device.makeBuffer(length: pixels * 8, options: .storageModePrivate)
+            guideAlbedos = device.makeBuffer(length: pixels * 8, options: .storageModePrivate)
+            moments = device.makeBuffer(length: pixels * 4, options: .storageModePrivate)
+            filterColor = []
+            filterVariance = []
             accumulationSize = (frame.width, frame.height)
             sampleCount = 0
         }
         if fresh { sampleCount = 0 }
+        if sampleCount == 0 { filteredAt = 0 }
         encodePendingBuild()
-        guard let accumulation, let cmd = queue.makeCommandBuffer(), let enc = cmd.makeComputeCommandEncoder() else { return nil }
+        guard let accumulation, let guideNormals, let guideAlbedos, let moments,
+              let cmd = queue.makeCommandBuffer(), let enc = cmd.makeComputeCommandEncoder() else { return nil }
         var p = params(frame, start: sampleCount, samples: samples)
-        enc.setComputePipelineState(tracePipeline)
+        let pipeline = sampleCount < Self.guidedSamples ? guidedPipeline : tracePipeline
+        enc.setComputePipelineState(pipeline)
         enc.setBytes(&p, length: MemoryLayout<Params>.stride, index: 0)
         if let structure {
             enc.setAccelerationStructure(structure, bufferIndex: 1)
@@ -463,8 +521,11 @@ final class PathTracer {
         enc.setBuffer(environment.marginal, offset: 0, index: 4)
         enc.setBuffer(environment.conditional, offset: 0, index: 5)
         enc.setBuffer(accumulation, offset: 0, index: 6)
+        enc.setBuffer(guideNormals, offset: 0, index: 7)
+        enc.setBuffer(guideAlbedos, offset: 0, index: 8)
+        enc.setBuffer(moments, offset: 0, index: 9)
         enc.setTexture(environment.texture, index: 0)
-        let w = tracePipeline.threadExecutionWidth, h = max(tracePipeline.maxTotalThreadsPerThreadgroup / w / 4, 1)
+        let w = pipeline.threadExecutionWidth, h = max(pipeline.maxTotalThreadsPerThreadgroup / w / 4, 1)
         enc.dispatchThreads(MTLSize(width: frame.width, height: frame.height, depth: 1), threadsPerThreadgroup: MTLSize(width: w, height: h, depth: 1))
         enc.endEncoding()
         sampleCount += samples
@@ -479,16 +540,75 @@ final class PathTracer {
         return cmd
     }
 
+    /// The denoiser's passes over the accumulation, encoded on `cmd`: returns the buffer that holds the filtered light (half4,
+    /// divided by the surface's colour, see `denoiseLinear` in the kernels), or nil when there is nothing to filter.
+    private func encodeDenoise(on cmd: MTLCommandBuffer) -> MTLBuffer? {
+        guard let accumulation, let guideNormals, let guideAlbedos, let moments, sampleCount > 0 else { return nil }
+        let (width, height) = accumulationSize
+        if filterColor.count != 2 {
+            filterColor = (0..<2).compactMap { _ in device.makeBuffer(length: width * height * 8, options: .storageModePrivate) }
+            filterVariance = (0..<2).compactMap { _ in device.makeBuffer(length: width * height * 4, options: .storageModePrivate) }
+        }
+        guard filterColor.count == 2, filterVariance.count == 2, let enc = cmd.makeComputeCommandEncoder() else { return nil }
+        let grid = MTLSize(width: width, height: height, depth: 1)
+        func group(_ p: MTLComputePipelineState) -> MTLSize {
+            MTLSize(width: p.threadExecutionWidth, height: max(p.maxTotalThreadsPerThreadgroup / p.threadExecutionWidth / 4, 1), depth: 1)
+        }
+        var d = DenoiseParams(width: UInt32(width), height: UInt32(height), count: UInt32(sampleCount), step: 1)
+        enc.setComputePipelineState(denoisePrepare)
+        enc.setBytes(&d, length: MemoryLayout<DenoiseParams>.stride, index: 0)
+        enc.setBuffer(accumulation, offset: 0, index: 1)
+        enc.setBuffer(guideAlbedos, offset: 0, index: 2)
+        enc.setBuffer(moments, offset: 0, index: 3)
+        enc.setBuffer(filterColor[0], offset: 0, index: 4)
+        enc.setBuffer(filterVariance[0], offset: 0, index: 5)
+        enc.dispatchThreads(grid, threadsPerThreadgroup: group(denoisePrepare))
+        enc.setComputePipelineState(denoiseStep)
+        var from = 0
+        for pass in 0..<Self.denoisePasses {
+            d.step = UInt32(1 << pass)
+            enc.setBytes(&d, length: MemoryLayout<DenoiseParams>.stride, index: 0)
+            enc.setBuffer(filterColor[from], offset: 0, index: 1)
+            enc.setBuffer(filterVariance[from], offset: 0, index: 2)
+            enc.setBuffer(guideNormals, offset: 0, index: 3)
+            enc.setBuffer(guideAlbedos, offset: 0, index: 4)
+            enc.setBuffer(filterColor[1 - from], offset: 0, index: 5)
+            enc.setBuffer(filterVariance[1 - from], offset: 0, index: 6)
+            enc.dispatchThreads(grid, threadsPerThreadgroup: group(denoiseStep))
+            from = 1 - from
+        }
+        enc.endEncoding()
+        return filterColor[from]
+    }
+
     /// Writes the picture (sRGB, the tone curve applied, the backdrop where the camera sees past the floor) into `target`, which
-    /// must be as large as the frame and allow shader writes.
-    func resolve(_ frame: Frame, into target: MTLTexture, on cmd: MTLCommandBuffer) {
-        guard let accumulation, accumulationSize == (frame.width, frame.height), sampleCount > 0,
-              let enc = cmd.makeComputeCommandEncoder() else { return }
+    /// must be as large as the frame and allow shader writes. `denoise`: through the denoiser, which cleans the grain out of an
+    /// early picture and lets a finished one be.
+    func resolve(_ frame: Frame, into target: MTLTexture, on cmd: MTLCommandBuffer, denoise: Bool = false) {
+        guard let accumulation, accumulationSize == (frame.width, frame.height), sampleCount > 0 else { return }
+        var filtered: MTLBuffer?
+        if denoise {
+            if Self.refilters(samples: sampleCount, filteredAt: filteredAt) {
+                filtered = encodeDenoise(on: cmd)
+                filteredAt = filtered == nil ? 0 : sampleCount
+                filteredIndex = filtered.flatMap { f in filterColor.firstIndex { $0 === f } } ?? 0
+            } else if filterColor.indices.contains(filteredIndex) {
+                filtered = filterColor[filteredIndex]
+            }
+        }
+        guard let enc = cmd.makeComputeCommandEncoder() else { return }
         var r = ResolveParams(backdrop: SIMD4(frame.backdrop, frame.exposure), width: UInt32(frame.width), height: UInt32(frame.height),
                               count: UInt32(sampleCount))
-        enc.setComputePipelineState(resolvePipeline)
-        enc.setBytes(&r, length: MemoryLayout<ResolveParams>.stride, index: 0)
-        enc.setBuffer(accumulation, offset: 0, index: 1)
+        if let filtered, let guideAlbedos {
+            enc.setComputePipelineState(denoiseResolve)
+            enc.setBytes(&r, length: MemoryLayout<ResolveParams>.stride, index: 0)
+            enc.setBuffer(filtered, offset: 0, index: 1)
+            enc.setBuffer(guideAlbedos, offset: 0, index: 2)
+        } else {
+            enc.setComputePipelineState(resolvePipeline)
+            enc.setBytes(&r, length: MemoryLayout<ResolveParams>.stride, index: 0)
+            enc.setBuffer(accumulation, offset: 0, index: 1)
+        }
         enc.setTexture(target, index: 0)
         let w = resolvePipeline.threadExecutionWidth, h = max(resolvePipeline.maxTotalThreadsPerThreadgroup / w, 1)
         enc.dispatchThreads(MTLSize(width: min(frame.width, target.width), height: min(frame.height, target.height), depth: 1),
@@ -505,6 +625,27 @@ final class PathTracer {
         let count = accumulationSize.width * accumulationSize.height
         let p = accumulation.contents().bindMemory(to: SIMD4<Float>.self, capacity: count)
         return (0..<count).map { p[$0] / Float(sampleCount) }
+    }
+
+    /// The accumulation through the denoiser, as `radiance` gives it: for the tests. Waits for the GPU.
+    func denoisedRadiance() -> [SIMD4<Float>] {
+        let count = accumulationSize.width * accumulationSize.height
+        guard let cmd = queue.makeCommandBuffer(), let filtered = encodeDenoise(on: cmd), let guideAlbedos,
+              let out = device.makeBuffer(length: count * 16, options: .storageModeShared),
+              let enc = cmd.makeComputeCommandEncoder() else { return [] }
+        var d = DenoiseParams(width: UInt32(accumulationSize.width), height: UInt32(accumulationSize.height), count: UInt32(sampleCount), step: 1)
+        enc.setComputePipelineState(denoiseLinear)
+        enc.setBytes(&d, length: MemoryLayout<DenoiseParams>.stride, index: 0)
+        enc.setBuffer(filtered, offset: 0, index: 1)
+        enc.setBuffer(guideAlbedos, offset: 0, index: 2)
+        enc.setBuffer(out, offset: 0, index: 3)
+        enc.dispatchThreads(MTLSize(width: accumulationSize.width, height: accumulationSize.height, depth: 1),
+                            threadsPerThreadgroup: MTLSize(width: denoiseLinear.threadExecutionWidth, height: 1, depth: 1))
+        enc.endEncoding()
+        cmd.commit()
+        cmd.waitUntilCompleted()
+        let p = out.contents().bindMemory(to: SIMD4<Float>.self, capacity: count)
+        return (0..<count).map { p[$0] }
     }
 
     /// Waits for everything sent so far (the tests' and exports' timing).
