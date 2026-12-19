@@ -283,21 +283,29 @@ final class DocumentModel {
     @ObservationIgnored var printCheckOpenedByPrint = false
     /// The printer bed is drawn: turned on in the View menu, or always while Print is open.
     var printerBedShown: Bool { showPrinterBed || workspace == .print }
-    /// The Stress Test panel is open (View ▸ Stress Test; on the Mac), and what its last run found. Not saved: the setup is,
-    /// in the document.
+    /// The Stress Test panel is open (View ▸ Stress Test; on the Mac). Not saved, nor is anything below but the tests themselves,
+    /// which are in the document.
     var showStressTest = false
-    var stressOutcome: StressOutcome?
+    /// The test being worked on (CADDocument.stressTests); nil: the first.
+    var activeStressTestID: String?
+    /// What each test's last run found, by test id.
+    var stressOutcomes: [String: StressOutcome] = [:]
     var stressRunning = false
     var stressProgress = 0.0
     /// A plain message about the last thing the panel was asked ("Hold at least one face.").
     var stressMessage: String?
     /// The colours show the part bent, exaggerated so the bend can be seen.
     var showStressBend = false
-    /// The body and setup the shown outcome was worked out for; a rebuilt body or a changed setup makes it out of date.
-    @ObservationIgnored var stressRanOn: (body: ObjectIdentifier, setup: StressSetup)?
+    /// The body and setup each outcome was worked out for; a rebuilt body or a changed setup makes it out of date.
+    @ObservationIgnored var stressRanOn: [String: (body: ObjectIdentifier, setup: StressSetup)] = [:]
     @ObservationIgnored var stressTask: Task<Void, Never>?
-    /// Counts the runs, so the colours are built (and sent to the GPU) once per run.
+    /// The tests the running task works through, so deleting one of them stops it.
+    @ObservationIgnored var stressRunningIDs: Set<String> = []
+    /// Bumped by every run and stop: a task stopped and replaced by a newer one leaves the newer one's state alone.
+    @ObservationIgnored var stressGeneration = 0
+    /// Counts the runs; each outcome keeps its number, so the colours are built (and sent to the GPU) once per outcome.
     var stressRun = 0
+    var stressRunNumbers: [String: Int] = [:]
     @ObservationIgnored var stressVertexCache: (run: Int, vertices: [StressVertex])?
 
     /// Section analysis (Inspect ▸ Section Analysis): the plane the bodies are cut by, and whether the cut shows. Not saved.

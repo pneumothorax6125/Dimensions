@@ -67,19 +67,20 @@ enum StressView {
 }
 
 extension DocumentModel {
-    /// The colours to draw, or nil: the panel is closed, nothing has run, or the part changed since.
+    /// The active test's colours to draw, or nil: the panel is closed, it has not run, or the part changed since.
     func stressOverlay() -> StressOverlay? {
-        guard showStressTest, let o = stressOutcome, !stressStale, let ran = stressRanOn,
+        guard showStressTest, let test = activeStressTest, let o = stressOutcomes[test.id], !stressStale(test.id),
+              let ran = stressRanOn[test.id], let run = stressRunNumbers[test.id],
               let mesh = meshes.first(where: { $0.id == ran.setup.body }) else { return nil }
         let vertices: [StressVertex]
-        if let cache = stressVertexCache, cache.run == stressRun {
+        if let cache = stressVertexCache, cache.run == run {
             vertices = cache.vertices
         } else {
             let names = Dictionary(mesh.mesh.faceNames.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
             vertices = StressView.vertices(o, bodyIndex: mesh.index) { f in o.mesh.faceNames[safe: Int(f)].flatMap { names[$0] } }
-            stressVertexCache = (stressRun, vertices)
+            stressVertexCache = (run, vertices)
         }
         return StressOverlay(vertices: vertices, bodyIndex: mesh.index,
-                             bendScale: showStressBend ? Float(StressView.bendScale(o)) : 0, run: stressRun)
+                             bendScale: showStressBend ? Float(StressView.bendScale(o)) : 0, run: run)
     }
 }

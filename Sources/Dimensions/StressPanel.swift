@@ -23,9 +23,9 @@ struct StressPanel: View {
                 HeaderIconButton(systemImage: "xmark", help: "Close the stress test") { model.showStressTest = false }
             }
             step("Hold — pick the faces that are screwed, glued or clamped, then click Hold",
-                 count: model.document.stress?.held.count ?? 0, noun: "held")
+                 count: model.activeStressTest?.held.count ?? 0, noun: "held")
             Button("Hold") { model.holdSelectedFaces() }
-            step("Push — pick the faces the weight presses on", count: model.document.stress?.pushes.count ?? 0, noun: "weight")
+            step("Push — pick the faces the weight presses on", count: model.activeStressTest?.pushes.count ?? 0, noun: "weight")
             HStack {
                 TextField("Amount", value: $amount, format: .number.precision(.fractionLength(0...2)))
                     .frame(width: 64)
@@ -56,7 +56,7 @@ struct StressPanel: View {
                 } else {
                     Button("Run") { model.runStressTest() }
                         .keyboardShortcut(.defaultAction)
-                        .disabled(model.document.stress == nil)
+                        .disabled(model.activeStressTest == nil)
                 }
             }
             if model.stressRunning {
@@ -68,8 +68,8 @@ struct StressPanel: View {
                 Text(message).font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
             StressResultView(model: model)
-            if model.document.stress != nil {
-                Button("Clear", role: .destructive) { model.clearStressTest() }
+            if let test = model.activeStressTest {
+                Button("Delete \(test.name)", role: .destructive) { model.deleteStressTest(test.id) }
                     .buttonStyle(.link)
             }
         }
@@ -79,8 +79,13 @@ struct StressPanel: View {
     }
 
     private var sizeBinding: Binding<MeshSizeChoice> {
-        Binding(get: { model.document.stress?.size ?? .normal },
-                set: { size in model.mutate("Stress Test Detail") { $0.stress?.size = size } })
+        Binding(get: { model.activeStressTest?.size ?? .normal },
+                set: { size in
+                    guard let id = model.activeStressTest?.id else { return }
+                    model.mutate("Test Detail") { doc in
+                        if let i = doc.stressTests.firstIndex(where: { $0.id == id }) { doc.stressTests[i].size = size }
+                    }
+                })
     }
 
     private func step(_ text: String, count: Int, noun: String) -> some View {
@@ -192,101 +197,3 @@ struct StressResultView: View {
     }
 }
 
-extension DocumentModel {
-    /// The picked faces, if they all belong to one body; otherwise nil, with the reason in the panel.
-    private func pickedFaces() -> (body: FeatureID, faces: [FaceRef])? {
-        let refs = selection.compactMap { faceRef($0) }
-        guard let first = refs.first else { stressMessage = "Pick the faces first."; return nil }
-        guard refs.allSatisfy({ $0.body == first.body }) else { stressMessage = "Pick faces of one body."; return nil }
-        if let setup = document.stress, setup.body != first.body, bodies.contains(where: { $0.id == setup.body }) {
-            stressMessage = "The test is on another body. Clear it first."
-            return nil
-        }
-        stressMessage = nil
-        return (first.body, refs)
-    }
-
-    /// The setup for `body`: the one there is, or a new one when there is none (or its body is gone).
-    private func setup(for body: FeatureID, in doc: CADDocument) -> StressSetup {
-        if let s = doc.stress, s.body == body { return s }
-        return StressSetup(body: body)
-    }
-
-    func holdSelectedFaces() {
-        guard let (body, faces) = pickedFaces() else { return }
-        mutate("Hold Faces") { doc in
-            var s = setup(for: body, in: doc)
-            for f in faces where !s.held.contains(f) { s.held.append(f) }
-            doc.stress = s
-        }
-    }
-
-    func pushOnSelectedFaces(amount: Double, unit: StressPush.Unit, direction: StressPush.Direction) {
-        guard let (body, faces) = pickedFaces() else { return }
-        mutate("Push on Faces") { doc in
-            var s = setup(for: body, in: doc)
-            s.pushes.append(StressPush(faces: faces, amount: amount, unit: unit, direction: direction))
-            doc.stress = s
-        }
-    }
-
-    func clearStressTest() {
-        cancelStressTest()
-        stressOutcome = nil
-        stressMessage = nil
-        stressRanOn = nil
-        mutate("Clear Stress Test") { $0.stress = nil }
-    }
-
-    /// The shown outcome no longer matches the part: the body was rebuilt or the setup changed since the run.
-    var stressStale: Bool {
-        guard stressOutcome != nil, let ran = stressRanOn else { return false }
-        guard let body = bodies.first(where: { $0.id == ran.setup.body })?.body else { return true }
-        return ObjectIdentifier(body) != ran.body || document.stress != ran.setup
-    }
-
-    /// Runs the test off the main thread; the panel shows its progress and can stop it.
-    func runStressTest() {
-        guard let setup = document.stress, let body = bodies.first(where: { $0.id == setup.body })?.body else {
-            stressMessage = "Hold at least one face."
-            return
-        }
-        stressTask?.cancel()
-        stressRunning = true
-        stressProgress = 0
-        stressMessage = nil
-        let filament = filamentLine(of: setup.body)
-        let identity = ObjectIdentifier(body)
-        stressTask = Task.detached(priority: .userInitiated) { [weak self] in
-            do {
-                let outcome = try StressRun.run(setup, body: body, filament: filament) { p in
-                    Task { @MainActor in if self?.stressRunning == true { self?.stressProgress = p } }
-                }
-                try Task.checkCancellation()
-                await MainActor.run {
-                    guard let self else { return }
-                    self.stressOutcome = outcome
-                    self.stressRanOn = (identity, setup)
-                    self.stressRun += 1
-                    self.stressRunning = false
-                    if outcome.missingFaces > 0 {
-                        self.stressMessage = outcome.missingFaces == 1 ? "1 face is no longer on the part and was left out."
-                            : "\(outcome.missingFaces) faces are no longer on the part and were left out."
-                    }
-                }
-            } catch is CancellationError {
-                await MainActor.run { self?.stressRunning = false }
-            } catch {
-                await MainActor.run {
-                    self?.stressRunning = false
-                    self?.stressMessage = StressPanel.message(for: error)
-                }
-            }
-        }
-    }
-
-    func cancelStressTest() {
-        stressTask?.cancel()
-        stressRunning = false
-    }
-}

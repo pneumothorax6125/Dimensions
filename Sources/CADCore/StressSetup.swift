@@ -1,16 +1,21 @@
 // A stress test as the document keeps it: which body, which of its faces are held, and the weights pushing on others.
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
+import Foundation
 import simd
 
-public struct StressSetup: Codable, Hashable, Sendable {
+/// One named test of a part ("3 kg straight down", "pushed sideways"); a part keeps several (CADDocument.stressTests).
+public struct StressSetup: Codable, Hashable, Sendable, Identifiable {
+    public var id: String
+    public var name: String
     public var body: FeatureID
     public var held: [FaceRef]
     public var pushes: [StressPush]
     public var size: MeshSizeChoice
 
-    public init(body: FeatureID, held: [FaceRef] = [], pushes: [StressPush] = [], size: MeshSizeChoice = .normal) {
-        self.body = body; self.held = held; self.pushes = pushes; self.size = size
+    public init(id: String = UUID().uuidString, name: String = "Test 1", body: FeatureID, held: [FaceRef] = [],
+                pushes: [StressPush] = [], size: MeshSizeChoice = .normal) {
+        self.id = id; self.name = name; self.body = body; self.held = held; self.pushes = pushes; self.size = size
     }
 }
 
