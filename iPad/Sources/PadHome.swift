@@ -225,8 +225,8 @@ struct PadHome: View {
     }
 }
 
-/// The start screen's backdrop: the system's grouped grey with a soft brand-orange glow in the top right corner and a warmer
-/// blush in the bottom left, in place of a flat colour.
+/// The start screen's backdrop: the system's grouped grey with a soft brand glow in the top right corner and a fainter one in
+/// the bottom left, in place of a flat colour.
 struct PadWelcomeBackground: View {
     var body: some View {
         GeometryReader { proxy in
@@ -234,7 +234,7 @@ struct PadWelcomeBackground: View {
             ZStack {
                 Color(.systemGroupedBackground)
                 RadialGradient(colors: [DS.brand.opacity(0.22), DS.brand.opacity(0)], center: .topTrailing, startRadius: 0, endRadius: longest * 0.7)
-                RadialGradient(colors: [Color(red: 0.95, green: 0.45, blue: 0.55).opacity(0.14), .clear], center: .bottomLeading, startRadius: 0, endRadius: longest * 0.55)
+                RadialGradient(colors: [DS.brand.opacity(0.14), DS.brand.opacity(0)], center: .bottomLeading, startRadius: 0, endRadius: longest * 0.55)
             }
         }
         .ignoresSafeArea()
