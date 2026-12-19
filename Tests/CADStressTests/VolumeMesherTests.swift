@@ -89,6 +89,37 @@ import simd
         #expect(m.nodes.count == corners.count + edges.count)
     }
 
+    /// Two faces that meet without a crease (the top of a box cut in two halves) keep their boundary: no triangle crosses it,
+    /// so a hold or a push on one half stays on that half.
+    @Test func aBoundaryBetweenFacesThatMeetSmoothlyIsKept() throws {
+        var (surface, names) = TestShapes.box(SIMD3(20, 10, 5))
+        let top = UInt32(names.firstIndex(of: "top")!)
+        // Replace the top's two triangles with four, split at x = 7 (off the middle, so Netgen would not land there by chance).
+        let keep = surface.triangles.indices.filter { surface.triangleFace[$0] != top }
+        surface.triangles = keep.map { surface.triangles[$0] }
+        surface.triangleFace = keep.map { surface.triangleFace[$0] }
+        let base = UInt32(surface.positions.count)
+        surface.positions += [SIMD3(7, 0, 5), SIMD3(7, 10, 5)]
+        let (a, b, c, d) = (UInt32(4), UInt32(5), UInt32(6), UInt32(7))  // the box's top corners (0,0) (20,0) (20,10) (0,10)
+        let left = UInt32(names.count)
+        names.append("top-left")
+        surface.triangles += [SIMD3(a, base, base + 1), SIMD3(a, base + 1, d), SIMD3(base, b, c), SIMD3(base, c, base + 1)]
+        surface.triangleFace += [left, left, top, top]
+        // The side faces' top edges now have a point in them too, so the surface stays closed.
+        for (i, t) in surface.triangles.enumerated() {
+            if t == SIMD3(0, 5, 4) { surface.triangles[i] = SIMD3(0, 5, base); surface.triangles.append(SIMD3(0, base, 4)) }
+            if t == SIMD3(3, 7, 6) { surface.triangles[i] = SIMD3(3, 7, base + 1); surface.triangles.append(SIMD3(3, base + 1, 6)) }
+        }
+        let added = surface.triangles.count - surface.triangleFace.count
+        surface.triangleFace += [UInt32(names.firstIndex(of: "y-")!), UInt32(names.firstIndex(of: "y+")!)].prefix(added)
+        let m = try VolumeMesher.mesh(surface, faceNames: names, size: 2.5)
+        for tri in m.boundary where tri.face == left || tri.face == top {
+            let xs = tri.n.prefix(3).map { m.nodes[Int($0)].x }
+            if tri.face == left { #expect(xs.allSatisfy { $0 <= 7 + 1e-9 }, "a top-left triangle reaches \(xs.max()!)") }
+            else { #expect(xs.allSatisfy { $0 >= 7 - 1e-9 }, "a top triangle reaches \(xs.min()!)") }
+        }
+    }
+
     @Test func aFarTooFineMeshIsRefusedBeforeMeshing() throws {
         let (surface, names) = TestShapes.box(SIMD3(100, 100, 100))
         let start = ContinuousClock.now
