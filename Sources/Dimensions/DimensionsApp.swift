@@ -63,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// A rebuild still inside the geometry kernel when the process exits crashes it (the kernel's static
     /// destructors run under it), so the quit waits for the rebuild, up to a limit.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        StartAfterLastClose.quitting = true
         guard KernelActivity.shared.beginQuit() else { return .terminateNow }
         Task { @MainActor in
             let deadline = Date().addingTimeInterval(20)

@@ -85,7 +85,11 @@ struct WindowSizeMemory: NSViewRepresentable {
             let number = window.windowNumber
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
                 OpenParts.closed()
-                MainActor.assumeIsolated { StartPageWindows.set(number, false) }
+                MainActor.assumeIsolated {
+                    let wasStartPage = StartPageWindows.contains(number)
+                    StartPageWindows.set(number, false)
+                    StartAfterLastClose.partClosed(wasStartPage: wasStartPage)
+                }
             }
             // Parts open as tabs of one window; the system's tab bar is hidden and our own strip hangs from the title bar (see `WindowChrome`).
             window.tabbingMode = .preferred

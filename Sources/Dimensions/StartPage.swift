@@ -201,16 +201,18 @@ private struct PanelHeading: ViewModifier {
     }
 }
 
-/// The start page's backdrop: the grouped grey with a soft brand-orange glow in the top right corner and a warmer blush in the
+/// The start page's backdrop: the grouped grey with a soft glow of the accent in the top right corner and a fainter one in the
 /// bottom left, as on the iPad.
 struct StartBackground: View {
+    @Environment(\.accent) private var accent
+
     var body: some View {
         GeometryReader { proxy in
             let longest = max(proxy.size.width, proxy.size.height)
             ZStack {
                 DS.underPageBackground
-                RadialGradient(colors: [DS.brand.opacity(0.22), DS.brand.opacity(0)], center: .topTrailing, startRadius: 0, endRadius: longest * 0.7)
-                RadialGradient(colors: [Color(red: 0.95, green: 0.45, blue: 0.55).opacity(0.14), .clear], center: .bottomLeading, startRadius: 0, endRadius: longest * 0.55)
+                RadialGradient(colors: [accent.opacity(0.22), accent.opacity(0)], center: .topTrailing, startRadius: 0, endRadius: longest * 0.7)
+                RadialGradient(colors: [accent.opacity(0.14), accent.opacity(0)], center: .bottomLeading, startRadius: 0, endRadius: longest * 0.55)
             }
         }
         .ignoresSafeArea()

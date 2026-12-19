@@ -170,6 +170,27 @@ enum OpenParts {
     static func closed() { count.withLock { $0 = max(0, $0 - 1) } }
 }
 
+/// When the last part closes, the Start page comes back in its place, rather than leaving the app with no window. Not when what
+/// closed was the Start page itself (closing it is how to have no window at all), nor while the app quits.
+@MainActor enum StartAfterLastClose {
+    /// Set once the app has agreed to quit: the windows closing then are not the user closing the last part.
+    static var quitting = false
+
+    nonisolated static func opensStart(closedWasStartPage: Bool, partsOpen: Bool, quitting: Bool) -> Bool {
+        !closedWasStartPage && !partsOpen && !quitting
+    }
+
+    /// A part window closed. Checked a moment later, once a part that replaces it (a Start page closing as its part opens) is counted.
+    static func partClosed(wasStartPage: Bool) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            MainActor.assumeIsolated {
+                guard opensStart(closedWasStartPage: wasStartPage, partsOpen: OpenParts.any, quitting: quitting) else { return }
+                NSDocumentController.shared.newDocument(nil)
+            }
+        }
+    }
+}
+
 /// Opens part windows as tabs. A part opened from a button or a menu through SwiftUI's `newDocument` or `openDocument` comes as a
 /// window of its own: only File → New (the system's own) joins the front window's tabs. So the window that comes up is joined to
 /// the tab group of the window the part was opened from. (The new window is not known to the caller, so it is the one that
