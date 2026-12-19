@@ -27,4 +27,77 @@ import simd
             }
         }
     }
+
+    static let size = SIMD3<Double>(20, 10, 5)
+    static func boxMesh() throws -> TetMesh {
+        let (surface, names) = TestShapes.box(size)
+        return try VolumeMesher.mesh(surface, faceNames: names, size: 2.5)
+    }
+
+    @Test func everyBoundaryTriangleKnowsItsFace() throws {
+        let m = try Self.boxMesh()
+        let s = Self.size
+        // Which coordinate each named face holds fixed, and at what value.
+        let planes: [String: (Int, Double)] = ["x-": (0, 0), "x+": (0, s.x), "y-": (1, 0), "y+": (1, s.y),
+                                               "bottom": (2, 0), "top": (2, s.z)]
+        var seen = Set<String>()
+        for tri in m.boundary {
+            let name = m.faceNames[Int(tri.face)]
+            seen.insert(name)
+            let (axis, value) = try #require(planes[name])
+            for i in tri.n.prefix(3) {
+                #expect(abs(m.nodes[Int(i)][axis] - value) < 1e-9, "a triangle called \(name) is not on it")
+            }
+        }
+        #expect(seen == Set(planes.keys))
+    }
+
+    @Test(arguments: [false, true]) func boundaryTrianglesFaceOutward(insideOut: Bool) throws {
+        var (surface, names) = TestShapes.box(Self.size)
+        if insideOut { surface.triangles = surface.triangles.map { SIMD3($0.x, $0.z, $0.y) } }
+        let m = try VolumeMesher.mesh(surface, faceNames: names, size: 2.5)
+        let middle = Self.size / 2
+        for tri in m.boundary {
+            let (a, b, c) = (m.nodes[Int(tri.n[0])], m.nodes[Int(tri.n[1])], m.nodes[Int(tri.n[2])])
+            #expect(simd_dot(simd_cross(b - a, c - a), (a + b + c) / 3 - middle) > 0)
+        }
+    }
+
+    @Test func midpointsSitHalfway() throws {
+        let m = try Self.boxMesh()
+        for e in m.elements {
+            for (k, (i, j)) in Tet10.edges.enumerated() {
+                let mid = (m.nodes[Int(e.n[i])] + m.nodes[Int(e.n[j])]) / 2
+                #expect(simd_distance(m.nodes[Int(e.n[4 + k])], mid) < 1e-12)
+            }
+        }
+        for tri in m.boundary {
+            for (k, (i, j)) in [(0, 1), (1, 2), (2, 0)].enumerated() {
+                let mid = (m.nodes[Int(tri.n[i])] + m.nodes[Int(tri.n[j])]) / 2
+                #expect(simd_distance(m.nodes[Int(tri.n[3 + k])], mid) < 1e-12)
+            }
+        }
+    }
+
+    @Test func aSharedMidpointIsOneNode() throws {
+        let m = try Self.boxMesh()
+        var corners = Set<UInt32>(), edges = Set<SIMD2<UInt32>>()
+        for e in m.elements {
+            corners.formUnion(e.n.prefix(4))
+            for (i, j) in Tet10.edges { edges.insert(SIMD2(min(e.n[i], e.n[j]), max(e.n[i], e.n[j]))) }
+        }
+        #expect(m.nodes.count == corners.count + edges.count)
+    }
+
+    @Test func aFarTooFineMeshIsRefusedBeforeMeshing() throws {
+        let (surface, names) = TestShapes.box(SIMD3(100, 100, 100))
+        let start = ContinuousClock.now
+        #expect {
+            try VolumeMesher.mesh(surface, faceNames: names, size: 0.2)
+        } throws: { error in
+            if case StressError.tooDetailed = error { return true }
+            return false
+        }
+        #expect(ContinuousClock.now - start < .seconds(1))
+    }
 }
