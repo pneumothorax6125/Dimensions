@@ -431,12 +431,15 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
 
     // MARK: view cube
 
-    private var viewCube: ViewCubeView?
+    private(set) var viewCube: ViewCubeView?
     /// The exploded view button under the cube's home button: shown when there are bodies to pull apart, lit while they are.
     func showExplodeButton(available: Bool, on: Bool) {
+        explodeButtonState = (available, on)
         viewCube?.explodeAvailable = available
         viewCube?.exploded = on
     }
+    /// Kept for the cube, which is only made on the first draw.
+    private var explodeButtonState = (available: false, on: false)
     /// The top bar's height as last seen, kept for the cube while the bar is hidden.
     private var toolbarInset: CGFloat = 52
     private var cameraAnimation: Task<Void, Never>?
@@ -503,6 +506,8 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
                 self.animateCamera(to: goal, duration: 0.25)
             }
             c.accent = { [weak self] in Preferences.nsAccent(sketching: self?.model?.sketchSession != nil) }
+            c.explodeAvailable = explodeButtonState.available
+            c.exploded = explodeButtonState.on
             addSubview(c)
             viewCube = c
             return c

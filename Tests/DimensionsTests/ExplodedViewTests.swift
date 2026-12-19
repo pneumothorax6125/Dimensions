@@ -63,6 +63,20 @@ import simd
         #expect(cube.explodeButton.toolTip == "Put the bodies back together")
     }
 
+    /// The viewport says there is something to pull apart before it has made its cube: the button still shows once the cube is there.
+    @Test func theButtonShowsWhenTheCubeIsMadeAfterward() throws {
+        let view = ViewportMTKView(frame: NSRect(x: 0, y: 0, width: 800, height: 560), device: nil)
+        let renderer = try #require(Renderer())
+        view.device = renderer.device
+        view.renderer = renderer
+        view.showExplodeButton(available: true, on: false)
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        view.draw(view.bounds)  // the cube is made on the first draw
+        let cube = try #require(view.viewCube)
+        #expect(!cube.explodeButton.isHidden)
+    }
+
     /// Turned on, the bodies slide apart over a moment rather than jump; turned off, they slide back together.
     @Test func theBodiesSlideApartAndBackTogether() async throws {
         var d = CADDocument()
