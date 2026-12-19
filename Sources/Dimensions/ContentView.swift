@@ -486,6 +486,9 @@ struct StatusBar: View {
                     if model.splitBuilding { ProgressView().controlSize(.small) }
                 } else if model.workspace == .mold {
                     if model.moldBuilding { ProgressView().controlSize(.small) }
+                } else if model.workspace == .print {
+                    Text(PrintToolbar.statusText(model)).foregroundStyle(.secondary)
+                        .help("The shown bodies' estimated weight, with \(PrintCheckPanel.settingsText). A slicer's number can differ by a fifth.")
                 } else if let r = model.result {
                     if let grams = model.filamentGrams() {
                         Text("about \(PrintCheckPanel.gramsText(grams)) of \(model.filamentLabel)")

@@ -51,7 +51,7 @@ extension DocumentModel {
     /// Where the bed goes round the part: the part's box centred on it, standing on it (as the export for printing lays it), the
     /// bed turned a quarter when only that fits. Nil with nothing to show.
     private var bedPlacement: (fit: BedFit, lo: SIMD3<Float>, hi: SIMD3<Float>)? {
-        guard showPrinterBed, let b = sceneBounds else { return nil }
+        guard printerBedShown, let b = sceneBounds else { return nil }
         let size = b.max - b.min
         let fit = BedFit(size: SIMD3(Double(size.x), Double(size.y), Double(size.z)), volume: Preferences.printerVolume)
         let v = SIMD3<Float>(Float(fit.volume.x), Float(fit.volume.y), Float(fit.volume.z))

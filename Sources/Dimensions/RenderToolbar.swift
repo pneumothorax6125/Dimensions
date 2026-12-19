@@ -34,7 +34,7 @@ struct RenderToolbar: View {
                 }
                 ToolButton(title: "Colours", icon: "palette", active: model.showInspector && model.showAppearance,
                            help: "Colour and material of the bodies: pick a body, then choose how it looks") {
-                    model.toggleAppearanceInRender()
+                    model.toggleAppearanceColumn()
                 }
                 ToolButton(title: "Options", icon: "sliders-horizontal", active: model.showRenderOptions,
                            help: model.showRenderOptions ? "Hide the render options" : "Show the render options: floor, light, shadows and the rest") {
