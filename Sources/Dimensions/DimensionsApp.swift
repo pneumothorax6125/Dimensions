@@ -226,6 +226,9 @@ struct DimensionsCommands: Commands {
             Toggle("Check for Printing", isOn: Binding(get: { model?.showPrintCheck ?? false },
                                                        set: { model?.showPrintCheck = $0 }))
                 .disabled(model == nil)
+            Toggle("Stress Test", isOn: Binding(get: { model?.showStressTest ?? false },
+                                                set: { model?.showStressTest = $0 }))
+                .disabled(model == nil)
             Toggle("Render", isOn: Binding(get: { model?.renderView ?? false },
                                            set: { model?.setRenderView($0) }))
                 .disabled(model == nil)

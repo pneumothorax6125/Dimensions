@@ -279,6 +279,19 @@ final class DocumentModel {
     #endif
     /// The Check for Printing panel is open (View ▸ Check for Printing; on the Mac). Not saved.
     var showPrintCheck = false
+    /// The Stress Test panel is open (View ▸ Stress Test; on the Mac), and what its last run found. Not saved: the setup is,
+    /// in the document.
+    var showStressTest = false
+    var stressOutcome: StressOutcome?
+    var stressRunning = false
+    var stressProgress = 0.0
+    /// A plain message about the last thing the panel was asked ("Hold at least one face.").
+    var stressMessage: String?
+    /// The colours show the part bent, exaggerated so the bend can be seen.
+    var showStressBend = false
+    /// The body and setup the shown outcome was worked out for; a rebuilt body or a changed setup makes it out of date.
+    @ObservationIgnored var stressRanOn: (body: ObjectIdentifier, setup: StressSetup)?
+    @ObservationIgnored var stressTask: Task<Void, Never>?
 
     /// Section analysis (Inspect ▸ Section Analysis): the plane the bodies are cut by, and whether the cut shows. Not saved.
     var section: SectionCut?

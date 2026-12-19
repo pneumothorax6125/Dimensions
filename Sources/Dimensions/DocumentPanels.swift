@@ -320,6 +320,10 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
                     PrintCheckPanel(model: model)
                         .transition(.opacity)
                 }
+                if model.showStressTest, model.sketchSession == nil {
+                    StressPanel(model: model)
+                        .transition(.opacity)
+                }
 #endif
             }
 #if os(macOS)
@@ -340,6 +344,7 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
             .animation(fade, value: model.showRenderOptions && model.renderView)
             .animation(fade, value: model.section != nil)
             .animation(fade, value: model.showPrintCheck)
+            .animation(fade, value: model.showStressTest)
             .animation(fade, value: model.explodeOn && model.showExplodeOptions)
             .followsPanels(model, panelSlide)
         }
