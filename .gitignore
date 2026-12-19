@@ -7,6 +7,9 @@ DerivedData/
 .build-occt/
 ThirdParty/occt/
 ThirdParty/occt-ios/
+.build-netgen/
+ThirdParty/netgen/
+.build-ccx/
 .swiftpm/
 dist/
 Packaging/licensing.sandbox.conf

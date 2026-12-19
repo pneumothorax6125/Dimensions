@@ -16,6 +16,8 @@ let occt = ProcessInfo.processInfo.environment["OCCT_ROOT"] ?? "\(packageRoot)/T
 // the package still builds for the Mac; only the iOS pieces are left out.
 let occtIOS = ProcessInfo.processInfo.environment["OCCT_IOS_ROOT"] ?? "\(packageRoot)/ThirdParty/occt-ios"
 let hasIOSKernel = FileManager.default.fileExists(atPath: "\(occtIOS)/DimensionsOCCT.xcframework")
+// Netgen (the Stress Test's mesher) is built by scripts/build-netgen.sh into ThirdParty/netgen (override with NETGEN_ROOT).
+let netgen = ProcessInfo.processInfo.environment["NETGEN_ROOT"] ?? "\(packageRoot)/ThirdParty/netgen"
 
 // SwiftPM writes the deployment target into the binary as its SDK version too, and macOS 26 and later then draw the app the
 // old way (short toolbar, old greys). Record the SDK that is installed instead; the deployment target stays 15.0. A manifest
@@ -79,10 +81,25 @@ let package = Package(
                 .linkedFramework("IOKit", .when(platforms: [.macOS])),
             ]
         ),
+        // C API over Netgen's mesher, for the Stress Test: fills a closed surface with tetrahedra. Netgen is built by
+        // scripts/build-netgen.sh into ThirdParty/netgen and linked as dylibs (LGPL-2.1, replaceable, like OCCT).
+        .target(
+            name: "CMesher",
+            path: "Sources/CMesher",
+            cxxSettings: [.unsafeFlags(["-I\(netgen)/include", "-I\(netgen)/include/include", "-Wno-deprecated-declarations"],
+                                       .when(platforms: [.macOS]))],
+            linkerSettings: [
+                .unsafeFlags(["-L\(netgen)/lib", "-Xlinker", "-rpath", "-Xlinker", "\(netgen)/lib"], .when(platforms: [.macOS])),
+                .linkedLibrary("nglib", .when(platforms: [.macOS])),
+            ]
+        ),
         // Pure Swift: parameters, expressions, sketches, solver, document model. No UI, no kernel.
         .target(name: "CADCore", path: "Sources/CADCore"),
         // Swift wrapper over CKernel + the timeline regenerator.
         .target(name: "CADKernel", dependencies: ["CADCore", "CKernel"], path: "Sources/CADKernel"),
+        // The Stress Test's engine: quadratic tetrahedra, the stiffness of each, and the solve (Accelerate). No UI.
+        .target(name: "CADStress", dependencies: ["CADCore", "CMesher"], path: "Sources/CADStress",
+                linkerSettings: [.linkedFramework("Accelerate")]),
         // The macOS app (SwiftUI + Metal).
         .executableTarget(
             name: "Dimensions",
@@ -105,6 +122,7 @@ let package = Package(
                           linkerSettings: [.unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])]),
         .testTarget(name: "CADCoreTests", dependencies: ["CADCore"], path: "Tests/CADCoreTests"),
         .testTarget(name: "CADKernelTests", dependencies: ["CADCore", "CADKernel"], path: "Tests/CADKernelTests"),
+        .testTarget(name: "CADStressTests", dependencies: ["CADCore", "CADKernel", "CADStress"], path: "Tests/CADStressTests"),
         .testTarget(name: "DimensionsMCPTests", dependencies: ["DimensionsMCP"], path: "Tests/DimensionsMCPTests"),
         // DimensionsMCP is a dependency only so that the relay program is built before the tests that start it.
         .testTarget(name: "DimensionsTests", dependencies: ["Dimensions", "DimensionsMCP"], path: "Tests/DimensionsTests"),

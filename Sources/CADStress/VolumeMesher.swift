@@ -1,0 +1,52 @@
+// Fills a closed surface with tetrahedra (Netgen, through CMesher).
+// Copyright © 2026 pneumothorax6125
+// SPDX-License-Identifier: GPL-3.0-or-later
+import CMesher
+import simd
+
+public enum VolumeMesher {
+    /// Netgen's tetrahedra for a closed surface: corner nodes, 4 per tetrahedron, and the outward boundary triangles.
+    static func tetrahedra(of surface: SurfaceMesh, maxSize: Double, minSize: Double = 0,
+                           refine: [(point: SIMD3<Double>, size: Double)] = [], closeEdges: Bool = true) throws
+        -> (positions: [SIMD3<Double>], tets: [SIMD4<UInt32>], boundary: [SIMD3<UInt32>]) {
+        var xyz: [Double] = []
+        xyz.reserveCapacity(surface.triangles.count * 9)
+        for t in surface.triangles {
+            for i in [t.x, t.y, t.z] {
+                let p = surface.positions[Int(i)]
+                xyz += [p.x, p.y, p.z]
+            }
+        }
+        let points = refine.flatMap { [$0.point.x, $0.point.y, $0.point.z] }
+        let sizes = refine.map(\.size)
+        var error = [CChar](repeating: 0, count: 256)
+        guard let m = sm_mesh_surface(xyz, UInt32(surface.triangles.count), maxSize, minSize, points, sizes,
+                                      UInt32(refine.count), closeEdges ? 1 : 0, &error, error.count) else {
+            throw StressError.meshFailed(String(cString: error))
+        }
+        defer { sm_tet_mesh_free(m) }
+        let positions = (0..<Int(m.pointee.nodeCount)).map { i in
+            SIMD3(m.pointee.positions[3 * i], m.pointee.positions[3 * i + 1], m.pointee.positions[3 * i + 2])
+        }
+        // Netgen winds its tetrahedra the other way round; every one here has a positive volume.
+        let tets = (0..<Int(m.pointee.tetCount)).map { i -> SIMD4<UInt32> in
+            let t = SIMD4(m.pointee.tets[4 * i], m.pointee.tets[4 * i + 1], m.pointee.tets[4 * i + 2], m.pointee.tets[4 * i + 3])
+            let (a, b, c, d) = (positions[Int(t.x)], positions[Int(t.y)], positions[Int(t.z)], positions[Int(t.w)])
+            return simd_dot(b - a, simd_cross(c - a, d - a)) < 0 ? SIMD4(t.x, t.z, t.y, t.w) : t
+        }
+        let boundary = (0..<Int(m.pointee.triangleCount)).map { i in
+            SIMD3(m.pointee.triangles[3 * i], m.pointee.triangles[3 * i + 1], m.pointee.triangles[3 * i + 2])
+        }
+        return (positions, tets, boundary)
+    }
+}
+
+/// What can go wrong in a stress test, each with a plain message in the app.
+public enum StressError: Error, Equatable, Sendable {
+    case meshFailed(String)
+    case tooDetailed(estimated: Int)
+    case notHeld
+    case unstable
+    case noLoad
+    case unsupportedMaterial(String)
+}
