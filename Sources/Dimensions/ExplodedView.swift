@@ -3,6 +3,7 @@
 // feature, no undo step, nothing saved. The renderer draws each body shifted by its offset (see Renderer.setScene).
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
+import AppKit
 import Foundation
 import simd
 import SwiftUI
@@ -36,6 +37,8 @@ enum ExplodeDirection: String, CaseIterable, Identifiable {
 enum ExplodedView {
     /// Bodies whose middles lie this close along an axis (as a share of the part's length on it) are one layer.
     static let layerTolerance: Float = 0.02
+    /// How long the bodies take to slide apart or back together.
+    static let slide: Duration = .milliseconds(500)
 
     /// How far each body moves, given the box around each one. Along an axis the bodies are sorted into layers by
     /// the middle of their boxes (bodies side by side at one level share a layer), and each layer moves one equal
@@ -92,7 +95,10 @@ extension DocumentModel {
         if workspace == .mold { return moldOpenOffsets }
         if workspace == .split { return splitOpenOffsets }
         guard explodeOn, sketchSession == nil, pendingTool == nil else { return [] }
-        return ExplodedView.offsets(boxes: bodyBoxes, amount: explodeAmount, direction: explodeDirection)
+        let full = ExplodedView.offsets(boxes: bodyBoxes, amount: explodeAmount, direction: explodeDirection)
+        guard explodeProgress < 1 else { return full }
+        let t = Float(max(0, explodeProgress)), eased = t * t * (3 - 2 * t)  // slow out of the start, slow into the end
+        return full.map { $0 * eased }
     }
 
     /// What the bodies take up as drawn now, shifted apart; nil for an empty scene.
@@ -106,9 +112,28 @@ extension DocumentModel {
         return lo.x <= hi.x ? (lo, hi) : nil
     }
 
-    /// Turns the exploded view on or off; on, it opens its panel.
+    /// Turns the exploded view on or off; on, it opens its panel. The bodies slide apart, and back together before it is
+    /// off, over `ExplodedView.slide` (at once with Reduce Motion).
     func setExplodedView(_ on: Bool) {
-        explodeOn = on
-        if on { showExplodeOptions = true }
+        explodeSlide?.cancel()
+        if on {
+            showExplodeOptions = true
+            if !explodeOn { explodeProgress = 0; explodeOn = true }
+        }
+        guard explodeOn else { return }
+        let from = explodeProgress, to: Double = on ? 1 : 0
+        let slide = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? .zero : ExplodedView.slide
+        explodeSlide = Task { @MainActor [weak self] in
+            let start = ContinuousClock.now
+            while !Task.isCancelled, let self {
+                let t = slide == .zero ? 1 : min(1, (ContinuousClock.now - start) / slide)
+                self.explodeProgress = from + (to - from) * t
+                if t >= 1 {
+                    if !on { self.explodeOn = false; self.explodeProgress = 1 }
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
     }
 }
