@@ -116,6 +116,9 @@ extension DocumentModel {
         add("Snap to Grid", "View", shortcut: .snapToGrid, detail: state(flag(Preferences.snapToGrid))) { flip(Preferences.snapToGrid) }
         add("Browser", "View", keywords: "sidebar show hide", shortcut: .browser, detail: state(showSidebar)) { self.showSidebar.toggle() }
         add("Timeline", "View", keywords: "history show hide", shortcut: .timeline, detail: state(showTimeline)) { self.showTimeline.toggle() }
+        add("Printer Bed", "View", keywords: "show hide fit fits build volume plate printer size too big", detail: state(showPrinterBed)) {
+            self.showPrinterBed.toggle()
+        }
         add("Inspector", "View", keywords: "properties show hide", shortcut: .inspector, detail: state(showInspector)) { self.showInspector.toggle() }
 
         add("Export…", "File", keywords: "save stl step 3mf print") { self.exportWithDialog() }
