@@ -50,7 +50,24 @@ enum AboutPanel {
         source code is at https://github.com/pneumothorax6125/Dimensions .
         """
 
+    /// The same for Netgen, which the stress test meshes with. Our build carries a small patch, kept in Dimensions' source.
+    private static let netgenReplacement = """
+        Dimensions uses the Netgen mesh generator as separate libraries, libnglib.dylib and libngcore.dylib, in the \
+        Frameworks folder inside the Dimensions application package. They are built from Netgen 6.2.2608 \
+        (https://github.com/NGSolve/netgen, tag v6.2.2608) with one modification: STL edges are kept per geometry, and a \
+        function to free a geometry is added (scripts/netgen-patches/0001-stl-edges-per-geometry.patch in Dimensions' \
+        source, built by scripts/build-netgen.sh). You may replace them with your own build of a compatible version; \
+        macOS then requires the application to be signed again (codesign --force --deep --sign - Dimensions.app). \
+        Dimensions' own source code is at https://github.com/pneumothorax6125/Dimensions .
+        """
+
     private static let components = [
+        Component(name: "Netgen 6.2.2608",
+                  role: "The mesh generator the stress test fills a part with.",
+                  copyright: "Copyright © Joachim Schöberl and the Netgen/NGSolve contributors.",
+                  license: "GNU LGPL 2.1, linked as a replaceable library.",
+                  url: "https://ngsolve.org",
+                  notice: netgenReplacement + "\n\nThe GNU LGPL 2.1 follows at the end."),
         Component(name: "Open CASCADE Technology \(occtVersion)",
                   role: "The geometric modelling kernel.",
                   copyright: "Copyright © OPEN CASCADE SAS and contributors.",

@@ -60,7 +60,7 @@ swift build -c "$CONFIG" --product DimensionsThumbnail "${LINK_SDK[@]}"
 swift build -c "$CONFIG" --product DimensionsPreview "${LINK_SDK[@]}"
 BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
 BIN="$BIN_DIR/Dimensions"
-APP="$ROOT/dist/Dimensions.app"
+APP="${APP_OUT:-$ROOT/dist/Dimensions.app}"  # APP_OUT: build somewhere else (the tests do, while the app in dist/ runs)
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Dimensions"
@@ -111,6 +111,14 @@ OCCT_LIB="${OCCT_ROOT:-$ROOT/ThirdParty/occt}/lib"
 [ -f "$OCCT_LIB/libDimensionsOCCT.dylib" ] || { echo "$OCCT_LIB/libDimensionsOCCT.dylib missing; run scripts/build-occt.sh" >&2; exit 1; }
 cp "$OCCT_LIB/libDimensionsOCCT.dylib" "$APP/Contents/Frameworks/libDimensionsOCCT.dylib"
 install_name_tool -delete_rpath "$OCCT_LIB" "$APP/Contents/MacOS/Dimensions" 2>/dev/null  # (invalidates the signature; signed below)
+# Netgen (LGPL-2.1), the stress test's mesher, likewise: two replaceable dylibs (libnglib needs libngcore), and the
+# development rpath to ThirdParty/netgen/lib dropped.
+NETGEN_LIB="${NETGEN_ROOT:-$ROOT/ThirdParty/netgen}/lib"
+for lib in libnglib.dylib libngcore.dylib; do
+  [ -f "$NETGEN_LIB/$lib" ] || { echo "$NETGEN_LIB/$lib missing; run scripts/build-netgen.sh" >&2; exit 1; }
+  cp "$NETGEN_LIB/$lib" "$APP/Contents/Frameworks/$lib"
+done
+install_name_tool -delete_rpath "$NETGEN_LIB" "$APP/Contents/MacOS/Dimensions" 2>/dev/null
 KEY_FILE="$ROOT/Packaging/sparkle-public-key.txt"
 if [ "$OFFICIAL" != 1 ] && [ -z "${SPARKLE_FEED_URL:-}" ]; then
   :  # no updater
@@ -150,7 +158,8 @@ if [ "$RELEASE" = 1 ]; then
   # Inside out: Sparkle's helpers, the frameworks and dylib, then the app. The hardened runtime and a timestamp are
   # what notarization requires.
   SPK="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
-  SIGN_ITEMS=("$SPK/Autoupdate" "$SPK/Updater.app" "$APP/Contents/Frameworks/Sparkle.framework" "$APP/Contents/Frameworks/libDimensionsOCCT.dylib")
+  SIGN_ITEMS=("$SPK/Autoupdate" "$SPK/Updater.app" "$APP/Contents/Frameworks/Sparkle.framework" "$APP/Contents/Frameworks/libDimensionsOCCT.dylib"
+              "$APP/Contents/Frameworks/libngcore.dylib" "$APP/Contents/Frameworks/libnglib.dylib")
   [ ! -f "$APP/Contents/Helpers/dimensions-mcp" ] || SIGN_ITEMS+=("$APP/Contents/Helpers/dimensions-mcp")
   for item in "${SIGN_ITEMS[@]}"; do
     codesign --force --options runtime --timestamp --sign "$IDENTITY" "$item"

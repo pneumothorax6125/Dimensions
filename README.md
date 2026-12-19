@@ -81,5 +81,9 @@ SimplMaker builds on other free software, whose licenses are shown under **Dimen
   and linked as a separate library, `libDimensionsOCCT.dylib`, so you can replace it with your own build; see
   [the documentation](https://simplmaker.com/docs/reference/open-cascade/). The parts of OCCT that SimplMaker uses include DelaBella (MIT)
   and flex's `FlexLexer.h` (BSD).
+- [Netgen](https://ngsolve.org) 6.2.2608, the stress test's mesh generator: LGPL-2.1, linked as replaceable libraries
+  (`libnglib.dylib`, `libngcore.dylib`). Built by `scripts/build-netgen.sh` with one small patch, in `scripts/netgen-patches/`.
+  The stress test's solver is Dimensions' own. CalculiX (GPL-2) is built by `scripts/build-calculix.sh` only to check that
+  solver in the tests; it is never part of the app.
 - [Sparkle](https://sparkle-project.org) for updates (MIT) and the [TelemetryDeck SDK](https://github.com/TelemetryDeck/SwiftSDK) (MIT).
 - The toolbar icons are from [Lucide](https://lucide.dev) (ISC; parts from Feather, MIT).
