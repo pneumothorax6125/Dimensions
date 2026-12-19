@@ -237,6 +237,9 @@ struct RenderSettings: Codable, Equatable {
     /// key stands), traced with true soft shadows. Its light is the room's key moved into it, so it lights no more than the room did
     /// at Strength 1. Not part of a quality preset: on until it is turned off.
     var keyLight = true
+    /// Ray Traced cleans the grain out of the picture while it is traced (PathTracer's denoiser). Not part of a quality preset: on
+    /// until it is turned off. Exports are traced to the end and not denoised.
+    var denoise = true
     /// How strong the key light is, 0 to 2, against the photographed room's own key (1).
     var keyLightStrength: Double = 1
     /// How big the softbox is, 0 (small: crisp shadows) to 1 (large: very soft ones).
@@ -288,6 +291,7 @@ struct RenderSettings: Codable, Equatable {
         printedLook = try c.decodeIfPresent(Bool.self, forKey: .printedLook) ?? d.printedLook
         rayTraced = try c.decodeIfPresent(Bool.self, forKey: .rayTraced) ?? d.rayTraced
         keyLight = try c.decodeIfPresent(Bool.self, forKey: .keyLight) ?? d.keyLight
+        denoise = try c.decodeIfPresent(Bool.self, forKey: .denoise) ?? d.denoise
         keyLightStrength = try c.decodeIfPresent(Double.self, forKey: .keyLightStrength) ?? d.keyLightStrength
         keyLightSoftness = try c.decodeIfPresent(Double.self, forKey: .keyLightSoftness) ?? d.keyLightSoftness
         showMeter = try c.decodeIfPresent(Bool.self, forKey: .showMeter) ?? d.showMeter

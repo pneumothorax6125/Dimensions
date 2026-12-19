@@ -10,6 +10,9 @@ enum PathTracerShaders {
     using namespace metal::raytracing;
 
     constant float PI = 3.14159265358979;
+    // traceSamples records the denoiser's guides (what the camera's rays meet first) only in the pipeline made with this on: the
+    // first samples of a picture. Without, the compiler drops that work altogether, so later samples cost what they did before.
+    constant bool withGuides [[function_constant(0)]];
 
     struct TraceVertex { packed_float3 position; packed_float3 normal; uint id; };
 
@@ -505,7 +508,11 @@ enum PathTracerShaders {
 
     static float3 tracePath(ray r, thread Rng& rng, constant TraceParams& p, primitive_acceleration_structure accel,
                             device const TraceMaterial* materials, device const float* density, device const float* marginal,
-                            device const float* conditional, texture2d<float> envMap, thread float& fade) {
+                            device const float* conditional, texture2d<float> envMap, thread float& fade,
+                            thread float4& guideN, thread float4& guideA) {
+        // What the camera's ray meets first, for the denoiser: its normal and distance, and its colour (all 0: nothing, backdrop).
+        guideN = float4(0.0);
+        guideA = float4(0.0);
         float3 radiance = float3(0.0), beta = float3(1.0);
         bool lastDelta = true;       // the last bounce was a mirror or glass: the room met next counts in full
         float lastPdf = 0.0;
@@ -553,6 +560,8 @@ enum PathTracerShaders {
                 s.alpha = max(p.floorCoat.y * p.floorCoat.y, 0.002);
                 s.f0 = p.floorCoat.x;
                 if (event == 0u) {
+                    guideN = float4(s.n, h.t);
+                    guideA = float4(s.albedo, 1.0);
                     fade = p.matte != 0u ? 1.0 : smoothstep(p.fade.z, p.fade.w, length(s.p.xy - p.fade.xy));
                     if (fade > 0.999) break;
                 }
@@ -569,6 +578,10 @@ enum PathTracerShaders {
                 device const TraceMaterial& m = materials[h.instance];
                 float3 n, g;
                 triangleAt(h, m, s.p, n, g);
+                if (event == 0u) {
+                    guideN = float4(dot(n, v) < 0.0 ? -n : n, h.t);
+                    guideA = float4(m.color.rgb, 1.0);
+                }
                 if (m.kind == 2u) {
                     // Glass: bends or reflects (Fresnel, about a GGX normal when rough), and inside it the light takes on its tint.
                     bool leaving = dot(g, r.direction) > 0.0;
@@ -624,6 +637,9 @@ enum PathTracerShaders {
                 s.kind = m.kind == 3u ? 0u : m.kind;
                 s.albedo = m.color.rgb;
                 if (m.kind == 3u) s.albedo *= mix(0.6, 1.12, woodGrain(s.p));
+                // The denoiser keeps the print look's lines and the wood's grain: they are in the normal and colour it is guided by.
+                if (event == 0u) guideN.xyz = n;
+                if (event == 0u) guideA.rgb = s.albedo;
                 float rough = clamp(m.roughness, 0.0, 1.0);
                 s.alpha = max(rough * rough, 0.002);
                 s.f0 = 0.04;
@@ -713,8 +729,13 @@ enum PathTracerShaders {
                              device const float* marginal [[buffer(4)]],
                              device const float* conditional [[buffer(5)]],
                              device float4* accumulation [[buffer(6)]],
+                             device half4* guideNormals [[buffer(7)]],
+                             device half4* guideAlbedos [[buffer(8)]],
+                             device float* moments [[buffer(9)]],
                              texture2d<float> envMap [[texture(0)]]) {
         if (gid.x >= p.size.x || gid.y >= p.size.y) return;
+        float4 sumN = float4(0.0), sumA = float4(0.0);
+        float hits = 0.0, sumL2 = 0.0;
         uint pixel = gid.y * p.size.x + gid.x;
         uint pixelHash = pcgHash(pixel ^ pcgHash(p.seed + 0x68bc21ebu));
         float2 shiftA = float2(float(pcgHash(pixelHash) >> 8), float(pcgHash(pixelHash + 1u) >> 8)) * 5.9604645e-8;
@@ -746,14 +767,186 @@ enum PathTracerShaders {
                 r.direction = normalize(focus - r.origin);
             }
             float fade;
-            float3 c = tracePath(r, rng, p, accel, materials, density, marginal, conditional, envMap, fade);
+            float4 gn, ga;
+            float3 c = tracePath(r, rng, p, accel, materials, density, marginal, conditional, envMap, fade, gn, ga);
             if (all(isfinite(c))) {
                 sum += c * (1.0 - fade);
                 faded += fade;
+                float l = luminance(c * (1.0 - fade));
+                sumL2 += l * l;
             }
+            if (withGuides && ga.w > 0.5) { sumN += gn; sumA += ga; hits += 1.0; }
         }
         float4 before = p.sampleStart == 0u ? float4(0.0) : accumulation[pixel];
         accumulation[pixel] = before + float4(sum, faded);
+        moments[pixel] = (p.sampleStart == 0u ? 0.0 : moments[pixel]) + sumL2;
+        // The guides as a running mean over the passes (a pass's share is its samples over all so far). After the first samples
+        // they hardly change, and are left as they are.
+        if (!withGuides) return;
+        float4 passN = hits > 0.0 ? sumN / hits : float4(0.0), passA = hits > 0.0 ? sumA / hits : float4(0.0);
+        float share = float(p.samples) / float(p.sampleStart + p.samples);
+        guideNormals[pixel] = half4(p.sampleStart == 0u ? passN : mix(float4(guideNormals[pixel]), passN, share));
+        guideAlbedos[pixel] = half4(p.sampleStart == 0u ? passA : mix(float4(guideAlbedos[pixel]), passA, share));
+    }
+
+    // MARK: the denoiser
+
+    // An early picture's grain, smoothed where it is grain and not detail: an edge-avoiding à-trous wavelet filter (Dammertz et
+    // al. 2010) guided by what each pixel's camera rays met first and by how noisy the pixel still is (SVGF, Schied et al. 2017).
+    // The light is divided by the surface's colour first, so the colour's own detail (the wood's grain) is not blurred, and
+    // multiplied back after. As the samples add up a pixel's noise falls and the filter lets go of it by itself.
+
+    struct DenoiseParams {
+        uint width;
+        uint height;
+        uint count;            // samples per pixel
+        uint step;             // the filter's spacing this pass: 1, 2, 4, 8, 16
+    };
+
+    static bool isBackdrop(half4 n) { return dot(float3(n.xyz), float3(n.xyz)) < 0.25; }
+
+    // The mean light divided by the surface's colour, and the noise of that mean (its variance), smoothed over 3 × 3 pixels.
+    kernel void denoisePrepare(uint2 gid [[thread_position_in_grid]],
+                               constant DenoiseParams& d [[buffer(0)]],
+                               device const float4* accumulation [[buffer(1)]],
+                               device const half4* guideAlbedos [[buffer(2)]],
+                               device const float* moments [[buffer(3)]],
+                               device half4* colorOut [[buffer(4)]],
+                               device float* varianceOut [[buffer(5)]]) {
+        if (gid.x >= d.width || gid.y >= d.height) return;
+        uint pixel = gid.y * d.width + gid.x;
+        float n = float(max(d.count, 1u));
+        float4 c = accumulation[pixel] / n;
+        float3 albedo = max(float3(guideAlbedos[pixel].rgb), float3(0.02));
+        bool backdrop = guideAlbedos[pixel].w < 0.5;
+        colorOut[pixel] = half4(float4(min(backdrop ? c.rgb : c.rgb / albedo, float3(60000.0)), c.a));
+        float var = 0.0, weight = 0.0;
+        if (d.count >= 4u) {
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    int2 q = clamp(int2(gid) + int2(dx, dy), int2(0), int2(d.width - 1, d.height - 1));
+                    uint qi = uint(q.y) * d.width + uint(q.x);
+                    float mean = luminance(accumulation[qi].rgb) / n;
+                    float w = (dx == 0 ? 2.0 : 1.0) * (dy == 0 ? 2.0 : 1.0);
+                    var += w * max(moments[qi] / n - mean * mean, 0.0) / n;
+                    weight += w;
+                }
+            }
+            var /= weight;
+        } else {
+            // Too few samples to tell the noise from them: the spread of the light round about stands in.
+            float s1 = 0.0, s2 = 0.0;
+            for (int dy = -2; dy <= 2; dy++) {
+                for (int dx = -2; dx <= 2; dx++) {
+                    int2 q = clamp(int2(gid) + int2(dx, dy), int2(0), int2(d.width - 1, d.height - 1));
+                    float l = luminance(accumulation[uint(q.y) * d.width + uint(q.x)].rgb) / n;
+                    s1 += l;
+                    s2 += l * l;
+                }
+            }
+            s1 /= 25.0;
+            var = max(s2 / 25.0 - s1 * s1, 0.0);
+        }
+        float al = max(luminance(albedo), 0.02);
+        varianceOut[pixel] = backdrop ? var : var / (al * al);
+    }
+
+    // One pass of the filter: a 5 × 5 B3 spline at `step` pixels apart, each tap weighed by how alike the two pixels' surfaces
+    // are (normal, distance, colour) and their light (against the noise there).
+    kernel void denoiseStep(uint2 gid [[thread_position_in_grid]],
+                            constant DenoiseParams& d [[buffer(0)]],
+                            device const half4* colorIn [[buffer(1)]],
+                            device const float* varianceIn [[buffer(2)]],
+                            device const half4* guideNormals [[buffer(3)]],
+                            device const half4* guideAlbedos [[buffer(4)]],
+                            device half4* colorOut [[buffer(5)]],
+                            device float* varianceOut [[buffer(6)]]) {
+        if (gid.x >= d.width || gid.y >= d.height) return;
+        uint pixel = gid.y * d.width + gid.x;
+        const float kernelWeights[3] = { 3.0 / 8.0, 1.0 / 4.0, 1.0 / 16.0 };
+        half4 np = guideNormals[pixel];
+        bool backP = isBackdrop(np);
+        float3 nP = float3(np.xyz);
+        nP = backP ? nP : normalize(nP);
+        float zP = float(np.w);
+        float3 aP = float3(guideAlbedos[pixel].rgb);
+        float4 cP = float4(colorIn[pixel]);
+        float lP = luminance(cP.rgb);
+        float varP = varianceIn[pixel];
+        float sigmaL = 4.0 * sqrt(max(varP, 0.0)) + 1e-6;
+        // How the distance changes from pixel to pixel here (on a floor seen at a slant, a lot from row to row): a neighbour is
+        // compared with the distance the surface would have there, not with this pixel's. Each way the smaller of the two
+        // one-sided differences, so an edge next door does not count as a slope.
+        float2 slope = float2(0.0);
+        if (!backP) {
+            for (int axis = 0; axis < 2; axis++) {
+                int2 o = axis == 0 ? int2(1, 0) : int2(0, 1);
+                int2 a = clamp(int2(gid) + o, int2(0), int2(d.width - 1, d.height - 1)), b = clamp(int2(gid) - o, int2(0), int2(d.width - 1, d.height - 1));
+                half4 na = guideNormals[uint(a.y) * d.width + uint(a.x)], nb = guideNormals[uint(b.y) * d.width + uint(b.x)];
+                float da = isBackdrop(na) ? INFINITY : float(na.w) - zP, db = isBackdrop(nb) ? INFINITY : zP - float(nb.w);
+                float g = abs(da) < abs(db) ? da : db;
+                slope[axis] = isfinite(g) ? g : 0.0;
+            }
+        }
+        float4 sum = float4(0.0);
+        float sumW = 0.0, sumVar = 0.0;
+        for (int dy = -2; dy <= 2; dy++) {
+            for (int dx = -2; dx <= 2; dx++) {
+                int2 q = int2(gid) + int2(dx, dy) * int(d.step);
+                if (q.x < 0 || q.y < 0 || q.x >= int(d.width) || q.y >= int(d.height)) continue;
+                uint qi = uint(q.y) * d.width + uint(q.x);
+                half4 nq = guideNormals[qi];
+                bool backQ = isBackdrop(nq);
+                if (backP != backQ) continue;
+                float4 cQ = float4(colorIn[qi]);
+                float w = kernelWeights[abs(dx)] * kernelWeights[abs(dy)];
+                if (!backP) {
+                    float wn = pow(max(dot(nP, normalize(float3(nq.xyz))), 0.0), 64.0);
+                    float expected = zP + dot(slope, float2(dx, dy) * float(d.step));
+                    float wz = exp(-abs(float(nq.w) - expected) / (0.002 * float(d.step) * max(zP, 1.0) + 1e-3));
+                    float wa = exp(-length(aP - float3(guideAlbedos[qi].rgb)) / 0.08);
+                    w *= wn * wz * wa;
+                }
+                if (dx != 0 || dy != 0) w *= exp(-abs(lP - luminance(cQ.rgb)) / sigmaL);
+                sum += cQ * w;
+                sumW += w;
+                sumVar += w * w * varianceIn[qi];
+            }
+        }
+        colorOut[pixel] = half4(sumW > 0.0 ? sum / sumW : cP);
+        varianceOut[pixel] = sumW > 0.0 ? sumVar / (sumW * sumW) : varP;
+    }
+
+    // The filtered light times the surface's colour again, as linear light (rgb) and backdrop (a), as `accumulation / count` is.
+    static float4 denoisedLight(half4 c, half4 albedo) {
+        float4 f = float4(c);
+        if (albedo.w > 0.5) f.rgb *= max(float3(albedo.rgb), float3(0.02));
+        return f;
+    }
+
+    kernel void denoiseLinear(uint2 gid [[thread_position_in_grid]],
+                              constant DenoiseParams& d [[buffer(0)]],
+                              device const half4* colorIn [[buffer(1)]],
+                              device const half4* guideAlbedos [[buffer(2)]],
+                              device float4* out [[buffer(3)]]) {
+        if (gid.x >= d.width || gid.y >= d.height) return;
+        uint pixel = gid.y * d.width + gid.x;
+        out[pixel] = denoisedLight(colorIn[pixel], guideAlbedos[pixel]);
+    }
+
+    // As traceResolve, from the filtered light.
+    kernel void denoiseResolve(uint2 gid [[thread_position_in_grid]],
+                               constant ResolveParams& r [[buffer(0)]],
+                               device const half4* colorIn [[buffer(1)]],
+                               device const half4* guideAlbedos [[buffer(2)]],
+                               texture2d<float, access::write> target [[texture(0)]]) {
+        if (gid.x >= r.width || gid.y >= r.height) return;
+        uint pixel = gid.y * r.width + gid.x;
+        float4 c = denoisedLight(colorIn[pixel], guideAlbedos[pixel]);
+        float a = clamp(c.a, 0.0, 1.0);
+        float3 seen = a < 0.999 ? c.rgb / (1.0 - a) : float3(0.0);
+        float3 shown = mix(display(seen, r.backdrop.w), r.backdrop.rgb, a);
+        target.write(float4(shown, 1.0), gid);
     }
 
     // The accumulation as the picture: the bodies and the floor through the tone curve, laid over the backdrop by how much of
