@@ -92,6 +92,15 @@ extension DocumentModel {
             }
             timelineHiddenByWorkspace = false
         }
+        // Print opens the print check on the way in, and closes it on the way out if it was the one that opened it.
+        if next == .print, !showPrintCheck {
+            showPrintCheck = true
+            printCheckOpenedByPrint = true
+        } else if previous == .print, printCheckOpenedByPrint {
+            showPrintCheck = false
+            printCheckOpenedByPrint = false
+        }
+        if next == .print || previous == .print { overlayRevision += 1 }  // the bed comes or goes
         if next == .mold || previous == .mold { moldWorkspaceChanged(entering: next == .mold) }
         if next == .split || previous == .split { splitWorkspaceChanged(entering: next == .split) }
     }

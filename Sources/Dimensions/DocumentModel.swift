@@ -279,6 +279,10 @@ final class DocumentModel {
     #endif
     /// The Check for Printing panel is open (View ▸ Check for Printing; on the Mac). Not saved.
     var showPrintCheck = false
+    /// Print opened the print check (it opens it on the way in), so it closes it on the way out.
+    @ObservationIgnored var printCheckOpenedByPrint = false
+    /// The printer bed is drawn: turned on in the View menu, or always while Print is open.
+    var printerBedShown: Bool { showPrinterBed || workspace == .print }
     /// The Stress Test panel is open (View ▸ Stress Test; on the Mac), and what its last run found. Not saved: the setup is,
     /// in the document.
     var showStressTest = false
@@ -1286,8 +1290,9 @@ final class DocumentModel {
         if showAppearance { showInspector = true }  // the panel is in the inspector's column
     }
 
-    /// The Render workspace's Colours button: shows the Appearance panel (in the inspector's column) for the picked bodies, or puts it away.
-    func toggleAppearanceInRender() {
+    /// The Colours / Filament button of Render, Print and Strength: shows the Appearance panel (in the inspector's column) for the
+    /// picked bodies, or puts it away. (Design's A key is `toggleAppearance`, which leaves the Inspector open.)
+    func toggleAppearanceColumn() {
         if showInspector && showAppearance {
             showInspector = false
             if inspectorFoldedByColours { inspectorOpen = true; inspectorFoldedByColours = false }
@@ -2453,7 +2458,7 @@ final class DocumentModel {
         if pendingTool == .measure { return measureLabels() }
         if pendingTool == .planeAlongPath { return pathPlaneLabels() }
         if sectionActive { return sectionLabels() }
-        if showPrinterBed { return bedLabels() }
+        if printerBedShown { return bedLabels() }
         return []  // the drag handle's size is an editable field; see the viewport
     }
 
