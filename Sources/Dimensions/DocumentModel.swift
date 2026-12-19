@@ -321,7 +321,7 @@ final class DocumentModel {
     /// all ways or along one axis. Not saved.
     var explodeOn = false
     var explodeAmount = 0.5
-    var explodeDirection = ExplodeDirection.all
+    var explodeDirection = ExplodeDirection.auto
     var showExplodeOptions = false
     /// How far the bodies are on their way apart (0: together, 1: apart), while they slide (see setExplodedView).
     var explodeProgress = 1.0

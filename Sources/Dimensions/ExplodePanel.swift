@@ -27,7 +27,7 @@ struct ExplodePanel: View {
                         .frame(width: 44, alignment: .trailing)
                 }
                 SegmentedPicker(selection: $model.explodeDirection) { $0.title }
-                .help("All: along X, Y and Z. X, Y or Z: along that axis only")
+                .help("Auto: a stack lifts straight up, bodies side by side spread out. All: along X, Y and Z. X, Y or Z: along that axis only")
                 Text(model.sketchSession != nil || model.pendingTool != nil
                      ? "The bodies sit back in place while you sketch or use a tool."
                      : "The bodies move apart in equal steps. Nothing in the part is changed.")

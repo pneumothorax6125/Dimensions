@@ -10,12 +10,14 @@ import SwiftUI
 
 /// Which way the bodies move apart.
 enum ExplodeDirection: String, CaseIterable, Identifiable {
-    case all, x, y, z
+    /// A stack lifts straight up off its bottom body; bodies side by side spread every way (see ExplodedView.offsets).
+    case auto, all, x, y, z
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .auto: return "Auto"
         case .all: return "All"
         case .x: return "X"
         case .y: return "Y"
@@ -26,7 +28,7 @@ enum ExplodeDirection: String, CaseIterable, Identifiable {
     /// The axis a body moves along; nil: away from the middle in every direction.
     var axis: SIMD3<Float>? {
         switch self {
-        case .all: return nil
+        case .auto, .all: return nil
         case .x: return SIMD3(1, 0, 0)
         case .y: return SIMD3(0, 1, 0)
         case .z: return SIMD3(0, 0, 1)
@@ -46,25 +48,53 @@ enum ExplodedView {
     /// stays, and every gap between layers opens by the same distance. "All" does this on X, Y and Z at once.
     static func offsets(boxes: [(min: SIMD3<Float>, max: SIMD3<Float>)], amount: Double, direction: ExplodeDirection) -> [SIMD3<Float>] {
         guard boxes.count > 1, amount > 0 else { return boxes.map { _ in .zero } }
+        if direction == .auto {
+            guard isStack(boxes) else { return offsets(boxes: boxes, amount: amount, direction: .all) }
+            // Lifted off the bottom: the lowest layer stays on the floor and each one above goes one step higher.
+            let (layerOf, layers) = Self.layers(boxes, axis: 2)
+            let span = boxes.map(\.max.z).max()! - boxes.map(\.min.z).min()!
+            let step = Float(amount) * span / Float(max(layers, 1))
+            return boxes.indices.map { SIMD3(0, 0, Float(layerOf[$0]) * step) }
+        }
         let axes: [Int] = direction.axis.map { [$0.x != 0 ? 0 : $0.y != 0 ? 1 : 2] } ?? [0, 1, 2]
         var out = [SIMD3<Float>](repeating: .zero, count: boxes.count)
         for axis in axes {
             let span = boxes.map(\.max[axis]).max()! - boxes.map(\.min[axis]).min()!
             guard span > 1e-6 else { continue }
-            let centers = boxes.map { ($0.min[axis] + $0.max[axis]) / 2 }
-            let order = centers.indices.sorted { centers[$0] < centers[$1] }
-            // Layers, in order: a body joins the last one when its middle is near that layer's first.
-            var layerOf = [Int](repeating: 0, count: boxes.count)
-            var layers = 0, layerStart = centers[order[0]]
-            for (n, i) in order.enumerated() {
-                if n > 0, centers[i] - layerStart > layerTolerance * span { layers += 1; layerStart = centers[i] }
-                layerOf[i] = layers
-            }
+            let (layerOf, layers) = Self.layers(boxes, axis: axis)
             guard layers > 0 else { continue }
             let step = Float(amount) * span / Float(layers)
             for i in boxes.indices { out[i][axis] = (Float(layerOf[i]) - Float(layers) / 2) * step }
         }
         return out
+    }
+
+    /// Each body's layer along `axis`, from 0 at the low end, and the highest layer: bodies are sorted by the middle of their
+    /// boxes, and a body joins the last layer when its middle is near that layer's first.
+    static func layers(_ boxes: [(min: SIMD3<Float>, max: SIMD3<Float>)], axis: Int) -> (layerOf: [Int], top: Int) {
+        let span = boxes.map(\.max[axis]).max()! - boxes.map(\.min[axis]).min()!
+        let centers = boxes.map { ($0.min[axis] + $0.max[axis]) / 2 }
+        let order = centers.indices.sorted { centers[$0] < centers[$1] }
+        var layerOf = [Int](repeating: 0, count: boxes.count)
+        var top = 0, layerStart = centers[order[0]]
+        for (n, i) in order.enumerated() {
+            if n > 0, centers[i] - layerStart > layerTolerance * span { top += 1; layerStart = centers[i] }
+            layerOf[i] = top
+        }
+        return (layerOf, top)
+    }
+
+    /// Whether some body sits over another: on different layers up Z, with their footprints overlapping.
+    static func isStack(_ boxes: [(min: SIMD3<Float>, max: SIMD3<Float>)]) -> Bool {
+        let (layerOf, top) = layers(boxes, axis: 2)
+        guard top > 0 else { return false }
+        for i in boxes.indices {
+            for j in boxes.indices where j > i && layerOf[i] != layerOf[j] {
+                let a = boxes[i], b = boxes[j]
+                if a.min.x < b.max.x, b.min.x < a.max.x, a.min.y < b.max.y, b.min.y < a.max.y { return true }
+            }
+        }
+        return false
     }
 }
 

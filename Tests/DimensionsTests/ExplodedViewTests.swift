@@ -33,6 +33,21 @@ import simd
         #expect(o[0].z < o[3].z && o[3].z < o[1].z)
     }
 
+    /// Auto, on a stack (a lid over a tray, a pencil stand's insert): the bottom stays on the floor and each layer above lifts
+    /// straight up one step more, so it looks like peeking inside; nothing moves sideways, though the middles are not lined up.
+    @Test func autoLiftsAStackStraightUp() {
+        let offCentre = [stack[0], (min: SIMD3<Float>(1, 0, 40), max: SIMD3<Float>(9, 8, 45)), stack[2]]
+        let o = ExplodedView.offsets(boxes: offCentre, amount: 1, direction: .auto)
+        #expect(o[0] == .zero, "the bottom stays put: \(o[0])")
+        #expect(o[1] == SIMD3(0, 0, 50) && o[2] == SIMD3(0, 0, 100), "each layer one step higher: \(o)")
+    }
+
+    /// Auto, with bodies side by side (none over another): they spread every way, as All does.
+    @Test func autoSpreadsBodiesSideBySide() {
+        let row = [box(SIMD3(0, 0, 0), SIMD3(10, 10, 10)), box(SIMD3(20, 0, 0), SIMD3(30, 10, 25))]
+        #expect(ExplodedView.offsets(boxes: row, amount: 1, direction: .auto) == ExplodedView.offsets(boxes: row, amount: 1, direction: .all))
+    }
+
     @Test func anAxisKeepsTheOtherDirectionsStill() {
         let o = ExplodedView.offsets(boxes: stack, amount: 1, direction: .x)
         #expect(o.allSatisfy { $0 == .zero }, "all in one layer on X: nothing to open")
