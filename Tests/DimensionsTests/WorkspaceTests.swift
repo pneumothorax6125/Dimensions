@@ -1,0 +1,140 @@
+// Copyright © 2026 Atle Mo
+// SPDX-License-Identifier: GPL-3.0-or-later
+import CADCore
+import Foundation
+import Testing
+@testable import Dimensions
+
+/// The window's workspaces (Design and the Mold studio): which are offered, and what switching does to what is open.
+@Suite(.serialized) @MainActor struct WorkspaceTests {
+    /// Runs `body`: Mold is in every build, so there is nothing to switch on.
+    private func withMold(_ body: () throws -> Void) rethrows { try body() }
+
+    @Test func anEmptyPartOpensOnTheStartPageAndOneWithFeaturesInDesign() {
+        #expect(DocumentModel(document: CADDocument()).workspace == .start)
+        var d = CADDocument()
+        d.features = [Feature(id: "a", name: "Box1", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "20", length: "20", height: "10")))]
+        #expect(DocumentModel(document: d).workspace == .design)
+    }
+
+    @Test func everyWorkspaceIsOffered() {
+        #expect(Workspace.available == [.start, .design, .split, .mold, .render])
+    }
+
+    @Test func everyWorkspaceButStartHasToolRows() {
+        #expect(Workspace.allCases.filter(\.hasTools) == [.design, .split, .mold, .render])
+    }
+
+    @Test func switchingFinishesTheSketchBeingEdited() {
+        withMold {
+            let model = DocumentModel(document: CADDocument())
+            model.beginSketch(on: .xy)
+            #expect(model.workspace == .design)
+            #expect(model.sketchSession != nil)
+            model.setWorkspace(.mold)
+            #expect(model.workspace == .mold)
+            #expect(model.sketchSession == nil)
+        }
+    }
+
+    @Test func switchingDropsAToolWaitingForPicksAndAPlanePick() {
+        withMold {
+            let model = DocumentModel(document: CADDocument())
+            model.startSketch()
+            #expect(model.isPickingSketchPlane)
+            #expect(model.workspace == .design)  // the sketch button took the start page's place
+            model.setWorkspace(.mold)
+            #expect(!model.isPickingSketchPlane)
+            model.setWorkspace(.design)
+            model.run(.revolve)
+            #expect(model.pendingTool == .revolve)
+            model.setWorkspace(.mold)
+            #expect(model.pendingTool == nil)
+        }
+    }
+
+    @Test func switchingBackLeavesTheDocumentAlone() {
+        withMold {
+            let model = DocumentModel(document: CADDocument())
+            let before = model.document
+            model.setWorkspace(.mold)
+            model.setWorkspace(.design)
+            #expect(model.workspace == .design)
+            #expect(model.document == before)
+        }
+    }
+
+    @Test func aDesignToolRunFromTheStartPageGoesToDesign() {
+        let model = DocumentModel(document: CADDocument())
+        #expect(model.workspace == .start)
+        model.run(.revolve)
+        #expect(model.workspace == .design)
+        #expect(model.pendingTool == .revolve)
+    }
+
+    @Test func theRenderWorkspaceTurnsTheRenderViewOnAndOff() {
+        let model = DocumentModel(document: CADDocument())
+        model.setWorkspace(.design)
+        model.setWorkspace(.render)
+        #expect(model.renderView)
+        model.setWorkspace(.design)
+        #expect(!model.renderView)
+        #expect(model.workspace == .design)
+    }
+
+    @Test func turningTheRenderViewOnFromAMenuMovesTheSelectorAndBackAgain() {
+        let model = DocumentModel(document: CADDocument())
+        model.setWorkspace(.design)
+        model.setRenderView(true)
+        #expect(model.workspace == .render)
+        model.setRenderView(false)
+        #expect(model.workspace == .design)
+    }
+
+    @Test func leavingRenderForStartTurnsTheViewOffToo() {
+        let model = DocumentModel(document: CADDocument())
+        model.setWorkspace(.render)
+        model.setWorkspace(.start)
+        #expect(!model.renderView)
+        #expect(model.workspace == .start)
+    }
+
+    @Test func startingASketchLeavesTheRenderView() {
+        let model = DocumentModel(document: CADDocument())
+        model.setWorkspace(.render)
+        model.startSketch()
+        #expect(!model.renderView)
+        #expect(model.workspace == .design)
+    }
+
+    @Test func pressingRenderAgainBringsItsOptionsBack() {
+        let model = DocumentModel(document: CADDocument())
+        model.setWorkspace(.render)
+        model.showRenderOptions = false
+        model.setWorkspace(.render)
+        #expect(model.showRenderOptions)
+        #expect(model.workspace == .render)
+    }
+
+    /// The workspace list draws each workspace's glyph: a name that is not in the icon set would draw nothing.
+    @Test func everyWorkspaceHasAGlyphAndWords() {
+        for workspace in Workspace.allCases {
+            #expect(IconGlyphs.table[workspace.symbol] != nil, "\(workspace.rawValue): no glyph called \(workspace.symbol)")
+            #expect(!workspace.summary.isEmpty && !workspace.contents.isEmpty)
+        }
+    }
+
+    @Test func aPartMadeOnPurposeOpensInDesignAndTheFirstOneOnTheStartPage() {
+        #expect(CADFile().model.workspace == .start)
+        #expect(CADFile(startsInDesign: true).model.workspace == .design)
+    }
+
+    @Test func aStartPageIsRememberedAsOneUntilItStopsBeingOne() {
+        let number = 987_654
+        #expect(!StartPageWindows.contains(number))
+        StartPageWindows.set(number, true)
+        #expect(StartPageWindows.contains(number))
+        StartPageWindows.set(number, false)
+        #expect(!StartPageWindows.contains(number))
+    }
+}

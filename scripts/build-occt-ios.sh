@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the same minimal static OpenCASCADE as build-occt.sh, but for iOS / iPadOS (arm64), and merges it into
-# one archive per SDK: ThirdParty/occt-ios/<sdk>/lib/libSimplOCCT.a. On iOS the kernel is always linked statically
+# one archive per SDK: ThirdParty/occt-ios/<sdk>/lib/libDimensionsOCCT.a. On iOS the kernel is always linked statically
 # (an app cannot ship a user-replaceable dylib); the app is open source, so anyone can rebuild and re-sign it.
 #
 # Usage: scripts/build-occt-ios.sh [iphoneos|iphonesimulator|both]    (default: both)
@@ -61,7 +61,7 @@ build_one() {
 
   local libdir out
   libdir="$(dirname "$(find "$prefix" -name 'libTKernel.a' | head -1)")"
-  out="$prefix/lib/libSimplOCCT.a"
+  out="$prefix/lib/libDimensionsOCCT.a"
   rm -f "$out"
   libtool -static -o "$out" "$libdir"/libTK*.a
   echo "OCCT for $sdk installed to $prefix ($(du -h "$out" | cut -f1) merged archive)"

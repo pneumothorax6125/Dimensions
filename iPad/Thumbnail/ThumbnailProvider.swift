@@ -1,4 +1,4 @@
-// The picture the iPad's file browser shows for a .simplmaker file: the PNG the app stored in the file when it saved. A file without
+// The picture the iPad's file browser shows for a .dimensions file: the PNG the app stored in the file when it saved. A file without
 // one (an empty part, or made before this) gets the document icon instead.
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later

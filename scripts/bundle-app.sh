@@ -9,8 +9,8 @@
 #   add --without-ai to leave the AI mode out. Every build has it by default (the AI interface: a local MCP server, Settings > AI,
 #   the stdio relay in Contents/Helpers); it is off until the user turns it on. The Info.plist key SCAIEnabled, which this script
 #   writes, says which. Without the mode, a build neither contains the relay nor can be made to start the server
-#   (see Sources/SimplMaker/AI/AIFeature.swift).
-# The bundle's Info.plist declares the .simplmaker document type, which the document features
+#   (see Sources/Dimensions/AI/AIFeature.swift).
+# The bundle's Info.plist declares the .dimensions document type, which the document features
 # (Open Recent, autosave, versions) rely on; prefer this (or Xcode) over `swift run`.
 #
 # Version: Marketing version from VERSION, build number (CFBundleVersion, which Sparkle compares) from the
@@ -54,24 +54,24 @@ AI_ENABLED=1
 MIN_MACOS="$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$ROOT/Packaging/Info.plist")"
 SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
 LINK_SDK=(-Xlinker -platform_version -Xlinker macos -Xlinker "$MIN_MACOS" -Xlinker "$SDK_VERSION")
-swift build -c "$CONFIG" --product SimplMaker "${LINK_SDK[@]}"
-[ "$AI_ENABLED" != 1 ] || swift build -c "$CONFIG" --product simplmaker-mcp "${LINK_SDK[@]}"
-swift build -c "$CONFIG" --product SimplMakerThumbnail "${LINK_SDK[@]}"
-swift build -c "$CONFIG" --product SimplMakerPreview "${LINK_SDK[@]}"
+swift build -c "$CONFIG" --product Dimensions "${LINK_SDK[@]}"
+[ "$AI_ENABLED" != 1 ] || swift build -c "$CONFIG" --product dimensions-mcp "${LINK_SDK[@]}"
+swift build -c "$CONFIG" --product DimensionsThumbnail "${LINK_SDK[@]}"
+swift build -c "$CONFIG" --product DimensionsPreview "${LINK_SDK[@]}"
 BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
-BIN="$BIN_DIR/SimplMaker"
+BIN="$BIN_DIR/Dimensions"
 APP="$ROOT/dist/Dimensions.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/SimplMaker"
+cp "$BIN" "$APP/Contents/MacOS/Dimensions"
 if [ "$AI_ENABLED" = 1 ]; then
   # The stdio relay for AI clients that start servers as programs (Claude Desktop); Settings > AI points them at it.
   mkdir -p "$APP/Contents/Helpers"
-  cp "$BIN_DIR/simplmaker-mcp" "$APP/Contents/Helpers/simplmaker-mcp"
+  cp "$BIN_DIR/dimensions-mcp" "$APP/Contents/Helpers/dimensions-mcp"
 fi
 cp "$ROOT/Packaging/Info.plist" "$APP/Contents/Info.plist"
 # The app target's resources (the Render view's HDRIs), in SwiftPM's resource bundle; the app looks for it in Contents/Resources.
-ditto "$BIN_DIR/SimplMaker_SimplMaker.bundle" "$APP/Contents/Resources/SimplMaker_SimplMaker.bundle"
+ditto "$BIN_DIR/Dimensions_Dimensions.bundle" "$APP/Contents/Resources/Dimensions_Dimensions.bundle"
 
 # Version numbers.
 PLIST="$APP/Contents/Info.plist"
@@ -108,9 +108,9 @@ rm -rf "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" "$APP
 # OpenCASCADE (LGPL-2.1) ships as a dylib the user can replace, not linked into the binary (see PLAN.md).
 # The binary also carries the development rpath to ThirdParty/occt/lib; drop it, since the dylib is bundled.
 OCCT_LIB="${OCCT_ROOT:-$ROOT/ThirdParty/occt}/lib"
-[ -f "$OCCT_LIB/libSimplOCCT.dylib" ] || { echo "$OCCT_LIB/libSimplOCCT.dylib missing; run scripts/build-occt.sh" >&2; exit 1; }
-cp "$OCCT_LIB/libSimplOCCT.dylib" "$APP/Contents/Frameworks/libSimplOCCT.dylib"
-install_name_tool -delete_rpath "$OCCT_LIB" "$APP/Contents/MacOS/SimplMaker" 2>/dev/null  # (invalidates the signature; signed below)
+[ -f "$OCCT_LIB/libDimensionsOCCT.dylib" ] || { echo "$OCCT_LIB/libDimensionsOCCT.dylib missing; run scripts/build-occt.sh" >&2; exit 1; }
+cp "$OCCT_LIB/libDimensionsOCCT.dylib" "$APP/Contents/Frameworks/libDimensionsOCCT.dylib"
+install_name_tool -delete_rpath "$OCCT_LIB" "$APP/Contents/MacOS/Dimensions" 2>/dev/null  # (invalidates the signature; signed below)
 KEY_FILE="$ROOT/Packaging/sparkle-public-key.txt"
 if [ "$OFFICIAL" != 1 ] && [ -z "${SPARKLE_FEED_URL:-}" ]; then
   :  # no updater
@@ -123,7 +123,7 @@ fi
 # The icon: compile the Icon Composer file (Liquid Glass layers + a flat .icns fallback) with actool;
 # without Xcode's actool, fall back to the prebuilt .icns.
 if xcrun --find actool >/dev/null 2>&1; then
-  PARTIAL="$(mktemp -t simplmaker-icon).plist"
+  PARTIAL="$(mktemp -t dimensions-icon).plist"
   xcrun actool "$ROOT/Packaging/AppIcon.icon" --compile "$APP/Contents/Resources" --app-icon AppIcon \
     --platform macosx --target-device mac --minimum-deployment-target 15.0 \
     --output-partial-info-plist "$PARTIAL" --output-format human-readable-text --errors >/dev/null
@@ -132,17 +132,17 @@ if xcrun --find actool >/dev/null 2>&1; then
 else
   cp "$ROOT/Packaging/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 fi
-# The Quick Look extensions: Finder's thumbnail and space-bar preview of a .simplmaker file (the picture stored in it).
+# The Quick Look extensions: Finder's thumbnail and space-bar preview of a .dimensions file (the picture stored in it).
 QL_ENTITLEMENTS="$ROOT/Packaging/QuickLook/QuickLook.entitlements"
 for EXT in Thumbnail Preview; do
-  APPEX="$APP/Contents/PlugIns/SimplMaker$EXT.appex"
+  APPEX="$APP/Contents/PlugIns/Dimensions$EXT.appex"
   mkdir -p "$APPEX/Contents/MacOS"
-  cp "$BIN_DIR/SimplMaker$EXT" "$APPEX/Contents/MacOS/SimplMaker$EXT"
+  cp "$BIN_DIR/Dimensions$EXT" "$APPEX/Contents/MacOS/Dimensions$EXT"
   cp "$ROOT/Packaging/QuickLook/$EXT-Info.plist" "$APPEX/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(tr -d '[:space:]' < "$ROOT/VERSION")" "$APPEX/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER:-$(git rev-list --count HEAD)}" "$APPEX/Contents/Info.plist"
 done
-# The .simplmaker document icon: a flat page-shaped .icns (Icon Composer would force the app-icon squircle).
+# The .dimensions document icon: a flat page-shaped .icns (Icon Composer would force the app-icon squircle).
 cp "$ROOT/Packaging/DocIcon.icns" "$APP/Contents/Resources/DocIcon.icns"
 if [ "$RELEASE" = 1 ]; then
   IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application:[^"]*\)".*/\1/p' | head -n 1)}"
@@ -150,8 +150,8 @@ if [ "$RELEASE" = 1 ]; then
   # Inside out: Sparkle's helpers, the frameworks and dylib, then the app. The hardened runtime and a timestamp are
   # what notarization requires.
   SPK="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
-  SIGN_ITEMS=("$SPK/Autoupdate" "$SPK/Updater.app" "$APP/Contents/Frameworks/Sparkle.framework" "$APP/Contents/Frameworks/libSimplOCCT.dylib")
-  [ ! -f "$APP/Contents/Helpers/simplmaker-mcp" ] || SIGN_ITEMS+=("$APP/Contents/Helpers/simplmaker-mcp")
+  SIGN_ITEMS=("$SPK/Autoupdate" "$SPK/Updater.app" "$APP/Contents/Frameworks/Sparkle.framework" "$APP/Contents/Frameworks/libDimensionsOCCT.dylib")
+  [ ! -f "$APP/Contents/Helpers/dimensions-mcp" ] || SIGN_ITEMS+=("$APP/Contents/Helpers/dimensions-mcp")
   for item in "${SIGN_ITEMS[@]}"; do
     codesign --force --options runtime --timestamp --sign "$IDENTITY" "$item"
   done

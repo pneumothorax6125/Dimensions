@@ -19,7 +19,7 @@ import Testing
         let env = ProcessInfo.processInfo.environment
         let dir = URL(fileURLWithPath: env["SOLVER_PROBE_DIR"] ?? NSHomeDirectory() + "/Documents/SimplCAD")
         let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
-            .filter { $0.hasSuffix(".simplmaker") || $0.hasSuffix(".simplcad") }.sorted()
+            .filter { $0.hasSuffix(".dimensions") || $0.hasSuffix(".simplmaker") || $0.hasSuffix(".simplcad") }.sorted()
         var rows: [Row] = []
         for name in files {
             guard let data = FileManager.default.contents(atPath: dir.appendingPathComponent(name).path),

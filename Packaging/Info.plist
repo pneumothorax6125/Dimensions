@@ -4,8 +4,8 @@
 <dict>
 	<key>CFBundleName</key><string>Dimensions</string>
 	<key>CFBundleDisplayName</key><string>Dimensions</string>
-	<key>CFBundleIdentifier</key><string>com.simplmaker.SimplMaker</string>
-	<key>CFBundleExecutable</key><string>SimplMaker</string>
+	<key>CFBundleIdentifier</key><string>io.github.pneumothorax6125.Dimensions</string>
+	<key>CFBundleExecutable</key><string>Dimensions</string>
 	<key>CFBundleIconFile</key><string>AppIcon</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>0.1.0</string>
@@ -17,21 +17,30 @@
 	<key>UTExportedTypeDeclarations</key>
 	<array>
 		<dict>
-			<key>UTTypeIdentifier</key><string>com.simplmaker.document</string>
-			<key>UTTypeDescription</key><string>SimplMaker Document</string>
+			<key>UTTypeIdentifier</key><string>io.github.pneumothorax6125.dimensions.document</string>
+			<key>UTTypeDescription</key><string>Dimensions Part</string>
 			<key>UTTypeIconFile</key><string>DocIcon</string>
 			<key>UTTypeConformsTo</key><array><string>public.json</string></array>
 			<key>UTTypeTagSpecification</key>
-			<dict><key>public.filename-extension</key><array><string>simplmaker</string></array></dict>
+			<dict><key>public.filename-extension</key><array><string>dimensions</string></array></dict>
 		</dict>
 		<dict>
-			<key>UTTypeIdentifier</key><string>com.simplmaker.browser-item</string>
-			<key>UTTypeDescription</key><string>SimplMaker Browser Item</string>
+			<key>UTTypeIdentifier</key><string>io.github.pneumothorax6125.dimensions.browser-item</string>
+			<key>UTTypeDescription</key><string>Dimensions Browser Item</string>
 			<key>UTTypeConformsTo</key><array><string>public.data</string></array>
 		</dict>
 	</array>
 	<key>UTImportedTypeDeclarations</key>
 	<array>
+		<!-- Parts saved by SimplMaker (and by Dimensions before it had its own type): the same JSON, opened and saved as they are. -->
+		<dict>
+			<key>UTTypeIdentifier</key><string>com.simplmaker.document</string>
+			<key>UTTypeDescription</key><string>SimplMaker Part</string>
+			<key>UTTypeIconFile</key><string>DocIcon</string>
+			<key>UTTypeConformsTo</key><array><string>public.json</string></array>
+			<key>UTTypeTagSpecification</key>
+			<dict><key>public.filename-extension</key><array><string>simplmaker</string></array></dict>
+		</dict>
 		<dict>
 			<key>UTTypeIdentifier</key><string>org.iso.step</string>
 			<key>UTTypeDescription</key><string>STEP 3D Model</string>
@@ -43,14 +52,14 @@
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
-			<key>CFBundleTypeName</key><string>SimplMaker Document</string>
+			<key>CFBundleTypeName</key><string>Dimensions Part</string>
 			<key>CFBundleTypeRole</key><string>Editor</string>
 			<key>LSHandlerRank</key><string>Owner</string>
 			<key>CFBundleTypeIconFile</key><string>DocIcon</string>
-			<key>LSItemContentTypes</key><array><string>com.simplmaker.document</string></array>
+			<key>LSItemContentTypes</key><array><string>io.github.pneumothorax6125.dimensions.document</string><string>com.simplmaker.document</string></array>
 		</dict>
 		<!-- Opened from Finder as a new part (see OpenedFiles). Viewer and Alternate: the file is never written to, and
-		     SimplMaker does not take it over from the app that has it now. -->
+		     Dimensions does not take it over from the app that has it now. -->
 		<dict>
 			<key>CFBundleTypeName</key><string>STEP 3D Model</string>
 			<key>CFBundleTypeRole</key><string>Viewer</string>

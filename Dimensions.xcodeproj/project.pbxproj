@@ -1,0 +1,684 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		4128102F9B727A5EE2B93976 /* CADKernel in Frameworks */ = {isa = PBXBuildFile; productRef = 287A5E78A75C340F28E8DE77 /* CADKernel */; };
+		46339D3E64EFB926D17CB68A /* CADCore in Frameworks */ = {isa = PBXBuildFile; productRef = EE92712BD4279C1BADFBBF6B /* CADCore */; };
+		8C3F2E7A4D9B6A1CAE5F7D32 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 7B2E1D6F3C8A5F0B9D4E6C21 /* Sparkle */; };
+		A4D81C3E7B2F5096CE1D8A47 /* TelemetryDeck in Frameworks */ = {isa = PBXBuildFile; productRef = B93E2F5A6C1D8047AE3B5D92 /* TelemetryDeck */; };
+		96BEDF105C98299B88C3483E /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 72F05ED180AF401B033E9524 /* AppIcon.icon */; };
+		22B63CBD41254B9815EE8397 /* DimensionsThumbnail.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 83893F789E334F98EE3CAD49 /* DimensionsThumbnail.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, CodeSignOnCopy, ); }; };
+		C81A11C7EC51B677BD848549 /* DimensionsPreview.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A1B4D8B97DBBADD820CE72D6 /* DimensionsPreview.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, CodeSignOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		185AB419CD6684CFEB6222A2 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = CA1115CE8D3102BE0A18F89B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 80F4E308FC7534CF2AED6D9F;
+			remoteInfo = DimensionsThumbnail;
+		};
+		C065F32E5C25D31B712E8D3E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = CA1115CE8D3102BE0A18F89B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E897C89FA34A9DCF711FA811;
+			remoteInfo = DimensionsPreview;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		34EC437E5837D0D5F6E620DD /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				22B63CBD41254B9815EE8397 /* DimensionsThumbnail.appex in Embed Foundation Extensions */,
+				C81A11C7EC51B677BD848549 /* DimensionsPreview.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		0FAEFC94E3FD6E9F68CAEBBD /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		53366E12770BB0814BE6140E /* Dimensions */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Dimensions; path = .; sourceTree = SOURCE_ROOT; };
+		72F05ED180AF401B033E9524 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
+		7440A648B20F9F88CBCD0DDA /* Dimensions.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Dimensions.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		83893F789E334F98EE3CAD49 /* DimensionsThumbnail.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DimensionsThumbnail.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1B4D8B97DBBADD820CE72D6 /* DimensionsPreview.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DimensionsPreview.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		6635FE65A7E3BB091D099ADE /* Dimensions */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Dimensions;
+			sourceTree = "<group>";
+		};
+		E5AF8860158AE145F46CF82B /* DimensionsThumbnail */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = DimensionsThumbnail;
+			sourceTree = "<group>";
+		};
+		60C4196A25F8B2D795E7A7B0 /* DimensionsPreview */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = DimensionsPreview;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		14049B87CA42A6EEC139CAA1 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				46339D3E64EFB926D17CB68A /* CADCore in Frameworks */,
+				4128102F9B727A5EE2B93976 /* CADKernel in Frameworks */,
+				8C3F2E7A4D9B6A1CAE5F7D32 /* Sparkle in Frameworks */,
+				A4D81C3E7B2F5096CE1D8A47 /* TelemetryDeck in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C2DBAD59D6366E638575DAF1 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F278C572099F1C53663F47F5 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0F90098F011981ABBC460C3F /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				7440A648B20F9F88CBCD0DDA /* Dimensions.app */,
+				83893F789E334F98EE3CAD49 /* DimensionsThumbnail.appex */,
+				A1B4D8B97DBBADD820CE72D6 /* DimensionsPreview.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		524297B4A9651C4C2A3A2628 /* Packaging */ = {
+			isa = PBXGroup;
+			children = (
+				72F05ED180AF401B033E9524 /* AppIcon.icon */,
+				0FAEFC94E3FD6E9F68CAEBBD /* Info.plist */,
+			);
+			path = Packaging;
+			sourceTree = "<group>";
+		};
+		53AA2F1E72A264D5674DAE2A /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				53366E12770BB0814BE6140E /* Dimensions */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		9558E91FA944FFD1EEB019A2 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				6635FE65A7E3BB091D099ADE /* Dimensions */,
+				E5AF8860158AE145F46CF82B /* DimensionsThumbnail */,
+				60C4196A25F8B2D795E7A7B0 /* DimensionsPreview */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		C261A4394B572555B6A4F221 = {
+			isa = PBXGroup;
+			children = (
+				53AA2F1E72A264D5674DAE2A /* Packages */,
+				524297B4A9651C4C2A3A2628 /* Packaging */,
+				9558E91FA944FFD1EEB019A2 /* Sources */,
+				0F90098F011981ABBC460C3F /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		B1C7B00A7A4C0908BE8F739C /* DimensionsApp */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 9CDE318B092B180D2FF26322 /* Build configuration list for PBXNativeTarget "DimensionsApp" */;
+			buildPhases = (
+				ED199EAC9C26073B95BE741D /* Sources */,
+				AF83C452B252FC7AD22F16B9 /* Resources */,
+				14049B87CA42A6EEC139CAA1 /* Frameworks */,
+				34EC437E5837D0D5F6E620DD /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				0FF153C804201438DD2F021F /* PBXTargetDependency */,
+				E4899602A0436BA7E8F06BB9 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				6635FE65A7E3BB091D099ADE /* Dimensions */,
+			);
+			name = DimensionsApp;
+			packageProductDependencies = (
+				EE92712BD4279C1BADFBBF6B /* CADCore */,
+				287A5E78A75C340F28E8DE77 /* CADKernel */,
+				7B2E1D6F3C8A5F0B9D4E6C21 /* Sparkle */,
+				B93E2F5A6C1D8047AE3B5D92 /* TelemetryDeck */,
+			);
+			productName = DimensionsApp;
+			productReference = 7440A648B20F9F88CBCD0DDA /* Dimensions.app */;
+			productType = "com.apple.product-type.application";
+		};
+		80F4E308FC7534CF2AED6D9F /* DimensionsThumbnail */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EC1C907922B07EEBAFF4CF63 /* Build configuration list for PBXNativeTarget "DimensionsThumbnail" */;
+			buildPhases = (
+				F0E026C85894EBF1FF16DF8B /* Sources */,
+				C2DBAD59D6366E638575DAF1 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				E5AF8860158AE145F46CF82B /* DimensionsThumbnail */,
+			);
+			name = DimensionsThumbnail;
+			productName = DimensionsThumbnail;
+			productReference = 83893F789E334F98EE3CAD49 /* DimensionsThumbnail.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		E897C89FA34A9DCF711FA811 /* DimensionsPreview */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8F629333DEF5E50844A26A61 /* Build configuration list for PBXNativeTarget "DimensionsPreview" */;
+			buildPhases = (
+				F3F8F76127DE41D4E1D17533 /* Sources */,
+				F278C572099F1C53663F47F5 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				60C4196A25F8B2D795E7A7B0 /* DimensionsPreview */,
+			);
+			name = DimensionsPreview;
+			productName = DimensionsPreview;
+			productReference = A1B4D8B97DBBADD820CE72D6 /* DimensionsPreview.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		CA1115CE8D3102BE0A18F89B /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 2700;
+				TargetAttributes = {
+					B1C7B00A7A4C0908BE8F739C = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Manual;
+					};
+					80F4E308FC7534CF2AED6D9F = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Manual;
+					};
+					E897C89FA34A9DCF711FA811 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Manual;
+					};
+				};
+			};
+			buildConfigurationList = 9A0A4BA1B4CB00ED9EB7FE47 /* Build configuration list for PBXProject "Dimensions" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = C261A4394B572555B6A4F221;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				5E0EF18581B0C93CF6E697B2 /* XCLocalSwiftPackageReference "." */,
+				6A1D0C5E2B7F4E9A8C3D5B10 /* XCRemoteSwiftPackageReference "Sparkle" */,
+				D25F7A0B3E9C4816BF2A6C03 /* XCRemoteSwiftPackageReference "SwiftSDK" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 0F90098F011981ABBC460C3F /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				B1C7B00A7A4C0908BE8F739C /* DimensionsApp */,
+				80F4E308FC7534CF2AED6D9F /* DimensionsThumbnail */,
+				E897C89FA34A9DCF711FA811 /* DimensionsPreview */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		AF83C452B252FC7AD22F16B9 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				96BEDF105C98299B88C3483E /* AppIcon.icon in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		ED199EAC9C26073B95BE741D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F0E026C85894EBF1FF16DF8B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F3F8F76127DE41D4E1D17533 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		0FF153C804201438DD2F021F /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 80F4E308FC7534CF2AED6D9F /* DimensionsThumbnail */;
+			targetProxy = 185AB419CD6684CFEB6222A2 /* PBXContainerItemProxy */;
+		};
+		E4899602A0436BA7E8F06BB9 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E897C89FA34A9DCF711FA811 /* DimensionsPreview */;
+			targetProxy = C065F32E5C25D31B712E8D3E /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		23463B801F04B0CB934ED481 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		70FFE4E864F77D2CBC2C23BD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		74EB033B215369272AFBF0AB /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				"ASSETCATALOG_COMPILER_APPICON_NAME[sdk=macosx*]" = AppIcon;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Packaging/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Dimensions;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.pneumothorax6125.Dimensions;
+				PRODUCT_NAME = Dimensions;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		CF5B4C9731847D0D25D7A885 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				"ASSETCATALOG_COMPILER_APPICON_NAME[sdk=macosx*]" = AppIcon;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Packaging/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Dimensions;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.pneumothorax6125.Dimensions;
+				PRODUCT_NAME = Dimensions;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		6757A3C48DC52F20825DE01C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				CODE_SIGN_ENTITLEMENTS = Packaging/QuickLook/QuickLook.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Packaging/QuickLook/Thumbnail-Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.pneumothorax6125.Dimensions.Thumbnail;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		C6DAF74FD503AF85C0AE0EBC /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				CODE_SIGN_ENTITLEMENTS = Packaging/QuickLook/QuickLook.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Packaging/QuickLook/Thumbnail-Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.pneumothorax6125.Dimensions.Thumbnail;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		C7F991D076E4E7C36856E711 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				CODE_SIGN_ENTITLEMENTS = Packaging/QuickLook/QuickLook.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Packaging/QuickLook/Preview-Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.pneumothorax6125.Dimensions.Preview;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		0854322709C5BF322C10A053 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				CODE_SIGN_ENTITLEMENTS = Packaging/QuickLook/QuickLook.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Packaging/QuickLook/Preview-Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.pneumothorax6125.Dimensions.Preview;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		9A0A4BA1B4CB00ED9EB7FE47 /* Build configuration list for PBXProject "Dimensions" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				70FFE4E864F77D2CBC2C23BD /* Debug */,
+				23463B801F04B0CB934ED481 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		9CDE318B092B180D2FF26322 /* Build configuration list for PBXNativeTarget "DimensionsApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				74EB033B215369272AFBF0AB /* Debug */,
+				CF5B4C9731847D0D25D7A885 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		EC1C907922B07EEBAFF4CF63 /* Build configuration list for PBXNativeTarget "DimensionsThumbnail" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6757A3C48DC52F20825DE01C /* Debug */,
+				C6DAF74FD503AF85C0AE0EBC /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		8F629333DEF5E50844A26A61 /* Build configuration list for PBXNativeTarget "DimensionsPreview" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C7F991D076E4E7C36856E711 /* Debug */,
+				0854322709C5BF322C10A053 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		5E0EF18581B0C93CF6E697B2 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		6A1D0C5E2B7F4E9A8C3D5B10 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.10.0;
+			};
+		};
+		D25F7A0B3E9C4816BF2A6C03 /* XCRemoteSwiftPackageReference "SwiftSDK" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/TelemetryDeck/SwiftSDK";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.14.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		287A5E78A75C340F28E8DE77 /* CADKernel */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CADKernel;
+		};
+		7B2E1D6F3C8A5F0B9D4E6C21 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 6A1D0C5E2B7F4E9A8C3D5B10 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
+		};
+		B93E2F5A6C1D8047AE3B5D92 /* TelemetryDeck */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D25F7A0B3E9C4816BF2A6C03 /* XCRemoteSwiftPackageReference "SwiftSDK" */;
+			productName = TelemetryDeck;
+		};
+		EE92712BD4279C1BADFBBF6B /* CADCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CADCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = CA1115CE8D3102BE0A18F89B /* Project object */;
+}

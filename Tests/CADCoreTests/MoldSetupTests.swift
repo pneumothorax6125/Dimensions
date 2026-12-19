@@ -67,16 +67,16 @@ import Testing
 }
 
 /// Writes a part with a body (and no mold) for trying the Mold workspace by hand:
-///   SIMPLMAKER_WRITE_MOLD_SAMPLE=/path/sample.simplmaker swift test --filter writeSample
+///   DIMENSIONS_WRITE_MOLD_SAMPLE=/path/sample.dimensions swift test --filter writeSample
 @Suite struct MoldSampleFile {
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["SIMPLMAKER_WRITE_MOLD_SAMPLE"] != nil))
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["DIMENSIONS_WRITE_MOLD_SAMPLE"] != nil))
     func writeSample() throws {
         var d = CADDocument()
         d.features = [
             Feature(id: "box", name: "Block", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "50 mm", length: "34 mm", height: "26 mm"))),
             Feature(id: "knob", name: "Knob", .primitive(PrimitiveFeature(kind: .cylinder, plane: .xy, v: "0 mm", height: "36 mm", diameter: "12 mm", operation: .join, target: "box"))),
         ]
-        let path = ProcessInfo.processInfo.environment["SIMPLMAKER_WRITE_MOLD_SAMPLE"]!
+        let path = ProcessInfo.processInfo.environment["DIMENSIONS_WRITE_MOLD_SAMPLE"]!
         try d.encoded().write(to: URL(fileURLWithPath: path))
         // A disc with a stem (an undercut when parted across Z) and a block with two pegs of different heights (a vent for the lower one).
         var disc = CADDocument()

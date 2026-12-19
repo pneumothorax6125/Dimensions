@@ -1,4 +1,4 @@
-// About SimplMaker on the iPad: the licence of the app and the texts of the licences of what it includes.
+// About Dimensions on the iPad: the licence of the app and the texts of the licences of what it includes.
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
@@ -6,7 +6,7 @@ import SwiftUI
 struct PadAbout: View {
     private struct Entry: Identifiable { let id: String; let title: String; let text: String }
 
-    private let source = "https://github.com/atlemo/SimplMaker"
+    private let source = "https://github.com/pneumothorax6125/Dimensions"
     private var version: String {
         let info = Bundle.main.infoDictionary
         return "Version \(info?["CFBundleShortVersionString"] as? String ?? "") (\(info?["CFBundleVersion"] as? String ?? ""))"
@@ -33,7 +33,7 @@ struct PadAbout: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("SimplMaker").font(.title2.weight(.semibold))
+                    Text("Dimensions").font(.title2.weight(.semibold))
                     Text(version).foregroundStyle(.secondary)
                     Text("Copyright © 2026 Atle Mo. Free software under the GNU General Public License, version 3 or (at your option) any later version. The source code is at:")
                         .font(.callout)
@@ -50,7 +50,7 @@ struct PadAbout: View {
                 }
             }
         }
-        .navigationTitle("About SimplMaker")
+        .navigationTitle("About Dimensions")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

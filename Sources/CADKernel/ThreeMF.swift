@@ -67,7 +67,7 @@ public enum ThreeMF {
     static func modelXML(_ objects: [Object]) -> String {
         var xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
         xml += "<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\" xmlns:m=\"http://schemas.microsoft.com/3dmanufacturing/material/2015/02\">\n"
-        xml += "<metadata name=\"Application\">SimplMaker</metadata>\n<resources>\n"
+        xml += "<metadata name=\"Application\">Dimensions</metadata>\n<resources>\n"
 
         // Colours go in one colour group of the Materials extension (resource 1); objects point at their entry. Slicers
         // (Bambu Studio, OrcaSlicer) read these and ignore the core spec's base materials.

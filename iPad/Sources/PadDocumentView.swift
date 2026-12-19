@@ -625,7 +625,7 @@ struct PadHelpMenu: View {
             }
             Divider()
             Button("SimplMaker Docs") { openURL(URL(string: "https://simplmaker.com/docs/")!) }
-            Button("About SimplMaker and Licences") { model.showAbout = true }
+            Button("About Dimensions and Licences") { model.showAbout = true }
         }
     }
 }

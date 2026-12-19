@@ -13,6 +13,6 @@ Packaging/licensing.sandbox.conf
 website/public/
 
 scripts/release.local.env
-iPad/SimplMakerPad.xcodeproj/
+iPad/DimensionsPad.xcodeproj/
 iPad/Sources/Info.plist
 iPad/Thumbnail/Info.plist
