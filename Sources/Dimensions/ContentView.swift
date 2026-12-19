@@ -486,6 +486,11 @@ struct StatusBar: View {
                     if model.splitBuilding { ProgressView().controlSize(.small) }
                 } else if model.workspace == .mold {
                     if model.moldBuilding { ProgressView().controlSize(.small) }
+                } else if model.workspace == .strength {
+                    #if os(macOS)
+                    if model.stressRunning { ProgressView().controlSize(.small) }
+                    Text(StrengthToolbar.statusText(model)).foregroundStyle(.secondary)
+                    #endif
                 } else if model.workspace == .print {
                     Text(PrintToolbar.statusText(model)).foregroundStyle(.secondary)
                         .help("The shown bodies' estimated weight, with \(PrintCheckPanel.settingsText). A slicer's number can differ by a fifth.")

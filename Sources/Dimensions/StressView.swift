@@ -67,9 +67,9 @@ enum StressView {
 }
 
 extension DocumentModel {
-    /// The active test's colours to draw, or nil: the panel is closed, it has not run, or the part changed since.
+    /// The active test's colours to draw, or nil: not in Strength, it has not run, or the part changed since.
     func stressOverlay() -> StressOverlay? {
-        guard showStressTest, let test = activeStressTest, let o = stressOutcomes[test.id], !stressStale(test.id),
+        guard workspace == .strength, let test = activeStressTest, let o = stressOutcomes[test.id], !stressStale(test.id),
               let ran = stressRanOn[test.id], let run = stressRunNumbers[test.id],
               let mesh = meshes.first(where: { $0.id == ran.setup.body }) else { return nil }
         let vertices: [StressVertex]
