@@ -60,7 +60,7 @@ struct WorkspaceFab: View {
             VStack(alignment: .trailing, spacing: DS.Spacing.space4) {
                 if open {
                     ForEach(items) { item in
-                        circle(icon: item.icon, title: item.title, size: Self.itemSize, highlighted: item.current) {
+                        circle(icon: item.icon, title: item.title, size: Self.itemSize, highlighted: item.current, glassID: item.id) {
                             item.action()
                             open = false
                         }
@@ -68,15 +68,14 @@ struct WorkspaceFab: View {
                         .help(item.help)
                         .accessibilityLabel(item.title)
                         .accessibilityAddTraits(item.current ? .isSelected : [])
-                        .glassID(item.id, in: glass)
                         .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.opacity.combined(with: .scale(scale: 0.6, anchor: .bottom)))
                     }
                 }
-                circle(icon: open ? "x" : currentIcon, title: open ? nil : currentTitle, size: Self.size, highlighted: false) { open.toggle() }
+                circle(icon: open ? "x" : currentIcon, title: open ? "Close" : currentTitle, size: Self.size, highlighted: false,
+                       glassID: "fab") { open.toggle() }
                     .help(open ? "Close" : "Workspace: \(currentTitle). Click to change.")
                     .accessibilityLabel("Workspace: \(currentTitle)")
                     .accessibilityValue(open ? "expanded" : "collapsed")
-                    .glassID("fab", in: glass)
             }
         }
         .animation(motion, value: open)
@@ -86,8 +85,9 @@ struct WorkspaceFab: View {
 
     /// One glass circle with a glyph, which opens into a pill with its name under the pointer. The current workspace is filled with
     /// the accent.
-    private func circle(icon: String, title: String?, size: CGFloat, highlighted: Bool, action: @escaping () -> Void) -> some View {
-        FabCircle(icon: icon, title: title, size: size, highlighted: highlighted, action: action)
+    private func circle(icon: String, title: String, size: CGFloat, highlighted: Bool, glassID: String,
+                        action: @escaping () -> Void) -> some View {
+        FabCircle(icon: icon, title: title, size: size, highlighted: highlighted, glassID: glassID, namespace: glass, action: action)
     }
 
     /// One glass layer for the whole fan, so the circles can morph into and out of the button (macOS 26).
@@ -100,61 +100,59 @@ struct WorkspaceFab: View {
     }
 }
 
-/// A circle that, under the pointer, opens into a pill to its left with its name before the glyph ("Render ◐"). The glyph stays put
-/// at the right end; a capsule as tall as it is wide is the circle, so the one shape covers both.
+/// A circle that, under the pointer, grows to the left into a pill with its name before the glyph ("Render ◐"), as WATCHER's Ask
+/// button does. One glass capsule that widens, the name revealed from under the glyph as it does (always laid out, its shown width
+/// going from 0 to its own), so the pill reads as the button growing, its right end and glyph staying where they are.
 private struct FabCircle: View {
     let icon: String
-    let title: String?
+    let title: String
     let size: CGFloat
     let highlighted: Bool
+    let glassID: String
+    let namespace: Namespace.ID
     let action: () -> Void
     @Environment(\.accent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
-
-    private var expanded: Bool { hovering && title != nil }
+    @State private var titleWidth: CGFloat = 0
 
     var body: some View {
-        let label = HStack(spacing: 0) {
-            if expanded, let title {
+        let expanded = hovering && titleWidth > 0
+        Button(action: action) {
+            HStack(spacing: 0) {
                 Text(title)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
                     .fixedSize()
-                    .padding(.leading, size * 0.4)
-                    .transition(.opacity)
+                    .padding(.leading, size * 0.35)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { titleWidth = $0 }
+                    .frame(width: expanded ? titleWidth : 0, alignment: .trailing)
+                    .clipped()
+                    .opacity(expanded ? 1 : 0)
+                Icon(icon, size: size * 0.42, renderedStroke: Icon.toolStroke)
+                    .frame(width: size, height: size)
             }
-            Icon(icon, size: size * 0.42, renderedStroke: Icon.toolStroke)
-                .frame(width: size, height: size)
+            .foregroundStyle(highlighted ? Color.white : Color.primary)
+            .contentShape(Capsule())
+            .fabGlass(highlighted: highlighted, accent: accent, id: glassID, in: namespace)
         }
-        .foregroundStyle(highlighted ? Color.white : Color.primary)
-        .frame(height: size)
-        .contentShape(Capsule())
-        Group {
-            if #available(macOS 26.0, *) {
-                Button(action: action) { label }
-                    .buttonStyle(.plain)
-                    .glassEffect(highlighted ? .regular.tint(accent).interactive() : .regular.interactive(), in: .capsule)
-            } else {
-                Button(action: action) { label }
-                    .buttonStyle(.plain)
-                    .background(highlighted ? AnyShapeStyle(accent) : AnyShapeStyle(.regularMaterial), in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12)))
-                    .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
-            }
-        }
+        .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .animation(reduceMotion ? .easeOut(duration: 0.12) : .spring(duration: 0.28, bounce: 0.12), value: expanded)
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : .spring(duration: 0.35, bounce: 0.12), value: expanded)
     }
 }
 
 private extension View {
-    /// Ties a circle to its place in the fan's glass, so it morphs out of the button (macOS 26; nothing before).
-    @ViewBuilder func glassID(_ id: String, in namespace: Namespace.ID) -> some View {
+    /// The circle's glass capsule (the accent's when it is the current workspace), tied to its place in the fan's glass so it
+    /// morphs out of the button (macOS 26); before, the system's material.
+    @ViewBuilder func fabGlass(highlighted: Bool, accent: Color, id: String, in namespace: Namespace.ID) -> some View {
         if #available(macOS 26.0, *) {
-            glassEffectID(id, in: namespace)
+            glassEffect(highlighted ? .regular.tint(accent).interactive() : .regular.interactive(), in: Capsule())
+                .glassEffectID(id, in: namespace)
         } else {
-            self
+            background(highlighted ? AnyShapeStyle(accent) : AnyShapeStyle(.regularMaterial), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12)))
+                .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
         }
     }
 }
