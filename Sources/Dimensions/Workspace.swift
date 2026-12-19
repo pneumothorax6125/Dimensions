@@ -12,22 +12,32 @@ extension Preferences {
 }
 
 enum Workspace: String, CaseIterable, Identifiable, Sendable {
+    // In the order of the work: the floating button lists them so (see `switchable`).
     case start = "Start"
     case design = "Design"
-    case split = "Split"
-    case mold = "Mold"
+    case strength = "Strength"
+    case print = "Print"
     case render = "Render"
+    case mold = "Mold"
+    case split = "Split"
 
     var id: String { rawValue }
 
-    /// The workspaces the mode selector offers. The iPad has its own start screen, so no Start there.
+    /// The workspaces there are. The iPad has its own start screen, so no Start there, and neither Strength nor Print (their
+    /// checks are the Mac's, like Check for Printing).
     static var available: [Workspace] {
         #if os(macOS)
         allCases
         #else
-        allCases.filter { $0 != .start }
+        allCases.filter { $0 != .start && $0 != .strength && $0 != .print }
         #endif
     }
+
+    /// The workspaces the floating button offers: Split is entered from Print, as Sketch is from Design.
+    static var switchable: [Workspace] { available.filter { $0 != .start && $0 != .split } }
+
+    /// Workspaces about the finished part rather than its making: the timeline is put away while one is open.
+    var hidesTimeline: Bool { self == .split || self == .print || self == .strength }
 
     /// Whether the workspace has a row of tool islands under the toolbar. Start is a page of its own.
     var hasTools: Bool { self != .start }
@@ -36,7 +46,9 @@ enum Workspace: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .start: "The start page: new and recent parts, and the ways to begin"
         case .design: "Model the part: sketches, features and the timeline"
-        case .split: "Cut a part that is too big into pieces that fit your printer, with connectors to put them back together"
+        case .strength: "Test whether the part holds up: hold some faces, push on others, and see where it is worked hardest"
+        case .print: "Get the part ready to print: the bed, its weight, the print check and the hand-off to Bambu Studio"
+        case .split: "Cut a part that is too big for the bed into pieces, with connectors (from Print)"
         case .mold: "Make a printable mold of a body, to cast copies of it"
         case .render: "Show the part on a floor with a light you set, for presentation"
         }
@@ -70,9 +82,22 @@ extension DocumentModel {
         if renderView, next != .render { applyRenderView(false) }
         if next == .render { applyRenderView(true) }
         workspace = next
+        // The timeline goes on the way into Split, Print or Strength, and comes back (if it was open) on the way out of them.
+        if next.hidesTimeline && !previous.hidesTimeline {
+            timelineHiddenByWorkspace = showTimeline
+            showTimeline = false
+        } else if !next.hidesTimeline && previous.hidesTimeline {
+            if timelineHiddenByWorkspace {
+                if renderView { panelsHiddenByRender.timeline = true } else { showTimeline = true }  // Render keeps its panels away until it is left
+            }
+            timelineHiddenByWorkspace = false
+        }
         if next == .mold || previous == .mold { moldWorkspaceChanged(entering: next == .mold) }
         if next == .split || previous == .split { splitWorkspaceChanged(entering: next == .split) }
     }
+
+    /// Split's Done: back to Print, where it was entered from.
+    func leaveSplit() { setWorkspace(.print) }
 
     /// A design tool is about to run (from a key, a menu or a button of the start page): the window goes to Design first.
     func ensureDesignWorkspace() {

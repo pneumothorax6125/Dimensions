@@ -11,6 +11,8 @@ extension Workspace {
         switch self {
         case .start: "house"
         case .design: "box"  // a solid: the pen is Sketch's
+        case .strength: "dumbbell"  // an SF Symbol: weight, strength (see Icon)
+        case .print: "printer"
         case .split: "puzzle"
         case .mold: "split-body"
         case .render: "circle.lefthalf.striped.horizontal"  // an SF Symbol: a lit sphere (see Icon)
@@ -22,6 +24,8 @@ extension Workspace {
         switch self {
         case .start: "New and recent parts, and the ways to begin"
         case .design: "Sketch, model and change the part, step by step"
+        case .strength: "See how strong the part is, and where it would break"
+        case .print: "Make sure it prints: bed, weight, checks, slicer"
         case .split: "Cut a big part into pieces that fit your printer, with connectors"
         case .mold: "Make a printable mold of a body, to cast copies of it"
         case .render: "Show the part on a floor with a light you set"
@@ -33,6 +37,8 @@ extension Workspace {
         switch self {
         case .start: "New Part · Open · Tutorial · Recent parts"
         case .design: "Sketch · Create · Shapes · Modify · Construct · Inspect"
+        case .strength: "Tests · Hold · Push · Run · Filament"
+        case .print: "Printer · Filament · Check · Preview · Lay on Floor · Split · Bambu Studio"
         case .split: "Printer · Cuts · Connectors · Fit · Export"
         case .mold: "Parting · Gate and vents · Keys · Export"
         case .render: "Floor · Light · Materials · Export image"
@@ -44,6 +50,8 @@ extension Workspace {
         switch self {
         case .start: DS.brand
         case .design: Color(red: 0.22, green: 0.47, blue: 0.93)
+        case .strength: Color(red: 0.47, green: 0.33, blue: 0.85)
+        case .print: Color(red: 0.20, green: 0.62, blue: 0.30)
         case .split: Color(red: 0.88, green: 0.52, blue: 0.10)
         case .mold: Color(red: 0.09, green: 0.60, blue: 0.55)
         case .render: Color(red: 0.80, green: 0.27, blue: 0.55)
@@ -71,6 +79,8 @@ extension Workspace {
         switch self {
         case .start: "house"
         case .design: "pencil.and.ruler"
+        case .strength: "dumbbell"
+        case .print: "printer"
         case .split: "puzzlepiece"
         case .mold: "square.split.2x1"
         case .render: "circle.lefthalf.striped.horizontal"

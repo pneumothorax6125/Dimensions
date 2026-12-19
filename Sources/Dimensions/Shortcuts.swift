@@ -208,13 +208,16 @@ enum ShortcutCommand: Hashable, Identifiable, Sendable {
             case .right: return KeyChord("3", [.command, .option])
             case .home: return KeyChord("4", [.command, .option])
             }
-        // Down the workspace button's column: ⌘1 Design, ⌘2 Sketch (`newSketch`), ⌘3 Split, ⌘4 Mold, ⌘5 Render.
+        // Down the workspace button's column: ⌘1 Design, ⌘2 Sketch (`newSketch`), ⌘3 Strength, ⌘4 Print, ⌘5 Render, ⌘6 Mold.
+        // Split is entered from Print and has no key of its own (one can be given in Settings).
         case .workspace(let w):
             switch w {
             case .design: return KeyChord("1", .command)
-            case .split: return KeyChord("3", .command)
-            case .mold: return KeyChord("4", .command)
+            case .strength: return KeyChord("3", .command)
+            case .print: return KeyChord("4", .command)
             case .render: return KeyChord("5", .command)
+            case .mold: return KeyChord("6", .command)
+            case .split: return nil
             case .start: return nil  // ⇧⌘1 is `startPage`
             }
         case .fitAll: return KeyChord("0", .command)
@@ -240,7 +243,7 @@ enum ShortcutCommand: Hashable, Identifiable, Sendable {
     }
 
     /// The commands that start with no shortcut.
-    static let unassignedByDefault: [ShortcutCommand] = [.rename, .finishSketch, .showConstraints]
+    static let unassignedByDefault: [ShortcutCommand] = [.rename, .finishSketch, .showConstraints, .workspace(.split)]
 
     /// What the Shortcuts settings list, in sections.
     struct Section: Identifiable {
@@ -250,7 +253,8 @@ enum ShortcutCommand: Hashable, Identifiable, Sendable {
     }
 
     static let sections: [Section] = [
-        Section(title: "Workspaces", commands: [.workspace(.design), .newSketch, .workspace(.split), .workspace(.mold), .workspace(.render)]),
+        Section(title: "Workspaces", commands: [.workspace(.design), .newSketch, .workspace(.strength), .workspace(.print),
+                                                .workspace(.render), .workspace(.mold), .workspace(.split)]),
         Section(title: "Create", commands: (DesignTool.shapes + DesignTool.primitives + [.plane, .planeAtAngle, .planeAlongPath, .canvas]).map { .tool($0) }),
         Section(title: "Modify", commands: (DesignTool.modifiers + [.mirror, .pattern]).map { .tool($0) }),
         Section(title: "Inspect", commands: DesignTool.inspect.map { .tool($0) }),

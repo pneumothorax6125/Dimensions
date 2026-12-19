@@ -103,8 +103,17 @@ struct SplitToolbar: View {
             .fixedSize()
     }
 
-    /// The tools, one native toolbar group each (with a divider between each two in the ribbon).
-    var sections: [ToolSection] {
+    /// The tools, one native toolbar group each (with a divider between each two in the ribbon), and Done, back to Print.
+    var sections: [ToolSection] { tools + [done] }
+
+    /// Split is entered from Print: Done goes back there, as Finish Sketch does to Design.
+    private var done: ToolSection {
+        ToolSection("done") {
+            ToolButton(title: "Done", icon: "check", help: "Back to Print") { model.leaveSplit() }
+        }
+    }
+
+    private var tools: [ToolSection] {
         guard let split = model.activeSplit, !model.choosingWorkspaceBody else {
             return [ToolSection("hint") {
                 Text(Hint.text(model.bodies.isEmpty ? "Model a body in Design first, then split it here." : "Click a body in the 3D view, or choose one on the left, to split."))

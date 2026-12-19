@@ -19,11 +19,50 @@ import Testing
     }
 
     @Test func everyWorkspaceIsOffered() {
-        #expect(Workspace.available == [.start, .design, .split, .mold, .render])
+        #expect(Workspace.available == [.start, .design, .strength, .print, .render, .mold, .split])
+    }
+
+    @Test func theFanListsTheWorkspacesInTheOrderOfTheWork() {
+        #expect(Workspace.switchable == [.design, .strength, .print, .render, .mold])
+    }
+
+    private func part() -> DocumentModel {
+        var d = CADDocument()
+        d.features = [Feature(id: "a", name: "Box1", .primitive(PrimitiveFeature(kind: .box, plane: .xy)))]
+        return DocumentModel(document: d)
+    }
+
+    @Test func splitIsEnteredFromPrintAndGoesBackThere() {
+        let model = part()
+        model.setWorkspace(.print)
+        model.setWorkspace(.split)
+        #expect(model.workspace == .split)
+        model.leaveSplit()
+        #expect(model.workspace == .print)
+    }
+
+    @Test func theTimelineComesBackOnceAfterTheFocusedWorkspaces() {
+        let model = part()
+        model.setWorkspace(.design)
+        model.showTimeline = true
+        model.setWorkspace(.print)
+        #expect(!model.showTimeline)
+        model.setWorkspace(.split)
+        #expect(!model.showTimeline)
+        model.setWorkspace(.strength)
+        #expect(!model.showTimeline)
+        model.setWorkspace(.design)
+        #expect(model.showTimeline)
+
+        model.showTimeline = false
+        model.setWorkspace(.print)
+        model.setWorkspace(.split)
+        model.setWorkspace(.design)
+        #expect(!model.showTimeline, "it was closed before, so it stays closed")
     }
 
     @Test func everyWorkspaceButStartHasToolRows() {
-        #expect(Workspace.allCases.filter(\.hasTools) == [.design, .split, .mold, .render])
+        #expect(Workspace.allCases.filter(\.hasTools) == [.design, .strength, .print, .render, .mold, .split])
     }
 
     @Test func switchingFinishesTheSketchBeingEdited() {

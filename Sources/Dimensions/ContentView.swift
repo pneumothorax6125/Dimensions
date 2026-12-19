@@ -210,6 +210,8 @@ struct DocumentWindow: View {
     private func sections(_ layout: ToolbarLayout) -> [ToolSection] {
         switch model.workspace {
         case .split: SplitToolbar(model: model).sections
+        case .strength: StrengthToolbar(model: model).sections
+        case .print: PrintToolbar(model: model).sections
         case .mold: MoldToolbar(model: model).sections
         case .render: RenderToolbar(model: model).sections
         case .design:

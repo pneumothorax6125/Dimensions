@@ -43,10 +43,13 @@ import Testing
         #expect(ShortcutCommand.all.allSatisfy { c in c.defaultChord.map { Shortcuts.problem($0, for: c) == nil } ?? true }, "a default is not allowed")
     }
 
-    /// ⌘1 to ⌘5 go down the workspace button's column: Design, Sketch, Split, Mold, Render. The camera views have ⌥⌘1 to ⌥⌘4.
+    /// ⌘1 to ⌘6 go down the workspace button's column: Design, Sketch, Strength, Print, Render, Mold. Split, entered from Print,
+    /// has none. The camera views have ⌥⌘1 to ⌥⌘4.
     @Test func commandNumbersSwitchWorkspacesInTheButtonsOrder() {
-        let order: [ShortcutCommand] = [.workspace(.design), .newSketch, .workspace(.split), .workspace(.mold), .workspace(.render)]
-        #expect(order.map { $0.defaultChord?.label } == ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5"])
+        let order: [ShortcutCommand] = [.workspace(.design), .newSketch, .workspace(.strength), .workspace(.print),
+                                        .workspace(.render), .workspace(.mold)]
+        #expect(order.map { $0.defaultChord?.label } == ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5", "⌘6"])
+        #expect(ShortcutCommand.workspace(.split).defaultChord == nil)
         #expect(order.allSatisfy(ShortcutCommand.all.contains), "listed in Settings ▸ Shortcuts")
         #expect(StandardView.allCases.map { ShortcutCommand.view($0).defaultChord?.label } == ["⌥⌘1", "⌥⌘2", "⌥⌘3", "⌥⌘4"])
     }
@@ -55,7 +58,7 @@ import Testing
         let added: [ShortcutCommand] = [.export, .rename, .newSketch, .finishSketch, .showConstraints]
         #expect(added.allSatisfy(ShortcutCommand.all.contains), "listed in Settings ▸ Shortcuts")
         #expect(ShortcutCommand.export.defaultChord == KeyChord("e", [.command, .shift]))
-        #expect(Set(ShortcutCommand.unassignedByDefault) == [.rename, .finishSketch, .showConstraints])
+        #expect(Set(ShortcutCommand.unassignedByDefault) == [.rename, .finishSketch, .showConstraints, .workspace(.split)])
         let (store, defaults) = makeStore()
         store.assign(KeyChord("k", [.command, .option]), to: .finishSketch)
         #expect(Shortcuts.chord(.finishSketch, defaults: defaults)?.label == "⌥⌘K")
