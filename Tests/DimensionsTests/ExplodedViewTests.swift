@@ -55,6 +55,22 @@ import simd
         #expect(o.allSatisfy { $0.x == 0 && $0.y == 0 })
     }
 
+    /// Auto, on a core with tiles on every face (the NumPy cube): not a stack, so every tile moves out from its own face, as All
+    /// does, not only the top ones lifting with the rest.
+    @Test func autoSpreadsTilesRoundACore() {
+        let lo: Float = 2.15, hi: Float = 51.62, o: Float = 52.97, e: Float = 55.39, i: Float = -1.61, n: Float = 0.8
+        let cube = [box(SIMD3(0, 0, 0), SIMD3(53.77, 53.77, 53.77)),   // core
+                    box(SIMD3(lo, lo, o), SIMD3(hi, hi, e)),           // top tiles
+                    box(SIMD3(lo, lo, i), SIMD3(hi, hi, n)),           // bottom
+                    box(SIMD3(o, lo, lo), SIMD3(e, hi, hi)),           // right
+                    box(SIMD3(i, lo, lo), SIMD3(n, hi, hi)),           // left
+                    box(SIMD3(lo, o, lo), SIMD3(hi, e, hi)),           // back
+                    box(SIMD3(lo, i, lo), SIMD3(hi, n, hi))]           // front (the N)
+        let auto = ExplodedView.offsets(boxes: cube, amount: 0.5, direction: .auto)
+        #expect(auto == ExplodedView.offsets(boxes: cube, amount: 0.5, direction: .all))
+        #expect(auto[3].x > 0 && auto[4].x < 0 && auto[5].y > 0 && auto[6].y < 0, "the side tiles come off their faces: \(auto)")
+    }
+
     /// Auto, with bodies side by side (none over another): they spread every way, as All does.
     @Test func autoSpreadsBodiesSideBySide() {
         let row = [box(SIMD3(0, 0, 0), SIMD3(10, 10, 10)), box(SIMD3(20, 0, 0), SIMD3(30, 10, 25))]
