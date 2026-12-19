@@ -42,6 +42,19 @@ import simd
         #expect(o[1] == SIMD3(0, 0, 50) && o[2] == SIMD3(0, 0, 100), "each layer one step higher: \(o)")
     }
 
+    /// Auto, on a tray holding parts (the pencil dock: magnets and a plug inside it, the plug sticking out of the top): the tray
+    /// is the shell, so it lifts off above everything it holds and clears them, as if taking a peek inside.
+    @Test func autoLiftsTheShellOffWhatItHolds() {
+        let dock = [box(SIMD3(-4, -1.2, 15), SIMD3(4, 1.2, 21.65)),     // plug metal
+                    box(SIMD3(-53, -3, 12.8), SIMD3(-47, 3, 14.8)),     // magnet
+                    box(SIMD3(-143, -15, 0), SIMD3(35, 15, 19.8)),      // tray
+                    box(SIMD3(-7, -3.5, 0), SIMD3(18, 3.5, 15))]        // adapter
+        let o = ExplodedView.offsets(boxes: dock, amount: 0.5, direction: .auto)
+        let trayBottom = dock[2].min.z + o[2].z
+        for i in [0, 1, 3] { #expect(trayBottom > dock[i].max.z + o[i].z, "the tray clears body \(i): \(o)") }
+        #expect(o.allSatisfy { $0.x == 0 && $0.y == 0 })
+    }
+
     /// Auto, with bodies side by side (none over another): they spread every way, as All does.
     @Test func autoSpreadsBodiesSideBySide() {
         let row = [box(SIMD3(0, 0, 0), SIMD3(10, 10, 10)), box(SIMD3(20, 0, 0), SIMD3(30, 10, 25))]
