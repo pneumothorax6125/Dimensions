@@ -2,10 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleName</key><string>SimplMakerPreview</string>
-	<key>CFBundleDisplayName</key><string>SimplMaker Preview</string>
-	<key>CFBundleIdentifier</key><string>com.simplmaker.SimplMaker.Preview</string>
-	<key>CFBundleExecutable</key><string>SimplMakerPreview</string>
+	<key>CFBundleName</key><string>DimensionsPreview</string>
+	<key>CFBundleDisplayName</key><string>Dimensions Preview</string>
+	<key>CFBundleIdentifier</key><string>io.github.pneumothorax6125.Dimensions.Preview</string>
+	<key>CFBundleExecutable</key><string>DimensionsPreview</string>
 	<key>CFBundlePackageType</key><string>XPC!</string>
 	<key>CFBundleShortVersionString</key><string>0.1.0</string>
 	<key>CFBundleVersion</key><string>1</string>
@@ -16,7 +16,7 @@
 		<key>NSExtensionPrincipalClass</key><string>PreviewProvider</string>
 		<key>NSExtensionAttributes</key>
 		<dict>
-			<key>QLSupportedContentTypes</key><array><string>com.simplmaker.document</string></array>
+			<key>QLSupportedContentTypes</key><array><string>io.github.pneumothorax6125.dimensions.document</string><string>com.simplmaker.document</string></array>
 			<key>QLIsDataBasedPreview</key><true/>
 		</dict>
 	</dict>

@@ -2,7 +2,7 @@
 // (Garland & Heckbert, "Surface Simplification Using Quadric Error Metrics"). Flat areas cost nothing to
 // merge, so they go first; a sharp edge or a corner holds because moving it would be expensive.
 //
-// Pure C++, no OpenCASCADE: SimplKernel.cpp reads the STL and calls this.
+// Pure C++, no OpenCASCADE: DimensionsKernel.cpp reads the STL and calls this.
 //
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later

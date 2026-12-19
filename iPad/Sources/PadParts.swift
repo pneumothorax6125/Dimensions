@@ -40,7 +40,7 @@ final class PadParts {
         let result = await Task.detached(priority: .userInitiated) { () -> ([PadPart], [PadPart], [Data]) in
             let fm = FileManager.default
             let files = (try? fm.contentsOfDirectory(at: Self.documentsURL, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
-            let local = files.filter { $0.pathExtension == "simplmaker" }.compactMap { Self.read($0, scoped: false) }
+            let local = files.filter { ["dimensions", "simplmaker"].contains($0.pathExtension) }.compactMap { Self.read($0, scoped: false) }
                 .sorted { $0.modified > $1.modified }
             var recents: [PadPart] = []
             var kept: [Data] = []
@@ -103,10 +103,10 @@ final class PadParts {
     /// A name in the Documents folder that is not taken: "Untitled", then "Untitled 2", "Untitled 3"…
     static func freeURL(named base: String, in folder: URL = documentsURL) -> URL {
         let fm = FileManager.default
-        var url = folder.appendingPathComponent(base).appendingPathExtension("simplmaker")
+        var url = folder.appendingPathComponent(base).appendingPathExtension("dimensions")
         var n = 2
         while fm.fileExists(atPath: url.path) {
-            url = folder.appendingPathComponent("\(base) \(n)").appendingPathExtension("simplmaker")
+            url = folder.appendingPathComponent("\(base) \(n)").appendingPathExtension("dimensions")
             n += 1
         }
         return url
@@ -129,7 +129,7 @@ final class PadParts {
     func rename(_ url: URL, to name: String) throws -> URL {
         let clean = name.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined().trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, clean != url.deletingPathExtension().lastPathComponent else { return url }
-        let target = url.deletingLastPathComponent().appendingPathComponent(clean).appendingPathExtension("simplmaker")
+        let target = url.deletingLastPathComponent().appendingPathComponent(clean).appendingPathExtension(url.pathExtension)
         guard !FileManager.default.fileExists(atPath: target.path) else { throw CocoaError(.fileWriteFileExists) }
         try FileManager.default.moveItem(at: url, to: target)
         noteOpened(target)

@@ -1,4 +1,4 @@
-// Swift wrappers around the SimplKernel C API. Handles are released in deinit.
+// Swift wrappers around the DimensionsKernel C API. Handles are released in deinit.
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore

@@ -1,4 +1,4 @@
-// Replays a document's timeline through the kernel. This is what makes SimplMaker parametric:
+// Replays a document's timeline through the kernel. This is what makes Dimensions parametric:
 // change any parameter or feature, call regenerate, and every downstream feature is rebuilt.
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later

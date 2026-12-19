@@ -1095,7 +1095,7 @@ public struct BrowserFolder: Codable, Hashable, Sendable, Identifiable {
 
 extension CodingUserInfoKey {
     /// PNG bytes for `CADDocument` to store as its thumbnail when encoding.
-    public static let cadThumbnail = CodingUserInfoKey(rawValue: "com.simplmaker.thumbnail")!
+    public static let cadThumbnail = CodingUserInfoKey(rawValue: "io.github.pneumothorax6125.dimensions.thumbnail")!
 }
 
 public struct CADDocument: Codable, Hashable, Sendable {
@@ -1268,7 +1268,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
     public static func decode(_ data: Data) throws -> CADDocument {
         let doc = try JSONDecoder().decode(CADDocument.self, from: data)
         guard doc.version <= formatVersion else {
-            throw ExpressionError("this file was made by a newer SimplMaker (format \(doc.version))")
+            throw ExpressionError("this file was made by a newer Dimensions (format \(doc.version))")
         }
         return doc
     }

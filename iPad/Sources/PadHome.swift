@@ -52,7 +52,7 @@ struct PadHome: View {
         .tint(DS.brand)
         .task { await parts.refresh() }
         .onChange(of: scenePhase) { if scenePhase == .active { Task { await parts.refresh() } } }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.simplMaker]) { result in
+        .fileImporter(isPresented: $importing, allowedContentTypes: UTType.parts) { result in
             if case .success(let url) = result { open(url, false) }
         }
         .alert("Rename Part", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
@@ -97,7 +97,7 @@ struct PadHome: View {
         HStack(spacing: 18) {
             PadWelcomeIcon(size: icon)
             VStack(alignment: .leading, spacing: 2) {
-                Text("SimplMaker")
+                Text("Dimensions")
                     .font(.system(size: icon * 0.42, weight: .bold))
                     .tracking(-0.4)
                     .lineLimit(1)

@@ -14,7 +14,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/scripts/release-env.sh"
 
-RELEASES_DIR="${RELEASES_DIR:-$HOME/SimplMakerReleases/v1}"
+RELEASES_DIR="${RELEASES_DIR:-$HOME/DimensionsReleases/v1}"
 REMOTE_DIR="${REMOTE_DIR:-webroots/by-route/simplmaker.com_/updates/v1}"
 UPDATES_URL="${UPDATES_URL:-https://simplmaker.com/updates/v1}"
 DRY=0

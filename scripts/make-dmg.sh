@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Builds a signed, notarized, stapled DMG of dist/SimplMaker.app, for people who download the app by hand.
+# Builds a signed, notarized, stapled DMG of dist/Dimensions.app, for people who download the app by hand.
 #   scripts/make-dmg.sh                    build the DMG
 #   scripts/make-dmg.sh --upload-test      ...then upload it to a hidden, unguessable URL on simplmaker.com
-#   scripts/make-dmg.sh --upload-download  ...then publish it as https://simplmaker.com/download/SimplMaker.dmg
+#   scripts/make-dmg.sh --upload-download  ...then publish it as https://simplmaker.com/download/Dimensions.dmg
 #   scripts/make-dmg.sh --no-notarize      skip notarization (a quick local check only; testers get a Gatekeeper warning)
 #
-# Run scripts/release.sh first: it builds, notarizes and staples dist/SimplMaker.app, and this script packs that
-# app. The DMG goes in $DMG_DIR (default ~/SimplMakerReleases/dmg), deliberately NOT in the Sparkle releases
+# Run scripts/release.sh first: it builds, notarizes and staples dist/Dimensions.app, and this script packs that
+# app. The DMG goes in $DMG_DIR (default ~/DimensionsReleases/dmg), deliberately NOT in the Sparkle releases
 # folder, because generate_appcast would pick a .dmg up as an update archive.
 # Needs: create-dmg (brew install create-dmg) and the notarytool profile and Developer ID certificate release.sh needs.
 # The DMG contains only the app and an Applications shortcut; it is built from a clean staging folder.
@@ -15,7 +15,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 . "$ROOT/scripts/release-env.sh"
 
-DMG_DIR="${DMG_DIR:-$HOME/SimplMakerReleases/dmg}"
+DMG_DIR="${DMG_DIR:-$HOME/DimensionsReleases/dmg}"
 WEB_ROOT="${WEB_ROOT:-webroots/by-route/simplmaker.com_}"
 SITE_URL="${SITE_URL:-https://simplmaker.com}"
 VERSION="$(tr -d '[:space:]' < VERSION)"
@@ -49,7 +49,7 @@ IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning | sed -n '
 
 mkdir -p "$DMG_DIR"
 rm -f "$DMG"
-TMP="$(mktemp -d -t simplmaker-dmg)"
+TMP="$(mktemp -d -t dimensions-dmg)"
 trap 'rm -rf "$TMP"' EXIT
 
 echo "==> Building $DMG"
@@ -77,10 +77,10 @@ require_sftp
 SFTP=(sftp -i "$SFTP_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20)
 if [ "$UPLOAD" = test ]; then
   # An unguessable folder, never linked. The empty index.html stops the folder being listed.
-  DIR="t/$(openssl rand -hex 12)"; NAME="SimplMaker-$VERSION.dmg"
+  DIR="t/$(openssl rand -hex 12)"; NAME="Dimensions-$VERSION.dmg"
   : > "$TMP/index.html"
 else
-  DIR="download"; NAME="SimplMaker.dmg"
+  DIR="download"; NAME="Dimensions.dmg"
 fi
 echo "==> Uploading to $SITE_URL/$DIR/$NAME"
 {

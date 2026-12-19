@@ -6,13 +6,13 @@
 #   scripts/publish-site.sh --protect      also put the whole site behind a password (HTTP Basic auth) for testing
 #   scripts/publish-site.sh --unprotect    remove the password protection (nothing else is uploaded or deleted)
 #
-# --protect reads "user:password" from ~/.simplmaker-site-auth (SITE_AUTH_FILE), creates the file with a random
+# --protect reads "user:password" from ~/.dimensions-site-auth (SITE_AUTH_FILE), creates the file with a random
 # password if it does not exist, uploads the hashed .htpasswd to the SFTP home (outside the web root) and a
 # .htaccess to the web root BEFORE any page, and then checks the site with those credentials. /updates/ (Sparkle
 # cannot answer a password prompt) and /t/ (the unlisted test-build links) stay open. Re-run with --protect on every
 # publish while the site is protected; a publish without it leaves the protection in place.
 #
-# Only website/public/ is touched. /updates/ (Sparkle, scripts/publish.sh) and /download/SimplMaker.dmg (the disk image,
+# Only website/public/ is touched. /updates/ (Sparkle, scripts/publish.sh) and /download/Dimensions.dmg (the disk image,
 # scripts/make-dmg.sh --upload-download) are never deleted or overwritten by a site upload. Files are uploaded
 # under a temporary name and renamed, pages last,
 # so a visitor never sees a page that points at assets that are not there yet. Files you delete from the site
@@ -26,10 +26,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 REMOTE_ROOT="${REMOTE_ROOT:-webroots/by-route/simplmaker.com_}"
 SITE_URL="${SITE_URL:-https://simplmaker.com}"
-SITE_AUTH_FILE="${SITE_AUTH_FILE:-$HOME/.simplmaker-site-auth}"
+SITE_AUTH_FILE="${SITE_AUTH_FILE:-$HOME/.dimensions-site-auth}"
 # --protect only: the .htpasswd lives in the SFTP home, not in the web root. HTPASSWD_REMOTE is its name there;
 # HTPASSWD_PATH is the absolute path of that file as Apache sees it (the SFTP home printed by sftp's pwd, then the name).
-HTPASSWD_REMOTE="${HTPASSWD_REMOTE:-.htpasswd-simplmaker}"
+HTPASSWD_REMOTE="${HTPASSWD_REMOTE:-.htpasswd-dimensions}"
 HTPASSWD_PATH="${HTPASSWD_PATH:-}"
 DRY=0; PRINT=0; PROTECT=0; UNPROTECT=0
 for arg in "$@"; do
@@ -68,7 +68,7 @@ if [ "$PROTECT" = 1 ]; then
   cat > "$PROTECT_DIR/htaccess" <<HT
 # Test-phase password for the whole site (scripts/publish-site.sh --protect; remove with --unprotect).
 AuthType Basic
-AuthName "SimplMaker (preview)"
+AuthName "Dimensions (preview)"
 AuthUserFile $HTPASSWD_PATH
 Require valid-user
 <IfModule mod_headers.c>

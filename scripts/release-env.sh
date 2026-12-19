@@ -8,7 +8,7 @@ if [ -f "$RELEASE_ENV" ]; then . "$RELEASE_ENV"; fi
 
 SFTP_USER="${SFTP_USER:-}"; SFTP_HOST="${SFTP_HOST:-}"; SFTP_KEY="${SFTP_KEY:-}"
 NOTARY_PROFILE="${NOTARY_PROFILE:-}"
-SPARKLE_ACCOUNT="${SPARKLE_ACCOUNT:-SimplMaker}"
+SPARKLE_ACCOUNT="${SPARKLE_ACCOUNT:-Dimensions}"
 
 require_sftp() {
   [ -n "$SFTP_USER" ] && [ -n "$SFTP_HOST" ] && [ -n "$SFTP_KEY" ] \

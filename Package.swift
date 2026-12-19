@@ -1,21 +1,21 @@
 // swift-tools-version: 6.2
-// SimplMaker — a small parametric CAD tool for macOS.
+// Dimensions — a small parametric CAD tool for macOS.
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
 import PackageDescription
 
 // OpenCASCADE is built by scripts/build-occt.sh into ThirdParty/occt (override with OCCT_ROOT).
-// On macOS it is linked as lib/libSimplOCCT.dylib (LGPL: the user must be able to replace it); the rpath
+// On macOS it is linked as lib/libDimensionsOCCT.dylib (LGPL: the user must be able to replace it); the rpath
 // below finds it in a development build, and bundle-app.sh copies it into the app and drops that rpath.
 let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
 let occt = ProcessInfo.processInfo.environment["OCCT_ROOT"] ?? "\(packageRoot)/ThirdParty/occt"
 
 // iPadOS: scripts/build-occt-ios.sh builds OCCT for the device and the simulator, and the two archives are put together
-// as ThirdParty/occt-ios/SimplOCCT.xcframework (see the note there). It is always linked statically. Without the framework
+// as ThirdParty/occt-ios/DimensionsOCCT.xcframework (see the note there). It is always linked statically. Without the framework
 // the package still builds for the Mac; only the iOS pieces are left out.
 let occtIOS = ProcessInfo.processInfo.environment["OCCT_IOS_ROOT"] ?? "\(packageRoot)/ThirdParty/occt-ios"
-let hasIOSKernel = FileManager.default.fileExists(atPath: "\(occtIOS)/SimplOCCT.xcframework")
+let hasIOSKernel = FileManager.default.fileExists(atPath: "\(occtIOS)/DimensionsOCCT.xcframework")
 
 // SwiftPM writes the deployment target into the binary as its SDK version too, and macOS 26 and later then draw the app the
 // old way (short toolbar, old greys). Record the SDK that is installed instead; the deployment target stays 15.0. A manifest
@@ -37,17 +37,17 @@ let macSDKVersion: String? = {
 let macSDKLinkFlags: [String] = macSDKVersion.map { ["-Xlinker", "-platform_version", "-Xlinker", "macos", "-Xlinker", "15.0", "-Xlinker", $0] } ?? []
 
 let package = Package(
-    name: "SimplMaker",
+    name: "Dimensions",
     platforms: [.macOS("15.0"), .iOS("18.0")],
     products: [
-        .executable(name: "SimplMaker", targets: ["SimplMaker"]),
+        .executable(name: "Dimensions", targets: ["Dimensions"]),
         // The stdio relay for MCP clients that start servers as programs (Claude Desktop); bundle-app.sh puts it in the app.
-        .executable(name: "simplmaker-mcp", targets: ["SimplMakerMCP"]),
-        // The Quick Look extensions for .simplmaker files (Finder's thumbnails and space-bar preview); bundle-app.sh makes them
+        .executable(name: "dimensions-mcp", targets: ["DimensionsMCP"]),
+        // The Quick Look extensions for .dimensions files (Finder's thumbnails and space-bar preview); bundle-app.sh makes them
         // into .appex bundles in the app's PlugIns.
-        .executable(name: "SimplMakerThumbnail", targets: ["SimplMakerThumbnail"]),
-        .executable(name: "SimplMakerPreview", targets: ["SimplMakerPreview"]),
-        // Used by the Xcode app project (SimplMaker.xcodeproj).
+        .executable(name: "DimensionsThumbnail", targets: ["DimensionsThumbnail"]),
+        .executable(name: "DimensionsPreview", targets: ["DimensionsPreview"]),
+        // Used by the Xcode app project (Dimensions.xcodeproj).
         .library(name: "CADCore", targets: ["CADCore"]),
         .library(name: "CADKernel", targets: ["CADKernel"]),
     ],
@@ -59,12 +59,12 @@ let package = Package(
     ],
     targets: (hasIOSKernel ? [
         // OpenCASCADE for iOS: a static library for the device and one for the simulator.
-        Target.binaryTarget(name: "SimplOCCTiOS", path: "ThirdParty/occt-ios/SimplOCCT.xcframework"),
+        Target.binaryTarget(name: "DimensionsOCCTiOS", path: "ThirdParty/occt-ios/DimensionsOCCT.xcframework"),
     ] : []) + [
         // C API over OpenCASCADE (C++ inside, plain C header outside).
         .target(
             name: "CKernel",
-            dependencies: hasIOSKernel ? [.target(name: "SimplOCCTiOS", condition: .when(platforms: [.iOS]))] : [],
+            dependencies: hasIOSKernel ? [.target(name: "DimensionsOCCTiOS", condition: .when(platforms: [.iOS]))] : [],
             path: "Sources/CKernel",
             cxxSettings: [
                 .unsafeFlags(["-I\(occt)/include/opencascade", "-Wno-deprecated-declarations"], .when(platforms: [.macOS])),
@@ -73,7 +73,7 @@ let package = Package(
             ],
             linkerSettings: [
                 .unsafeFlags(["-L\(occt)/lib", "-Xlinker", "-rpath", "-Xlinker", "\(occt)/lib"], .when(platforms: [.macOS])),
-                .linkedLibrary("SimplOCCT", .when(platforms: [.macOS])),
+                .linkedLibrary("DimensionsOCCT", .when(platforms: [.macOS])),
                 .linkedFramework("Foundation"),
                 .linkedFramework("AppKit", .when(platforms: [.macOS])),
                 .linkedFramework("IOKit", .when(platforms: [.macOS])),
@@ -85,10 +85,10 @@ let package = Package(
         .target(name: "CADKernel", dependencies: ["CADCore", "CKernel"], path: "Sources/CADKernel"),
         // The macOS app (SwiftUI + Metal).
         .executableTarget(
-            name: "SimplMaker",
+            name: "Dimensions",
             dependencies: ["CADCore", "CADKernel", .product(name: "Sparkle", package: "Sparkle"),
                            .product(name: "TelemetryDeck", package: "SwiftSDK")],
-            path: "Sources/SimplMaker",
+            path: "Sources/Dimensions",
             // The Render view's photographed rooms (Poly Haven HDRIs, CC0), copied as they are into SwiftPM's resource bundle;
             // bundle-app.sh puts that bundle in the app's Contents/Resources, where HDRILibrary looks first.
             resources: [.copy("Resources/HDRI")],
@@ -97,17 +97,17 @@ let package = Package(
                              .unsafeFlags(macSDKLinkFlags, .when(platforms: [.macOS]))]
         ),
         // Plain Foundation: forwards MCP messages from standard input to the running app. No CAD, no UI.
-        .executableTarget(name: "SimplMakerMCP", path: "Sources/SimplMakerMCP"),
+        .executableTarget(name: "DimensionsMCP", path: "Sources/DimensionsMCP"),
         // App extensions: they start at NSExtensionMain, not main, and read only the picture stored in the file.
-        .executableTarget(name: "SimplMakerThumbnail", path: "Sources/SimplMakerThumbnail",
+        .executableTarget(name: "DimensionsThumbnail", path: "Sources/DimensionsThumbnail",
                           linkerSettings: [.unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])]),
-        .executableTarget(name: "SimplMakerPreview", path: "Sources/SimplMakerPreview",
+        .executableTarget(name: "DimensionsPreview", path: "Sources/DimensionsPreview",
                           linkerSettings: [.unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain"])]),
         .testTarget(name: "CADCoreTests", dependencies: ["CADCore"], path: "Tests/CADCoreTests"),
         .testTarget(name: "CADKernelTests", dependencies: ["CADCore", "CADKernel"], path: "Tests/CADKernelTests"),
-        .testTarget(name: "SimplMakerMCPTests", dependencies: ["SimplMakerMCP"], path: "Tests/SimplMakerMCPTests"),
-        // SimplMakerMCP is a dependency only so that the relay program is built before the tests that start it.
-        .testTarget(name: "SimplMakerTests", dependencies: ["SimplMaker", "SimplMakerMCP"], path: "Tests/SimplMakerTests"),
+        .testTarget(name: "DimensionsMCPTests", dependencies: ["DimensionsMCP"], path: "Tests/DimensionsMCPTests"),
+        // DimensionsMCP is a dependency only so that the relay program is built before the tests that start it.
+        .testTarget(name: "DimensionsTests", dependencies: ["Dimensions", "DimensionsMCP"], path: "Tests/DimensionsTests"),
     ],
     cxxLanguageStandard: .cxx17
 )

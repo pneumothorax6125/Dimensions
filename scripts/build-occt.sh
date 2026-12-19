@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Builds a minimal, static OpenCASCADE into ThirdParty/occt and merges all
-# toolkits into a single archive (lib/libSimplOCCT.a), so the app links one
+# toolkits into a single archive (lib/libDimensionsOCCT.a), so the app links one
 # library with no external dependencies (no Tcl/Tk, FreeType, TBB, OpenGL, VTK).
-# On macOS the archive is also linked into lib/libSimplOCCT.dylib, and the app links *that*: OCCT is
+# On macOS the archive is also linked into lib/libDimensionsOCCT.dylib, and the app links *that*: OCCT is
 # LGPL-2.1, and a closed-source app may only use it as a library the user can replace (see PLAN.md).
-# bundle-app.sh puts the dylib in SimplMaker.app/Contents/Frameworks. Linux keeps the static archive.
+# bundle-app.sh puts the dylib in Dimensions.app/Contents/Frameworks. Linux keeps the static archive.
 #
 # Usage: scripts/build-occt.sh            (macOS arm64 or Linux)
 # Env:   OCCT_TAG (default V8_0_1), JOBS (default: CPU count)
@@ -51,7 +51,7 @@ cmake --install "$BUILD"
 
 # Merge every toolkit archive into one, so link order never matters.
 LIBDIR="$(dirname "$(find "$PREFIX" -name 'libTKernel.a' | head -1)")"
-OUT="$PREFIX/lib/libSimplOCCT.a"
+OUT="$PREFIX/lib/libDimensionsOCCT.a"
 rm -f "$OUT"
 if [ "$(uname)" = "Darwin" ]; then
   libtool -static -o "$OUT" "$LIBDIR"/libTK*.a
@@ -59,8 +59,8 @@ else
   { echo "CREATE $OUT"; for a in "$LIBDIR"/libTK*.a; do echo "ADDLIB $a"; done; echo SAVE; echo END; } | ar -M
 fi
 if [ "$(uname)" = "Darwin" ]; then
-  clang++ -dynamiclib -arch arm64 -mmacosx-version-min=15.0 -o "$PREFIX/lib/libSimplOCCT.dylib" \
-    -install_name @rpath/libSimplOCCT.dylib -Wl,-force_load,"$OUT" \
+  clang++ -dynamiclib -arch arm64 -mmacosx-version-min=15.0 -o "$PREFIX/lib/libDimensionsOCCT.dylib" \
+    -install_name @rpath/libDimensionsOCCT.dylib -Wl,-force_load,"$OUT" \
     -framework Foundation -framework AppKit -framework IOKit -lc++
 fi
 echo "OCCT installed to $PREFIX (headers: $(dirname "$(find "$PREFIX" -name Standard.hxx | head -1)"))"

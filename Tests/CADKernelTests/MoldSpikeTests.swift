@@ -10,9 +10,9 @@ import Testing
 /// Phase 0 of the Mold plan (docs/MOLD-PLAN.md): a mold built by hand with the kernel, no UI, to learn what OpenCASCADE
 /// does with real parts: block around the part, subtract the part, cut the gate and vents, split at the parting plane,
 /// add cone keys. It prints a timing line per step and does not assert on speed. Run it with
-///   SIMPLMAKER_MOLD_SPIKE=1 swift test --filter MoldSpike
+///   DIMENSIONS_MOLD_SPIKE=1 swift test --filter MoldSpike
 /// (off by default: the STL cases take a while).
-@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["SIMPLMAKER_MOLD_SPIKE"] != nil))
+@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["DIMENSIONS_MOLD_SPIKE"] != nil))
 struct MoldSpikeTests {
     // MARK: - the recipe
 
@@ -304,9 +304,9 @@ struct MoldSpikeTests {
 
     // MARK: - an imported STL
 
-    /// Where the OCCT sample meshes are (the repo's own build tree); override with SIMPLMAKER_SPIKE_STL_DIR.
+    /// Where the OCCT sample meshes are (the repo's own build tree); override with DIMENSIONS_SPIKE_STL_DIR.
     static var stlDir: URL {
-        if let d = ProcessInfo.processInfo.environment["SIMPLMAKER_SPIKE_STL_DIR"] { return URL(fileURLWithPath: d) }
+        if let d = ProcessInfo.processInfo.environment["DIMENSIONS_SPIKE_STL_DIR"] { return URL(fileURLWithPath: d) }
         return URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent(".build-occt/src-V8_0_1/data/stl")
     }
@@ -328,8 +328,8 @@ struct MoldSpikeTests {
         }
     }
 
-    /// Every other mesh in the folder, cheap order only (run with SIMPLMAKER_MOLD_SPIKE_ALL=1: some take minutes).
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["SIMPLMAKER_MOLD_SPIKE_ALL"] != nil))
+    /// Every other mesh in the folder, cheap order only (run with DIMENSIONS_MOLD_SPIKE_ALL=1: some take minutes).
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["DIMENSIONS_MOLD_SPIKE_ALL"] != nil))
     func importedSTLRest() throws {
         for f in ["sh2.stl", "propeller.stl", "TR12J_OCC64K.stl", "bearing.stl", "motor.stl", "head.stl"] { try stlCase(f, cheapOnly: true) }
     }

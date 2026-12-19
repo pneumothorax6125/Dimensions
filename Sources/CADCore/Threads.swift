@@ -136,7 +136,7 @@ public enum ThreadMaterial: String, Codable, Hashable, Sendable, CaseIterable {
     }
 }
 
-/// The kernel's rule for whether a thread size suits a round face (see planThread in SimplKernel.cpp): a nut thread
+/// The kernel's rule for whether a thread size suits a round face (see planThread in DimensionsKernel.cpp): a nut thread
 /// about as wide as the hole (between its tap drill and full size), a bolt thread about as wide as the shaft.
 public enum ThreadFit {
     public static func suits(_ size: ThreadSize, radius: Double, isHole: Bool) -> Bool {
