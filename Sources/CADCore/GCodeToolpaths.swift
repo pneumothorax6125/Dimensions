@@ -141,6 +141,14 @@ public struct GCodeToolpaths: Equatable, Sendable {
         return SIMD3(across.x, across.y, modelMin.z - bottom)
     }
 
+    /// Another slice's beads added after these, its layers after these layers (a body sliced piece by piece).
+    public mutating func append(_ other: GCodeToolpaths) {
+        let base = Int32(layerZ.count)
+        points += other.points; widths += other.widths; heights += other.heights; features += other.features
+        layers += other.layers.map { $0 < 0 ? $0 : $0 + base }
+        layerZ += other.layerZ
+    }
+
     /// The same beads moved by `offset` (mm), the layers' heights with them.
     public func translated(by offset: SIMD3<Float>) -> GCodeToolpaths {
         var out = self

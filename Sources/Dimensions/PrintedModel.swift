@@ -195,16 +195,31 @@ final class PrintedBeads: Sendable {
         let folder = fm.temporaryDirectory.appendingPathComponent("dimensions-print-\(UUID().uuidString)")
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: folder) }
-        let stl = folder.appendingPathComponent("body.stl")
-        try binarySTL(mesh).write(to: stl)
+        /// One mesh sliced, its beads moved from the bed onto where the mesh is.
+        func placed(_ mesh: Mesh, _ name: String) async throws -> GCodeToolpaths {
+            let stl = folder.appendingPathComponent("\(name).stl")
+            try binarySTL(mesh).write(to: stl)
+            let sliced = try await slicer(stl, presets)
+            try Task.checkCancellation()
+            let (lo, hi) = bounds(mesh)
+            guard let offset = sliced.offset(toModelMin: lo, max: hi) else { throw Failure.nothingSliced }
+            return sliced.translated(by: offset).filtered(PrintedBeads.outsideFeatures.union(PrintedBeads.insideFeatures))
+        }
         let start = Date()
-        let sliced = try await slicer(stl, presets)
+        var placed_: GCodeToolpaths
+        do {
+            placed_ = try await placed(mesh, "body")
+        } catch BambuStudioSlicerError.failed(let status, let message) {
+            // A body of separate pieces with one hanging over a gap (tiles standing in a grid) has empty layers, which Bambu
+            // Studio will not slice; each piece is printed on its own anyway, so each is sliced on its own.
+            let pieces = Self.pieces(of: mesh)
+            guard pieces.count > 1 else { throw BambuStudioSlicerError.failed(status: status, message: message) }
+            placed_ = GCodeToolpaths()
+            for (i, piece) in pieces.enumerated() { placed_.append(try await placed(piece, "piece-\(i)")) }
+        }
         let sliceSeconds = Date().timeIntervalSince(start)
-        try Task.checkCancellation()
         let built = Date()
-        let (lo, hi) = bounds(mesh)
-        guard let offset = sliced.offset(toModelMin: lo, max: hi) else { throw Failure.nothingSliced }
-        let placed = sliced.translated(by: offset).filtered(PrintedBeads.outsideFeatures.union(PrintedBeads.insideFeatures))
+        let placed = placed_
         let beads = BeadMesh.make(placed.filtered(PrintedBeads.outsideFeatures),
                                   inner: inside ? placed.filtered(PrintedBeads.insideFeatures) : nil)
         return PrintedBeads(mesh: beads, toolpaths: placed, sliceSeconds: sliceSeconds, buildSeconds: Date().timeIntervalSince(built))
@@ -216,6 +231,53 @@ final class PrintedBeads: Sendable {
                                   inner: kept.toolpaths.filtered(PrintedBeads.insideFeatures))
         return PrintedBeads(mesh: beads, toolpaths: kept.toolpaths, sliceSeconds: kept.sliceSeconds,
                             buildSeconds: Date().timeIntervalSince(built))
+    }
+
+    /// A mesh's separate pieces: triangles that share a corner (by position, as each face has corners of its own) are one
+    /// piece. Only the triangles are kept, which is what slicing needs.
+    nonisolated static func pieces(of mesh: Mesh) -> [Mesh] {
+        let vertexCount = mesh.positions.count / 3
+        var parent = Array(0..<vertexCount)
+        func root(_ v: Int) -> Int {
+            var v = v
+            while parent[v] != v { parent[v] = parent[parent[v]]; v = parent[v] }
+            return v
+        }
+        func join(_ a: Int, _ b: Int) { let ra = root(a), rb = root(b); if ra != rb { parent[ra] = rb } }
+        // Corners at one place (to a thousandth of a millimetre) are one corner.
+        var at: [SIMD3<Int32>: Int] = [:]
+        for v in 0..<vertexCount {
+            let key = SIMD3(Int32((mesh.positions[3 * v] * 1000).rounded()), Int32((mesh.positions[3 * v + 1] * 1000).rounded()),
+                            Int32((mesh.positions[3 * v + 2] * 1000).rounded()))
+            if let first = at[key] { join(v, first) } else { at[key] = v }
+        }
+        for t in stride(from: 0, to: mesh.indices.count - 2, by: 3) {
+            join(Int(mesh.indices[t]), Int(mesh.indices[t + 1]))
+            join(Int(mesh.indices[t]), Int(mesh.indices[t + 2]))
+        }
+        var pieceOf: [Int: Int] = [:]
+        var out: [Mesh] = []
+        var remap: [[Int: UInt32]] = []
+        for t in stride(from: 0, to: mesh.indices.count - 2, by: 3) {
+            let r = root(Int(mesh.indices[t]))
+            let p = pieceOf[r] ?? {
+                pieceOf[r] = out.count
+                out.append(.empty)
+                remap.append([:])
+                return out.count - 1
+            }()
+            for k in 0..<3 {
+                let v = Int(mesh.indices[t + k])
+                let index = remap[p][v] ?? {
+                    let n = UInt32(out[p].positions.count / 3)
+                    out[p].positions += mesh.positions[3 * v ..< 3 * v + 3]
+                    remap[p][v] = n
+                    return n
+                }()
+                out[p].indices.append(index)
+            }
+        }
+        return out
     }
 
     nonisolated static func bounds(_ mesh: Mesh) -> (SIMD3<Float>, SIMD3<Float>) {

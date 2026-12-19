@@ -143,6 +143,37 @@ import simd
         #expect(model.beads(for: [body])[0] == nil)
     }
 
+    /// A body of separate pieces, one hanging over a gap (the NumPy cube's side tiles stand in a 2 × 2 grid): Bambu Studio will
+    /// not slice it as one, so each piece is sliced on its own and its beads put back where that piece is.
+    @Test func aBodyOfSeparatePiecesIsSlicedPieceByPiece() async throws {
+        let calls = Calls()
+        let fake = Self.fakeSlicer(calls)
+        let slicer: PrintedModel.Slicer = { stl, presets in
+            let data = try Data(contentsOf: stl)
+            let triangles = data[80..<84].withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
+            if triangles > 12 {  // more than one box: as Bambu Studio says of empty layers
+                await calls.start(presets)
+                throw BambuStudioSlicerError.failed(status: 156, message: "Failed slicing the model.")
+            }
+            return try await fake(stl, presets)
+        }
+        let model = PrintedModel(slicer: slicer, presets: { Self.presets }, debounce: .milliseconds(10))
+        let low = Self.body("a", SIMD3(0, 0, 0), SIMD3(20, 10, 0.4)), high = Self.body("a", SIMD3(0, 0, 30), SIMD3(20, 10, 30.4))
+        var both = low.mesh
+        both.positions += high.mesh.positions
+        both.normals += high.mesh.normals
+        both.indices += high.mesh.indices.map { $0 + 8 }
+        both.triangleFace += high.mesh.triangleFace
+        let body = BodyMesh(index: 0, id: "a", name: "a", mesh: both)
+        model.request([body], revision: 1, active: true)
+        try await waitUntil { model.status != .slicing && model.status != .idle }
+        #expect(model.status == .ready, "\(String(describing: model.status.message))")
+        let beads = try #require(model.beads(for: [body])[0])
+        let z = (0..<beads.toolpaths.count).map { beads.toolpaths[$0].start.z }
+        #expect(z.contains { $0 < 1 } && z.contains { $0 > 30 }, "beads on both pieces, each where it is: \(Set(z))")
+        #expect(await calls.started == 3, "once whole, then once for each piece")
+    }
+
     @Test func aTranslucentBodyGetsItsInsideBeadsWithoutSlicingAgain() async throws {
         let calls = Calls()
         let model = PrintedModel(slicer: Self.fakeSlicer(calls), presets: { Self.presets }, debounce: .milliseconds(20))
