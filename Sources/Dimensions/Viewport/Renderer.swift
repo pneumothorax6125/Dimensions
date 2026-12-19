@@ -146,6 +146,8 @@ struct SketchOverlay {
     var measure: [SegmentInstance] = []    // the Measure tool's line between two pieces, drawn over the bodies
     var measurePoints: [SegmentInstance] = []  // and its ends (zero-length)
     var section: [SegmentInstance] = []    // the border of the section analysis's cutting plane
+    var bed: [SegmentInstance] = []        // Show Printer Bed: the bed's outline and the build volume's edges
+    var bedTooBig = false                  // the part does not fit it: drawn in the invalid colour
     var handleInvalid = false               // the previewed size can't be built
     var fullyConstrained = false
 }
@@ -815,6 +817,7 @@ final class Renderer {
         var measure: MTLBuffer?, measureCount = 0
         var measurePoints: MTLBuffer?, measurePointCount = 0
         var section: MTLBuffer?, sectionCount = 0
+        var bed: MTLBuffer?, bedCount = 0, bedTooBig = false
         var handleInvalid = false
         var fullyConstrained = false
     }
@@ -1147,6 +1150,7 @@ final class Renderer {
         g.dialArc = makeBuffer(o.dialArc); g.dialArcCount = o.dialArc.count
         g.snap = makeBuffer(o.snap); g.snapCount = o.snap.count
         g.section = makeBuffer(o.section); g.sectionCount = o.section.count
+        g.bed = makeBuffer(o.bed); g.bedCount = o.bed.count; g.bedTooBig = o.bedTooBig
         g.measure = makeBuffer(o.measure); g.measureCount = o.measure.count
         g.measurePoints = makeBuffer(o.measurePoints); g.measurePointCount = o.measurePoints.count
         g.handleInvalid = o.handleInvalid
@@ -2644,6 +2648,10 @@ final class Renderer {
         segments(overlay.section, overlay.sectionCount,
                  DrawParams(color: planeLine, hoverColor: planeLine, selectColor: planeLine,
                             thickness: 1.4 * scale, depthBias: 0.0005, pickable: 0))
+        let bedLine = overlay.bedTooBig ? p.invalid : planeLine
+        segments(overlay.bed, overlay.bedCount,
+                 DrawParams(color: bedLine, hoverColor: bedLine, selectColor: bedLine,
+                            thickness: 1.2 * scale, depthBias: 0.0005, pickable: 0))
         // A construction plane's sides, to grab and drag: a band wide enough to hit, and the side itself
         // lighting up under the pointer.
         enc.setDepthStencilState(noWriteDepthState)

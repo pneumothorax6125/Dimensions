@@ -231,6 +231,8 @@ final class DocumentModel {
     var showInspector = true
     /// The timeline bar along the bottom.
     var showTimeline = true
+    /// The chosen printer's bed and build volume drawn round the part, with whether it fits (see PrinterBed).
+    var showPrinterBed = false
     /// The browser (bodies, sketches, timeline, parameters) on the left.
     var showSidebar = true
     /// The browser panel and the parameters panel are each open or folded up to their header.
@@ -2388,6 +2390,7 @@ final class DocumentModel {
         }
         addMeasureOverlay(to: &o)
         addSectionOverlay(to: &o)
+        addBedOverlay(to: &o)
         addPathPlaneOverlay(to: &o)
         addAnglePlaneOverlay(to: &o)
         if manipulatedFeature == nil {
@@ -2429,6 +2432,7 @@ final class DocumentModel {
         if pendingTool == .measure { return measureLabels() }
         if pendingTool == .planeAlongPath { return pathPlaneLabels() }
         if sectionActive { return sectionLabels() }
+        if showPrinterBed { return bedLabels() }
         return []  // the drag handle's size is an editable field; see the viewport
     }
 
