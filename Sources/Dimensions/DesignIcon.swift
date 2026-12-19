@@ -48,7 +48,19 @@ struct Icon: View {
         self.renderedStroke = renderedStroke
     }
 
-    var body: some View {
+    /// A name that is not one of the glyphs is taken for an SF Symbol (the Render workspace's), drawn at the glyph's size.
+    @ViewBuilder var body: some View {
+        if IconGlyphs.table[name] == nil {
+            Image(systemName: name)
+                .font(.system(size: size * 0.85, weight: .light))
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        } else {
+            glyph
+        }
+    }
+
+    private var glyph: some View {
         let elements = SVGGlyph.parse(IconGlyphs.table[name] ?? "")
         return ZStack(alignment: .topLeading) {
             ForEach(elements.indices, id: \.self) { i in

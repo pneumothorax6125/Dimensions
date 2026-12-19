@@ -13,7 +13,7 @@ extension Workspace {
         case .design: "box"  // a solid: the pen is Sketch's
         case .split: "puzzle"
         case .mold: "split-body"
-        case .render: "camera"
+        case .render: "circle.lefthalf.striped.horizontal"  // an SF Symbol: a lit sphere (see Icon)
         }
     }
 
@@ -73,7 +73,7 @@ extension Workspace {
         case .design: "pencil.and.ruler"
         case .split: "puzzlepiece"
         case .mold: "square.split.2x1"
-        case .render: "camera"
+        case .render: "circle.lefthalf.striped.horizontal"
         }
     }
 }

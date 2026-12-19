@@ -1,5 +1,6 @@
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
+import AppKit
 import CADCore
 import Foundation
 import Testing
@@ -116,10 +117,11 @@ import Testing
         #expect(model.workspace == .render)
     }
 
-    /// The workspace list draws each workspace's glyph: a name that is not in the icon set would draw nothing.
+    /// The workspace list draws each workspace's glyph: a name that is neither in the icon set nor an SF Symbol would draw nothing.
     @Test func everyWorkspaceHasAGlyphAndWords() {
         for workspace in Workspace.allCases {
-            #expect(IconGlyphs.table[workspace.symbol] != nil, "\(workspace.rawValue): no glyph called \(workspace.symbol)")
+            let known = IconGlyphs.table[workspace.symbol] != nil || NSImage(systemSymbolName: workspace.symbol, accessibilityDescription: nil) != nil
+            #expect(known, "\(workspace.rawValue): no glyph or SF Symbol called \(workspace.symbol)")
             #expect(!workspace.summary.isEmpty && !workspace.contents.isEmpty)
         }
     }
