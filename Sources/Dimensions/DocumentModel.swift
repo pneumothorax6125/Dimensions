@@ -1087,7 +1087,8 @@ final class DocumentModel {
     }
 
     /// Gives bodies a filament's colour and its line's finish (material and roughness), as one undo step.
-    func applyFilament(_ filament: BambuStudioFilaments.FilamentColor, finish: BambuStudioFilaments.Finish, to ids: [FeatureID]) {
+    func applyFilament(_ filament: BambuStudioFilaments.FilamentColor, line: String, finish: BambuStudioFilaments.Finish,
+                       to ids: [FeatureID]) {
         colorPreview = nil
         roughnessPreview = nil
         overlayRevision += 1
@@ -1097,6 +1098,7 @@ final class DocumentModel {
             for id in ids {
                 doc.bodyColors[id] = filament.color
                 doc.bodyMaterials[id] = material
+                doc.bodyFilaments[id] = line
                 doc.bodyRoughness[id] = roughness
             }
         }

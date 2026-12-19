@@ -13,15 +13,33 @@ public enum FilamentEstimate {
     public static let shellThickness = 1.0
     public static let infill = 0.15
 
+    /// How many walls the 1 mm of solid outside stands for: each wall more or less adds or takes away half a millimetre.
+    public static let walls = 2
+
     /// The plastic a body takes (mm³): its solid outside, then the sparse inside.
-    public static func printedVolume(volume: Double, area: Double) -> Double {
+    public static func printedVolume(volume: Double, area: Double, infill: Double = infill, walls: Int = walls) -> Double {
         guard volume > 0 else { return 0 }
-        let shell = min(volume, max(0, area) * shellThickness)
-        return shell + (volume - shell) * infill
+        let thickness = shellThickness * Double(max(1, walls)) / Double(Self.walls)
+        let shell = min(volume, max(0, area) * thickness)
+        return shell + (volume - shell) * min(1, max(0, infill))
     }
 
-    /// Grams of filament for a body of this volume (mm³) and surface area (mm²).
-    public static func grams(volume: Double, area: Double, density: Double = plaDensity) -> Double {
-        printedVolume(volume: volume, area: area) / 1000 * density
+    /// Grams of filament for a body of this volume (mm³) and surface area (mm²), with the slicer's infill (0 to 1) and walls.
+    public static func grams(volume: Double, area: Double, density: Double = plaDensity, infill: Double = infill,
+                             walls: Int = walls) -> Double {
+        printedVolume(volume: volume, area: area, infill: infill, walls: walls) / 1000 * density
+    }
+
+    /// The density (g/cm³) of a filament line's plastic, told by its name ("PETG HF", "ASA Aero"); PLA for one not known.
+    public static func density(line: String?) -> Double {
+        let name = (line ?? "").uppercased()
+        let table: [(String, Double)] = [("PETG", 1.27), ("PET", 1.27), ("ABS", 1.04), ("ASA", 1.07), ("TPU", 1.21),
+                                         ("PC", 1.20), ("PA", 1.12), ("PVA", 1.23), ("HIPS", 1.04)]
+        // The first word that names a plastic decides ("PAHT-CF" is a PA); a PLA one is PLA, not PA.
+        for word in name.split(whereSeparator: { !$0.isLetter }) {
+            if word.hasPrefix("PLA") { return plaDensity }
+            if let match = table.first(where: { word.hasPrefix($0.0) }) { return match.1 }
+        }
+        return plaDensity
     }
 }

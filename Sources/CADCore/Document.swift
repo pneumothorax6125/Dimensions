@@ -1115,6 +1115,8 @@ public struct CADDocument: Codable, Hashable, Sendable {
     public var bodyColors: [FeatureID: BodyColor] = [:]
     /// Materials given to bodies, by the id of the feature that made them (others are plain).
     public var bodyMaterials: [FeatureID: BodyMaterial] = [:]
+    /// The filament line each body was given ("PETG HF"), for its weight.
+    public var bodyFilaments: [FeatureID: String] = [:]
     /// How rough a plastic or metal body is, 0 (polished) to 1 (matte), by the id of the feature that made it; others have their material's own.
     public var bodyRoughness: [FeatureID: Double] = [:]
     /// How much of a body shows in the normal view: 1 solid (the default, not stored), less lets what is behind it show through.
@@ -1142,7 +1144,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         self.parameters = parameters; self.features = features
     }
 
-    private enum CodingKeys: String, CodingKey { case version, parameters, features, rollback, hidden, locked, bodyNames, bodyColors, bodyMaterials, bodyRoughness, bodyOpacity, faceAppearance, folders, folderOf, browserOrder, parameterFolders, parameterFolderOf, molds, printSplits, variants, thumbnail }
+    private enum CodingKeys: String, CodingKey { case version, parameters, features, rollback, hidden, locked, bodyNames, bodyColors, bodyMaterials, bodyFilaments, bodyRoughness, bodyOpacity, faceAppearance, folders, folderOf, browserOrder, parameterFolders, parameterFolderOf, molds, printSplits, variants, thumbnail }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -1155,6 +1157,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         bodyNames = try c.decodeIfPresent([FeatureID: String].self, forKey: .bodyNames) ?? [:]
         bodyColors = try c.decodeIfPresent([FeatureID: BodyColor].self, forKey: .bodyColors) ?? [:]
         bodyMaterials = try c.decodeIfPresent([FeatureID: BodyMaterial].self, forKey: .bodyMaterials) ?? [:]
+        bodyFilaments = try c.decodeIfPresent([FeatureID: String].self, forKey: .bodyFilaments) ?? [:]
         bodyRoughness = try c.decodeIfPresent([FeatureID: Double].self, forKey: .bodyRoughness) ?? [:]
         bodyOpacity = try c.decodeIfPresent([FeatureID: Double].self, forKey: .bodyOpacity) ?? [:]
         faceAppearance = try c.decodeIfPresent([FeatureID: [String: FaceAppearance]].self, forKey: .faceAppearance) ?? [:]
@@ -1179,6 +1182,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         if !bodyNames.isEmpty { try c.encode(bodyNames, forKey: .bodyNames) }  // sorted keys when encoded()
         if !bodyColors.isEmpty { try c.encode(bodyColors, forKey: .bodyColors) }
         if !bodyMaterials.isEmpty { try c.encode(bodyMaterials, forKey: .bodyMaterials) }
+        if !bodyFilaments.isEmpty { try c.encode(bodyFilaments, forKey: .bodyFilaments) }
         if !bodyRoughness.isEmpty { try c.encode(bodyRoughness, forKey: .bodyRoughness) }
         if !bodyOpacity.isEmpty { try c.encode(bodyOpacity, forKey: .bodyOpacity) }
         if !faceAppearance.isEmpty { try c.encode(faceAppearance, forKey: .faceAppearance) }
@@ -1202,6 +1206,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         d.bodyNames = [:]
         d.bodyColors = [:]
         d.bodyMaterials = [:]
+        d.bodyFilaments = [:]
         d.bodyRoughness = [:]
         d.bodyOpacity = [:]
         d.faceAppearance = [:]

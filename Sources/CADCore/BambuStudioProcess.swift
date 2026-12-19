@@ -29,9 +29,12 @@ public struct BambuStudioProcess: Equatable, Sendable {
     public var seam: Seam
     /// How many walls each layer has.
     public var wallLoops: Int
+    /// How full the inside is printed (0 to 1, "sparse_infill_density"); nil when no profile in the chain says.
+    public var infill: Double?
 
     public init(name: String, layerHeight: Double, lineWidth: Double, topPattern: TopPattern = .monotonic,
-                seam: Seam = .aligned, wallLoops: Int = 2) {
+                seam: Seam = .aligned, wallLoops: Int = 2, infill: Double? = nil) {
+        self.infill = infill
         self.name = name
         self.layerHeight = layerHeight
         self.lineWidth = lineWidth
@@ -66,7 +69,15 @@ public struct BambuStudioProcess: Equatable, Sendable {
         let walls = value("wall_loops").flatMap { Int($0) }.flatMap { $0 > 0 && $0 < 100 ? $0 : nil } ?? 2
         return BambuStudioProcess(name: name, layerHeight: layer, lineWidth: width,
                                   topPattern: value("top_surface_pattern").flatMap(TopPattern.init(rawValue:)) ?? .monotonic,
-                                  seam: value("seam_position").flatMap(Seam.init(rawValue:)) ?? .aligned, wallLoops: walls)
+                                  seam: value("seam_position").flatMap(Seam.init(rawValue:)) ?? .aligned, wallLoops: walls,
+                                  infill: value("sparse_infill_density").flatMap(share))
+    }
+
+    /// "20%" (or "20") as 0.2; nil for anything else or out of 0...100.
+    private static func share(_ s: String) -> Double? {
+        let digits = s.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "%", with: "")
+        guard let v = Double(digits), v >= 0, v <= 100 else { return nil }
+        return v / 100
     }
 
     /// Every process profile by its "name"; the user's own win over the system's of the same name.

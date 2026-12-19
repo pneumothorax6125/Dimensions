@@ -159,7 +159,7 @@ struct AppearancePanel: View {
                 ColorSwatch(color: filament.color.color, name: "\(line.name) \(filament.name)", current: isCurrent(filament.color)) {
                     if let p = pending { commit(p) }
                     if isFaces { model.setFaceColor(filament.color, of: faceTargets) }
-                    else { model.applyFilament(filament, finish: line.finish, to: targets) }
+                    else { model.applyFilament(filament, line: line.name, finish: line.finish, to: targets) }
                 }
             }
         }
