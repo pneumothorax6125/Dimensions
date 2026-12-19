@@ -1398,6 +1398,53 @@ enum Shaders {
         return o;
     }
 
+    // The stress test (StressView.swift): a spot's colour from blue (barely worked) through cyan, green and yellow to red (at
+    // the filament's strength), lit by the same key light as the faces; `bend` blows the displacement up so it can be seen.
+    struct StressVertex {
+        packed_float3 position;
+        packed_float3 normal;
+        packed_float3 displacement;
+        float value;
+        uint id;
+    };
+    struct StressOut {
+        float4 position [[position]];
+        float3 normal;
+        float3 world;
+        float value;
+        uint id [[flat]];
+    };
+
+    vertex StressOut stressVertex(uint vid [[vertex_id]],
+                                  device const StressVertex* verts [[buffer(0)]],
+                                  constant Uniforms& u [[buffer(1)]],
+                                  constant float& bend [[buffer(3)]]) {
+        StressVertex v = verts[vid];
+        StressOut o;
+        o.world = float3(v.position) + bend * float3(v.displacement);
+        o.position = u.viewProj * float4(o.world, 1.0);
+        o.normal = float3(v.normal);
+        o.value = v.value;
+        o.id = v.id;
+        return o;
+    }
+
+    fragment FragOut stressFragment(StressOut in [[stage_in]],
+                                    constant Uniforms& u [[buffer(1)]]) {
+        float t = clamp(in.value, 0.0, 1.0) * 4.0;
+        float3 ramp[5] = { float3(0, 0, 1), float3(0, 1, 1), float3(0, 1, 0), float3(1, 1, 0), float3(1, 0, 0) };
+        int k = min(int(t), 3);
+        float3 color = mix(ramp[k], ramp[k + 1], t - float(k));
+        float3 n = normalize(in.normal);
+        float3 v = toViewer(in.world, u);
+        if (dot(n, v) < 0.0) n = -n;
+        float3 key = normalize(v + 0.25 * u.cameraRight.xyz + 0.6 * u.cameraUp.xyz);
+        FragOut o;
+        o.color = float4(color * (0.32 + 0.68 * max(dot(n, key), 0.0)), 1.0);
+        o.id = packID(in.id);
+        return o;
+    }
+
     fragment FragOut regionFragment(FaceOut in [[stage_in]],
                                     constant Uniforms& u [[buffer(1)]],
                                     constant uint* sel [[buffer(2)]]) {
