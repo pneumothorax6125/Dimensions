@@ -13,9 +13,13 @@ import simd
 struct BeadMesh: Sendable {
     /// Positions and normals; the ids are 0 and filled in when the mesh is uploaded for a body.
     var vertices: [FaceVertex] = []
-    /// For each vertex, the normal of the surface the bead is part of, without the bead's own roundness (xyz as signed bytes):
-    /// far away, where a layer is a pixel or two high, the shader turns to it so the lines do not shimmer.
-    var broad: [SIMD4<Int8>] = []
+    /// For each vertex, the way across its bead to the next line beside it (xyz, a unit vector as signed bytes) and what the bead
+    /// is (w: 1 a wall, whose beads lie stacked a layer apart; 2 a line of a flat surface, whose lines lie side by side). From it
+    /// the shader works out how many pixels apart the beads are on screen: far away, where they are a pixel or two apart, their
+    /// ridges would shimmer as moiré, so there it shows the body's smooth face instead.
+    var beside: [SIMD4<Int8>] = []
+    static let wall: Int8 = 1
+    static let surfaceLine: Int8 = 2
     var indices: [UInt32] = []
     /// The first indices are the beads seen from outside the part; the rest (from here) the beads inside it.
     var outerIndexCount = 0
@@ -41,7 +45,7 @@ struct BeadMesh: Sendable {
             m.innerSegments = inner.count
         }
         m.vertices = b.vertices
-        m.broad = b.broad
+        m.beside = b.beside
         m.indices = b.indices
         return m
     }
@@ -51,8 +55,10 @@ struct BeadMesh: Sendable {
 
     private struct Builder {
         var vertices: [FaceVertex] = []
-        var broad: [SIMD4<Int8>] = []
+        var beside: [SIMD4<Int8>] = []
         var indices: [UInt32] = []
+        /// What the bead being swept is (BeadMesh.wall or .surfaceLine).
+        private var kind: Int8 = BeadMesh.wall
         /// The cross-section of the beads being swept, made again only when the line width or layer height changes.
         private var profile: [Corner] = []
         private var profileSize = SIMD2<Float>(-1, -1)
@@ -70,12 +76,14 @@ struct BeadMesh: Sendable {
         /// The cross-section is a hair taller than its layer, so beads stacked one on the other overlap rather than meeting
         /// along one line, which could let a pixel through between them.
         static let overlap: Float = 1.03
+        /// How long a piece of a move at 45° to the axes may be, in line widths, before it is cut (see `sweep`).
+        static let slantedReach: Float = 6
 
         mutating func reserve(segments: Int) {
             // About a ring and a half of corners and two rings of triangles per move, with the ends and corners.
             let rings = segments * 3 / 2
             vertices.reserveCapacity(rings * BeadMesh.ringSize)
-            broad.reserveCapacity(rings * BeadMesh.ringSize)
+            beside.reserveCapacity(rings * BeadMesh.ringSize)
             indices.reserveCapacity(rings * BeadMesh.ringSize * 6)
         }
 
@@ -121,6 +129,11 @@ struct BeadMesh: Sendable {
                 }
                 // A layer height or line width the slicer did not say (0) falls back to the usual 0.2 mm layer and 0.4 mm nozzle.
                 let w = t.widths[i] > 0.01 ? t.widths[i] : 0.4, h = t.heights[i] > 0.01 ? t.heights[i] : 0.2
+                // The lines that fill a flat surface lie side by side; everything else is a wall, stacked layer on layer.
+                switch t.features[i] {
+                case .topSurface, .bottomSurface, .ironing, .bridge, .internalSolidInfill, .sparseInfill: kind = BeadMesh.surfaceLine
+                default: kind = BeadMesh.wall
+                }
                 if path.count >= 2 { sweep(path, width: w, height: h) }
                 i = j + 1
             }
@@ -137,8 +150,20 @@ struct BeadMesh: Sendable {
                 if let last { connect(last, ring) }
                 last = ring
             }
+            // A long move at a slant to the axes (a top skin's lines run at 45°) is cut into shorter lengths. Drawn, it looks the
+            // same; but the path tracer finds triangles by their boxes, which stand square to the axes, and the box of a long
+            // slanted sliver holds hundreds of its neighbours: every ray near it would have to try them all.
+            func cut(_ k: Int) {
+                let d = path[k + 1] - path[k], length = simd_length(d)
+                let slant = abs(directions[k].x * directions[k].y)
+                let pieces = min(Int((length * slant / (Self.slantedReach * w)).rounded(.up)), 64)
+                guard pieces > 1 else { return }
+                for s in 1..<pieces { link(ring(path[k] + d * (Float(s) / Float(pieces)), directions[k], h: h)) }
+            }
             for a in Self.capAngles.reversed() { link(ring(path[0], directions[0], h: h, cap: -a)) }
+            cut(0)
             for k in 1..<(path.count - 1) {
+                defer { cut(k) }
                 let a = directions[k - 1], b = directions[k]
                 let c = simd_dot(a, b)
                 if c > Self.mitreLimit {
@@ -172,13 +197,12 @@ struct BeadMesh: Sendable {
             // The nozzle's path is the top of the bead; its middle is half a layer lower. A rounded end reaches half a line on.
             let centre = point - up * (h / 2) + tangent * (along * profileSize.x / 2)
             let first = UInt32(vertices.count)
+            let across = SIMD4(Int8((side.x * 127).rounded()), Int8((side.y * 127).rounded()), Int8((side.z * 127).rounded()), kind)
             for corner in profile {
                 let p = centre + side * (corner.s * widen * shrink) + up * (corner.t * shrink)
                 let n = simd_normalize((side * corner.ns + up * corner.nt) * shrink + tangent * along)
                 vertices.append(FaceVertex(px: p.x, py: p.y, pz: p.z, nx: n.x, ny: n.y, nz: n.z, id: 0))
-                // The corners half way round (45°) count as the side, whatever rounding makes of their sine and cosine.
-                let b = abs(corner.ns) >= abs(corner.nt) - 1e-3 ? side * (corner.ns < 0 ? -1 : 1) : up * (corner.nt < 0 ? -1 : 1)
-                broad.append(SIMD4(Int8((b.x * 127).rounded()), Int8((b.y * 127).rounded()), Int8((b.z * 127).rounded()), 0))
+                beside.append(across)
             }
             return first
         }

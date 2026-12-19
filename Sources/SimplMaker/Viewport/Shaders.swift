@@ -334,8 +334,12 @@ enum Shaders {
         float turn = 6.2831853 * fract(sin(dot(world, float3(12.9898, 78.233, 37.719))) * 43758.5453 + u.look3.y * 0.61803);
         float2 search = min(width * range, 0.25 * min(extent.x, extent.y)) / extent;
         float blocked = 0.0, count = 0.0;
-        for (int i = 0; i < 16; i++) {
-            float z = map.sample(nearest, uv + vogelDisc(i, 16, turn) * search);
+        // The search is denser toward the middle: a thin thing near the surface (a cable on the floor) shadows only the spots
+        // right by it, and a search spread evenly over the widest blur the light allows would find it at one pixel and miss it
+        // at the next, leaving its shadow in speckles.
+        for (int i = 0; i < 24; i++) {
+            float2 at = vogelDisc(i, 24, turn);
+            float z = map.sample(nearest, uv + at * length(at) * length(at) * search);
             if (z < zr - bias) { blocked += z; count += 1.0; }
         }
         if (count < 0.5) return 1.0;
@@ -506,9 +510,11 @@ enum Shaders {
             if (seen >= 1.0) continue;
             float3 p = unproject(uv, seen, u);
             float inFront = dot(p - s, toViewer(s, u));
-            if (inFront > reach * 0.015 && inFront < reach * 0.3) hit = 1.0;
+            if (inFront > reach * 0.015 && inFront < reach * 0.3) hit += 1.0;
         }
-        return 1.0 - strength * hit;
+        // Three steps in shadow make it whole: at a shadow's edge, where one pixel's march just catches the body and its
+        // neighbour's just misses, the shadow fades in instead of showing as dots.
+        return 1.0 - strength * saturate(hit / 3.0);
     }
 
     static float distributionGGX(float nh, float a) {
@@ -1125,53 +1131,69 @@ enum Shaders {
         return shadeFace(in.normal, in.world, in.id, false, 1e9, u, sel, p, envMap, envLUT, shade.x, shade.y, refraction);
     }
 
-    // The beads of a real slice (see BeadMesh): laid out like a body's faces, with each corner's broad normal (the surface the
-    // bead is part of, without its roundness) in a buffer of its own.
+    // The beads of a real slice (see BeadMesh): laid out like a body's faces, with what lies beside each corner's bead in a
+    // buffer of its own.
+    // A bead far off is thinner than a pixel, and so are the bands of triangles round it. What the lighting reads is taken at the
+    // middle of the part of the pixel a band covers (centroid), not at the pixel's middle, which may lie several bands away: there
+    // the normal would be one the band never has, and every pixel would be lit by one chance point of the bead (moiré). Taken where
+    // the band is, the antialiasing's samples average the bead's bands as they cover the pixel.
     struct BeadOut {
         float4 position [[position]];
-        float3 normal;
-        float3 world;
+        float3 normal [[centroid_perspective]];
+        float3 world [[centroid_perspective]];
         uint id [[flat]];
-        float3 broad;
+        float apart;     // pixels from this bead to the next one beside it
     };
 
+    // How many pixels lie between a point and the one `step` mm from it.
+    static float pixelsApart(float3 world, float3 step, constant Uniforms& u) {
+        float4 a = u.viewProj * float4(world, 1.0), b = u.viewProj * float4(world + step, 1.0);
+        if (a.w < 1e-4 || b.w < 1e-4) return 1e3;  // behind the camera: never seen
+        return length((b.xy / b.w - a.xy / a.w) * u.viewport * 0.5);
+    }
+
+    // Beads are drawn a layer and a half nearer the viewer than they lie (along the line of sight, so they stay where they are in
+    // the picture): the body's smooth face, drawn under them (beadBaseVertex), then lies behind every bead, and shows only where
+    // the beads let it (see beadCoverage).
     vertex BeadOut beadVertex(uint vid [[vertex_id]],
                               device const FaceVertex* verts [[buffer(0)]],
                               constant Uniforms& u [[buffer(1)]],
-                              device const char4* broad [[buffer(5)]]) {
+                              device const char4* beside [[buffer(5)]]) {
         FaceOut f = transformFace(verts[vid], u);
         BeadOut o;
-        o.position = f.position;
+        float layer = max(u.printLayer, 0.04);
+        o.position = u.viewProj * float4(f.world + toViewer(f.world, u) * (1.5 * layer), 1.0);
         o.normal = f.normal;
         o.world = f.world;
         o.id = f.id;
-        o.broad = float3(broad[vid].xyz) / 127.0;
+        // Walls lie stacked a layer apart, and seen from above side by side; the lines of a flat surface only side by side.
+        float sideBySide = pixelsApart(f.world, float3(beside[vid].xyz) / 127.0 * max(u.printNozzle, 0.05), u);
+        o.apart = beside[vid].w == 2 ? sideBySide : max(sideBySide, pixelsApart(f.world, float3(0.0, 0.0, layer), u));
         return o;
     }
 
-    // The normal a bead is lit with. Up close it is the bead's own, round, so each layer catches the light as a ridge; where a
-    // layer is only a pixel or two high those ridges would shimmer as moiré, so it gives way to the broad normal, and the
-    // surface reads as smooth plastic, as a print does from across the room.
-    static float3 beadNormal(BeadOut in, constant Uniforms& u) {
-        float3 n = normalize(in.normal);
-        float footprint = length(fwidth(in.world));  // mm across a pixel here
-        float layerPixels = max(u.printLayer, 0.04) / max(footprint, 1e-6);
-        float3 b = length(in.broad) > 0.5 ? normalize(in.broad) : n;
-        return normalize(mix(b, n, smoothstep(1.2, 3.5, layerPixels)));
+    // How much of a pixel the beads take, as a mask of the antialiasing's samples; the body's smooth face under them shows in the
+    // rest. Beads six pixels apart or more show in full, each ridge catching the light. Nearer together their ridges and grooves
+    // no longer fit the pixels, and what a pixel shows is one chance strip of a bead: moiré. So they give way, sample by sample,
+    // to the smooth face, and from three pixels apart the face is all that shows: plain plastic, as a print looks from across
+    // the room. Which samples go turns from pixel to pixel, so the change is even to the eye.
+    static uint beadCoverage(float apart, float2 pixel) {
+        float shown = smoothstep(3.0, 6.0, apart);
+        if (shown >= 0.999) return 0xFFFFFFFFu;
+        uint n = get_num_samples();
+        float turn = fract(52.9829189 * fract(dot(pixel, float2(0.06711056, 0.00583715))));
+        uint k = uint(clamp(floor(shown * float(n) + turn), 0.0, float(n)));
+        if (k >= n) return 0xFFFFFFFFu;
+        uint first = uint(turn * 61.0) % n;
+        uint run = (1u << k) - 1u;
+        return ((run << first) | (run >> (n - first))) & ((1u << n) - 1u);
     }
 
-    fragment FragOut beadFragment(BeadOut in [[stage_in]],
-                                  constant Uniforms& u [[buffer(1)]],
-                                  constant uint* sel [[buffer(2)]],
-                                  constant DrawParams& p [[buffer(3)]],
-                                  depth2d<float> shadowMap [[texture(1)]],
-                                  depth2d<float> viewDepth [[texture(3)]],
-                                  depth2d<float> glassBack [[texture(4)]],
-                                  texture2d<float> occlusionMap [[texture(5)]],
-                                  texturecube<float> envMap [[texture(6)]],
-                                  texture2d<float> envLUT [[texture(7)]]) {
+    static FragOut beadShade(BeadOut in, constant Uniforms& u, constant uint* sel, constant DrawParams& p,
+                             depth2d<float> shadowMap, depth2d<float> viewDepth, depth2d<float> glassBack,
+                             texture2d<float> occlusionMap, texturecube<float> envMap, texture2d<float> envLUT) {
         if (u.clipOn != 0 && dot(in.world, u.clipPlane.xyz) - u.clipPlane.w > 1e-4) discard_fragment();
-        float3 n = beadNormal(in, u);
+        float3 n = normalize(in.normal);
         float2 shade = renderShading(n, in.world, in.position.xy, u, p, shadowMap, viewDepth, occlusionMap);
         float4 refraction = float4(0.0);
         if (u.renderParams.x > 0.5 && u.renderParams.z < 0.5 && u.evenLight == 0
@@ -1180,6 +1202,47 @@ enum Shaders {
                                          p.color.rgb, u, shadowMap, viewDepth, glassBack, envMap);
         }
         return shadeFace(n, in.world, in.id, false, 1e9, u, sel, p, envMap, envLUT, shade.x, shade.y, refraction);
+    }
+
+    struct BeadFragOut {
+        float4 color [[color(0)]];
+        uint4 id [[color(1)]];
+        uint mask [[sample_mask]];
+    };
+
+    // Solid beads, over the body's smooth face: they give way to it where they lie too near together to draw.
+    fragment BeadFragOut beadFragment(BeadOut in [[stage_in]],
+                                      constant Uniforms& u [[buffer(1)]],
+                                      constant uint* sel [[buffer(2)]],
+                                      constant DrawParams& p [[buffer(3)]],
+                                      depth2d<float> shadowMap [[texture(1)]],
+                                      depth2d<float> viewDepth [[texture(3)]],
+                                      depth2d<float> glassBack [[texture(4)]],
+                                      texture2d<float> occlusionMap [[texture(5)]],
+                                      texturecube<float> envMap [[texture(6)]],
+                                      texture2d<float> envLUT [[texture(7)]]) {
+        uint mask = beadCoverage(in.apart, in.position.xy);
+        if (mask == 0u) discard_fragment();
+        FragOut f = beadShade(in, u, sel, p, shadowMap, viewDepth, glassBack, occlusionMap, envMap, envLUT);
+        BeadFragOut o;
+        o.color = f.color;
+        o.id = f.id;
+        o.mask = mask;
+        return o;
+    }
+
+    // Beads with no smooth face under them to give way to: a translucent filament's, and the infill seen through them.
+    fragment FragOut beadPlainFragment(BeadOut in [[stage_in]],
+                                       constant Uniforms& u [[buffer(1)]],
+                                       constant uint* sel [[buffer(2)]],
+                                       constant DrawParams& p [[buffer(3)]],
+                                       depth2d<float> shadowMap [[texture(1)]],
+                                       depth2d<float> viewDepth [[texture(3)]],
+                                       depth2d<float> glassBack [[texture(4)]],
+                                       texture2d<float> occlusionMap [[texture(5)]],
+                                       texturecube<float> envMap [[texture(6)]],
+                                       texture2d<float> envLUT [[texture(7)]]) {
+        return beadShade(in, u, sel, p, shadowMap, viewDepth, glassBack, occlusionMap, envMap, envLUT);
     }
 
     // The print preview draws each triangle on its own, with what it takes to tell how far a point is from the

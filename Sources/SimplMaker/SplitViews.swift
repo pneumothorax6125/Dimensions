@@ -115,7 +115,7 @@ struct SplitToolbar: View {
         }
         let built = model.activeSplitResult?.isBuilt == true
         return [
-            ToolSection("printer") { MoldGroup(title: "Printer") { PrinterMenu(model: model, split: split) } },
+            ToolSection("printer", systemBackground: true) { MoldGroup(title: "Printer") { PrinterMenu(model: model, split: split) } },
             ToolSection("pieces") {
                 MoldGroup(title: "Pieces") {
                     ForEach(MoldAxis.allCases, id: \.self) { CountMenu(model: model, split: split, axis: $0) }

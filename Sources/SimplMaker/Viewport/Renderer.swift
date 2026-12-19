@@ -296,7 +296,7 @@ struct ViewportPalette: Equatable {
                 sketch: SIMD4(0.45, 0.68, 1, 1), sketchConstrained: SIMD4(0.35, 0.9, 0.45, 1),
                 construction: SIMD4(1, 0.62, 0.25, 1), preview: SIMD4(0.65, 0.65, 0.7, 1), point: SIMD4(0.85, 0.87, 0.92, 1),
                 inactiveSketch: SIMD4(0.5, 0.6, 0.85, 1), handle: SIMD4(1, 0.58, 0.1, 1), invalid: SIMD4(1, 0.3, 0.3, 1),
-                region: SIMD4(0.35, 0.6, 1, 0.18), plane: SIMD4(0.39, 0.9, 0.89, 0.22), lineScale: 1)  // the app's mint (systemMint, dark)
+                region: SIMD4(0.35, 0.6, 1, 0.18), plane: SIMD4(0.353, 0.502, 0.941, 0.22), lineScale: 1)  // the app's accent (DS.brand, #5A80F0)
         } else {
             p = ViewportPalette(
                 background: SIMD4(0.95, 0.96, 0.97, 1), grid: SIMD4(0.8, 0.82, 0.86, 1),
@@ -309,7 +309,7 @@ struct ViewportPalette: Equatable {
                 sketch: SIMD4(0.1, 0.3, 0.85, 1), sketchConstrained: SIMD4(0.1, 0.62, 0.25, 1),
                 construction: SIMD4(0.9, 0.55, 0.15, 1), preview: SIMD4(0.45, 0.45, 0.5, 1), point: SIMD4(0.15, 0.2, 0.35, 1),
                 inactiveSketch: SIMD4(0.35, 0.45, 0.7, 1), handle: SIMD4(0.95, 0.5, 0.05, 1), invalid: SIMD4(0.9, 0.12, 0.12, 1),
-                region: SIMD4(0.25, 0.5, 0.95, 0.16), plane: SIMD4(0, 0.78, 0.75, 0.2), lineScale: 1)  // the app's mint (systemMint, light)
+                region: SIMD4(0.25, 0.5, 0.95, 0.16), plane: SIMD4(0.353, 0.502, 0.941, 0.2), lineScale: 1)  // the app's accent (DS.brand, #5A80F0)
         }
         if increaseContrast {
             p.lineScale = 1.6
@@ -454,8 +454,11 @@ final class Renderer {
     /// Glass: the faces blended over what is behind them, after the floor.
     private let glassPipeline: MTLRenderPipelineState
     private let printFacePipeline: MTLRenderPipelineState
-    /// The beads of a real slice (see BeadMesh), solid and, for a translucent filament, blended like glass.
+    /// The beads of a real slice (see BeadMesh): solid over the body's smooth face, which they give way to where they lie too near
+    /// together to draw (see beadCoverage in the shader); solid without that face under them; and, for a translucent filament,
+    /// blended like glass.
     private let beadPipeline: MTLRenderPipelineState
+    private let beadPlainPipeline: MTLRenderPipelineState
     private let beadGlassPipeline: MTLRenderPipelineState
     /// The solid beads' depth alone, drawn before they are lit (see `drawBeadDepth`).
     private let beadDepthPipeline: MTLRenderPipelineState
@@ -597,7 +600,7 @@ final class Renderer {
         /// The beads of its real slice, when the renderer has been given some: which ones (`printedBeads`), and their buffers.
         var beadSource: ObjectIdentifier?
         var beadVertices: MTLBuffer?
-        var beadBroad: MTLBuffer?
+        var beadBeside: MTLBuffer?
         var beadIndices: MTLBuffer?
         var beadOuterCount = 0
         var beadInnerCount = 0
@@ -606,7 +609,7 @@ final class Renderer {
     /// How long the last upload of beads took (seconds), and how much GPU memory the beads take now (bytes): for timing tests.
     private(set) var lastBeadUploadSeconds: Double = 0
     var beadBytes: Int {
-        bodies.reduce(0) { $0 + ($1.beadVertices?.length ?? 0) + ($1.beadBroad?.length ?? 0) + ($1.beadIndices?.length ?? 0) }
+        bodies.reduce(0) { $0 + ($1.beadVertices?.length ?? 0) + ($1.beadBeside?.length ?? 0) + ($1.beadIndices?.length ?? 0) }
     }
 
     /// How bodies look FDM printed (see printLook in the shader): layer height and line width in mm, the top surface's lines,
@@ -662,8 +665,8 @@ final class Renderer {
     private struct FacePiece {
         /// The vertices the indices point into: the body's faces, or its beads.
         var vertices: MTLBuffer
-        /// The beads' broad normals (see BeadMesh): set only for beads, which are drawn with their own pipelines.
-        var broad: MTLBuffer?
+        /// What lies beside each corner of the beads (see BeadMesh.beside): set only for beads, which are drawn with their own pipelines.
+        var beside: MTLBuffer?
         var buffer: MTLBuffer
         var start: Int
         var count: Int
@@ -929,7 +932,8 @@ final class Renderer {
             glassPipeline = try pipeline("faceVertex", "faceFragment", blend: true, writesID: false)
             printFacePipeline = try pipeline("printFaceVertex", "printFaceFragment")
             beadPipeline = try pipeline("beadVertex", "beadFragment")
-            beadGlassPipeline = try pipeline("beadVertex", "beadFragment", blend: true, writesID: false)
+            beadPlainPipeline = try pipeline("beadVertex", "beadPlainFragment")
+            beadGlassPipeline = try pipeline("beadVertex", "beadPlainFragment", blend: true, writesID: false)
             beadDepthPipeline = try pipeline("beadVertex", "", writesID: false, writesColor: false)  // no fragment function: depth only
             sectionFacePipeline = try pipeline("faceVertex", "sectionFaceFragment")
             sectionPrintPipeline = try pipeline("printFaceVertex", "sectionPrintFragment")
@@ -1217,7 +1221,7 @@ final class Renderer {
             guard source != bodies[i].beadSource else { continue }
             bodies[i].beadSource = source
             bodies[i].beadVertices = nil
-            bodies[i].beadBroad = nil
+            bodies[i].beadBeside = nil
             bodies[i].beadIndices = nil
             bodies[i].beadOuterCount = 0
             bodies[i].beadInnerCount = 0
@@ -1231,7 +1235,7 @@ final class Renderer {
                 if shift != .zero { v[k].px += shift.x; v[k].py += shift.y; v[k].pz += shift.z }
             }
             bodies[i].beadVertices = vertices
-            bodies[i].beadBroad = makeBuffer(mesh.broad)
+            bodies[i].beadBeside = makeBuffer(mesh.beside)
             bodies[i].beadIndices = makeBuffer(mesh.indices)
             bodies[i].beadOuterCount = mesh.outerIndexCount
             bodies[i].beadInnerCount = mesh.indices.count - mesh.outerIndexCount
@@ -1300,11 +1304,11 @@ final class Renderer {
     /// a look of their own are not told apart here: a print comes out in its filament.
     private func beadPieces(of i: Int, tint: BodyTint, material: UInt32, roughness: Float) -> [FacePiece]? {
         let b = bodies[i]
-        guard let vertices = b.beadVertices, let broad = b.beadBroad, let indices = b.beadIndices, b.beadOuterCount > 0 else { return nil }
-        var out = [FacePiece(vertices: vertices, broad: broad, buffer: indices, start: 0, count: b.beadOuterCount, tint: tint,
+        guard let vertices = b.beadVertices, let beside = b.beadBeside, let indices = b.beadIndices, b.beadOuterCount > 0 else { return nil }
+        var out = [FacePiece(vertices: vertices, beside: beside, buffer: indices, start: 0, count: b.beadOuterCount, tint: tint,
                              material: material, roughness: roughness)]
         if material == 2, b.beadInnerCount > 0 {
-            out.append(FacePiece(vertices: vertices, broad: broad, buffer: indices, start: b.beadOuterCount, count: b.beadInnerCount,
+            out.append(FacePiece(vertices: vertices, beside: beside, buffer: indices, start: b.beadOuterCount, count: b.beadInnerCount,
                                  tint: tint, material: 4, roughness: roughness))
         }
         return out
@@ -2079,6 +2083,10 @@ final class Renderer {
             guard beaded[i] else { return facePieces[i] }
             return beadPieces(of: i, tint: tints[i], material: materials[i], roughness: bodyRoughness[safe: i] ?? -1) ?? facePieces[i]
         }
+        // A body printed in a solid filament has its own smooth faces drawn under its beads (see `drawBeadDepth`).
+        let smoothUnderBeads: [Bool] = bodies.indices.map {
+            beaded[$0] && materials[$0] != 2 && opacities[$0] >= 0.999 && pieces[$0].first?.beside != nil
+        }
         let anyGlass = pieces.contains { $0.contains { $0.material == 2 } }
         let ghosting = opacities.contains { $0 < 0.999 }
         // The Render view's finer lighting and effects: the room, the occlusion and contact shadows (which read the depth the
@@ -2196,13 +2204,30 @@ final class Renderer {
         /// times the frame. With their depth in place first, only the bead seen at each pixel is lit (see `drawFaces`).
         func drawBeadDepth() {
             guard beaded.contains(true) else { return }
+            // Under solid beads, the body's own smooth faces: what shows where the beads lie too near together to draw (far off,
+            // or seen at a low angle), and through the gaps between them. The beads are drawn a little nearer than they lie
+            // (beadVertex), so the faces never hide one.
+            enc.setRenderPipelineState(facePipeline)
+            enc.setDepthStencilState(depthState)
+            for i in bodies.indices where smoothUnderBeads[i] {
+                // In the body's filament, as its beads are: faces with a look of their own are not told apart in a print.
+                var params = DrawParams(color: tints[i].face, hoverColor: tints[i].faceHover, selectColor: tints[i].faceSelected,
+                                        thickness: 0, depthBias: 0, pickable: 1, style: 0, material: materials[i],
+                                        roughness: bodyRoughness[safe: i] ?? -1)
+                for piece in facePieces[i] {
+                    enc.setVertexBuffer(piece.vertices, offset: 0, index: 0)
+                    enc.setFragmentBytes(&params, length: MemoryLayout<DrawParams>.stride, index: 3)
+                    enc.drawIndexedPrimitives(type: .triangle, indexCount: piece.count, indexType: .uint32,
+                                              indexBuffer: piece.buffer, indexBufferOffset: piece.start * 4)
+                }
+            }
             enc.setRenderPipelineState(beadDepthPipeline)
             enc.setDepthStencilState(depthState)
             cullBeads(true)
             for bodyPieces in pieces {
-                for piece in bodyPieces where piece.broad != nil && piece.material != 2 {
+                for piece in bodyPieces where piece.beside != nil && piece.material != 2 {
                     enc.setVertexBuffer(piece.vertices, offset: 0, index: 0)
-                    enc.setVertexBuffer(piece.broad, offset: 0, index: 5)
+                    enc.setVertexBuffer(piece.beside, offset: 0, index: 5)
                     enc.drawIndexedPrimitives(type: .triangle, indexCount: piece.count, indexType: .uint32,
                                               indexBuffer: piece.buffer, indexBufferOffset: piece.start * 4)
                 }
@@ -2214,7 +2239,7 @@ final class Renderer {
                        glassOnly: Bool = false, withGlass: Bool = false, glassSide: UInt32 = 0, faces: Bool = false) {
             enc.setRenderPipelineState(pipeline)
             let bg = palette.background
-            // Beads are lit by their own shaders, which read their broad normals; passes that only want depth or ids keep theirs.
+            // Beads are lit by their own shaders, which read what lies beside them; passes that only want depth or ids keep theirs.
             let beadPipeline: MTLRenderPipelineState? = pipeline === facePipeline || pipeline === printFacePipeline ? self.beadPipeline
                 : pipeline === glassPipeline ? beadGlassPipeline : nil
             for (i, b) in bodies.enumerated() {
@@ -2238,13 +2263,15 @@ final class Renderer {
                     let glass = piece.material == 2 || opacities[i] < 0.999  // see-through bodies take the glass passes
                     if glass ? !(glassOnly || withGlass) : glassOnly { continue }
                     enc.setVertexBuffer(piece.vertices, offset: 0, index: 0)
-                    let own = piece.broad != nil && !wireframe ? beadPipeline : nil
+                    var own = piece.beside != nil && !wireframe ? beadPipeline : nil
+                    // Only beads with the smooth face under them give way to it.
+                    if own === self.beadPipeline, !smoothUnderBeads[i] { own = beadPlainPipeline }
                     // Solid beads are lit only where their depth, drawn first (`drawBeadDepth`), says they show: the depth is
                     // tested but not written again, so the GPU drops the hidden ones before lighting them.
-                    let solidBead = own === self.beadPipeline
+                    let solidBead = own === self.beadPipeline || own === beadPlainPipeline
                     if let own {
                         enc.setRenderPipelineState(own)
-                        enc.setVertexBuffer(piece.broad, offset: 0, index: 5)
+                        enc.setVertexBuffer(piece.beside, offset: 0, index: 5)
                         if solidBead { cullBeads(true); enc.setDepthStencilState(noWriteDepthState) }
                     }
                     defer {
@@ -2439,7 +2466,8 @@ final class Renderer {
         } else if let look {
             if !postPath && !tracing { drawRenderScene(look) }
             // Grain over all of it: the backdrop, the floor, the bodies and the reflection (not what is drawn after, like edges).
-            if look.noise > 0 {
+            // Not over a traced picture: grain on one still gathering its samples reads as noise that never clears.
+            if look.noise > 0 && !tracing {
                 enc.setDepthStencilState(overEverythingDepthState)
                 for (pipeline, sign) in [(noiseAddPipeline, Float(1)), (noiseTakePipeline, Float(-1))] {
                     var grain = SIMD4<Float>(Float(look.noise) * 0.1, view.pixelScale, sign, 0)
@@ -2908,7 +2936,7 @@ extension Renderer {
         for bodyPieces in pieces {
             for piece in bodyPieces where piece.count >= 3 {
                 let shown = SIMD3(piece.tint.face.x, piece.tint.face.y, piece.tint.face.z)
-                let bead = piece.broad != nil
+                let bead = piece.beside != nil
                 let own: Float? = piece.roughness >= 0 ? 0.05 + 0.9 * piece.roughness : nil
                 var traced: PathTracer.Look
                 switch piece.material {

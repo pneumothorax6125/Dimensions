@@ -47,6 +47,7 @@ struct CapsuleSegmentedRow: View {
 
     @Namespace private var pill
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     private var selectedIndex: Int? { items.firstIndex { $0.selected } }
 
@@ -54,8 +55,7 @@ struct CapsuleSegmentedRow: View {
         HStack(spacing: 0) {
             ForEach(items.indices, id: \.self) { i in segment(items[i]) }
         }
-        .padding(3)
-        .panelMaterial(in: Capsule())
+        .chromeGroup()
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.3), value: selectedIndex)
         .contentShape(Capsule())
         // A Tab stop only with keyboard navigation on, as a system button is: a click doesn't ring it.
@@ -81,13 +81,14 @@ struct CapsuleSegmentedRow: View {
             Text(item.title)
                 .font(.system(size: 13, weight: item.selected ? .semibold : .regular))
                 .lineLimit(1)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 28)
+                .padding(.horizontal, DS.Chrome.textPadding)
+                .frame(minHeight: DS.Chrome.item)
                 .background {
                     if item.selected {
-                        // Neutral, not the accent: a lighter capsule over the track, as the system draws it in a dark window.
-                        Capsule().fill(Color.white.opacity(0.22))
-                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+                        // Neutral, not the accent: a lighter capsule over the track in a dark window, as the system draws it,
+                        // and a darker one in a light window, where a white one cannot be told from the white track.
+                        Capsule().fill(colorScheme == .dark ? Color.white.opacity(0.22) : Color.black.opacity(0.09))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.18 : 0), lineWidth: 0.5))
                             .matchedGeometryEffect(id: "pill", in: pill)
                     }
                 }
