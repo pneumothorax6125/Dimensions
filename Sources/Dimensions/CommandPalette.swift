@@ -127,8 +127,9 @@ extension DocumentModel {
         add("Check for Printing", "View", keywords: "print overhang support thin wall bed fits printer check", detail: state(showPrintCheck)) {
             self.showPrintCheck.toggle()
         }
-        add("Stress Test", "View", keywords: "load weight force strength break bend simulate fea stress", detail: state(showStressTest)) {
-            self.showStressTest.toggle()
+        add("Strength", "View", keywords: "stress test load weight force break bend simulate fea heat map margin",
+            detail: state(workspace == .strength)) {
+            self.openStrength()
         }
 #endif
         add("Export Image…", "File", keywords: "save picture render screenshot png jpeg transparent") { self.exportImageWithDialog() }

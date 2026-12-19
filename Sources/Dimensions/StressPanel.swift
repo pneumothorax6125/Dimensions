@@ -11,37 +11,33 @@ import SwiftUI
 struct StressPanel: View {
     @Bindable var model: DocumentModel
     static let width: CGFloat = 300
-    @State private var amount = 1.0
-    @State private var unit = StressPush.Unit.kilograms
-    @State private var direction = StressPush.Direction.down
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.space4) {
-            HStack {
-                Text("Stress Test").font(.headline)
-                Spacer()
-                HeaderIconButton(systemImage: "xmark", help: "Close the stress test") { model.showStressTest = false }
-            }
+            Text("Strength").font(.headline)
+            if !model.document.stressTests.isEmpty { testList }
             step("Hold — pick the faces that are screwed, glued or clamped, then click Hold",
                  count: model.activeStressTest?.held.count ?? 0, noun: "held")
             Button("Hold") { model.holdSelectedFaces() }
             step("Push — pick the faces the weight presses on", count: model.activeStressTest?.pushes.count ?? 0, noun: "weight")
             HStack {
-                TextField("Amount", value: $amount, format: .number.precision(.fractionLength(0...2)))
+                TextField("Amount", value: $model.stressPushAmount, format: .number.precision(.fractionLength(0...2)))
                     .frame(width: 64)
-                Picker("Unit", selection: $unit) {
+                Picker("Unit", selection: $model.stressPushUnit) {
                     Text("kg").tag(StressPush.Unit.kilograms)
                     Text("N").tag(StressPush.Unit.newtons)
                 }
                 .labelsHidden()
                 .fixedSize()
-                Picker("Direction", selection: $direction) {
+                Picker("Direction", selection: $model.stressPushDirection) {
                     ForEach(StressPush.Direction.allCases, id: \.self) { Text(Self.title(of: $0)).tag($0) }
                 }
                 .labelsHidden()
                 .fixedSize()
             }
-            Button("Push") { model.pushOnSelectedFaces(amount: amount, unit: unit, direction: direction) }
+            Button("Push") {
+                model.pushOnSelectedFaces(amount: model.stressPushAmount, unit: model.stressPushUnit, direction: model.stressPushDirection)
+            }
             Divider()
             HStack {
                 Picker("Detail", selection: sizeBinding) {
@@ -76,6 +72,32 @@ struct StressPanel: View {
         .padding(DS.Spacing.space6)
         .frame(width: Self.width)
         .panelMaterial(in: .rect(cornerRadius: DS.Radius.window))
+    }
+
+    /// The part's tests, each with how it stands; click one to work on it.
+    private var testList: some View {
+        let weakest = model.weakestStressTest
+        return VStack(alignment: .leading, spacing: DS.Spacing.space2) {
+            ForEach(model.document.stressTests) { test in
+                Button { model.chooseStressTest(test.id) } label: {
+                    HStack {
+                        Text(test.name).fontWeight(test.id == model.activeStressTest?.id ? .semibold : .regular)
+                        Spacer()
+                        if test.id == weakest { Text("Weakest").font(.caption.bold()).foregroundStyle(.orange) }
+                        Text(Self.verdict(of: test.id, model)).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    /// One test's standing, in a word or two.
+    static func verdict(of id: String, _ model: DocumentModel) -> String {
+        guard let o = model.stressOutcomes[id] else { return "Not run yet" }
+        if model.stressStale(id) { return "Changed, run again" }
+        return marginLines(margin: o.margin, layerMargin: o.layerMargin, bendsTooFar: o.bendsTooFar).verdict
     }
 
     private var sizeBinding: Binding<MeshSizeChoice> {

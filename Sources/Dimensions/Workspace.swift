@@ -101,9 +101,19 @@ extension DocumentModel {
             printCheckOpenedByPrint = false
         }
         if next == .print || previous == .print { overlayRevision += 1 }  // the bed comes or goes
+        #if os(macOS)
+        // Back in Strength after a change: the tests that had run are run again, so the colours and margins are the part's.
+        if next == .strength, !stressRunning {
+            let stale = document.stressTests.filter { stressStale($0.id) }
+            if !stale.isEmpty { runStressTests(stale) }
+        }
+        #endif
         if next == .mold || previous == .mold { moldWorkspaceChanged(entering: next == .mold) }
         if next == .split || previous == .split { splitWorkspaceChanged(entering: next == .split) }
     }
+
+    /// View ▸ Strength and the command palette's Strength: the stress test's workspace.
+    func openStrength() { setWorkspace(.strength) }
 
     /// Split's Done: back to Print, where it was entered from.
     func leaveSplit() { setWorkspace(.print) }

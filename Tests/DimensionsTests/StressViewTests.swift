@@ -36,7 +36,7 @@ import Testing
         model.click(PickID(body: 0, face: face(atX: xs.max()!)), additive: false)
         model.pushOnSelectedFaces(amount: 20, unit: .kilograms, direction: .down)
         model.selection = []
-        model.showStressTest = true
+        model.setWorkspace(.strength)
         model.runStressTest()
         await model.stressTask?.value
         try #require(model.stressOutcome != nil, "\(model.stressMessage ?? "")")

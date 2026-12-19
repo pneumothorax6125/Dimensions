@@ -283,9 +283,11 @@ final class DocumentModel {
     @ObservationIgnored var printCheckOpenedByPrint = false
     /// The printer bed is drawn: turned on in the View menu, or always while Print is open.
     var printerBedShown: Bool { showPrinterBed || workspace == .print }
-    /// The Stress Test panel is open (View ▸ Stress Test; on the Mac). Not saved, nor is anything below but the tests themselves,
-    /// which are in the document.
-    var showStressTest = false
+    /// The Strength workspace's state (on the Mac). Not saved: only the tests themselves are, in the document.
+    /// The weight the next Push puts on the picked faces, as the panel sets it.
+    var stressPushAmount = 1.0
+    var stressPushUnit = StressPush.Unit.kilograms
+    var stressPushDirection = StressPush.Direction.down
     /// The test being worked on (CADDocument.stressTests); nil: the first.
     var activeStressTestID: String?
     /// What each test's last run found, by test id.
