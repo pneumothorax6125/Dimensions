@@ -76,7 +76,8 @@ extension DocumentModel {
             line(corner(i, lo.z), corner(i, hi.z))
         }
         let plate = [0, 1, 2, 0, 2, 3].map { corner($0, lo.z) }
-        o.bedPlate = plate.map { FaceVertex(px: $0.x, py: $0.y, pz: $0.z, nx: 0, ny: 0, nz: 1, id: 0) }
+        // normal.x carries how far back a corner is (0 front, 1 back), for the plate's gradient (bedFragment).
+        o.bedPlate = plate.map { FaceVertex(px: $0.x, py: $0.y, pz: $0.z, nx: $0.y > lo.y ? 1 : 0, ny: 0, nz: 1, id: 0) }
         o.bedTooBig = !fit.fits
     }
 
