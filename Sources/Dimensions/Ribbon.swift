@@ -63,7 +63,7 @@ struct WorkspaceList: View {
                 .padding(.vertical, DS.Spacing.space4)
             // 1 pt between the rows, so the hover and current tints read as separate bars.
             VStack(alignment: .leading, spacing: 1) {
-                ForEach(Workspace.available) { workspace in
+                ForEach(Workspace.available.filter { $0 != .split }) { workspace in  // Split is entered from Print
                     WorkspaceRow(workspace: workspace, current: model.workspace == workspace) {
                         dismiss()
                         model.setWorkspace(workspace)

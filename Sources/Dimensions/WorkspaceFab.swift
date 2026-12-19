@@ -42,10 +42,13 @@ struct WorkspaceFab: View {
 
     /// Top to bottom, as the fan stands over the button.
     private var items: [Item] {
-        var items = Workspace.available.filter { $0 != .start }.map { workspace in
+        var items = Workspace.switchable.map { workspace in
+            // Split is entered from Print and belongs to it: while it is open, Print is the one lit.
             Item(id: workspace.rawValue, title: workspace.rawValue, icon: workspace.symbol,
                  help: Self.withKey(workspace.help, .workspace(workspace)),
-                 current: model.workspace == workspace && !sketching) { model.setWorkspace(workspace) }
+                 current: (model.workspace == workspace || workspace == .print && model.workspace == .split) && !sketching) {
+                model.setWorkspace(workspace)
+            }
         }
         let sketch = Item(id: "Sketch", title: "Sketch", icon: "pen-tool",
                           help: Self.withKey("Create a sketch: then click an origin plane or a flat face in the viewport", .newSketch),

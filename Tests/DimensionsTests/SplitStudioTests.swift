@@ -146,10 +146,10 @@ import Testing
         }
     }
 
-    @Test func theWorkspaceSitsBetweenDesignAndMold() {
-        let all = Workspace.allCases
-        #expect(all.firstIndex(of: .split) == all.firstIndex(of: .design)! + 1)
-        #expect(all.firstIndex(of: .mold) == all.firstIndex(of: .split)! + 1)
+    /// Split is entered from Print, not from the floating button, and still has its own tools.
+    @Test func theWorkspaceIsReachedFromPrint() {
+        #expect(Workspace.available.contains(.split))
+        #expect(!Workspace.switchable.contains(.split))
         #expect(Workspace.split.hasTools)
     }
 

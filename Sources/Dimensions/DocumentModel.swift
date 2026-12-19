@@ -173,8 +173,8 @@ final class DocumentModel {
     /// The pieces are out of date: the body or a setting changed while another workspace was showing.
     @ObservationIgnored var splitsStale = true
     @ObservationIgnored var splitGeneration = 0
-    /// The timeline was open when the Split workspace hid it (it has none).
-    @ObservationIgnored var timelineHiddenBySplit = false
+    /// The timeline was open when Split, Print or Strength put it away (see Workspace.hidesTimeline).
+    @ObservationIgnored var timelineHiddenByWorkspace = false
     /// The sketch being edited, if any.
     private(set) var sketchSession: SketchSession?
     /// A new sketch is waiting for the user to click an origin plane or a flat face.

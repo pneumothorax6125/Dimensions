@@ -78,15 +78,9 @@ extension DocumentModel {
         choosingWorkspaceBody = entering && document.printSplits.isEmpty  // nothing made yet: the bodies are there to click
         if entering {
             if activeSplitID == nil || !document.printSplits.contains(where: { $0.id == activeSplitID }) { activeSplitID = document.printSplits.first?.id }
-            // The Split workspace has no timeline: it goes while the workspace is on, and comes back after it (if it was open).
-            timelineHiddenBySplit = showTimeline
-            showTimeline = false
+            // (The timeline is put away by setWorkspace, as for Print and Strength.)
             if splitsStale || splitResults.isEmpty { rebuildSplits(fit: true) } else { sceneRevision += 1; fitRevision += 1 }
         } else {
-            if timelineHiddenBySplit {
-                if renderView { panelsHiddenByRender.timeline = true } else { showTimeline = true }  // Render keeps its panels away until it is left
-            }
-            timelineHiddenBySplit = false
             sceneRevision += 1
             fitRevision += 1
         }
