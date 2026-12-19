@@ -11,16 +11,23 @@ import simd
                                    pushes: [StressPush(faces: [FaceRef(body: "box", face: "box.right")], amount: 2, unit: .kilograms,
                                                        direction: .down)], size: .fine)
 
-    @Test func aSetupIsSavedWithTheDocument() throws {
+    @Test func severalTestsAreSavedWithTheDocument() throws {
         var doc = CADDocument()
-        doc.stress = Self.setup
+        var second = Self.setup
+        second.id = "sideways"
+        second.name = "Pushed sideways"
+        second.pushes[0].direction = .plusY
+        doc.stressTests = [Self.setup, second]
         let back = try JSONDecoder().decode(CADDocument.self, from: JSONEncoder().encode(doc))
-        #expect(back.stress == Self.setup)
+        #expect(back.stressTests == [Self.setup, second])
+        #expect(back.stressTests.map(\.name) == ["Test 1", "Pushed sideways"])
     }
 
-    @Test func aDocumentWithoutOneReadsAsNone() throws {
+    @Test func aDocumentWithoutTestsWritesNoKey() throws {
+        let json = String(decoding: try JSONEncoder().encode(CADDocument()), as: UTF8.self)
+        #expect(!json.contains("stressTests"))
         let back = try JSONDecoder().decode(CADDocument.self, from: JSONEncoder().encode(CADDocument()))
-        #expect(back.stress == nil)
+        #expect(back.stressTests.isEmpty)
     }
 
     @Test func aKilogramDownOnASlopeIsStraightDown() {
@@ -37,8 +44,8 @@ import simd
 
     @Test func changingTheSetupNeedsNoRebuild() {
         var a = CADDocument(), b = CADDocument()
-        b.stress = Self.setup
+        b.stressTests = [Self.setup]
         #expect(a.ignoringPresentation == b.ignoringPresentation)
-        a.stress = nil
+        a.stressTests = []
     }
 }

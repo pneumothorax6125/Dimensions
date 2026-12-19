@@ -1139,14 +1139,14 @@ public struct CADDocument: Codable, Hashable, Sendable {
     public var printSplits: [PrintSplit] = []
     /// Versions of the design: named sets of parameter values to switch between (see DesignVariants.swift).
     public var variants: [DesignVariant] = []
-    /// The stress test set up on a body: its held faces and weights. Not a feature: it changes nothing that is built.
-    public var stress: StressSetup?
+    /// The part's strength tests, each on one body with its held faces and weights. Not features: they change nothing that is built.
+    public var stressTests: [StressSetup] = []
 
     public init(parameters: [Parameter] = [], features: [Feature] = []) {
         self.parameters = parameters; self.features = features
     }
 
-    private enum CodingKeys: String, CodingKey { case version, parameters, features, rollback, hidden, locked, bodyNames, bodyColors, bodyMaterials, bodyFilaments, bodyRoughness, bodyOpacity, faceAppearance, folders, folderOf, browserOrder, parameterFolders, parameterFolderOf, molds, printSplits, variants, stress, thumbnail }
+    private enum CodingKeys: String, CodingKey { case version, parameters, features, rollback, hidden, locked, bodyNames, bodyColors, bodyMaterials, bodyFilaments, bodyRoughness, bodyOpacity, faceAppearance, folders, folderOf, browserOrder, parameterFolders, parameterFolderOf, molds, printSplits, variants, stressTests, thumbnail }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -1171,7 +1171,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         molds = try c.decodeIfPresent([MoldSetup].self, forKey: .molds) ?? []
         printSplits = try c.decodeIfPresent([PrintSplit].self, forKey: .printSplits) ?? []
         variants = try c.decodeIfPresent([DesignVariant].self, forKey: .variants) ?? []
-        stress = try c.decodeIfPresent(StressSetup.self, forKey: .stress)
+        stressTests = try c.decodeIfPresent([StressSetup].self, forKey: .stressTests) ?? []
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1197,7 +1197,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         if !molds.isEmpty { try c.encode(molds, forKey: .molds) }
         if !printSplits.isEmpty { try c.encode(printSplits, forKey: .printSplits) }
         if !variants.isEmpty { try c.encode(variants, forKey: .variants) }
-        try c.encodeIfPresent(stress, forKey: .stress)
+        if !stressTests.isEmpty { try c.encode(stressTests, forKey: .stressTests) }
         // A picture of the part for Finder's Quick Look; given when saving, never part of the design itself.
         if let png = encoder.userInfo[.cadThumbnail] as? Data { try c.encode(png, forKey: .thumbnail) }
     }
@@ -1221,7 +1221,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         d.parameterFolderOf = [:]
         d.molds = []  // a mold is worked out from the finished model, after it: changing one rebuilds no feature
         d.printSplits = []  // and so is a split
-        d.stress = nil  // a stress test is run on the finished body, too
+        d.stressTests = []  // strength tests are run on the finished body, too
         d.variants = []  // a version only matters once applied, as parameter values
         for i in d.features.indices {
             d.features[i].name = ""

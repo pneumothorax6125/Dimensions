@@ -30,6 +30,8 @@ import Testing
         model.holdSelectedFaces()
         model.click(PickID(body: 0, face: 1), additive: false)
         model.pushOnSelectedFaces(amount: 1, unit: .kilograms, direction: .down)
+        // Coarse: the runs here test the running, not the numbers (StressRunTests do those), and many run side by side.
+        model.mutate("Coarse") { $0.stressTests[0].size = .coarse }
         return model
     }
 
@@ -39,8 +41,10 @@ import Testing
         model.click(PickID(body: 0, face: 0), additive: false)
         model.click(PickID(body: 0, face: 2), additive: true)
         model.holdSelectedFaces()
-        #expect(model.document.stress?.body == "a")
-        #expect(model.document.stress?.held == [model.faceRef(PickID(body: 0, face: 0))!, model.faceRef(PickID(body: 0, face: 2))!])
+        #expect(model.document.stressTests.count == 1)
+        #expect(model.activeStressTest?.name == "Test 1")
+        #expect(model.activeStressTest?.body == "a")
+        #expect(model.activeStressTest?.held == [model.faceRef(PickID(body: 0, face: 0))!, model.faceRef(PickID(body: 0, face: 2))!])
     }
 
     @Test func aFaceOfAnotherBodyIsNotAdded() async throws {
@@ -49,16 +53,91 @@ import Testing
         model.click(PickID(body: 0, face: 0), additive: false)
         model.click(PickID(body: 1, face: 0), additive: true)
         model.holdSelectedFaces()
-        #expect(model.document.stress == nil)
+        #expect(model.document.stressTests.isEmpty)
         #expect(model.stressMessage == "Pick faces of one body.")
+    }
+
+    @Test func aFaceOfAnotherBodyIsRefused() async throws {
+        let model = DocumentModel(document: boxes(2))
+        try await settle(model)
+        model.click(PickID(body: 0, face: 0), additive: false)
+        model.holdSelectedFaces()
+        model.click(PickID(body: 1, face: 0), additive: false)
+        model.holdSelectedFaces()
+        #expect(model.activeStressTest?.held.count == 1)
+        #expect(model.stressMessage == "This test is on Body1. Make a new test for that body.")  // the body's name, as the browser shows it
     }
 
     @Test func pushingNeedsPickedFaces() async throws {
         let model = DocumentModel(document: boxes(1))
         try await settle(model)
         model.pushOnSelectedFaces(amount: 1, unit: .kilograms, direction: .down)
-        #expect(model.document.stress == nil)
+        #expect(model.document.stressTests.isEmpty)
         #expect(model.stressMessage == "Pick the faces first.")
+    }
+
+    @Test func aNewTestTakesTheNextFreeName() async throws {
+        let model = DocumentModel(document: boxes(1))
+        try await settle(model)
+        model.newStressTest()
+        model.newStressTest()
+        #expect(model.document.stressTests.map(\.name) == ["Test 1", "Test 2"])
+        #expect(model.activeStressTest?.name == "Test 2", "a new test is the one worked on")
+        model.deleteStressTest(model.document.stressTests[0].id)
+        model.newStressTest()
+        #expect(model.document.stressTests.map(\.name) == ["Test 2", "Test 1"])
+        model.duplicateStressTest(model.document.stressTests[0].id)
+        #expect(model.activeStressTest?.name == "Test 2 copy")
+        model.renameStressTest(model.activeStressTest!.id, to: "Sideways")
+        #expect(model.activeStressTest?.name == "Sideways")
+    }
+
+    @Test func holdAndPushGoToTheActiveTest() async throws {
+        let model = DocumentModel(document: boxes(1))
+        try await settle(model)
+        model.newStressTest()
+        model.newStressTest()
+        model.click(PickID(body: 0, face: 0), additive: false)
+        model.holdSelectedFaces()
+        #expect(model.document.stressTests[0].held.isEmpty)
+        #expect(model.document.stressTests[1].held.count == 1)
+    }
+
+    @Test func runAllFindsTheWeakest() async throws {
+        let model = try await setUpBox()
+        let light = try #require(model.activeStressTest).id
+        model.duplicateStressTest(light)
+        let heavy = try #require(model.activeStressTest).id
+        let index = try #require(model.document.stressTests.firstIndex { $0.id == heavy })
+        model.mutate("Heavier") { $0.stressTests[index].pushes[0].amount = 5 }
+        model.runAllStressTests()
+        await model.stressTask?.value
+        #expect(model.stressOutcomes[light] != nil && model.stressOutcomes[heavy] != nil)
+        #expect(model.weakestStressTest == heavy)
+    }
+
+    @Test func deletingTheRunningTestStopsIt() async throws {
+        let model = try await setUpBox()
+        let id = try #require(model.activeStressTest).id
+        model.runStressTest()
+        model.deleteStressTest(id)
+        await model.stressTask?.value
+        #expect(model.stressOutcomes[id] == nil)
+        #expect(!model.stressRunning)
+    }
+
+    @Test func undoBringsADeletedTestBack() async throws {
+        let model = try await setUpBox()
+        let undo = UndoManager()
+        model.undoManager = undo
+        let test = try #require(model.activeStressTest)
+        model.runStressTest()
+        await model.stressTask?.value
+        model.deleteStressTest(test.id)
+        #expect(model.document.stressTests.isEmpty)
+        undo.undo()
+        #expect(model.document.stressTests == [test])
+        #expect(model.stressOutcomes[test.id] == nil, "its result went with it: it shows as not run")
     }
 
     @Test func theRunHappensOffTheMainThread() async throws {
