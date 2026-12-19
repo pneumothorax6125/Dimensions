@@ -132,7 +132,8 @@ public struct RegenResult: Sendable {
     /// how it went in, so a feature pattern can lay copies of it again.
     public var toolRecords: [FeatureID: ToolRecord] = [:]
     public var duration: TimeInterval = 0
-    /// How many threads a progressive rebuild left out (see `Regenerator.regenerate(progressiveThreads:)`); 0 for a full one.
+    /// How many threads, and features that were slow last time, a progressive rebuild or a drag preview left out (see
+    /// `Regenerator.regenerate(progressiveThreads:slowFeatureSeconds:)`); 0 for a full one.
     public var threadsLeftOut = 0
     /// The fillets built so far (feature name and radius), so a shell that fails can say which rounded
     /// edge its walls can't follow.
@@ -149,18 +150,18 @@ public struct RegenResult: Sendable {
 public final class RegenCache: @unchecked Sendable {
     private let lock = NSLock()
     private var snapshots: [(key: Int, result: RegenResult)] = []
-    /// How long each thread feature took the last time it was built, in seconds.
-    private var threadSeconds: [FeatureID: TimeInterval] = [:]
+    /// How long each feature took the last time it was built, in seconds.
+    private var seconds: [FeatureID: TimeInterval] = [:]
     public init() {}
 
-    fileprivate func noteThread(_ id: FeatureID, seconds: TimeInterval) {
+    func note(_ id: FeatureID, seconds: TimeInterval) {
         lock.lock(); defer { lock.unlock() }
-        threadSeconds[id] = seconds
+        self.seconds[id] = seconds
     }
 
-    fileprivate func threadSeconds(of id: FeatureID) -> TimeInterval? {
+    fileprivate func seconds(of id: FeatureID) -> TimeInterval? {
         lock.lock(); defer { lock.unlock() }
-        return threadSeconds[id]
+        return seconds[id]
     }
 
     /// The snapshots that still hold: those whose keys match, from the start of the timeline.
@@ -209,8 +210,11 @@ public enum Regenerator {
     /// (those from the first changed feature on) are expected to take at least this many seconds (the time they took
     /// last, or a second if they never have), they are left out, so the model can be shown at once and the threads put
     /// in by the full rebuild. `threadsLeftOut` on the result tells whether any were.
+    ///
+    /// `slowFeatureSeconds`: both of the above also leave out any other feature that took at least this long the last time it
+    /// was built, the same way (a feature not yet built is not counted slow).
     public static func regenerate(_ doc: CADDocument, cache: RegenCache? = nil, draftAfter: FeatureID? = nil,
-                                  progressiveThreads: TimeInterval? = nil,
+                                  progressiveThreads: TimeInterval? = nil, slowFeatureSeconds: TimeInterval = 0.3,
                                   progress: (@Sendable (_ done: Int, _ total: Int, _ feature: Feature) -> Void)? = nil) -> RegenResult {
         let start = Date()
         var r = RegenResult()
@@ -228,8 +232,18 @@ public enum Regenerator {
         for p in doc.parameters { parameterWords[p.name] = ParameterDependencies.words(in: p.expression) }
         let draftFrom = draftAfter.flatMap { id in features.firstIndex { $0.id == id } }
         var omitFrom: Int?
+        // Threads, and any other feature that took `slowFeatureSeconds` or more the last time it was built (a twist sweep
+        // cut through a bore takes most of a second), can wait. Sketches, planes and pictures are never left out: what is
+        // built on them would fail.
+        func waits(_ f: Feature) -> Bool {
+            switch f.kind {
+            case .thread: return true
+            case .sketch, .plane, .image: return false
+            default: return (cache?.seconds(of: f.id)).map { $0 >= slowFeatureSeconds } ?? false
+            }
+        }
         func leftOut(_ index: Int, _ f: Feature) -> Bool {
-            guard case .thread = f.kind else { return false }
+            guard waits(f) else { return false }
             if let draftFrom, index > draftFrom { return true }
             if let omitFrom, index >= omitFrom { return true }
             return false
@@ -302,8 +316,8 @@ public enum Regenerator {
         if let threshold = progressiveThreads, let cache {
             let changed = cache.valid(for: keys).count
             let expected = features.indices.filter { $0 >= changed && !features[$0].suppressed }.reduce(0.0) { sum, i in
-                guard case .thread = features[i].kind else { return sum }
-                return sum + (cache.threadSeconds(of: features[i].id) ?? 1)
+                guard waits(features[i]) else { return sum }
+                return sum + (cache.seconds(of: features[i].id) ?? 1)  // a thread never built: about a second
             }
             if expected > 0, expected >= threshold {
                 omitFrom = changed
@@ -373,7 +387,7 @@ public enum Regenerator {
             } catch {
                 r.errors[feature.id] = "\(error)"
             }
-            if case .thread = feature.kind { cache?.noteThread(feature.id, seconds: Date().timeIntervalSince(began)) }
+            cache?.note(feature.id, seconds: Date().timeIntervalSince(began))
         }
         cache?.store(snapshots)
         r.duration = Date().timeIntervalSince(start)

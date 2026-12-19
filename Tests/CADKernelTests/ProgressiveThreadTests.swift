@@ -52,6 +52,43 @@ import simd
         #expect(wider > (try #require(after.body("b")).volume))  // a plain hole has more material than a threaded one
     }
 
+    private func hasHole(_ r: RegenResult) -> Bool { r.body("b")?.faceNames.contains { $0.hasPrefix("h.hole") } == true }
+
+    /// Any feature that was slow the last time it was built waits like a thread does (the paper towel holder's inner thread is a
+    /// twist sweep cut that takes most of a second). Here the hole stands in for it, said to have taken 2 s.
+    @Test func aFeatureThatWasSlowWaitsForTheFullRebuild() throws {
+        let cache = RegenCache()
+        var doc = try Self.threadedBox()
+        doc.features.removeLast()  // the box and its hole
+        let full = Regenerator.regenerate(doc, cache: cache)
+        #expect(hasHole(full))
+        cache.note("h", seconds: 2)
+        doc.parameters[0].expression = "34 mm"
+        let draft = Regenerator.regenerate(doc, cache: cache, progressiveThreads: 0)
+        #expect(draft.threadsLeftOut == 1 && !hasHole(draft) && draft.errors.isEmpty)
+        let after = Regenerator.regenerate(doc, cache: cache)
+        #expect(after.threadsLeftOut == 0 && hasHole(after) && after.errors.isEmpty)
+        #expect(abs(try #require(after.body("b")).volume - (try #require(Regenerator.regenerate(doc).body("b")).volume)) < 1e-6)
+    }
+
+    @Test func aDragLeavesOutASlowFeatureAfterTheOneDragged() throws {
+        let cache = RegenCache()
+        var doc = try Self.threadedBox()
+        doc.features.removeLast()
+        _ = Regenerator.regenerate(doc, cache: cache)
+        cache.note("h", seconds: 2)
+        doc.parameters[0].expression = "34 mm"
+        let preview = Regenerator.regenerate(doc, cache: cache, draftAfter: "b")
+        #expect(preview.threadsLeftOut == 1 && !hasHole(preview) && preview.errors.isEmpty)
+    }
+
+    @Test func aFeatureNeverBuiltBeforeIsNotCountedSlow() throws {
+        var doc = try Self.threadedBox()
+        doc.features.removeLast()
+        let r = Regenerator.regenerate(doc, cache: RegenCache(), progressiveThreads: 0, slowFeatureSeconds: 0)
+        #expect(r.threadsLeftOut == 0 && hasHole(r))
+    }
+
     @Test func aThreadThatIsQuickToBuildIsNotLeftOut() throws {
         let cache = RegenCache()
         var doc = try Self.threadedBox()
