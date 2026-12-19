@@ -49,6 +49,43 @@ import simd
         for _ in 0..<1000 where model.isRegenerating || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
     }
 
+    /// The button under the cube's home button: hidden with nothing to pull apart, and a click asks for the view.
+    @Test func theCubesButtonTurnsTheViewOnAndOff() {
+        let cube = ViewCubeView(frame: NSRect(origin: .zero, size: ViewCubeView.size))
+        var clicks = 0
+        cube.explode = { clicks += 1 }
+        #expect(cube.explodeButton.isHidden)
+        cube.explodeAvailable = true
+        #expect(!cube.explodeButton.isHidden)
+        cube.explodeButton.performClick(nil)
+        #expect(clicks == 1)
+        cube.exploded = true
+        #expect(cube.explodeButton.toolTip == "Put the bodies back together")
+    }
+
+    /// Turned on, the bodies slide apart over a moment rather than jump; turned off, they slide back together.
+    @Test func theBodiesSlideApartAndBackTogether() async throws {
+        var d = CADDocument()
+        d.features = [
+            Feature(id: "a", name: "Box1", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "60 mm", length: "40 mm", height: "30 mm"))),
+            Feature(id: "c", name: "Box2", .primitive(PrimitiveFeature(kind: .box, plane: .xy, u: "90 mm", width: "20 mm", length: "20 mm", height: "30 mm"))),
+        ]
+        let model = DocumentModel(document: d)
+        try await settle(model)
+        model.explodeAmount = 1
+        model.explodeDirection = .x
+        let full = ExplodedView.offsets(boxes: model.bodyBoxes, amount: 1, direction: .x)
+        model.setExplodedView(true)
+        let start = model.explodeOffsets.map { abs($0.x) }.max() ?? 0
+        #expect(start < abs(full[0].x) * 0.5, "it starts together, not already apart: \(start)")
+        try await Task.sleep(for: .milliseconds(800))
+        #expect(model.explodeOffsets == full, "and ends fully apart")
+        model.setExplodedView(false)
+        #expect(!model.explodeOffsets.isEmpty, "turned off, the bodies are still apart a moment")
+        try await Task.sleep(for: .milliseconds(800))
+        #expect(model.explodeOffsets.allSatisfy { $0 == .zero } || model.explodeOffsets.isEmpty, "then back together")
+    }
+
     @Test func bodiesAreDrawnWhereTheirOffsetsPutThem() async throws {
         var d = CADDocument()
         d.features = [
@@ -61,6 +98,7 @@ import simd
         model.setExplodedView(true)
         model.explodeAmount = 1
         model.explodeDirection = .x
+        await model.explodeSlide?.value  // the bodies slide apart first
         let offsets = model.explodeOffsets
         #expect(offsets.count == 2)
         #expect(offsets[0].x < -1 && offsets[1].x > 1 && offsets[0].y == 0 && offsets[0].z == 0)

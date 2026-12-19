@@ -323,6 +323,9 @@ final class DocumentModel {
     var explodeAmount = 0.5
     var explodeDirection = ExplodeDirection.all
     var showExplodeOptions = false
+    /// How far the bodies are on their way apart (0: together, 1: apart), while they slide (see setExplodedView).
+    var explodeProgress = 1.0
+    @ObservationIgnored var explodeSlide: Task<Void, Never>?
     @ObservationIgnored var bodyBoxesCache: (revision: Int, hidden: Set<FeatureID>, value: [(min: SIMD3<Float>, max: SIMD3<Float>)])?
     /// The cutting plane's arrow being dragged: the offset it started from, and where along the arrow the grab was.
     @ObservationIgnored var sectionDrag: (offset: Double, base: SIMD3<Double>, direction: SIMD3<Double>, grab: Double)?
