@@ -49,7 +49,7 @@ enum ExplodedView {
     static func offsets(boxes: [(min: SIMD3<Float>, max: SIMD3<Float>)], amount: Double, direction: ExplodeDirection) -> [SIMD3<Float>] {
         guard boxes.count > 1, amount > 0 else { return boxes.map { _ in .zero } }
         if direction == .auto {
-            guard isStack(boxes) else { return offsets(boxes: boxes, amount: amount, direction: .all) }
+            guard isStack(boxes), !hasSideBySide(boxes) else { return offsets(boxes: boxes, amount: amount, direction: .all) }
             // Lifted off the bottom: the lowest layer stays on the floor, and each one above rises until it clears the one
             // under it by a gap. A shell (a tray holding parts) comes after everything it holds, so it lifts off them.
             let (layerOf, top) = Self.stackLayers(boxes)
@@ -128,6 +128,21 @@ enum ExplodedView {
             next += top + 1
         }
         return (layerOf, next - 1)
+    }
+
+    /// Whether two bodies sit beside each other at one height (tiles on a cube's sides, two parts next to each other), so lifting
+    /// would not part them. Bodies held inside a shell are left out: what a tray holds lies side by side inside it, and the tray
+    /// lifting off is what shows them. Overlaps under a millimetre (a tile set into its pocket) do not count.
+    static func hasSideBySide(_ boxes: [(min: SIMD3<Float>, max: SIMD3<Float>)]) -> Bool {
+        let held = Set(boxes.indices.filter { i in boxes.indices.contains { $0 != i && holds(boxes[$0], boxes[i]) } })
+        let free = boxes.indices.filter { !held.contains($0) }
+        func overlap(_ a: Int, _ b: Int, _ axis: Int) -> Float {
+            min(boxes[a].max[axis], boxes[b].max[axis]) - max(boxes[a].min[axis], boxes[b].min[axis])
+        }
+        for (n, a) in free.enumerated() {
+            for b in free[(n + 1)...] where overlap(a, b, 2) > 1 && (overlap(a, b, 0) < 1 || overlap(a, b, 1) < 1) { return true }
+        }
+        return false
     }
 
     /// Whether some body sits over another: on different layers up Z, with their footprints overlapping.
