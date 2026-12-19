@@ -79,6 +79,41 @@ public enum BambuStudioSlicer {
         return resolved
     }
 
+    /// A binary STL moved across so the middle of its box is the middle of the bed (`area`: the machine profile's
+    /// "printable_area", corners as "XxY"). Nil when it is not a binary STL, the bed cannot be read, or the part is wider or
+    /// deeper than the bed as it stands.
+    public static func centred(stl: Data, onBed area: [String]) -> Data? {
+        let corners = area.compactMap { corner -> SIMD2<Float>? in
+            let xy = corner.split(separator: "x").compactMap { Float($0) }
+            return xy.count == 2 ? SIMD2(xy[0], xy[1]) : nil
+        }
+        guard corners.count >= 3, corners.count == area.count, stl.count >= 84 else { return nil }
+        var out = stl
+        return out.withUnsafeMutableBytes { raw -> Bool in
+            let triangles = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: 80, as: UInt32.self)))
+            guard triangles > 0, raw.count == 84 + 50 * triangles else { return false }
+            func each(_ body: (Int) -> Void) {
+                for t in 0..<triangles { for k in 0..<3 { body(84 + 50 * t + 12 + 12 * k) } }
+            }
+            func read(_ at: Int) -> Float { Float(bitPattern: UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: at, as: UInt32.self))) }
+            var lo = SIMD2<Float>(repeating: .infinity), hi = SIMD2<Float>(repeating: -.infinity)
+            each { at in
+                let p = SIMD2(read(at), read(at + 4))
+                lo = pointwiseMin(lo, p)
+                hi = pointwiseMax(hi, p)
+            }
+            let bedLo = corners.reduce(corners[0]) { pointwiseMin($0, $1) }, bedHi = corners.reduce(corners[0]) { pointwiseMax($0, $1) }
+            let size = hi - lo, bed = bedHi - bedLo
+            guard size.x <= bed.x, size.y <= bed.y else { return false }
+            let move = (bedLo + bedHi) / 2 - (lo + hi) / 2
+            each { at in
+                raw.storeBytes(of: (read(at) + move.x).bitPattern.littleEndian, toByteOffset: at, as: UInt32.self)
+                raw.storeBytes(of: (read(at + 4) + move.y).bitPattern.littleEndian, toByteOffset: at + 4, as: UInt32.self)
+            }
+            return true
+        } ? out : nil
+    }
+
     /// Slices an STL with Bambu Studio and returns its G-code. The presets default to the ones picked in Bambu Studio. Bambu
     /// Studio places the part on the middle of the bed, so the G-code is in bed coordinates, not the STL's. Cancelling the task
     /// stops Bambu Studio.
@@ -103,13 +138,23 @@ public enum BambuStudioSlicer {
         // The lists are separated by ';', which the temporary folder's path never contains.
         let settings = [try write(.machine, presets.machine, "machine.json"), try write(.process, presets.process, "process.json")]
         let filaments = try presets.filaments.enumerated().map { try write(.filament, $0.element, "filament-\($0.offset + 1).json") }
+        // Left to arrange the part itself, Bambu Studio may turn it on the bed (a long part, 45°), and the beads are laid back on
+        // the model by a move alone (GCodeToolpaths.offset). So a part that fits the bed as it stands is moved to the bed's
+        // middle here and Bambu Studio is told to leave it there. One that does not fit is still arranged by Bambu Studio.
+        var input = stl, placing: [String] = []
+        if let area = try? resolvedProfile(.machine, named: presets.machine, in: profiles)["printable_area"] as? [String],
+           let data = try? Data(contentsOf: stl), let moved = centred(stl: data, onBed: area) {
+            input = folder.appendingPathComponent("placed.stl")
+            try moved.write(to: input)
+            placing = ["--arrange", "0", "--orient", "0"]
+        }
         let arguments = ["--slice", "0",
                          "--load-settings", settings.joined(separator: ";"),
                          "--load-filaments", filaments.joined(separator: ";"),
                          // A part that dips below the bed is lifted onto it, as Bambu Studio does when one is dropped in.
-                         "--ensure-on-bed",
+                         "--ensure-on-bed"] + placing + [
                          "--outputdir", folder.path,
-                         stl.path]
+                         input.path]
 
         let log = folder.appendingPathComponent("bambu-studio.log")
         let start = Date()

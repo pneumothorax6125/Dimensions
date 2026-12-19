@@ -58,7 +58,7 @@ struct PadViewCube: View {
                             lastDrag = nil
                             if hypot(g.translation.width, g.translation.height) <= 6 { tapped(at: g.startLocation, camera) }
                         })
-                Button { model.show(.home) } label: { Image(systemName: "house").font(.system(size: 15)).frame(width: 30, height: 30) }
+                Button { model.show(.home) } label: { Image(systemName: "dot.viewfinder").font(.system(size: 15)).frame(width: 30, height: 30) }
                     .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Home view")
                     // Where the desktop has it: the cube area's top left corner.
                     .position(x: 15, y: 15)

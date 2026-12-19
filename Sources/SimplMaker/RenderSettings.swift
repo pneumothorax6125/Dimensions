@@ -248,7 +248,8 @@ struct RenderSettings: Codable, Equatable {
     /// (see `init(from:)`). Always `currentVersion` once loaded.
     var version = RenderSettings.currentVersion
     /// 1: before the photographed rooms (settings of then keep no version). 2: the photographed rooms and the traced key light.
-    static let currentVersion = 2
+    /// 3: Ray Traced without the glow.
+    static let currentVersion = 3
 
     init() {}
 
@@ -300,6 +301,14 @@ struct RenderSettings: Codable, Equatable {
             // default (white) has not changed, so a floor that is not white was picked from the swatches or the colour well.
             environment = d.environment
         }
+        if saved < 3 && rayTraced {
+            // Ray Traced had Studio's glow. Settings kept exactly at that quality move to the new one, without the glow, so they
+            // stay Ray Traced in the toolbar; anything set by hand makes them the user's own, and those stay as they are.
+            var before = self
+            before.apply(Quality.rayTraced)
+            before.bloom = 0.25
+            if matches(before) { bloom = 0 }
+        }
         version = Self.currentVersion
     }
 
@@ -319,6 +328,9 @@ struct RenderSettings: Codable, Equatable {
         case .studio, .rayTraced:
             physicalLight = true; exposure = 0; finish = 0.5; softbox = 0.35; occlusion = 0.6; occlusionRadius = 0.5
             contactShadows = 0.6; bloom = 0.25; vignette = 0.2; refraction = true; exportQuality = .high
+            // No glow over a traced picture: its plastic is as bright as the light makes it, and the glow lifted the whole part
+            // into a haze. (It is still there to turn up by hand.)
+            if quality == .rayTraced { bloom = 0 }
         }
         rayTraced = quality == .rayTraced
     }

@@ -185,6 +185,31 @@ import simd
         #expect(abs(shadowOn - shadowOff) < 0.1 * (openOn - openOff), "the shadow gets none of the key: \(shadowOff) to \(shadowOn)")
     }
 
+    /// A glossy floor mirrors the bodies standing on it, and not the lights: a softbox mirrored in the floor is a blown-out patch
+    /// across the picture. Seen at 45° from the front, the floor's mirror image at the middle is a wall, and nearer the camera
+    /// (past the wall's top) it would be the softbox.
+    @Test func aGlossyFloorMirrorsTheBodiesAndNotTheKeyLight() throws {
+        let camera = Self.camera(eye: SIMD3(0, -100, 100), target: .zero, up: SIMD3(0, 0, 1), half: 40)
+        let look = PathTracer.Look(kind: .lambert, color: SIMD3(repeating: 0.5), roughness: 1)
+        let wall = Self.box(SIMD3(-40, 30, 0), SIMD3(40, 34, 50))
+        // From the floor at (0, -40, 0) the mirror image lies along (0, 1, 1), over the wall: the softbox stands right there.
+        let toward = simd_normalize(SIMD3<Float>(0, 1, 1))
+        let key = PathTracer.AreaLight.softbox(toward: toward, from: SIMD3(0, -40, 0), distance: 150, half: 15, irradiance: SIMD3(repeating: 3))
+        func floor(coat: Float) -> PathTracer.Floor {
+            PathTracer.Floor(color: SIMD3(repeating: 0.1), height: 0, coat: coat, roughness: 0.05, fadeStart: 1000, fadeEnd: 2000)
+        }
+        let glossy = try Self.trace(wall, look: look, camera: camera, size: 80, samples: 256, floor: floor(coat: 0.3), keyLight: key)
+        let matt = try Self.trace(wall, look: look, camera: camera, size: 80, samples: 256, floor: floor(coat: 0), keyLight: key)
+        let brightest = glossy.map(\.x).max() ?? 0
+        #expect(brightest < 3, "no pixel shows the softbox (its light is \(key.radiance.x)): the brightest is \(brightest)")
+        func middle(_ light: [SIMD4<Float>]) -> Float {
+            var sum: Float = 0
+            for row in 38..<42 { for col in 38..<42 { sum += light[row * 80 + col].x } }
+            return sum / 16
+        }
+        #expect(middle(glossy) > middle(matt) * 1.2, "the wall shows in the glossy floor: \(middle(glossy)) vs \(middle(matt)) matt")
+    }
+
     /// The softbox's light is set by the irradiance it gives: a bigger one (softer shadows) is dimmer per square millimetre, by its
     /// projected solid angle, and a face turned to it gets the same either way.
     @Test func aSoftboxIsAsBrightAsItsIrradianceAsks() {
@@ -321,6 +346,45 @@ import simd
         view.draw(view.bounds)
         #expect(tracer.passCount == passes, "a finished picture sends the GPU no more work")
         #expect(!renderer.traceRedrawPending, "and asks for no more frames")
+    }
+
+    /// A traced picture gets no film grain laid over it: grain over a picture that is still gathering samples reads as noise that
+    /// never clears. So the Grain setting changes nothing in it.
+    @Test func aTracedPictureHasNoGrainOverIt() async throws {
+        let model = try await loaded()
+        var clean = RenderSettings.fresh
+        clean.apply(RenderSettings.Quality.rayTraced)
+        clean.noise = 0
+        var grainy = clean
+        grainy.noise = 1
+        let views = RenderViewTests()
+        let size = NSSize(width: 200, height: 140)
+        let (a, _, _) = try await views.render(model, name: "traced-clean", settings: clean, size: size, traceSamples: 256)
+        let (b, _, _) = try await views.render(model, name: "traced-grain", settings: grainy, size: size, traceSamples: 256)
+        var difference: Float = 0
+        for i in stride(from: 0, to: a.bgra.count, by: 4) { for c in 0..<3 { difference += abs(Float(a.bgra[i + c]) - Float(b.bgra[i + c])) } }
+        difference /= Float(a.bgra.count / 4 * 3)
+        #expect(difference < 1, "with Grain at 100% the traced picture differs by \(difference) levels on average")
+    }
+
+    /// Ray Traced sets no glow: over a traced picture, whose plastic is as bright as the light makes it, the glow lifted the whole
+    /// part into a haze. Studio keeps its glow. Settings kept at the Ray Traced quality of before (with Studio's glow) follow, so
+    /// the toolbar still marks them Ray Traced; a glow set by hand stays.
+    @Test func rayTracedSetsNoGlowAndSettingsKeptAtItFollow() throws {
+        var traced = RenderSettings.fresh
+        traced.apply(RenderSettings.Quality.rayTraced)
+        #expect(traced.bloom == 0 && traced.matchingQuality == .rayTraced)
+        var studio = RenderSettings.fresh
+        studio.apply(RenderSettings.Quality.studio)
+        #expect(studio.bloom == 0.25 && studio.matchingQuality == .studio)
+        var kept = studio
+        kept.rayTraced = true
+        kept.version = 2
+        let back = try JSONDecoder().decode(RenderSettings.self, from: JSONEncoder().encode(kept))
+        #expect(back.bloom == 0 && back.matchingQuality == .rayTraced && back.version == RenderSettings.currentVersion)
+        kept.bloom = 0.6
+        let own = try JSONDecoder().decode(RenderSettings.self, from: JSONEncoder().encode(kept))
+        #expect(own.bloom == 0.6 && own.matchingQuality == nil, "a glow set by hand is kept")
     }
 
     /// In the view, as the app draws it (no export): raster while it moves, then traced in place frame after frame once it has

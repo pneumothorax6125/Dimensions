@@ -13,10 +13,10 @@ import UniformTypeIdentifiers
 /// materials and fonts, so this only covers the numeric scale (spacing, radii, control heights,
 /// motion) that hand-built views need to line up with.
 enum DS {
-    /// Dimensions' own accent colour: the system's mint, which has its own shade in light and dark mode (SimplMaker's was orange,
+    /// Dimensions' own accent colour: the blue of its icon, #5A80F0, the same in light and dark mode (SimplMaker's was orange,
     /// #EB5729). What the UI actually uses is `\.accent` (below), which is this or the system's, by the setting, and always the
     /// system's while sketching.
-    static let brandNS = NSColor.systemMint
+    static let brandNS = NSColor(srgbRed: 0x5A / 255.0, green: 0x80 / 255.0, blue: 0xF0 / 255.0, alpha: 1)
     static let brand = Color(nsColor: brandNS)
 
     /// The 8-step spacing scale, in points.
@@ -43,6 +43,15 @@ enum DS {
         static let groupGap: CGFloat = 20
         /// Between a control and its label.
         static let labelGap: CGFloat = 6
+    }
+
+    /// The window toolbar's groups, all drawn by one rule: a glass capsule with its items `item` high and `inset` in from the
+    /// capsule on every side, so a hover, active or chosen highlight is a capsule that sits evenly inside the group's.
+    enum Chrome {
+        static let inset: CGFloat = 3
+        static let item: CGFloat = ControlHeight.large
+        /// Either side of a segment's or a pill's text.
+        static let textPadding: CGFloat = 14
     }
 
     /// Standard control heights (mini / small / regular / large / extra-large).
@@ -103,7 +112,7 @@ extension Preferences {
     enum AccentSource: String, CaseIterable, Identifiable {
         case simplMaker, system
         var id: String { rawValue }
-        var title: String { self == .simplMaker ? "Dimensions mint" : "Same as system" }
+        var title: String { self == .simplMaker ? "Dimensions blue" : "Same as system" }
     }
     static let accentSource = "accentSource"
     static var accentSourceSetting: AccentSource {
@@ -215,6 +224,13 @@ extension View {
     /// The background of a floating panel: the system material the user chose (Settings > General), in `shape`.
     func panelMaterial<S: Shape>(in shape: S) -> some View {
         modifier(PanelMaterialBackground(shape: shape))
+    }
+
+    /// A toolbar group's own glass: a capsule `DS.Chrome.inset` out from its items, which are at least `DS.Chrome.item` high.
+    func chromeGroup() -> some View {
+        frame(minHeight: DS.Chrome.item)
+            .padding(DS.Chrome.inset)
+            .panelMaterial(in: Capsule())
     }
 
     /// Panels that sit side by side share one Liquid Glass container: glass can't sample other glass, so separate panels seam

@@ -39,6 +39,8 @@ enum PathTracerShaders {
         float4 keyU;           // xyz = half of one side; keyU x keyV points the way it shines
         float4 keyV;           // xyz = half of the other side
         float4 keyRadiance;    // rgb = the light it gives off
+        float4 boundsMin;      // the box around everything traced (not the floor): a ray that misses it needs no search
+        float4 boundsMax;
         uint2 size;
         uint sampleStart;      // samples already in the accumulation
         uint samples;          // samples per pixel this pass
@@ -49,7 +51,7 @@ enum PathTracerShaders {
         float clampLimit;
         uint matte;
         uint hasScene;
-        uint pad;
+        uint seeThrough;       // 1 when some piece lets light through (glass, or less than solid): shadow rays must then look
     };
 
     struct ResolveParams {
@@ -387,7 +389,17 @@ enum PathTracerShaders {
         float2 bary;
     };
 
-    static Hit closestHit(ray r, constant TraceParams& p, instance_acceleration_structure accel) {
+    // Whether a ray comes near the bodies at all, within `reach`. Many rays of a picture do not (the floor around a part,
+    // looking up at its lights), and a look at the box is far cheaper than a search of the scene.
+    static bool meetsScene(float3 o, float3 d, float reach, constant TraceParams& p) {
+        float3 inv = 1.0 / select(d, float3(1e-20), abs(d) < float3(1e-20));
+        float3 t0 = (p.boundsMin.xyz - o) * inv, t1 = (p.boundsMax.xyz - o) * inv;
+        float3 lo = min(t0, t1), hi = max(t0, t1);
+        float near = max(max(lo.x, lo.y), max(lo.z, 0.0)), far = min(min(hi.x, hi.y), hi.z);
+        return near <= far && near < reach;
+    }
+
+    static Hit closestHit(ray r, constant TraceParams& p, primitive_acceleration_structure accel) {
         Hit h;
         h.any = false;
         h.floor = false;
@@ -395,16 +407,16 @@ enum PathTracerShaders {
         h.instance = 0;
         h.primitive = 0;
         h.bary = float2(0.0);
-        if (p.hasScene != 0u) {
-            intersector<triangle_data, instancing> isect;
+        if (p.hasScene != 0u && meetsScene(r.origin, r.direction, r.max_distance, p)) {
+            intersector<triangle_data> isect;
             isect.assume_geometry_type(geometry_type::triangle);
             isect.force_opacity(forced_opacity::opaque);
             isect.accept_any_intersection(false);
-            intersection_result<triangle_data, instancing> res = isect.intersect(r, accel, 0xFFu);
+            intersection_result<triangle_data> res = isect.intersect(r, accel);
             if (res.type == intersection_type::triangle) {
                 h.any = true;
                 h.t = res.distance;
-                h.instance = res.instance_id;
+                h.instance = res.geometry_id;
                 h.primitive = res.primitive_id;
                 h.bary = res.triangle_barycentric_coord;
             }
@@ -444,7 +456,7 @@ enum PathTracerShaders {
     // what its faces let through and its inside does not absorb (the light is not bent: that would be a caustic, which this
     // leaves to the paths, see `caustic` in tracePath); through a see-through body, its transparency. Only what lies nearer than
     // `reach` counts (the key light is that far; the room is infinitely far).
-    static float3 transmittance(float3 o, float3 d, float reach, constant TraceParams& p, instance_acceleration_structure accel,
+    static float3 transmittance(float3 o, float3 d, float reach, constant TraceParams& p, primitive_acceleration_structure accel,
                                 device const TraceMaterial* materials) {
         float3 t = float3(1.0);
         ray r;
@@ -452,6 +464,19 @@ enum PathTracerShaders {
         r.direction = d;
         r.min_distance = 0.0;
         r.max_distance = reach;
+        if (p.seeThrough == 0u) {
+            // Nothing in the scene lets light through, so anything in the way hides the light, whichever it is: the floor (no
+            // ray needed) or the first triangle found, which is far quicker to find than the nearest one. Most of a picture's
+            // rays are these.
+            float zf = p.floorColor.w;
+            if (p.floorCoat.z > 0.5 && d.z < -1e-6 && o.z > zf && (zf - o.z) / d.z < reach) return float3(0.0);
+            if (p.hasScene == 0u || !meetsScene(o, d, reach, p)) return t;
+            intersector<triangle_data> shadow;
+            shadow.assume_geometry_type(geometry_type::triangle);
+            shadow.force_opacity(forced_opacity::opaque);
+            shadow.accept_any_intersection(true);
+            return shadow.intersect(r, accel).type == intersection_type::none ? t : float3(0.0);
+        }
         for (int i = 0; i < 24; i++) {
             Hit h = closestHit(r, p, accel);
             if (!h.any) return t;
@@ -478,7 +503,7 @@ enum PathTracerShaders {
 
     // MARK: a path
 
-    static float3 tracePath(ray r, thread Rng& rng, constant TraceParams& p, instance_acceleration_structure accel,
+    static float3 tracePath(ray r, thread Rng& rng, constant TraceParams& p, primitive_acceleration_structure accel,
                             device const TraceMaterial* materials, device const float* density, device const float* marginal,
                             device const float* conditional, texture2d<float> envMap, thread float& fade) {
         float3 radiance = float3(0.0), beta = float3(1.0);
@@ -486,6 +511,7 @@ enum PathTracerShaders {
         float lastPdf = 0.0;
         bool opaqueSeen = false;     // some opaque surface has been met (its light from the room came by its shadow ray)
         bool caustic = false;        // light bent by glass since then, which the shadow rays counted already (see transmittance)
+        bool mirrored = false;       // the ray is the floor coat's mirror image: it shows bodies, not the lights
         uint bounces = 0;
         fade = 0.0;
         for (uint event = 0; event < 48u; event++) {
@@ -494,7 +520,7 @@ enum PathTracerShaders {
             // The camera does not see it straight on: past the floor it sees the backdrop, as the raster picture does.
             float tk = event > 0u ? keyHit(r.origin, r.direction, p) : INFINITY;
             if (tk < h.t) {
-                if (!caustic) {
+                if (!caustic && !mirrored) {
                     float w = lastDelta ? 1.0 : misWeight(lastPdf, keyPdf(r.direction, tk, p));
                     float3 c = beta * p.keyRadiance.rgb * w;
                     if (bounces >= 2u && luminance(c) > p.clampLimit) c *= p.clampLimit / luminance(c);
@@ -504,7 +530,7 @@ enum PathTracerShaders {
             }
             if (!h.any) {
                 if (event == 0u) { fade = 1.0; break; }
-                if (caustic) break;
+                if (caustic || mirrored) break;
                 float3 le = roomLight(r.direction, p, envMap);
                 float w = lastDelta ? 1.0 : misWeight(lastPdf, roomPdf(r.direction, p, density));
                 float3 c = beta * le * w;
@@ -516,6 +542,7 @@ enum PathTracerShaders {
             Surface s;
             s.opacity = 1.0;
             s.specScale = 1.0;
+            float coatChance = 0.0;      // the floor: how often the ray that goes on is its coat's mirror image
             if (h.floor) {
                 s.p = r.origin + r.direction * h.t;
                 s.p.z = p.floorColor.w;
@@ -529,6 +556,15 @@ enum PathTracerShaders {
                     fade = p.matte != 0u ? 1.0 : smoothstep(p.fade.z, p.fade.w, length(s.p.xy - p.fade.xy));
                     if (fade > 0.999) break;
                 }
+                // The floor's coat mirrors what stands on it, and nothing else: the softbox and the room's windows mirrored in a
+                // glossy floor are blown-out patches across the picture, which a studio keeps out of the shot (and the raster
+                // floor does not show either). So a path here is one or the other: the coat's, a mirror that the lights do not
+                // show in (see `mirrored`), or the floor's own matt colour under it. The lights' shadow rays see the matt floor
+                // every time; only the ray that goes on picks one of the two (below).
+                float nv = max(dot(s.n, v), 1e-4);
+                coatChance = specularChance(s, nv);
+                s.kind = 5u;
+                s.albedo *= 1.0 - schlick(s.f0, nv);
             } else {
                 device const TraceMaterial& m = materials[h.instance];
                 float3 n, g;
@@ -600,6 +636,7 @@ enum PathTracerShaders {
             if (bounces > p.maxBounces) break;
             opaqueSeen = true;
             caustic = false;
+            mirrored = false;
             // Rays leave from just off the side they go out on (a translucent bead sends some out its far side).
             float3 above = offsetRay(s.p, s.ng), below = offsetRay(s.p, -s.ng);
             // The room's light by a shadow ray toward a direction picked by its light, weighted against the surface's own choice.
@@ -637,6 +674,17 @@ enum PathTracerShaders {
                     }
                 }
             }
+            // The floor goes on as its coat's mirror or as its matt colour, by the coat's share of what it reflects.
+            if (coatChance > 0.0) {
+                if (rng.next() < coatChance) {
+                    s.kind = 1u;
+                    s.albedo = float3(s.f0);
+                    beta /= coatChance;
+                    mirrored = true;
+                } else {
+                    beta /= 1.0 - coatChance;
+                }
+            }
             // The next direction, from the surface's own reflection.
             float3 l = sampleOpaque(s, v, float3(rng.next(), rng.next(), rng.next()));
             Lobe b = evalOpaque(s, v, l);
@@ -659,7 +707,7 @@ enum PathTracerShaders {
 
     kernel void traceSamples(uint2 gid [[thread_position_in_grid]],
                              constant TraceParams& p [[buffer(0)]],
-                             instance_acceleration_structure accel [[buffer(1)]],
+                             primitive_acceleration_structure accel [[buffer(1)]],
                              device const TraceMaterial* materials [[buffer(2)]],
                              device const float* density [[buffer(3)]],
                              device const float* marginal [[buffer(4)]],

@@ -46,8 +46,8 @@ struct MoldGroup<Content: View>: View {
 
 extension ToolSection {
     /// A section made of any view: one native toolbar group.
-    init<V: View>(_ id: String, ownBackground: Bool = false, @ViewBuilder _ view: () -> V) {
-        self.init(id: id, view: AnyView(view()), ownBackground: ownBackground)
+    init<V: View>(_ id: String, ownBackground: Bool = false, systemBackground: Bool = false, @ViewBuilder _ view: () -> V) {
+        self.init(id: id, view: AnyView(view()), ownBackground: ownBackground, systemBackground: systemBackground)
     }
 }
 
@@ -74,6 +74,7 @@ struct AxisButton: View {
     @Environment(\.accent) private var accent
     @Environment(\.toolsOnTint) private var onTint
     @Environment(\.toolsInk) private var toolsInk
+    @Environment(\.toolGroupInline) private var inline
     @State private var hovering = false
 
     var body: some View {
@@ -81,10 +82,11 @@ struct AxisButton: View {
         Button(action: action) {
             Text(label)
                 .font(.system(size: 13, weight: .semibold))
-                .frame(minWidth: ToolListMetrics.toolMinWidth, minHeight: ToolListMetrics.toolMinHeight)
+                .padding(.horizontal, inline ? DS.Spacing.space4 : 0)
+                .frame(minWidth: ToolListMetrics.toolMinWidth, minHeight: inline ? DS.Chrome.item : ToolListMetrics.toolMinHeight)
                 .foregroundStyle(active && !onTint ? accent : ink)
                 .background(active ? (onTint ? toolsInk.opacity(0.24) : accent.opacity(0.16)) : (hovering ? ink.opacity(onTint ? 0.14 : 0.07) : .clear),
-                            in: RoundedRectangle(cornerRadius: DS.Radius.xl3, style: .continuous))
+                            in: inline ? RoundedRectangle(cornerRadius: DS.Chrome.item / 2) : RoundedRectangle(cornerRadius: DS.Radius.xl3, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

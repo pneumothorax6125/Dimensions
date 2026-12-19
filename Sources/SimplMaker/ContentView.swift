@@ -97,11 +97,9 @@ struct DocumentWindow: View {
     @ViewBuilder private func toolRow(_ layout: ToolbarLayout) -> some View {
         let sections = sections(layout)
         HStack(spacing: Self.toolbarGroupRoom) {
-            ForEach(sections) { $0.view }
+            ForEach(sections) { SectionedToolbar.content($0, titled: titled) }
         }
         .padding(.horizontal, Self.toolbarGroupRoom / 2)
-        .environment(\.toolGroupInline, true)
-        .environment(\.toolTitles, titled)
     }
 
     /// Measures every layout on a copy of the row, narrowing until each group is down to one tool.
@@ -2278,6 +2276,8 @@ struct ToolButton: View {
     let icon: String
     var active = false
     var help: String?
+    /// The tool is one half of a control that draws the hover and active fill for both (a tool with its arrow).
+    var bare = false
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.toolTitles) private var showsTitle
@@ -2285,9 +2285,15 @@ struct ToolButton: View {
     @Environment(\.toolsInk) private var toolsInk
     @State private var hovering = false
 
+    /// In a group of the window's toolbar: as high as the group's capsule lets it be, its highlight a capsule too.
+    @Environment(\.toolGroupInline) private var inline
+    private var chrome: Bool { inline && !showsTitle }
+
     private var ink: Color { onTint ? toolsInk : .primary }
     /// The hover and active fill and the focus ring, as round as the popovers and toolbar these sit in.
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: DS.Radius.xl3, style: .continuous) }
+    private var shape: RoundedRectangle {
+        chrome ? RoundedRectangle(cornerRadius: DS.Chrome.item / 2) : RoundedRectangle(cornerRadius: DS.Radius.xl3, style: .continuous)
+    }
     private var background: Color {
         if active { return onTint ? toolsInk.opacity(0.24) : accent.opacity(0.16) }
         return hovering && isEnabled ? ink.opacity(onTint ? 0.14 : 0.07) : .clear
@@ -2308,11 +2314,12 @@ struct ToolButton: View {
                         .fixedSize()
                 }
             }
-            .frame(minWidth: showsTitle ? 44 : ToolListMetrics.toolMinWidth, minHeight: showsTitle ? 0 : ToolListMetrics.toolMinHeight)
+            .frame(minWidth: showsTitle ? 44 : ToolListMetrics.toolMinWidth,
+                   minHeight: showsTitle ? 0 : chrome ? DS.Chrome.item : ToolListMetrics.toolMinHeight)
             .padding(.horizontal, showsTitle ? DS.Spacing.space2 : DS.Spacing.space1)
             .padding(.vertical, showsTitle ? ToolListMetrics.titledToolPadding : 0)
             .foregroundStyle(active && !onTint ? accent : ink)
-            .background(showsTitle ? .clear : background, in: shape)
+            .background(showsTitle || bare ? .clear : background, in: shape)
             .contentShape(Rectangle())
             // The keyboard focus ring follows the same rounded shape as the hover and active fill,
             // drawn in the app's accent (the system's own ring would use the system colour).
@@ -2460,11 +2467,11 @@ struct SketchToolbar: View {
     var sections: [ToolSection] {
         switch layout {
         case .single:
-            return [ToolSection("all") { ToolsMenu(solo: selectTool, groups: groups, trailing: finish) }]
+            return [ToolSection("all", systemBackground: true) { ToolsMenu(solo: selectTool, groups: groups, trailing: finish) }]
         case .trimmed(let trim):
             return [ToolSection("select") { SoloTool(tool: selectTool) }]
                 + groups.map { group in ToolSection(group.id) { ToolGroup(group).environment(\.toolTrim, trim).fixedSize() } }
-                + [ToolSection("finish") { finishButton }]
+                + [ToolSection("finish", systemBackground: true) { finishButton }]
         }
     }
 
@@ -2655,7 +2662,7 @@ struct DesignToolbar: View {
     var sections: [ToolSection] {
         switch layout {
         case .single:
-            return [ToolSection("all") { ToolsMenu(solo: solo, groups: groups) }]
+            return [ToolSection("all", systemBackground: true) { ToolsMenu(solo: solo, groups: groups) }]
         case .trimmed(let trim):
             return [ToolSection("solo") { SoloTool(tool: solo) }]
                 + groups.map { group in ToolSection(group.id) { ToolGroup(group).environment(\.toolTrim, trim).fixedSize() } }
@@ -2669,6 +2676,8 @@ struct ToolSection: Identifiable {
     let view: AnyView
     /// A control with a capsule of its own (the segmented quality picker): no toolbar glass behind it.
     var ownBackground = false
+    /// A control the system dresses itself (a menu, a prominent button): it keeps the toolbar's own glass.
+    var systemBackground = false
 }
 
 /// The window's native toolbar: each section of tools is its own item, so the system draws each as a group of its own (a glass
@@ -2685,7 +2694,7 @@ struct SectionedToolbar: ToolbarContent {
 
     @ToolbarContentBuilder private func slot(_ i: Int) -> some ToolbarContent {
         if i < sections.count {
-            if sections[i].ownBackground, #available(macOS 26.0, *) {
+            if !sections[i].systemBackground, #available(macOS 26.0, *) {
                 item(i).sharedBackgroundVisibility(.hidden)
             } else {
                 item(i)
@@ -2694,10 +2703,21 @@ struct SectionedToolbar: ToolbarContent {
     }
 
     private func item(_ i: Int) -> some ToolbarContent {
-        ToolbarItem(id: sections[i].id, placement: .principal) {
-            sections[i].view
-                .environment(\.toolGroupInline, true)  // no group names: each group is its own capsule
-                .environment(\.toolTitles, titled)
+        ToolbarItem(id: sections[i].id, placement: .principal) { Self.content(sections[i], titled: titled) }
+    }
+
+    /// What a section shows in the toolbar: on macOS 26 in a glass capsule of the app's own (`chromeGroup`), not the system's,
+    /// whose padding differs from group to group and left the highlights touching an edge or off-centre.
+    @MainActor @ViewBuilder static func content(_ section: ToolSection, titled: Bool = true) -> some View {
+        let view = section.view
+            .environment(\.toolGroupInline, true)  // no group names: each group is its own capsule
+            .environment(\.toolTitles, titled)
+        if section.ownBackground || section.systemBackground {
+            view
+        } else if #available(macOS 26.0, *) {
+            view.chromeGroup()
+        } else {
+            view
         }
     }
 

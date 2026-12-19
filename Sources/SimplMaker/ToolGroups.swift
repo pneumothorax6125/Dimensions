@@ -327,13 +327,24 @@ private struct PinnedTool: View {
     @State private var modesOpen = false
     @Environment(\.toolsOnTint) private var onTint
     @Environment(\.toolsInk) private var toolsInk
+    @Environment(\.accent) private var accent
+    @Environment(\.toolGroupInline) private var inline
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var hovering = false
+
+    /// In the window's toolbar the tool and its arrow are one control: one capsule lights up behind both.
+    private var fill: Color {
+        guard inline else { return .clear }
+        if tool.active { return onTint ? toolsInk.opacity(0.24) : accent.opacity(0.16) }
+        return hovering && isEnabled && tool.enabled ? (onTint ? toolsInk : Color.primary).opacity(onTint ? 0.14 : 0.07) : .clear
+    }
 
     var body: some View {
         if tool.modes.isEmpty {
-            button
+            button(bare: false)
         } else {
             HStack(spacing: 0) {
-                button
+                button(bare: inline)
                 Button { modesOpen = true } label: {
                     Icon("chevron-down", size: 10)
                         .frame(width: ToolListMetrics.arrowSize.width, height: ToolListMetrics.arrowSize.height)
@@ -361,11 +372,14 @@ private struct PinnedTool: View {
                     }
                 }
             }
+            .padding(.trailing, inline ? DS.Spacing.space2 : 0)
+            .background(fill, in: Capsule())
+            .onHover { hovering = $0 }
         }
     }
 
-    private var button: some View {
-        ToolButton(title: tool.title, icon: tool.icon, active: tool.active, help: tool.tooltip, action: tool.action)
+    private func button(bare: Bool) -> some View {
+        ToolButton(title: tool.title, icon: tool.icon, active: tool.active, help: tool.tooltip, bare: bare, action: tool.action)
             .disabled(!tool.enabled)
             .toolPopover(tool.popover)
     }

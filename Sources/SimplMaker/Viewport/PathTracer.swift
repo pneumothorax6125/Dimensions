@@ -186,15 +186,13 @@ final class PathTracer {
         var count: Int
     }
     private var geometry: [GeometryID] = []
-    private var primitives: [MTLAccelerationStructure] = []
-    private var instances: MTLAccelerationStructure?
+    private var structure: MTLAccelerationStructure?
     /// The buffers the kernel reaches through the material table's addresses, which the encoder must be told it uses.
     private var used: [MTLBuffer] = []
     private var materials: MTLBuffer?
     private var looks: [Look] = []
     /// Built, waiting to be encoded before the next pass.
     private var pendingBuild: [(descriptor: MTLAccelerationStructureDescriptor, target: MTLAccelerationStructure)] = []
-    private var pendingInstances: (descriptor: MTLInstanceAccelerationStructureDescriptor, target: MTLAccelerationStructure)?
     private var scratch: MTLBuffer?
 
     /// The pieces to trace. The acceleration structures are built again only when the geometry changed (other buffers, or other
@@ -203,7 +201,7 @@ final class PathTracer {
     func setScene(_ pieces: [Piece]) {
         let pieces = pieces.filter { $0.count >= 3 }
         let ids = pieces.map { GeometryID(vertices: ObjectIdentifier($0.vertices), indices: ObjectIdentifier($0.indices), start: $0.start, count: $0.count) }
-        if ids != geometry || instances == nil && !pieces.isEmpty {
+        if ids != geometry || structure == nil && !pieces.isEmpty {
             geometry = ids
             buildStructures(pieces)
             sampleCount = 0
@@ -224,17 +222,38 @@ final class PathTracer {
         }
     }
 
+    /// The box around every piece's vertices, a little wide (see `meetsScene` in the kernel).
+    private var bounds = (min: SIMD3<Float>(repeating: 0), max: SIMD3<Float>(repeating: 0))
+
+    private static func box(_ pieces: [Piece]) -> (min: SIMD3<Float>, max: SIMD3<Float>) {
+        var lo = SIMD3<Float>(repeating: .infinity), hi = SIMD3<Float>(repeating: -.infinity)
+        var seen = Set<ObjectIdentifier>()
+        let stride = MemoryLayout<FaceVertex>.stride
+        for piece in pieces where seen.insert(ObjectIdentifier(piece.vertices)).inserted {
+            let base = piece.vertices.contents()
+            for i in 0..<(piece.vertices.length / stride) {
+                let v = base.loadUnaligned(fromByteOffset: i * stride, as: SIMD3<Float>.self)
+                lo = simd_min(lo, v)
+                hi = simd_max(hi, v)
+            }
+        }
+        guard lo.x <= hi.x else { return (.zero, .zero) }
+        let pad = SIMD3<Float>(repeating: 1e-3 * max(simd_length(hi - lo), 1))
+        return (lo - pad, hi + pad)
+    }
+
     private func buildStructures(_ pieces: [Piece]) {
-        primitives = []
-        instances = nil
+        bounds = Self.box(pieces)
+        structure = nil
         pendingBuild = []
-        pendingInstances = nil
         used = []
         accelerationBytes = 0
         triangleCount = 0
         guard !pieces.isEmpty else { return }
-        var scratchSize = 0
-        for piece in pieces {
+        // One structure holds every piece, each as a geometry of its own (the kernel reads which from the hit): a ray then
+        // searches one tree, where a structure per piece under a structure of instances made it search two levels.
+        let descriptor = MTLPrimitiveAccelerationStructureDescriptor()
+        descriptor.geometryDescriptors = pieces.map { piece in
             let triangles = MTLAccelerationStructureTriangleGeometryDescriptor()
             triangles.vertexBuffer = piece.vertices
             triangles.vertexBufferOffset = 0
@@ -245,68 +264,32 @@ final class PathTracer {
             triangles.indexType = .uint32
             triangles.triangleCount = piece.count / 3
             triangles.opaque = true
-            let descriptor = MTLPrimitiveAccelerationStructureDescriptor()
-            descriptor.geometryDescriptors = [triangles]
-            let sizes = device.accelerationStructureSizes(descriptor: descriptor)
-            guard let structure = device.makeAccelerationStructure(size: sizes.accelerationStructureSize) else { return }
-            primitives.append(structure)
-            pendingBuild.append((descriptor, structure))
-            scratchSize = max(scratchSize, sizes.buildScratchBufferSize)
-            accelerationBytes += sizes.accelerationStructureSize
             triangleCount += piece.count / 3
             used.append(piece.vertices)
             if piece.indices !== piece.vertices { used.append(piece.indices) }
+            return triangles
         }
-        var descriptors = [MTLAccelerationStructureInstanceDescriptor](repeating: MTLAccelerationStructureInstanceDescriptor(),
-                                                                       count: pieces.count)
-        for i in descriptors.indices {
-            descriptors[i].transformationMatrix = Self.identity
-            descriptors[i].options = .opaque
-            descriptors[i].mask = 0xFF
-            descriptors[i].intersectionFunctionTableOffset = 0
-            descriptors[i].accelerationStructureIndex = UInt32(i)
-        }
-        let instanceBuffer = descriptors.withUnsafeBytes {
-            device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)
-        }
-        let descriptor = MTLInstanceAccelerationStructureDescriptor()
-        descriptor.instancedAccelerationStructures = primitives
-        descriptor.instanceCount = pieces.count
-        descriptor.instanceDescriptorBuffer = instanceBuffer
-        descriptor.instanceDescriptorType = .default
+        // Built once and traced millions of times: a slower build for quicker rays is the right trade.
+        if #available(macOS 26.0, *) { descriptor.usage = .preferFastIntersection }
         let sizes = device.accelerationStructureSizes(descriptor: descriptor)
-        guard let structure = device.makeAccelerationStructure(size: sizes.accelerationStructureSize) else { primitives = []; return }
-        instances = structure
-        pendingInstances = (descriptor, structure)
-        accelerationBytes += sizes.accelerationStructureSize
-        scratchSize = max(scratchSize, sizes.buildScratchBufferSize)
-        if (scratch?.length ?? 0) < scratchSize { scratch = device.makeBuffer(length: scratchSize, options: .storageModePrivate) }
+        guard let made = device.makeAccelerationStructure(size: sizes.accelerationStructureSize) else { return }
+        structure = made
+        pendingBuild = [(descriptor, made)]
+        accelerationBytes = sizes.accelerationStructureSize
+        if (scratch?.length ?? 0) < sizes.buildScratchBufferSize {
+            scratch = device.makeBuffer(length: sizes.buildScratchBufferSize, options: .storageModePrivate)
+        }
     }
 
-    private static var identity: MTLPackedFloat4x3 {
-        var m = MTLPackedFloat4x3()
-        m.columns.0 = MTLPackedFloat3Make(1, 0, 0)
-        m.columns.1 = MTLPackedFloat3Make(0, 1, 0)
-        m.columns.2 = MTLPackedFloat3Make(0, 0, 1)
-        m.columns.3 = MTLPackedFloat3Make(0, 0, 0)
-        return m
-    }
-
-    /// Encodes a waiting build into its own command buffer (one build after the other: they share the scratch buffer), so its
-    /// GPU time can be read apart from the passes'.
+    /// Encodes a waiting build into its own command buffer, so its GPU time can be read apart from the passes'.
     private func encodePendingBuild() {
-        guard !pendingBuild.isEmpty || pendingInstances != nil, let scratch, let cmd = queue.makeCommandBuffer() else { return }
+        guard !pendingBuild.isEmpty, let scratch, let cmd = queue.makeCommandBuffer() else { return }
         for (descriptor, target) in pendingBuild {
             guard let enc = cmd.makeAccelerationStructureCommandEncoder() else { return }
             enc.build(accelerationStructure: target, descriptor: descriptor, scratchBuffer: scratch, scratchBufferOffset: 0)
             enc.endEncoding()
         }
-        if let (descriptor, target) = pendingInstances, let enc = cmd.makeAccelerationStructureCommandEncoder() {
-            enc.build(accelerationStructure: target, descriptor: descriptor, scratchBuffer: scratch, scratchBufferOffset: 0)
-            enc.endEncoding()
-        }
         pendingBuild = []
-        pendingInstances = nil
         nonisolated(unsafe) let me = self
         cmd.addCompletedHandler { c in me.lastBuildSeconds = c.gpuEndTime - c.gpuStartTime }
         cmd.commit()
@@ -403,6 +386,8 @@ final class PathTracer {
         var keyU: SIMD4<Float>
         var keyV: SIMD4<Float>
         var keyRadiance: SIMD4<Float>
+        var boundsMin: SIMD4<Float>
+        var boundsMax: SIMD4<Float>
         var size: SIMD2<UInt32>
         var sampleStart: UInt32
         var samples: UInt32
@@ -413,7 +398,7 @@ final class PathTracer {
         var clampLimit: Float
         var matte: UInt32
         var hasScene: UInt32
-        var pad: UInt32 = 0
+        var seeThrough: UInt32
     }
 
     private struct ResolveParams {
@@ -441,10 +426,12 @@ final class PathTracer {
                       print: SIMD4(frame.printLayer, frame.printLine, 0, 0),
                       keyCenter: SIMD4(key?.center ?? .zero, key == nil ? 0 : 1), keyU: SIMD4(key?.halfU ?? .zero, 0),
                       keyV: SIMD4(key?.halfV ?? .zero, 0), keyRadiance: SIMD4(key?.radiance ?? .zero, 0),
+                      boundsMin: SIMD4(bounds.min, 0), boundsMax: SIMD4(bounds.max, 0),
                       size: SIMD2(UInt32(frame.width), UInt32(frame.height)), sampleStart: UInt32(start), samples: UInt32(samples),
                       seed: frame.seed, maxBounces: UInt32(frame.maxBounces), envWidth: UInt32(environment?.width ?? 1),
                       envHeight: UInt32(environment?.height ?? 1), clampLimit: frame.clamp, matte: frame.matte ? 1 : 0,
-                      hasScene: instances != nil ? 1 : 0)
+                      hasScene: structure != nil ? 1 : 0,
+                      seeThrough: looks.contains { $0.kind == .glass || $0.opacity < 0.999 } ? 1 : 0)
     }
 
     /// Traces `samples` more samples per pixel (starting over when `fresh`) in a command buffer of its own, which it commits and
@@ -464,9 +451,8 @@ final class PathTracer {
         var p = params(frame, start: sampleCount, samples: samples)
         enc.setComputePipelineState(tracePipeline)
         enc.setBytes(&p, length: MemoryLayout<Params>.stride, index: 0)
-        if let instances {
-            enc.setAccelerationStructure(instances, bufferIndex: 1)
-            for structure in primitives { enc.useResource(structure, usage: .read) }
+        if let structure {
+            enc.setAccelerationStructure(structure, bufferIndex: 1)
             enc.useResources(used, usage: .read)
         }
         if let materials { enc.setBuffer(materials, offset: 0, index: 2) } else {

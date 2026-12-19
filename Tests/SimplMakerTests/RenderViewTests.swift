@@ -839,7 +839,43 @@ import simd
         #expect(RenderSettings.Quality(named: "nonsense") == nil)
     }
 
-    @Test func rayTracedIsAPresetOfItsOwnWithStudiosSettingsForNow() throws {
+    /// A thin thing under a wide, soft light (a cable, a pole): the search for what blocks the light, spread over the whole
+    /// width the light could blur to, found the thin thing at some pixels and missed it at their neighbours, and its shadow
+    /// came out as a patch of speckles. The shadow must be as smooth as the floor is without it.
+    @Test func aThinThingsSoftShadowIsNotSpeckled() async throws {
+        // A tray-sized block, and a cable: a thin bar just above the floor, running out from the block's end.
+        var d = CADDocument()
+        d.features = [
+            Feature(id: "a", name: "Block", .primitive(PrimitiveFeature(kind: .box, plane: .xy, u: "-90 mm", v: "0 mm", width: "180 mm", length: "30 mm", height: "20 mm"))),
+            Feature(id: "b", name: "Cable", .primitive(PrimitiveFeature(kind: .box, plane: .yz, u: "0 mm", v: "6.5 mm", width: "5.5 mm", length: "10.5 mm", height: "50 mm"))),
+        ]
+        let model = DocumentModel(document: d)
+        try await settle(model)
+        let bounds = try #require(model.sceneBounds)
+        func ripple(shadows: Bool) async throws -> Float {
+            // The Lighting panel as it was when the speckles showed: a wide key light from the side, soft shadows at their softest.
+            let saved = ##"{"finish":0.5,"occlusion":0.6,"ambient":0.187,"showMeter":false,"vignette":0.2,"keyLightSoftness":0.97,"version":3,"refraction":true,"bloom":0,"softbox":0.35,"direction":-100,"depthOfField":0,"shadows":true,"environment":"softboxStudio","contactShadows":0.6,"exposure":0,"height":50,"customFloor":"#9EBD9E","softness":1,"printedLook":false,"keyLight":true,"physicalLight":true,"brightness":1.489,"environmentIntensity":0.734,"occlusionRadius":0.5,"rayTraced":false,"reflection":0.204,"noise":0.1,"keyLightStrength":0.308,"exportQuality":"high","showEdges":false,"floor":"white","reflectionBlur":0,"environmentRotation":144.9}"##
+            var settings = try JSONDecoder().decode(RenderSettings.self, from: Data(saved.utf8))
+            settings.contactShadows = shadows ? 0.6 : 0
+            settings.noise = 0
+            settings.vignette = 0
+            settings.shadows = shadows
+            let (picture, _, _) = try await render(
+                model, name: "thin-shadow-\(shadows)", settings: settings, grid: false, size: NSSize(width: 400, height: 300),
+                yaw: -.pi / 4, pitch: 0.75, orthographic: false, distance: 110, target: SIMD3(bounds.max.x - 20, 0, 0), sketches: false)
+            // The floor in front of the cable, where its shadow falls.
+            let x0 = picture.width * 5 / 16, x1 = picture.width * 13 / 20, y0 = picture.height * 11 / 20, y1 = picture.height * 43 / 60
+            var floor = Picture(width: x1 - x0, height: y1 - y0, bgra: [])
+            for y in y0..<y1 { floor.bgra += picture.bgra[((y * picture.width + x0) * 4)..<((y * picture.width + x1) * 4)] }
+            return RenderLab.ripple(floor)
+        }
+        let without = try await ripple(shadows: false), with = try await ripple(shadows: true)
+        // Speckled it rippled ten times as much as the bare floor (0.0123 against 0.0012); smooth, with the fine grain a soft
+        // shadow's edge keeps, under four times.
+        #expect(with < without * 5, "ripple with the shadow \(with), without \(without)")
+    }
+
+    @Test func rayTracedIsAPresetOfItsOwnWithStudiosSettingsButNoGlow() throws {
         var studio = RenderSettings(), traced = RenderSettings()
         studio.apply(RenderSettings.Quality.studio)
         traced.apply(.rayTraced)
@@ -847,7 +883,9 @@ import simd
         #expect(traced.matchingQuality == .rayTraced && studio.matchingQuality == .studio, "picking one does not mark the other")
         var same = traced
         same.rayTraced = false
-        #expect(same == studio, "the same settings as Studio, apart from the ray tracing")
+        #expect(same.bloom == 0 && studio.bloom > 0, "no glow over a traced picture")
+        same.bloom = studio.bloom
+        #expect(same == studio, "the same settings as Studio, apart from the ray tracing and the glow")
         let back = try JSONDecoder().decode(RenderSettings.self, from: JSONEncoder().encode(traced))
         #expect(back.matchingQuality == .rayTraced, "kept between launches")
         traced.apply(.fast)

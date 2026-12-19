@@ -1,7 +1,4 @@
 {
-  "features" : [
-    "refractivity"
-  ],
   "fill" : {
     "linear-gradient" : [
       "display-p3:0.98198,1.00000,1.00000,1.00000",
@@ -20,81 +17,21 @@
   },
   "groups" : [
     {
-      "blur-material" : 0.5,
-      "layers" : [
-
-      ],
-      "lighting" : "individual",
-      "position" : {
-        "scale" : 0.8,
-        "translation-in-points" : [
-          0,
-          0
-        ]
-      },
-      "refractivity" : {
-        "depth" : 0,
-        "enabled" : true,
-        "strength" : 0.3044140625
-      },
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.5
-      },
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.3
-      }
-    },
-    {
-      "layers" : [
-
-      ],
-      "position" : {
-        "scale" : 0.45,
-        "translation-in-points" : [
-          0,
-          0
-        ]
-      },
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.5
-      },
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.3
-      }
-    },
-    {
       "layers" : [
         {
-          "fill-specializations" : [
-            {
-              "value" : {
-                "linear-gradient" : [
-                  "display-p3:0.00000,0.85882,0.69412,0.87529",
-                  "display-p3:0.00000,1.00000,0.80668,0.09000"
-                ]
-              }
-            },
-            {
-              "appearance" : "dark",
-              "value" : {
-                "linear-gradient" : [
-                  "display-p3:0.00000,1.00000,0.80668,0.87529",
-                  "display-p3:0.00000,1.00000,0.80668,0.09000"
-                ]
-              }
-            }
-          ],
-          "image-name" : "cube-top.svg",
-          "name" : "cube-top",
+          "fill" : {
+            "linear-gradient" : [
+              "display-p3:0.36698,0.47160,0.87448,0.35000",
+              "display-p3:0.36698,0.47160,0.87448,1.00000"
+            ]
+          },
+          "image-name" : "cube-top 2.svg",
+          "name" : "cube-top 2",
           "position" : {
-            "scale" : 1,
+            "scale" : 0.45,
             "translation-in-points" : [
               0,
-              -434.0000000000002
+              -195.29999999999995
             ]
           }
         },
@@ -103,8 +40,8 @@
             {
               "value" : {
                 "linear-gradient" : [
-                  "display-p3:0.00000,0.85882,0.69412,0.88000",
-                  "display-p3:0.00000,1.00000,0.80668,0.09000"
+                  "display-p3:0.36698,0.47160,0.87448,1.00000",
+                  "display-p3:0.36698,0.47160,0.87448,0.05000"
                 ]
               }
             },
@@ -112,19 +49,36 @@
               "appearance" : "dark",
               "value" : {
                 "linear-gradient" : [
-                  "display-p3:0.00000,1.00000,0.80668,0.87529",
-                  "display-p3:0.00000,1.00000,0.80668,0.09000"
+                  "display-p3:0.36698,0.47160,0.87448,1.00000",
+                  "display-p3:0.36698,0.47160,0.87448,0.05000"
                 ]
               }
             }
           ],
-          "image-name" : "cube-right.svg",
-          "name" : "cube-right",
+          "image-name" : "cube-right 2.svg",
+          "name" : "cube-right 2",
           "position" : {
-            "scale" : 1,
+            "scale" : 0.45,
             "translation-in-points" : [
-              376,
-              216.99999999999977
+              169.20000000000005,
+              97.65000000000003
+            ]
+          }
+        },
+        {
+          "fill" : {
+            "linear-gradient" : [
+              "display-p3:0.36698,0.47160,0.87448,1.00000",
+              "display-p3:0.36698,0.47160,0.87448,0.05000"
+            ]
+          },
+          "image-name" : "cube-left 2.svg",
+          "name" : "cube-left 2",
+          "position" : {
+            "scale" : 0.45,
+            "translation-in-points" : [
+              169.20000000000005,
+              -97.64999999999998
             ]
           }
         },
@@ -133,8 +87,8 @@
             {
               "value" : {
                 "linear-gradient" : [
-                  "display-p3:0.00000,0.85882,0.69412,0.87529",
-                  "display-p3:0.00000,1.00000,0.80668,0.09000"
+                  "display-p3:0.36698,0.47160,0.87448,1.00000",
+                  "display-p3:0.36698,0.47160,0.87448,0.05000"
                 ]
               }
             },
@@ -142,90 +96,53 @@
               "appearance" : "dark",
               "value" : {
                 "linear-gradient" : [
-                  "display-p3:0.00000,1.00000,0.80668,0.09000",
-                  "display-p3:0.00000,1.00000,0.80668,0.87529"
+                  "display-p3:0.36698,0.47160,0.87448,1.00000",
+                  "display-p3:0.36698,0.47160,0.87448,0.15000"
                 ]
               }
             }
           ],
-          "image-name" : "cube-bottom.svg",
-          "name" : "cube-bottom",
+          "image-name" : "cube-left 2.svg",
+          "name" : "cube-left 2",
           "position" : {
-            "scale" : 1,
+            "scale" : 0.45,
+            "translation-in-points" : [
+              -169.20000000000005,
+              97.64999999999998
+            ]
+          }
+        },
+        {
+          "fill-specializations" : [
+            {
+              "value" : {
+                "linear-gradient" : [
+                  "display-p3:0.36698,0.47160,0.87448,0.05000",
+                  "display-p3:0.36698,0.47160,0.87448,1.00000"
+                ]
+              }
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "linear-gradient" : [
+                  "display-p3:0.36698,0.47160,0.87448,0.05000",
+                  "display-p3:0.36698,0.47160,0.87448,1.00000"
+                ]
+              }
+            }
+          ],
+          "image-name" : "cube-bottom 2.svg",
+          "name" : "cube-bottom 2",
+          "position" : {
+            "scale" : 0.45,
             "translation-in-points" : [
               0,
-              114.99999999999977
-            ]
-          }
-        },
-        {
-          "fill-specializations" : [
-            {
-              "value" : {
-                "linear-gradient" : [
-                  "display-p3:0.00000,1.00000,0.80668,0.09000",
-                  "display-p3:0.00000,0.85882,0.69412,0.87529"
-                ]
-              }
-            },
-            {
-              "appearance" : "dark",
-              "value" : {
-                "linear-gradient" : [
-                  "display-p3:0.00000,1.00000,0.80668,0.09000",
-                  "display-p3:0.00000,1.00000,0.80668,0.87529"
-                ]
-              }
-            }
-          ],
-          "image-name" : "cube-left.svg",
-          "name" : "cube-left",
-          "position" : {
-            "scale" : 1,
-            "translation-in-points" : [
-              -376,
-              216.99999999999977
-            ]
-          }
-        },
-        {
-          "fill-specializations" : [
-            {
-              "value" : {
-                "linear-gradient" : [
-                  "display-p3:0.00000,0.85882,0.69412,0.87529",
-                  "display-p3:0.00000,1.00000,0.80668,0.09000"
-                ]
-              }
-            },
-            {
-              "appearance" : "dark",
-              "value" : {
-                "linear-gradient" : [
-                  "display-p3:0.00000,1.00000,0.80668,0.87529",
-                  "display-p3:0.00000,1.00000,0.80668,0.09000"
-                ]
-              }
-            }
-          ],
-          "image-name" : "cube-left.svg",
-          "name" : "cube-left",
-          "position" : {
-            "scale" : 1,
-            "translation-in-points" : [
-              376.0000000000001,
-              -217.00000000000023
+              55.44999999999993
             ]
           }
         }
       ],
-      "position" : {
-        "scale" : 0.4,
-        "translation-in-points" : [
-          0,
-          0
-        ]
-      },
       "shadow" : {
         "kind" : "neutral",
         "opacity" : 0.5

@@ -67,19 +67,22 @@ struct TraceIndicator: View {
                 Image(systemName: status.samples > 0 ? "checkmark.circle" : "circle.dashed")
                     .foregroundStyle(.secondary)
             }
-            Text(title)
+            // As wide as its longest wording and no wider, so the toolbar does not shift as the figure grows.
+            Text("Refining… 100%")
+                .hidden()
+                .overlay(alignment: .leading) { Text(title).fixedSize() }
                 .font(.callout)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
         }
-        .frame(width: 130, alignment: .leading)
+        .padding(.horizontal, DS.Spacing.space5)  // the text clear of the group's round ends
         .help(help)
         .accessibilityElement(children: .combine)
     }
 
     private var title: String {
         if status.samples == 0 { return "Live preview" }
-        if status.refining { return "Refining… \(status.samples)" }
+        if status.refining { return "Refining… \(min(99, status.samples * 100 / max(status.target, 1)))%" }
         return "\(status.samples) samples"
     }
 

@@ -47,6 +47,20 @@ import simd
         #expect(abs(xs.min()! + 0.21) < 0.01 && abs(xs.max()! - 10.21) < 0.01, "ends: \(xs.min()!)…\(xs.max()!)")
     }
 
+    /// A long move at a slant to the axes is cut into shorter lengths (the path tracer finds triangles by boxes square to the
+    /// axes, and a long slanted sliver's box holds its neighbours too); one along an axis stays whole, and both look the same.
+    @Test func aLongSlantedMoveIsCutIntoShorterLengths() {
+        let straight = BeadMesh.make(Self.wall([SIMD2(0, 0), SIMD2(40, 0)]))
+        let slanted = BeadMesh.make(Self.wall([SIMD2(0, 0), SIMD2(28.2843, 28.2843)]))
+        let caps = 2 * 3 * BeadMesh.ringSize
+        #expect(straight.vertices.count == caps, "along an axis: the rounded ends' rings and nothing between")
+        let between = (slanted.vertices.count - caps) / BeadMesh.ringSize
+        #expect(between >= 4 && between <= 63, "40 mm at 45°: \(between) rings between its ends")
+        #expect(slanted.outerSegments == 1 && pieces(slanted) == 1, "still one bead")
+        // Every ring between lies on the move: its corners are within half a line of the line y = x.
+        for v in slanted.vertices { #expect(abs(v.px - v.py) < 0.21 * Float(2).squareRoot() + 0.03) }
+    }
+
     @Test func normalsAreUnitLengthAndPointOutOfTheBead() {
         let m = BeadMesh.make(Self.wall([SIMD2(0, 0), SIMD2(10, 0), SIMD2(10, 6), SIMD2(10.5, 12)]))
         for v in m.vertices {
@@ -63,9 +77,9 @@ import simd
         // The sides of a wall are steep, its top and bottom flat: the normals round the stadium turn from across to up.
         let middle = m.vertices.filter { abs($0.px) < 1e-4 }
         #expect(middle.contains { abs($0.ny) > 0.99 } && middle.contains { $0.nz > 0.95 } && middle.contains { $0.nz < -0.95 })
-        // The broad normal (for far views) of the wall's outside is across it, without the bead's roundness.
-        for (v, b) in zip(m.vertices, m.broad) where abs(v.px) < 1e-4 && v.ny > 0.7 {
-            #expect(b.y > 120, "broad normal \(b) of a vertex on the side")
+        // Every corner knows the way across its bead (here along Y, the move runs along X), and that the bead is a wall.
+        for (v, b) in zip(m.vertices, m.beside) where abs(v.px) < 1e-4 {
+            #expect(abs(b.y) > 120 && b.x == 0 && b.z == 0 && b.w == BeadMesh.wall, "beside \(b)")
         }
     }
 
@@ -118,6 +132,9 @@ import simd
         #expect(m.outerIndexCount > 0 && m.outerIndexCount < m.indices.count)
         let inside = m.indices[m.outerIndexCount...].map { m.vertices[Int($0)].py }
         #expect(inside.allSatisfy { $0 > 0.5 }, "the inside beads are the infill's")
-        #expect(m.broad.count == m.vertices.count)
+        #expect(m.beside.count == m.vertices.count)
+        // The infill's lines lie side by side, the wall's beads stacked: each corner says which.
+        #expect(m.indices[m.outerIndexCount...].allSatisfy { m.beside[Int($0)].w == BeadMesh.surfaceLine })
+        #expect(m.indices[..<m.outerIndexCount].allSatisfy { m.beside[Int($0)].w == BeadMesh.wall })
     }
 }

@@ -105,6 +105,28 @@ import Testing
         }
     }
 
+    /// The part is put on the middle of the bed before slicing, so Bambu Studio need not arrange (and turn) it.
+    @Test func aPartThatFitsIsMovedToTheMiddleOfTheBed() throws {
+        let bed = ["0x0", "180x0", "180x180", "0x180"]
+        let moved = try #require(BambuStudioSlicer.centred(stl: Self.boxSTL(20, 30, 10), onBed: bed))
+        var lo = SIMD3<Float>(repeating: .infinity), hi = SIMD3<Float>(repeating: -.infinity)
+        moved.withUnsafeBytes { raw in
+            for t in 0..<12 {
+                for k in 0..<3 {
+                    let at = 84 + 50 * t + 12 + 12 * k
+                    let p = SIMD3((0..<3).map { Float(bitPattern: UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: at + 4 * $0, as: UInt32.self))) })
+                    lo = pointwiseMin(lo, p)
+                    hi = pointwiseMax(hi, p)
+                }
+            }
+        }
+        let wantLo = SIMD3<Float>(80, 75, 0), wantHi = SIMD3<Float>(100, 105, 10)
+        #expect(((lo - wantLo) * (lo - wantLo)).sum() < 1e-6 && ((hi - wantHi) * (hi - wantHi)).sum() < 1e-6, "\(lo) to \(hi)")
+        // Too long for the bed as it stands, or not a binary STL: left for Bambu Studio to arrange.
+        #expect(BambuStudioSlicer.centred(stl: Self.boxSTL(200, 30, 10), onBed: bed) == nil)
+        #expect(BambuStudioSlicer.centred(stl: Data("solid box".utf8), onBed: bed) == nil)
+    }
+
     /// Times a real slice of the STL in SLICE_MEASURE_STL; it runs only when that is set.
     @Test(.enabled(if: bambuInstalled && ProcessInfo.processInfo.environment["SLICE_MEASURE_STL"] != nil))
     func measure() async throws {

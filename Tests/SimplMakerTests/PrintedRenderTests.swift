@@ -31,6 +31,57 @@ import simd
 
     private func luminance(_ c: SIMD3<Float>) -> Float { simd_dot(c, SIMD3(0.2126, 0.7152, 0.0722)) }
 
+    /// The pencil dock's tray (178.3 mm on a 180 mm bed): Bambu Studio, left to arrange it, turns it 45° on the bed, and beads
+    /// moved back by a shift alone then lie across the model instead of on it. The beads must lie where the part is. Boxes and
+    /// slabs of the same size are not turned, so this needs the tray itself: it runs where the document is.
+    @Test(.enabled(if: FileManager.default.fileExists(atPath: NSHomeDirectory() + "/Documents/pencil.simplmaker")))
+    func aPartAsLongAsTheBedHasItsBeadsAlongItNotTurned() async throws {
+        let file = URL(fileURLWithPath: NSHomeDirectory() + "/Documents/pencil.simplmaker")
+        let model = DocumentModel(document: try CADDocument.decode(Data(contentsOf: file)))
+        try await settle(model)
+        let body = try #require(model.visibleMeshes.first { $0.name == "Tray" })
+        let (lo, hi) = PrintedModel.bounds(body.mesh)
+        let printed = PrintedModel(debounce: .zero)
+        printed.request([body], revision: 1, active: true)
+        let end = Date().addingTimeInterval(120)
+        while Date() < end, printed.status != .ready {
+            if case .failed(let why) = printed.status { Issue.record("slicing failed: \(why)"); break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let beads = try #require(printed.beads(for: [body])[0])
+        let xs = beads.mesh.vertices.map(\.px), ys = beads.mesh.vertices.map(\.py)
+        #expect(abs(xs.min()! - lo.x) < 0.5 && abs(xs.max()! - hi.x) < 0.5 && abs(ys.min()! - lo.y) < 0.5 && abs(ys.max()! - hi.y) < 0.5,
+                "beads x \(xs.min()!)…\(xs.max()!), y \(ys.min()!)…\(ys.max()!); part \(lo) to \(hi)")
+    }
+
+    /// Far off, where a layer is about a pixel high, the beads' ridges cannot be drawn: lit bead by bead they shimmer as moiré
+    /// (bands, bricks and rings that are not on the part). There the printed part must be as smooth as the plain one.
+    @Test func farOffThePrintedLookIsAsSmoothAsThePlainPart() async throws {
+        var d = CADDocument()
+        d.features = [Feature(id: "a", name: "Box1", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "20 mm", length: "20 mm", height: "10 mm")))]
+        let model = DocumentModel(document: d)
+        try await settle(model)
+        let beads = try await Self.slice(model)
+        let b = try #require(model.sceneBounds)
+        var settings = RenderSettings.fresh
+        settings.apply(RenderSettings.Quality.studio)
+        settings.noise = 0
+        settings.bloom = 0
+        let look = Renderer.PrintLook.render(process: BambuStudioProcess.read(), layer: 0.2, nozzle: 0.4)
+        let views = RenderViewTests()
+        func ripple(printed: Bool) async throws -> Float {
+            settings.printedLook = printed
+            // Seen low and a little from the side, in perspective, so the layer lines run at a slant across the pixels.
+            let (picture, _, _) = try await views.render(
+                model, name: "far-\(printed ? "printed" : "plain")", settings: settings, grid: false, size: NSSize(width: 400, height: 300),
+                yaw: -.pi / 2.6, pitch: 0.2, orthographic: false, distance: 110, materials: [4], colors: [SIMD4(0.95, 0.42, 0.13, 1)],
+                roughness: [-1], target: (b.min + b.max) / 2, printLook: look, sketches: false, printedBeads: printed ? beads : [])
+            return RenderLab.ripple(picture)
+        }
+        let plain = try await ripple(printed: false), printed = try await ripple(printed: true)
+        #expect(printed < plain * 1.5 + 0.0005, "the printed part ripples \(printed), the plain one \(plain)")
+    }
+
     @Test func slicedBeadsAreDrawnInPlaceOfTheDrawnLookWithARidgePerLayer() async throws {
         var d = CADDocument()
         d.features = [Feature(id: "a", name: "Box1", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "20 mm", length: "20 mm", height: "10 mm")))]
