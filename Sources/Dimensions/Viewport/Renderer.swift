@@ -1950,7 +1950,39 @@ final class Renderer {
         return simd_mix(line, SIMD4(base.x, base.y, base.z, 1), SIMD4(repeating: 0.15))
     }
 
+    /// Studio and Ray Traced draw fewer pixels while the camera moves, and every pixel once it is still (see `MotionResolution`).
+    var motionResolution = MotionResolution()
+    /// The view this renderer drew smaller; only it is sized here (a picture drawn for an export uses a view of its own).
+    private weak var shrunkView: MTKView?
+
+    private func fitDrawable(_ view: MTKView) {
+        #if os(macOS)
+        guard view.autoResizeDrawable || view === shrunkView else { return }
+        let scale = CGFloat(view.screenScale)
+        let full = CGSize(width: (view.bounds.width * scale).rounded(), height: (view.bounds.height * scale).rounded())
+        guard full.width >= 1, full.height >= 1 else { return }
+        let heavy = renderSettings.map { $0.physicalLight || $0.rayTraced || $0.printedLook } == true && sketchGrid == nil
+            && jitter == .zero && captureHandler == nil && rawCaptureHandler == nil
+        let now = traceClock()
+        let sees = camera.projectionMatrix(aspect: Float(full.width / full.height)) * camera.viewMatrix()
+        let want = motionResolution.size(full: full, camera: sees, heavy: heavy, now: now)
+        if want == full {
+            if !view.autoResizeDrawable {
+                view.autoResizeDrawable = true
+                view.drawableSize = full
+                shrunkView = nil
+            }
+        } else if view.drawableSize != want {
+            view.autoResizeDrawable = false
+            view.drawableSize = want
+            shrunkView = view
+        }
+        if let wait = motionResolution.restoreIn(full: full, drawn: want, now: now) { requestFrame(view, after: wait) }
+        #endif
+    }
+
     func draw(in view: MTKView) {
+        fitDrawable(view)
         let size = view.drawableSize
         guard size.width >= 1, size.height >= 1,
               let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,

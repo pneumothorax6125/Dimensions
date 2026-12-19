@@ -717,7 +717,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     private func location(_ event: NSEvent) -> NSPoint { convert(event.locationInWindow, from: nil) }
 
     private func pickPixel(_ p: NSPoint) -> SIMD2<Int> {
-        let scale = window?.backingScaleFactor ?? 2
+        let scale = CGFloat(pixelScale)  // the picture's own pixels: fewer while a moving Render view is drawn smaller
         return SIMD2(Int(p.x * scale), Int(p.y * scale))
     }
 
