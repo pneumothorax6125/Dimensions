@@ -49,7 +49,9 @@ import Testing
         #expect(o.bedPlate.allSatisfy { abs($0.pz - b.min.z) < 0.01 }, "flat, under the part")
         let outline = o.bed.flatMap { [$0.ax, $0.bx] }
         #expect(o.bedPlate.map(\.px).min() == outline.min() && o.bedPlate.map(\.px).max() == outline.max(), "the whole bed")
-        #expect(Renderer.bedFill == SIMD4(0, 0, 0, 0.9), "black at 90 %")
+        #expect(Renderer.bedNear.w == 0.9 && Renderer.bedFar.w == 0.9, "90 % opaque")
+        #expect(Renderer.bedNear.x < Renderer.bedFar.x, "dark grey at the front to lighter at the back")
+        #expect(Renderer.bedNear.x == Renderer.bedNear.y && Renderer.bedFar.x == Renderer.bedFar.z, "greys, not colours")
     }
 
     /// As drawn: a spot on the plate beside the part is near black, and the part still shows in front of it.
@@ -98,8 +100,11 @@ import Testing
         let onPlate = SIMD3(xs.min()! + 10, ys.min()! + 10, b.min.z)
         // Beside the bed is the viewport's own floor; the plate is much darker than it, whichever the theme.
         let offBed = SIMD3(xs.min()! - 25, ys.min()! + 10, b.min.z)
-        #expect(brightness(onPlate) * 3 < brightness(offBed),
-                "the plate is much darker than the floor beside it: \(brightness(onPlate)) vs \(brightness(offBed))")
+        #expect(brightness(onPlate) * 3 < brightness(offBed) * 2,
+                "the plate's front is darker than the floor beside it: \(brightness(onPlate)) vs \(brightness(offBed))")
+        let back = SIMD3(xs.min()! + 10, ys.max()! - 10, b.min.z)
+        #expect(brightness(back) > brightness(onPlate) + 3 * 15,
+                "the plate lightens toward the back: \(brightness(onPlate)) → \(brightness(back))")
         #expect(brightness(SIMD3((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, b.max.z)) > 3 * 100, "the part's top shows in front")
         withExtendedLifetime(window) {}
     }

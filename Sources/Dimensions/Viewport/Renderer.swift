@@ -491,6 +491,7 @@ final class Renderer {
     /// just beside an edge still picks it.
     private let pickBandPipeline: MTLRenderPipelineState
     private let hiddenPlanePipeline: MTLRenderPipelineState
+    private let bedPipeline: MTLRenderPipelineState
     private let regionPipeline: MTLRenderPipelineState
     /// The same fills, but a click or hover goes through them to the body under them.
     private let regionLookThroughPipeline: MTLRenderPipelineState
@@ -958,6 +959,7 @@ final class Renderer {
             regionLookThroughPipeline = try pipeline("regionVertex", "regionFragment", blend: true, writesID: false)
             planePipeline = try pipeline("regionVertex", "planeFragment", blend: true)
             hiddenPlanePipeline = try pipeline("regionVertex", "planeFragment", blend: true, writesID: false)
+            bedPipeline = try pipeline("regionVertex", "bedFragment", blend: true, writesID: false)
             imagePipeline = try pipeline("imageVertex", "imageFragment", blend: true, premultiplied: true, writesID: false)
             floorPipeline = try pipeline("floorVertex", "floorFragment", writesID: false)
             reflectDepthPipeline = try pipeline("faceVertex", "faceFragment", writesID: false, writesColor: false)
@@ -1120,8 +1122,9 @@ final class Renderer {
         bodies = meshes.enumerated().map { upload($1, shift: offsets[safe: $0] ?? .zero) }
     }
 
-    /// The printer bed's plate: black at 90 %.
-    static let bedFill = SIMD4<Float>(0, 0, 0, 0.9)
+    /// The printer bed's plate, at 90 %: a dark grey at its front edge that lightens subtly toward the back.
+    static let bedNear = SIMD4<Float>(0.06, 0.06, 0.06, 0.9)
+    static let bedFar = SIMD4<Float>(0.24, 0.24, 0.24, 0.9)
 
     func setOverlay(_ o: SketchOverlay) {
         var g = GPUOverlay()
@@ -2569,9 +2572,9 @@ final class Renderer {
         // Show Printer Bed: the plate, dark so it stands out from the grid. Over the grid but tested against the bodies, so the
         // part stands in front of it; it takes no clicks.
         if let plate = overlay.bedPlate, overlay.bedPlateCount > 0 {
-            var plateParams = DrawParams(color: Self.bedFill, hoverColor: Self.bedFill, selectColor: Self.bedFill,
+            var plateParams = DrawParams(color: Self.bedNear, hoverColor: Self.bedFar, selectColor: Self.bedNear,
                                          thickness: 0, depthBias: fillBias, pickable: 0)
-            enc.setRenderPipelineState(hiddenPlanePipeline)
+            enc.setRenderPipelineState(bedPipeline)
             enc.setDepthStencilState(noWriteDepthState)
             enc.setVertexBuffer(plate, offset: 0, index: 0)
             enc.setVertexBytes(&plateParams, length: MemoryLayout<DrawParams>.stride, index: 3)

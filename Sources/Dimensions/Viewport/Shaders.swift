@@ -1420,6 +1420,17 @@ enum Shaders {
         return o;
     }
 
+    // Show Printer Bed: the plate, a grey that lightens from its front (`color`) to its back (`hoverColor`), as a build plate
+    // looks under a light above and behind. How far along it a point is comes in the vertex's normal.x (0 front, 1 back).
+    fragment FragOut bedFragment(FaceOut in [[stage_in]],
+                                 constant DrawParams& p [[buffer(3)]]) {
+        float t = smoothstep(0.0, 1.0, saturate(in.normal.x));
+        FragOut o;
+        o.color = mix(p.color, p.hoverColor, t);
+        o.id = 0;
+        return o;
+    }
+
     // Reference images: a textured quad on a plane, blended (premultiplied) at the image's opacity.
     // It writes colour only, so clicks pass through to whatever lies beneath.
     struct ImageParams {
