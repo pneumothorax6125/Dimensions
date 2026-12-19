@@ -50,11 +50,22 @@ enum ExplodedView {
         guard boxes.count > 1, amount > 0 else { return boxes.map { _ in .zero } }
         if direction == .auto {
             guard isStack(boxes) else { return offsets(boxes: boxes, amount: amount, direction: .all) }
-            // Lifted off the bottom: the lowest layer stays on the floor and each one above goes one step higher.
-            let (layerOf, layers) = Self.layers(boxes, axis: 2)
+            // Lifted off the bottom: the lowest layer stays on the floor, and each one above rises until it clears the one
+            // under it by a gap. A shell (a tray holding parts) comes after everything it holds, so it lifts off them.
+            let (layerOf, top) = Self.stackLayers(boxes)
             let span = boxes.map(\.max.z).max()! - boxes.map(\.min.z).min()!
-            let step = Float(amount) * span / Float(max(layers, 1))
-            return boxes.indices.map { SIMD3(0, 0, Float(layerOf[$0]) * step) }
+            let gap = Float(amount) * span / Float(max(top, 1))
+            var out = [SIMD3<Float>](repeating: .zero, count: boxes.count)
+            var below: Float?  // the top of the layer under, as lifted
+            for layer in 0...top {
+                let members = boxes.indices.filter { layerOf[$0] == layer }
+                guard !members.isEmpty else { continue }
+                let bottom = members.map { boxes[$0].min.z }.min()!
+                let lift = below.map { max(0, $0 + gap - bottom) } ?? 0
+                for i in members { out[i].z = lift }
+                below = members.map { boxes[$0].max.z }.max()! + lift
+            }
+            return out
         }
         let axes: [Int] = direction.axis.map { [$0.x != 0 ? 0 : $0.y != 0 ? 1 : 2] } ?? [0, 1, 2]
         var out = [SIMD3<Float>](repeating: .zero, count: boxes.count)
@@ -82,6 +93,41 @@ enum ExplodedView {
             layerOf[i] = top
         }
         return (layerOf, top)
+    }
+
+    /// Whether `outer` holds `inner`: the inner footprint lies within the outer's (to a millimetre), their heights overlap,
+    /// and the outer is the bigger.
+    static func holds(_ outer: (min: SIMD3<Float>, max: SIMD3<Float>), _ inner: (min: SIMD3<Float>, max: SIMD3<Float>)) -> Bool {
+        let t: Float = 1
+        let size = { (b: (min: SIMD3<Float>, max: SIMD3<Float>)) in (b.max.x - b.min.x) * (b.max.y - b.min.y) }
+        return inner.min.x >= outer.min.x - t && inner.max.x <= outer.max.x + t
+            && inner.min.y >= outer.min.y - t && inner.max.y <= outer.max.y + t
+            && inner.min.z < outer.max.z - t && inner.max.z > outer.min.z + t
+            && size(outer) > size(inner)
+    }
+
+    /// Layers for lifting a stack, from 0 at the bottom: a body that holds others (its nesting level, 1 + the deepest of the
+    /// ones it holds) comes after all of them; bodies at one level are layered by their middles, as `layers` does.
+    static func stackLayers(_ boxes: [(min: SIMD3<Float>, max: SIMD3<Float>)]) -> (layerOf: [Int], top: Int) {
+        var level = [Int](repeating: 0, count: boxes.count)
+        // Settles within as many rounds as there are bodies (a level is at most the body count).
+        for _ in boxes.indices {
+            var changed = false
+            for i in boxes.indices {
+                let deepest = boxes.indices.filter { $0 != i && holds(boxes[i], boxes[$0]) }.map { level[$0] + 1 }.max() ?? 0
+                if deepest != level[i] { level[i] = deepest; changed = true }
+            }
+            if !changed { break }
+        }
+        var layerOf = [Int](repeating: 0, count: boxes.count)
+        var next = 0
+        for l in Set(level).sorted() {
+            let members = boxes.indices.filter { level[$0] == l }
+            let (inner, top) = layers(members.map { boxes[$0] }, axis: 2)
+            for (k, i) in members.enumerated() { layerOf[i] = next + inner[k] }
+            next += top + 1
+        }
+        return (layerOf, next - 1)
     }
 
     /// Whether some body sits over another: on different layers up Z, with their footprints overlapping.
