@@ -67,16 +67,18 @@ import simd
         return PathTracer.Camera(invViewProj: (projection * view).inverse, eye: eye, forward: f, right: s, up: u, orthographic: true)
     }
 
-    /// Traces one mesh in an even white room (no floor) and returns the mean light of the pixels within `inner` of the middle.
-    static func traceInWhiteRoom(_ mesh: (vertices: [FaceVertex], indices: [UInt32]), look: PathTracer.Look, camera: PathTracer.Camera,
-                                 size: Int = 64, samples: Int = 512, inner: Int = 6) throws -> (middle: SIMD3<Float>, corner: SIMD4<Float>) {
+    /// Traces one mesh in an even white room and returns the light of every pixel (rgb, and how much of it is backdrop in a).
+    static func trace(_ mesh: (vertices: [FaceVertex], indices: [UInt32]), look: PathTracer.Look, camera: PathTracer.Camera,
+                      size: Int = 64, samples: Int = 512, floor: PathTracer.Floor? = nil,
+                      keyLight: PathTracer.AreaLight? = nil) throws -> [SIMD4<Float>] {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let tracer = try #require(PathTracer(device: device), "this Mac traces rays")
         let vertices = try #require(mesh.vertices.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count) })
         let indices = try #require(mesh.indices.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count) })
         tracer.setScene([PathTracer.Piece(vertices: vertices, indices: indices, start: 0, count: mesh.indices.count, look: look)])
-        tracer.setEnvironment(id: "white", width: 16, height: 8, pixels: [Float](repeating: 1, count: 16 * 8 * 3), upperOnly: false)
-        let frame = PathTracer.Frame(camera: camera, width: size, height: size, floor: nil)
+        tracer.setEnvironment(id: "white", width: 16, height: 8, pixels: [Float](repeating: 1, count: 16 * 8 * 3), upperOnly: floor != nil)
+        var frame = PathTracer.Frame(camera: camera, width: size, height: size, floor: floor)
+        frame.keyLight = keyLight
         var done = 0
         while done < samples {
             let n = min(16, samples - done)
@@ -85,6 +87,14 @@ import simd
         }
         let light = tracer.radiance()
         try #require(light.count == size * size, "the tracer gave one value per pixel")
+        return light
+    }
+
+    /// Traces one mesh in an even white room (no floor) and returns the mean light of the pixels within `inner` of the middle.
+    static func traceInWhiteRoom(_ mesh: (vertices: [FaceVertex], indices: [UInt32]), look: PathTracer.Look, camera: PathTracer.Camera,
+                                 size: Int = 64, samples: Int = 512, inner: Int = 6,
+                                 keyLight: PathTracer.AreaLight? = nil) throws -> (middle: SIMD3<Float>, corner: SIMD4<Float>) {
+        let light = try trace(mesh, look: look, camera: camera, size: size, samples: samples, keyLight: keyLight)
         var sum = SIMD3<Float>.zero, count: Float = 0
         for y in (size / 2 - inner)..<(size / 2 + inner) {
             for x in (size / 2 - inner)..<(size / 2 + inner) {
@@ -129,6 +139,63 @@ import simd
         let through = (1 - r) * (1 - r) * t / denominator
         let expected = reflected + through
         for c in 0..<3 { #expect(abs(middle[c] - expected) < 0.015, "slab: \(middle[c]) vs \(expected)") }
+    }
+
+    // MARK: the key light
+
+    /// A white diffuse face turned straight at the key light, in the white room: the softbox adds the irradiance it was made for
+    /// (albedo / π of it), and takes away the room's light it hides (its projected solid angle of the room), no more and no less.
+    @Test func aFaceTurnedToTheKeyLightGetsTheIrradianceItWasMadeFor() throws {
+        let camera = Self.camera(eye: SIMD3(0, 0, 100), target: .zero, up: SIMD3(0, 1, 0), half: 24)
+        let albedo: Float = 0.8
+        let look = PathTracer.Look(kind: .lambert, color: SIMD3(repeating: albedo), roughness: 1)
+        let top = Self.box(SIMD3(-40, -40, -10), SIMD3(40, 40, 0))
+        let irradiance: Float = 2
+        let key = PathTracer.AreaLight.softbox(toward: SIMD3(0, 0, 1), from: .zero, distance: 100, half: 15,
+                                               irradiance: SIMD3(repeating: irradiance))
+        let (off, _) = try Self.traceInWhiteRoom(top, look: look, camera: camera, inner: 3)
+        let (on, _) = try Self.traceInWhiteRoom(top, look: look, camera: camera, inner: 3, keyLight: key)
+        let hidden = key.projectedSolidAngle(distance: 100)
+        let expected = albedo * (1 - hidden / .pi) + albedo * irradiance / .pi
+        for c in 0..<3 { #expect(abs(off[c] - albedo) < 0.01, "without the key, the white room alone: \(off[c])") }
+        for c in 0..<3 { #expect(abs(on[c] - expected) < 0.015 * expected, "with it: \(on[c]) vs \(expected)") }
+    }
+
+    /// A post on the floor with the key light to one side at 45°: the floor in the post's shadow gets none of the key's light, the
+    /// floor out in the open gets it, so with the key on the shadow is clearly darker than the open floor.
+    @Test func theFloorInAShadowOfTheKeyLightIsDarker() throws {
+        let camera = Self.camera(eye: SIMD3(0, 0, 100), target: .zero, up: SIMD3(0, 1, 0), half: 40)
+        let look = PathTracer.Look(kind: .lambert, color: SIMD3(repeating: 0.5), roughness: 1)
+        let post = Self.box(SIMD3(-5, -5, 0), SIMD3(5, 5, 20))
+        let floor = PathTracer.Floor(color: SIMD3(repeating: 0.6), height: 0, fadeStart: 1000, fadeEnd: 2000)
+        let key = PathTracer.AreaLight.softbox(toward: SIMD3(1, 0, 1), from: SIMD3(0, 0, 10), distance: 150, half: 10,
+                                               irradiance: SIMD3(repeating: 3))
+        // One pixel is a millimetre; the middle row runs along y = 0. The post's shadow falls toward -x, over x = -5 to -25.
+        func mean(_ light: [SIMD4<Float>], x: Int) -> Float {
+            var sum: Float = 0
+            for row in 38..<42 { for col in (x + 40 - 2)..<(x + 40 + 2) { sum += light[row * 80 + col].x } }
+            return sum / 16
+        }
+        let off = try Self.trace(post, look: look, camera: camera, size: 80, samples: 256, floor: floor)
+        let on = try Self.trace(post, look: look, camera: camera, size: 80, samples: 256, floor: floor, keyLight: key)
+        let shadowOff = mean(off, x: -15), openOff = mean(off, x: 15)
+        let shadowOn = mean(on, x: -15), openOn = mean(on, x: 15)
+        #expect(openOn - openOff > 0.3, "the open floor is lit by the key: \(openOff) to \(openOn)")
+        #expect(shadowOn < openOn * 0.75, "the shadow is darker than the open floor: \(shadowOn) vs \(openOn)")
+        #expect(abs(shadowOn - shadowOff) < 0.1 * (openOn - openOff), "the shadow gets none of the key: \(shadowOff) to \(shadowOn)")
+    }
+
+    /// The softbox's light is set by the irradiance it gives: a bigger one (softer shadows) is dimmer per square millimetre, by its
+    /// projected solid angle, and a face turned to it gets the same either way.
+    @Test func aSoftboxIsAsBrightAsItsIrradianceAsks() {
+        let small = PathTracer.AreaLight.softbox(toward: SIMD3(0, -1, 1), from: .zero, distance: 200, half: 10, irradiance: SIMD3(repeating: 1))
+        let large = PathTracer.AreaLight.softbox(toward: SIMD3(0, -1, 1), from: .zero, distance: 200, half: 80, irradiance: SIMD3(repeating: 1))
+        #expect(abs(small.radiance.x * small.projectedSolidAngle(distance: 200) - 1) < 1e-4)
+        #expect(abs(large.radiance.x * large.projectedSolidAngle(distance: 200) - 1) < 1e-4)
+        #expect(large.radiance.x < small.radiance.x / 30, "spread over 64 times the area: \(small.radiance.x) vs \(large.radiance.x)")
+        let n = simd_normalize(simd_cross(small.halfU, small.halfV))
+        #expect(simd_distance(n, -simd_normalize(SIMD3<Float>(0, -1, 1))) < 1e-5, "it faces the part")
+        #expect(simd_distance(small.center, simd_normalize(SIMD3<Float>(0, -1, 1)) * 200) < 1e-3)
     }
 }
 
@@ -233,11 +300,17 @@ import simd
         }
         difference /= Float(picture.bgra.count / 4 * 3) * 255
         #expect(difference > 0.01, "Ray Traced differs from Studio: \(difference)")
-        // The box stands from (0, 0) to (60, 40). Right in front of its middle, a millimetre out, against 40 mm out.
+        // The box stands from (0, 0) to (60, 40). Right in front of its middle, a millimetre out, against 40 mm out. The key light
+        // shines on that side of the box by default, filling in the darkening there, so the room's own contact shadow is looked
+        // for without it (the key light's shadows have their own tests).
+        var unkeyed = traced
+        unkeyed.keyLight = false
+        let (sky, _, _) = try await views.render(model, name: "traced-no-key", settings: unkeyed, traceSamples: 256)
         let foot = pixel(of: SIMD3(30, -1, 0), picture, renderer, view)
         let open = pixel(of: SIMD3(30, -40, 0), picture, renderer, view)
-        let atFoot = Self.luma(picture.color(foot.x, foot.y)), inOpen = Self.luma(picture.color(open.x, open.y))
-        #expect(atFoot < inOpen * 0.85, "the floor at the foot of the box is darker: \(atFoot) vs \(inOpen)")
+        let skyFoot = Self.luma(sky.color(foot.x, foot.y)), skyOpen = Self.luma(sky.color(open.x, open.y))
+        #expect(skyFoot < skyOpen * 0.85, "the floor at the foot of the box is darker: \(skyFoot) vs \(skyOpen)")
+        let inOpen = Self.luma(picture.color(open.x, open.y))
         let openStudio = Self.luma(raster.color(open.x, open.y))
         #expect(abs(inOpen - openStudio) < 0.08, "the open floor is as bright as in Studio: \(inOpen) vs \(openStudio)")
         let corner = Self.luma(picture.color(2, 2)), cornerStudio = Self.luma(raster.color(2, 2))
@@ -278,6 +351,69 @@ import simd
         let passes = tracer.passCount
         view.draw(view.bounds)
         #expect(tracer.passCount == passes && !renderer.traceRedrawPending, "then the GPU is left alone")
+    }
+
+    /// The toolbar's count, as the app drives the view: the view paused and drawn only when it is marked for display (as AppKit's
+    /// display cycle does, once a screen refresh), with the real clock. While it refines, the count shown keeps up with the samples
+    /// traced (a few times a second), and once finished it shows the finished picture's count, not "Refining…".
+    @Test func theToolbarCountKeepsUpWhileTheViewRefines() async throws {
+        let model = try await loaded()
+        var traced = RenderSettings.fresh
+        traced.apply(RenderSettings.Quality.rayTraced)
+        // Large enough that refining takes a few seconds, so the count has time to be shown several times on the way.
+        let (_, renderer, view) = try await RenderViewTests().render(model, name: "traced-count", settings: traced,
+                                                                     size: NSSize(width: 600, height: 420), traceSamples: 1)
+        let tracer = try #require(renderer.pathTracer)
+        renderer.traceExport = nil
+        let status = TraceStatus()
+        renderer.traceStatus = status
+        // As ViewportView sets it up: drawn on demand, never by a timer of its own.
+        view.isPaused = true
+        view.enableSetNeedsDisplay = true
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        renderer.camera.yaw += 0.05
+        view.needsDisplay = true
+        var shownWhileRefining: Set<Int> = []
+        let start = ProcessInfo.processInfo.systemUptime
+        while ProcessInfo.processInfo.systemUptime - start < 30 {
+            // One screen refresh: AppKit draws the views marked for display, and only those.
+            window.displayIfNeeded()
+            try await Task.sleep(for: .milliseconds(16))
+            if status.refining && status.samples > 0 { shownWhileRefining.insert(status.samples) }
+            if !renderer.traceRedrawPending && tracer.sampleCount > 0 { break }
+        }
+        #expect(tracer.sampleCount >= renderer.traceProgress.target, "the view kept drawing until it was traced to the target: \(tracer.sampleCount)")
+        #expect(shownWhileRefining.count >= 2, "the count moved on while refining: it showed \(shownWhileRefining.sorted())")
+        #expect(!status.refining && status.samples == tracer.sampleCount,
+                "finished, the toolbar shows the picture's \(tracer.sampleCount) samples: it shows \(status.samples), refining \(status.refining)")
+        withExtendedLifetime(window) {}
+    }
+
+    /// A picture whose time ran out before its samples did is finished too: the toolbar must not go on saying "Refining…".
+    @Test func aPictureFinishedByItsTimeIsShownFinished() async throws {
+        let model = try await loaded()
+        var traced = RenderSettings.fresh
+        traced.apply(RenderSettings.Quality.rayTraced)
+        let (_, renderer, view) = try await RenderViewTests().render(model, name: "traced-budget", settings: traced,
+                                                                     size: NSSize(width: 200, height: 140), traceSamples: 1)
+        let tracer = try #require(renderer.pathTracer)
+        renderer.traceExport = nil
+        let status = TraceStatus()
+        renderer.traceStatus = status
+        var now = 100.0
+        renderer.traceClock = { now }
+        renderer.camera.yaw += 0.05
+        view.draw(view.bounds)
+        now += 0.2
+        view.draw(view.bounds)
+        tracer.waitUntilDone()
+        #expect(tracer.sampleCount > 0 && tracer.sampleCount < renderer.traceProgress.target, "one pass traced: \(tracer.sampleCount)")
+        now += 31  // past the 30 s a picture may take
+        view.draw(view.bounds)
+        #expect(!renderer.traceRedrawPending, "the time is up: no more frames")
+        #expect(!status.refining && status.samples == tracer.sampleCount,
+                "shown finished with \(tracer.sampleCount) samples: shows \(status.samples), refining \(status.refining)")
     }
 
     /// An export at Ray Traced is traced to the end: two exports, each with its own samples, come out all but the same.

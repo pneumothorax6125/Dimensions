@@ -233,9 +233,22 @@ struct RenderSettings: Codable, Equatable {
     /// The Ray Traced quality: Studio's settings, with the picture made by a path tracer (PathTracer) once the view has been
     /// still a moment; while it moves, and where the GPU cannot trace rays, it draws as Studio does.
     var rayTraced = false
+    /// Ray Traced lights the part with a real key light, a softbox where the photographed room's brightest light is (where the raster
+    /// key stands), traced with true soft shadows. Its light is the room's key moved into it, so it lights no more than the room did
+    /// at Strength 1. Not part of a quality preset: on until it is turned off.
+    var keyLight = true
+    /// How strong the key light is, 0 to 2, against the photographed room's own key (1).
+    var keyLightStrength: Double = 1
+    /// How big the softbox is, 0 (small: crisp shadows) to 1 (large: very soft ones).
+    var keyLightSoftness: Double = 0.5
     /// The load-and-heat meter floats over the Render view (RenderMeterHUD). Not part of a quality preset, and not part of the
     /// picture: switching it never starts a traced picture over.
     var showMeter = false
+    /// Which version of the settings these are, so that settings kept by an older version can be brought up to date as they load
+    /// (see `init(from:)`). Always `currentVersion` once loaded.
+    var version = RenderSettings.currentVersion
+    /// 1: before the photographed rooms (settings of then keep no version). 2: the photographed rooms and the traced key light.
+    static let currentVersion = 2
 
     init() {}
 
@@ -273,9 +286,21 @@ struct RenderSettings: Codable, Equatable {
         exportQuality = try c.decodeIfPresent(ExportQuality.self, forKey: .exportQuality) ?? d.exportQuality
         printedLook = try c.decodeIfPresent(Bool.self, forKey: .printedLook) ?? d.printedLook
         rayTraced = try c.decodeIfPresent(Bool.self, forKey: .rayTraced) ?? d.rayTraced
+        keyLight = try c.decodeIfPresent(Bool.self, forKey: .keyLight) ?? d.keyLight
+        keyLightStrength = try c.decodeIfPresent(Double.self, forKey: .keyLightStrength) ?? d.keyLightStrength
+        keyLightSoftness = try c.decodeIfPresent(Double.self, forKey: .keyLightSoftness) ?? d.keyLightSoftness
         showMeter = try c.decodeIfPresent(Bool.self, forKey: .showMeter) ?? d.showMeter
         // The Photo quality is gone (folded into Studio): settings kept at it load as Studio, so they keep a quality the toolbar marks.
         if matches(Self.oldPhoto) { apply(Quality.studio) }
+        let saved = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        if saved < 2 && environment == .studio {
+            // Before the photographed rooms the drawn Studio room was the default, and it was saved like any choice, so the new light
+            // never showed for anyone who had opened the Render view. It moves to the photographed studio. Only the room moves: a
+            // drawn room other than the default was picked by hand and stays, and so does every other setting. The floor too: its
+            // default (white) has not changed, so a floor that is not white was picked from the swatches or the colour well.
+            environment = d.environment
+        }
+        version = Self.currentVersion
     }
 
     /// The settings the Photo quality of earlier versions set (see `apply`).
@@ -319,6 +344,9 @@ struct RenderSettings: Codable, Equatable {
     /// Whether a photographed room lights the view: it needs physical light. Its brightest part is then the main light, so the
     /// light's direction and height come from the photograph (turned by `environmentRotation`), not from their own settings.
     var usesHDRI: Bool { physicalLight && environment.hdri != nil }
+
+    /// Whether the traced picture has its key light (a drawn room has its main light drawn in it instead, see Renderer.drawnRoom).
+    var tracesKeyLight: Bool { rayTraced && keyLight && usesHDRI }
 
     /// Whether the picture is made in its own pass and then touched up (glow, blur, darker corners).
     var usesPostEffects: Bool { bloom > 0.005 || vignette > 0.005 || depthOfField > 0.005 }

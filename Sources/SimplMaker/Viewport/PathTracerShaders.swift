@@ -35,6 +35,10 @@ enum PathTracerShaders {
         float4 fade;           // xy = the middle of the floor, z = where it starts to fade into the backdrop, w = where that ends
         float4 env;            // x = the room's gain, y = its key's gain, zw = cos and sin of its turn about Z
         float4 print;          // x = layer height, y = line width (the drawn print look)
+        float4 keyCenter;      // the key light (PathTracer.AreaLight): xyz = its middle, w = 1 when there is one
+        float4 keyU;           // xyz = half of one side; keyU x keyV points the way it shines
+        float4 keyV;           // xyz = half of the other side
+        float4 keyRadiance;    // rgb = the light it gives off
         uint2 size;
         uint sampleStart;      // samples already in the accumulation
         uint samples;          // samples per pixel this pass
@@ -212,6 +216,43 @@ enum PathTracerShaders {
         float sinTheta = sqrt(max(1.0 - r.z * r.z, 0.0));
         pdf = sinTheta < 1e-4 ? 0.0 : density[y * w + x] / (2.0 * PI * PI * sinTheta);
         return fromRoom(r, p);
+    }
+
+    // MARK: the key light, a softbox (PathTracer.AreaLight)
+
+    static bool hasKey(constant TraceParams& p) { return p.keyCenter.w > 0.5; }
+    // The way it shines (keyU x keyV), and its area.
+    static float3 keyNormal(constant TraceParams& p) { return normalize(cross(p.keyU.xyz, p.keyV.xyz)); }
+    static float keyArea(constant TraceParams& p) { return 4.0 * length(p.keyU.xyz) * length(p.keyV.xyz); }
+
+    // How far along a ray it meets the key light's lit side, or infinity: from behind, a softbox is dark and seen past.
+    static float keyHit(float3 o, float3 d, constant TraceParams& p) {
+        if (!hasKey(p)) return INFINITY;
+        float3 n = keyNormal(p);
+        float dn = dot(d, n);
+        if (dn > -1e-6) return INFINITY;
+        float t = dot(p.keyCenter.xyz - o, n) / dn;
+        if (t <= 0.0) return INFINITY;
+        float3 q = o + d * t - p.keyCenter.xyz;
+        float u = dot(q, p.keyU.xyz) / dot(p.keyU.xyz, p.keyU.xyz), v = dot(q, p.keyV.xyz) / dot(p.keyV.xyz, p.keyV.xyz);
+        return abs(u) <= 1.0 && abs(v) <= 1.0 ? t : INFINITY;
+    }
+
+    // How likely `sampleKey` is to pick the direction d, which meets the light t away (per steradian): an even pick over its area,
+    // seen at a slant.
+    static float keyPdf(float3 d, float t, constant TraceParams& p) {
+        float c = -dot(d, keyNormal(p));
+        return c > 1e-6 ? t * t / (keyArea(p) * c) : 0.0;
+    }
+
+    // A point on the key light picked evenly over it: the direction to it from x, how far it is, and the pdf per steradian.
+    static float3 sampleKey(float3 x, float2 u, constant TraceParams& p, thread float& pdf, thread float& dist) {
+        float3 q = p.keyCenter.xyz + p.keyU.xyz * (2.0 * u.x - 1.0) + p.keyV.xyz * (2.0 * u.y - 1.0);
+        float3 l = q - x;
+        dist = length(l);
+        l /= max(dist, 1e-6);
+        pdf = keyPdf(l, dist, p);
+        return l;
     }
 
     // MARK: surfaces
@@ -401,18 +442,20 @@ enum PathTracerShaders {
 
     // How much of the room's light gets from a point along `d` to it: nothing past an opaque body or the floor; through glass,
     // what its faces let through and its inside does not absorb (the light is not bent: that would be a caustic, which this
-    // leaves to the paths, see `caustic` in tracePath); through a see-through body, its transparency.
-    static float3 transmittance(float3 o, float3 d, constant TraceParams& p, instance_acceleration_structure accel,
+    // leaves to the paths, see `caustic` in tracePath); through a see-through body, its transparency. Only what lies nearer than
+    // `reach` counts (the key light is that far; the room is infinitely far).
+    static float3 transmittance(float3 o, float3 d, float reach, constant TraceParams& p, instance_acceleration_structure accel,
                                 device const TraceMaterial* materials) {
         float3 t = float3(1.0);
         ray r;
         r.origin = o;
         r.direction = d;
         r.min_distance = 0.0;
-        r.max_distance = INFINITY;
+        r.max_distance = reach;
         for (int i = 0; i < 24; i++) {
             Hit h = closestHit(r, p, accel);
             if (!h.any) return t;
+            r.max_distance -= h.t;
             if (h.floor) return float3(0.0);
             device const TraceMaterial& m = materials[h.instance];
             float3 pos, n, g;
@@ -447,6 +490,18 @@ enum PathTracerShaders {
         fade = 0.0;
         for (uint event = 0; event < 48u; event++) {
             Hit h = closestHit(r, p, accel);
+            // The key light met by the surface's own reflection, weighted against its shadow rays (the same pair as the room's).
+            // The camera does not see it straight on: past the floor it sees the backdrop, as the raster picture does.
+            float tk = event > 0u ? keyHit(r.origin, r.direction, p) : INFINITY;
+            if (tk < h.t) {
+                if (!caustic) {
+                    float w = lastDelta ? 1.0 : misWeight(lastPdf, keyPdf(r.direction, tk, p));
+                    float3 c = beta * p.keyRadiance.rgb * w;
+                    if (bounces >= 2u && luminance(c) > p.clampLimit) c *= p.clampLimit / luminance(c);
+                    radiance += c;
+                }
+                break;
+            }
             if (!h.any) {
                 if (event == 0u) { fade = 1.0; break; }
                 if (caustic) break;
@@ -551,12 +606,31 @@ enum PathTracerShaders {
             {
                 float pdfL;
                 float3 l = sampleRoom(float2(rng.next(), rng.next()), p, density, marginal, conditional, pdfL);
-                if (pdfL > 0.0) {
+                float3 from = dot(l, s.ng) > 0.0 ? above : below;
+                // The key light hides the part of the room behind it.
+                if (pdfL > 0.0 && keyHit(from, l, p) == INFINITY) {
                     Lobe b = evalOpaque(s, v, l);
                     if (b.pdf > 0.0 || any(b.f > 0.0)) {
-                        float3 t = transmittance(dot(l, s.ng) > 0.0 ? above : below, l, p, accel, materials);
+                        float3 t = transmittance(from, l, INFINITY, p, accel, materials);
                         if (any(t > 0.0)) {
                             float3 c = beta * b.f * roomLight(l, p, envMap) * t * (misWeight(pdfL, b.pdf) / pdfL);
+                            if (bounces >= 2u && luminance(c) > p.clampLimit) c *= p.clampLimit / luminance(c);
+                            radiance += c;
+                        }
+                    }
+                }
+            }
+            // The key light by a shadow ray toward a point picked on it: where the point is hidden, the soft shadow.
+            if (hasKey(p)) {
+                float pdfK, dist;
+                float3 l = sampleKey(s.p, float2(rng.next(), rng.next()), p, pdfK, dist);
+                if (pdfK > 0.0) {
+                    Lobe b = evalOpaque(s, v, l);
+                    if (any(b.f > 0.0)) {
+                        float3 from = dot(l, s.ng) > 0.0 ? above : below;
+                        float3 t = transmittance(from, l, dist, p, accel, materials);
+                        if (any(t > 0.0)) {
+                            float3 c = beta * b.f * p.keyRadiance.rgb * t * (misWeight(pdfK, b.pdf) / pdfK);
                             if (bounces >= 2u && luminance(c) > p.clampLimit) c *= p.clampLimit / luminance(c);
                             radiance += c;
                         }

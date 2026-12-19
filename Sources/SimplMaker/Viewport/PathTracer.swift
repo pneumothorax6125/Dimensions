@@ -62,6 +62,38 @@ final class PathTracer {
         var fadeEnd: Float = .infinity
     }
 
+    /// A rectangle of even light, as a softbox is: its middle, half of each side as a vector, and the light it gives off (radiance).
+    /// It shines only from the side `halfU × halfV` points to. The tracer picks points on it for shadow rays and also counts it where
+    /// a surface's own reflection happens to meet it, the two weighed against each other, so its shadows are real soft shadows.
+    struct AreaLight {
+        var center: SIMD3<Float>
+        var halfU: SIMD3<Float>
+        var halfV: SIMD3<Float>
+        var radiance: SIMD3<Float>
+
+        /// A square softbox `distance` mm from `target` toward `direction`, `half` mm from its middle to each side, facing `target`,
+        /// as bright as gives `irradiance` on a face at `target` turned straight at it (unshadowed).
+        static func softbox(toward direction: SIMD3<Float>, from target: SIMD3<Float>, distance: Float, half: Float,
+                            irradiance: SIMD3<Float>) -> AreaLight {
+            let d = simd_normalize(direction)
+            let side = abs(d.z) < 0.999 ? simd_normalize(simd_cross(SIMD3(0, 0, 1), d)) : SIMD3<Float>(1, 0, 0)
+            // halfU × halfV must point back at the target, the way the light shines: side × (-d × side) = -d.
+            let other = simd_cross(-d, side)
+            let light = AreaLight(center: target + d * distance, halfU: side * half, halfV: other * half, radiance: .zero)
+            let p = light.projectedSolidAngle(distance: distance)
+            return AreaLight(center: light.center, halfU: light.halfU, halfV: light.halfV, radiance: p > 0 ? irradiance / p : .zero)
+        }
+
+        /// The cosine-weighted solid angle the rectangle covers seen from a point on its axis `distance` away, turned at it: its light
+        /// times this is the irradiance there. The form factor of a parallel rectangle, a quarter at a time (Howell's catalogue, B-2).
+        func projectedSolidAngle(distance: Float) -> Float {
+            guard distance > 0 else { return 0 }
+            let x = simd_length(halfU) / distance, y = simd_length(halfV) / distance
+            let ax = (1 + x * x).squareRoot(), ay = (1 + y * y).squareRoot()
+            return 2 * (x / ax * atan(y / ax) + y / ay * atan(x / ay))
+        }
+    }
+
     /// One picture's settings.
     struct Frame {
         var camera: Camera
@@ -73,6 +105,9 @@ final class PathTracer {
         var roomGain: Float = 1
         var keyGain: Float = 1
         var turn: Float = 0
+        /// The key light, a softbox (nil: none). Its light is its own: the room's key is left to `keyGain`, which the caller sets to
+        /// 0 when the softbox stands in for it, so it is not counted twice.
+        var keyLight: AreaLight?
         /// Exposure as a multiplier, and the backdrop as shown (sRGB) where the camera sees past the floor.
         var exposure: Float = 1
         var backdrop = SIMD3<Float>(0, 0, 0)
@@ -364,6 +399,10 @@ final class PathTracer {
         var fade: SIMD4<Float>
         var env: SIMD4<Float>
         var print: SIMD4<Float>
+        var keyCenter: SIMD4<Float>
+        var keyU: SIMD4<Float>
+        var keyV: SIMD4<Float>
+        var keyRadiance: SIMD4<Float>
         var size: SIMD2<UInt32>
         var sampleStart: UInt32
         var samples: UInt32
@@ -392,6 +431,7 @@ final class PathTracer {
         let c = frame.camera
         let turn = frame.turn * .pi / 180
         let floor = frame.floor
+        let key = frame.keyLight.flatMap { k in simd_reduce_max(k.radiance) > 0 && simd_length(simd_cross(k.halfU, k.halfV)) > 0 ? k : nil }
         return Params(invViewProj: c.invViewProj, eye: SIMD4(c.eye, c.orthographic ? 1 : 0), forward: SIMD4(c.forward, c.focusDistance),
                       right: SIMD4(c.right, c.lensRadius), up: SIMD4(c.up, 0),
                       floorColor: SIMD4(floor?.color ?? .zero, floor?.height ?? 0),
@@ -399,6 +439,8 @@ final class PathTracer {
                       fade: SIMD4(floor?.center.x ?? 0, floor?.center.y ?? 0, floor?.fadeStart ?? .infinity, floor?.fadeEnd ?? .infinity),
                       env: SIMD4(frame.roomGain, frame.keyGain, cos(turn), sin(turn)),
                       print: SIMD4(frame.printLayer, frame.printLine, 0, 0),
+                      keyCenter: SIMD4(key?.center ?? .zero, key == nil ? 0 : 1), keyU: SIMD4(key?.halfU ?? .zero, 0),
+                      keyV: SIMD4(key?.halfV ?? .zero, 0), keyRadiance: SIMD4(key?.radiance ?? .zero, 0),
                       size: SIMD2(UInt32(frame.width), UInt32(frame.height)), sampleStart: UInt32(start), samples: UInt32(samples),
                       seed: frame.seed, maxBounces: UInt32(frame.maxBounces), envWidth: UInt32(environment?.width ?? 1),
                       envHeight: UInt32(environment?.height ?? 1), clampLimit: frame.clamp, matte: frame.matte ? 1 : 0,

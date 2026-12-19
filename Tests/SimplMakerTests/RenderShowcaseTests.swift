@@ -92,7 +92,7 @@ import simd
             let c = BodyColor(hex: look.hex)!.components
             let colour = SIMD4(Float(c.0), Float(c.1), Float(c.2), 1)
             for (label, plainSettings, print) in [("realistic", realistic, false), ("realistic-print", realistic, true), ("photo-print", photo, true),
-                                                  ("raytraced-print", traced, true)] where only?.contains(label) ?? true {
+                                                  ("raytraced", traced, false), ("raytraced-print", traced, true)] where only?.contains(label) ?? true {
                 var settings = plainSettings
                 settings.printedLook = print
                 // The whole part, then a close-up of one edge, where layer lines and the top pattern show.

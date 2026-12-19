@@ -1675,7 +1675,8 @@ final class Renderer {
                                   to u: inout Uniforms) {
         let defaults = RenderSettings()
         let gain = light.normalisation * Float(look.environmentIntensity)
-        let keyGain = gain * Float(look.brightness / defaults.brightness)
+        // With Ray Traced the raster key stands for the traced key light (while the view moves), so its Strength scales it too.
+        let keyGain = gain * Float(look.brightness / defaults.brightness) * (look.tracesKeyLight ? Float(max(look.keyLightStrength, 0)) : 1)
         let ambientGain = gain * Float(look.ambient / defaults.ambient)
         let turn = Float(degrees * .pi / 180)
         u.envParams = SIMD4(gain, Float(EnvironmentBaker.levels - 1), cos(turn), sin(turn))
@@ -2863,7 +2864,7 @@ extension Renderer {
                 requestFrame(view, after: 0)
                 return nil
             }
-            showTraceStatus(samples: tracer.sampleCount)
+            showTraceStatus(samples: tracer.sampleCount, finished: true)
             return (tracer, frame, nil)
         }
     }
@@ -2880,17 +2881,23 @@ extension Renderer {
     }
 
     /// Tells the toolbar how far the picture is, a few times a second at most (and at once when it starts over or is finished).
-    private func showTraceStatus(samples: Int) {
+    /// `finished`: the picture is done even short of its target (its time ran out), so the toolbar shows it finished.
+    private func showTraceStatus(samples: Int, finished: Bool = false) {
         guard let traceStatus else { return }
-        let now = traceClock(), target = traceProgress.target
+        let now = traceClock()
+        // A picture finished early is shown as having all it will get: its own count is then the target.
+        let target = finished && samples > 0 ? min(samples, traceProgress.target) : traceProgress.target
         let due = samples == 0 || samples >= target || now - traceStatusShownAt >= 0.25
-        MainActor.assumeIsolated {
-            guard !traceStatus.active || traceStatus.target != target || (due && traceStatus.samples != samples) else { return }
+        let shown = MainActor.assumeIsolated { () -> Bool in
+            guard !traceStatus.active || traceStatus.target != target || (due && traceStatus.samples != samples) else { return false }
             traceStatus.active = true
             traceStatus.target = target
             traceStatus.samples = samples
+            return true
         }
-        traceStatusShownAt = now
+        // The wait is counted from the last time the count was shown, not from the last frame: frames of samples come far
+        // oftener than the wait, so counting from each frame the count would never be due and would stand still until the end.
+        if shown { traceStatusShownAt = now }
     }
 
     /// The pieces as the tracer sees them: each with its material, roughness and colour settled as physicalShade settles them, so
@@ -2958,6 +2965,11 @@ extension Renderer {
             frame.keyGain = gain * Float(look.brightness / defaults.brightness)
             frame.roomGain = gain * Float(look.ambient / defaults.ambient)
             frame.turn = Float(turn)
+            if let key = traceKeyLight(look, environment: environment, turn: turn, keyGain: frame.keyGain) {
+                // The photograph's own key moves into the softbox: left in the room too, it would light the part twice.
+                frame.keyLight = key
+                frame.keyGain = 0
+            }
         }
         frame.exposure = look.exposureScale
         frame.backdrop = matte ?? floorTones.backdrop
@@ -2966,6 +2978,24 @@ extension Renderer {
         frame.printLine = renderPrint.lineWidth
         frame.seed = traceExport?.seed ?? 0
         return frame
+    }
+
+    /// The traced picture's key light: a square softbox where the raster key shines from (the photograph's brightest part, turned
+    /// with the room and kept between 15° and 75° up, see EnvironmentLight.keyDirection), ten part-sizes away, as wide as Softness
+    /// asks. It gives a face turned to it what the raster key gives (`keyLight` times the key's gain, as irradiance / π), times
+    /// Strength: the same light, with real soft shadows. Nil when it is off or the room has no key to speak of (an overcast sky).
+    private func traceKeyLight(_ look: RenderSettings, environment: EnvironmentLight, turn: Double, keyGain: Float) -> PathTracer.AreaLight? {
+        guard look.tracesKeyLight, simd_reduce_max(environment.keyLight) > 0 else { return nil }
+        let part = max(sceneBounds.map { simd_length($0.max - $0.min) } ?? 100, 20)
+        let middle = sceneBounds.map { ($0.min + $0.max) * 0.5 } ?? SIMD3(0, 0, floorHeight)
+        // Far enough that its light falls off hardly at all across the floor in view, as the raster key's (which comes from no
+        // distance at all) does not, so the floor meets the backdrop as in Studio. How soft the shadows are is its angular size alone.
+        let distance = part * 10
+        // Softness 0 is a box seen 11° wide from the part, 1 one seen 62° wide.
+        let half = distance * (0.1 + 0.5 * Float(min(max(look.keyLightSoftness, 0), 1)))
+        let irradiance = environment.keyLight * (.pi * keyGain * Float(max(look.keyLightStrength, 0)))
+        return PathTracer.AreaLight.softbox(toward: environment.keyDirection(turned: turn), from: middle, distance: distance, half: half,
+                                            irradiance: irradiance)
     }
 
     /// Hands the tracer the room: the photograph (its key marked, as the bake finds it), or the drawn room made into one.

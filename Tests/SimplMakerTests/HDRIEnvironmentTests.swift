@@ -161,6 +161,42 @@ import simd
         #expect(!fast.usesHDRI, "the Fast quality draws the room instead")
     }
 
+    /// Settings saved before the photographed rooms came kept the drawn Studio room, the default then, so Studio and Ray Traced never
+    /// showed the photographed light. They load with the photographed studio; everything the user chose stays as it was (the slate
+    /// floor is a swatch picked by hand, never a default, so it stays too).
+    @Test func settingsSavedBeforeThePhotographedRoomsLoadWithThePhotographedStudio() throws {
+        let saved = ##"{"direction":-100,"showMeter":false,"customFloor":"#9EBD9E","reflectionBlur":0.45,"environmentIntensity":1,"noise":0.1,"finish":0.5,"brightness":0.5,"softness":0.85,"physicalLight":true,"exportQuality":"high","shadows":true,"softbox":0.35,"showEdges":false,"environmentRotation":0,"refraction":true,"vignette":0.2,"bloom":0.25,"occlusionRadius":0.5,"ambient":0.7,"exposure":0,"reflection":0.35,"height":65,"depthOfField":0.7,"contactShadows":0.6,"occlusion":0.6,"rayTraced":true,"floor":"slate","printedLook":true,"environment":"studio"}"##
+        let s = try JSONDecoder().decode(RenderSettings.self, from: Data(saved.utf8))
+        #expect(s.environment == RenderSettings.fresh.environment && s.usesHDRI, "the drawn default room became the photographed studio: \(s.environment)")
+        #expect(s.floor == .slate, "a floor picked by hand is kept")
+        #expect(s.printedLook && s.rayTraced && s.depthOfField == 0.7 && s.brightness == 0.5, "the user's other choices are kept")
+        #expect(s.matchingQuality == .rayTraced, "and the quality is still Ray Traced")
+        // Saved again, it stays: and a drawn studio picked on purpose in this version is not taken away.
+        var chosen = RenderSettings.fresh
+        chosen.environment = .studio
+        let back = try JSONDecoder().decode(RenderSettings.self, from: JSONEncoder().encode(chosen))
+        #expect(back.environment == .studio, "a drawn room chosen now is kept")
+    }
+
+    /// The key light's settings are kept between launches, start on (with Strength 1 and Softness at half) in settings kept by an
+    /// older version, and are not part of a quality preset.
+    @Test func theKeyLightSettingsAreKept() throws {
+        var s = RenderSettings.fresh
+        s.apply(RenderSettings.Quality.rayTraced)
+        #expect(s.keyLight && s.keyLightStrength == 1 && s.keyLightSoftness == 0.5 && s.tracesKeyLight)
+        s.keyLight = false
+        s.keyLightStrength = 1.6
+        s.keyLightSoftness = 0.2
+        #expect(s.matchingQuality == .rayTraced, "changing the key light does not leave the quality preset")
+        let back = try JSONDecoder().decode(RenderSettings.self, from: JSONEncoder().encode(s))
+        #expect(!back.keyLight && back.keyLightStrength == 1.6 && back.keyLightSoftness == 0.2)
+        let old = try JSONDecoder().decode(RenderSettings.self, from: Data(#"{"floor":"sand","rayTraced":true}"#.utf8))
+        #expect(old.keyLight && old.keyLightStrength == 1 && old.keyLightSoftness == 0.5)
+        var studio = RenderSettings.fresh
+        studio.apply(RenderSettings.Quality.studio)
+        #expect(!studio.tracesKeyLight, "only the traced picture has it")
+    }
+
     /// Only for timing (RENDER_TIMING=1): GPU time per frame of the Studio quality in the drawn and a photographed studio, and
     /// how long the renderer took to bake the photographed one.
     @Test func timeTheDrawnAndPhotographedStudios() async throws {
