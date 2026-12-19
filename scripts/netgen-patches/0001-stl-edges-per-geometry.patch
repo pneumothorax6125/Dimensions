@@ -1,0 +1,41 @@
+diff --git a/nglib/nglib.cpp b/nglib/nglib.cpp
+index a9728b6..daae815 100644
+--- a/nglib/nglib.cpp
++++ b/nglib/nglib.cpp
+@@ -590,7 +590,13 @@ namespace nglib
+    NGLIB_API Ng_STL_Geometry * Ng_STL_NewGeometry ()
+    {
+       return (Ng_STL_Geometry*)(void*)new STLGeometry;
+-   } 
++   }
++
++   // Dimensions: a geometry made by Ng_STL_NewGeometry, freed once no mesh uses it.
++   NGLIB_API void Ng_STL_DeleteGeometry (Ng_STL_Geometry * geom)
++   {
++      delete (STLGeometry*)geom;
++   }
+ 
+ 
+ 
+@@ -612,6 +618,8 @@ namespace nglib
+          */
+          geo->AddEdges(readedges);
+       }
++      // Dimensions: the edges belong to this geometry only, as the triangles do.
++      readedges.SetSize(0);
+ 
+       if (geo->GetStatus() == STLTopology::STL_GOOD || geo->GetStatus() == STLTopology::STL_WARNING) return NG_OK;
+       return NG_SURFACE_INPUT_ERROR;
+diff --git a/nglib/nglib.h b/nglib/nglib.h
+index 721424b..2a4bec1 100644
+--- a/nglib/nglib.h
++++ b/nglib/nglib.h
+@@ -595,6 +595,8 @@ NGLIB_API Ng_STL_Geometry * Ng_STL_LoadGeometry (const char * filename, int bina
+ 
+ // generate new STL Geometry
+ NGLIB_API Ng_STL_Geometry * Ng_STL_NewGeometry ();
++// Dimensions: frees a geometry from Ng_STL_NewGeometry.
++NGLIB_API void Ng_STL_DeleteGeometry (Ng_STL_Geometry * geom);
+   
+ 
+ // fills STL Geometry

@@ -21,6 +21,12 @@ if [ ! -d "$SRC" ]; then
     https://github.com/NGSolve/netgen.git "$SRC"
 fi
 
+# Dimensions' changes to nglib (scripts/netgen-patches): edges added to an STL geometry belong to it alone (nglib kept them
+# for every later geometry), and a geometry can be freed. Applied once; a source that has them already is left alone.
+for patch in "$ROOT"/scripts/netgen-patches/*.patch; do
+  if git -C "$SRC" apply --check "$patch" 2>/dev/null; then git -C "$SRC" apply "$patch"; fi
+done
+
 cmake -S "$SRC" -B "$BUILD" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX="$PREFIX" \

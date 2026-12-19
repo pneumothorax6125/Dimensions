@@ -23,7 +23,8 @@ void fail(char *error, size_t size, const char *what, int code) {
 }
 }  // namespace
 
-extern "C" SMTetMesh *sm_mesh_surface(const double *xyz, uint32_t triangleCount, double maxSize, double minSize,
+extern "C" SMTetMesh *sm_mesh_surface(const double *xyz, uint32_t triangleCount, const double *edges, uint32_t edgeCount,
+                                      double maxSize, double minSize,
                                       const double *refinePoints, const double *refineSizes, uint32_t refineCount,
                                       int closeEdges, char *error, size_t errorSize) {
   std::lock_guard<std::mutex> turn(netgenTurn);
@@ -38,6 +39,16 @@ extern "C" SMTetMesh *sm_mesh_surface(const double *xyz, uint32_t triangleCount,
     std::memcpy(c, xyz + 9 * i + 6, sizeof c);
     Ng_STL_AddTriangle(geometry, a, b, c);
   }
+  for (uint32_t i = 0; i < edgeCount; i++) {
+    double a[3], b[3];
+    std::memcpy(a, edges + 6 * i, sizeof a);
+    std::memcpy(b, edges + 6 * i + 3, sizeof b);
+    Ng_STL_AddEdge(geometry, a, b);
+  }
+  struct Freed {
+    Ng_STL_Geometry *g;
+    ~Freed() { Ng_STL_DeleteGeometry(g); }
+  } freed{geometry};
   Ng_Result r = Ng_STL_InitSTLGeometry(geometry);
   if (r != NG_OK) { fail(error, errorSize, "the surface is not closed or not valid", r); return nullptr; }
 
@@ -48,11 +59,12 @@ extern "C" SMTetMesh *sm_mesh_surface(const double *xyz, uint32_t triangleCount,
   mp.optvolmeshenable = 1;
   mp.second_order = 0;
   Ng_Mesh *mesh = Ng_NewMesh();
+  r = Ng_STL_MakeEdges(geometry, mesh, &mp);
+  // MakeEdges starts the mesh's sizes afresh, so the finer spots are asked for after it.
   for (uint32_t i = 0; i < refineCount; i++) {
     double p[3] = {refinePoints[3 * i], refinePoints[3 * i + 1], refinePoints[3 * i + 2]};
     Ng_RestrictMeshSizePoint(mesh, p, refineSizes[i]);
   }
-  r = Ng_STL_MakeEdges(geometry, mesh, &mp);
   if (r == NG_OK) r = Ng_STL_GenerateSurfaceMesh(geometry, mesh, &mp);
   if (r != NG_OK) { fail(error, errorSize, "couldn't mesh the surface", r); Ng_DeleteMesh(mesh); return nullptr; }
   r = Ng_GenerateVolumeMesh(mesh, &mp);

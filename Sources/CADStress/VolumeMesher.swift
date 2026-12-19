@@ -19,8 +19,10 @@ public enum VolumeMesher {
         }
         let points = refine.flatMap { [$0.point.x, $0.point.y, $0.point.z] }
         let sizes = refine.map(\.size)
+        let edges = faceBoundaries(surface)
         var error = [CChar](repeating: 0, count: 256)
-        guard let m = sm_mesh_surface(xyz, UInt32(surface.triangles.count), maxSize, minSize, points, sizes,
+        guard let m = sm_mesh_surface(xyz, UInt32(surface.triangles.count), edges, UInt32(edges.count / 6), maxSize, minSize,
+                                      points, sizes,
                                       UInt32(refine.count), closeEdges ? 1 : 0, &error, error.count) else {
             throw StressError.meshFailed(String(cString: error))
         }
@@ -38,6 +40,27 @@ public enum VolumeMesher {
             SIMD3(m.pointee.triangles[3 * i], m.pointee.triangles[3 * i + 1], m.pointee.triangles[3 * i + 2])
         }
         return (positions, tets, boundary)
+    }
+
+    /// Every edge between two triangles of different faces, as point pairs (6 doubles each). Netgen keeps sharp edges on its
+    /// own; these make it keep the smooth ones too, so no triangle of its mesh lies across two faces of the part.
+    static func faceBoundaries(_ s: SurfaceMesh) -> [Double] {
+        // Edges by position, since a tessellation repeats a point once per face.
+        func key(_ p: SIMD3<Double>) -> SIMD3<Int64> { SIMD3<Int64>((p * 1e6).rounded(.toNearestOrAwayFromZero)) }
+        var faceOf: [[SIMD3<Int64>]: (face: UInt32, a: SIMD3<Double>, b: SIMD3<Double>)] = [:]
+        var out: [Double] = []
+        for (i, t) in s.triangles.enumerated() {
+            let c = [t.x, t.y, t.z].map { s.positions[Int($0)] }
+            for (a, b) in [(c[0], c[1]), (c[1], c[2]), (c[2], c[0])] {
+                let k = [key(a), key(b)].sorted { ($0.x, $0.y, $0.z) < ($1.x, $1.y, $1.z) }
+                if let other = faceOf.removeValue(forKey: k) {
+                    if other.face != s.triangleFace[i] { out += [a.x, a.y, a.z, b.x, b.y, b.z] }
+                } else {
+                    faceOf[k] = (s.triangleFace[i], a, b)
+                }
+            }
+        }
+        return out
     }
 }
 

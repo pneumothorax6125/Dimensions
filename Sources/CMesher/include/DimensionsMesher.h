@@ -23,8 +23,10 @@ typedef struct SMTetMesh {
 
 /// Meshes the closed surface given as triangles (`xyz`: 9 doubles per triangle). `maxSize` and `minSize` bound the element
 /// size (mm); each refine point i asks for size `refineSizes[i]` around point `refinePoints[3i…]`. `closeEdges` refines where
-/// two surfaces come close (thin walls). Returns NULL and writes a message into `error` when Netgen fails.
-SMTetMesh *sm_mesh_surface(const double *xyz, uint32_t triangleCount, double maxSize, double minSize,
+/// two surfaces come close (thin walls). `edges` (6 doubles each: two points) are lines the mesh must keep, such as where two
+/// faces of the part meet without a crease. Returns NULL and writes a message into `error` when Netgen fails.
+SMTetMesh *sm_mesh_surface(const double *xyz, uint32_t triangleCount, const double *edges, uint32_t edgeCount,
+                           double maxSize, double minSize,
                            const double *refinePoints, const double *refineSizes, uint32_t refineCount, int closeEdges,
                            char *error, size_t errorSize);
 void sm_tet_mesh_free(SMTetMesh *mesh);
