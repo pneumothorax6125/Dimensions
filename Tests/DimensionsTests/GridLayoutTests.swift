@@ -80,9 +80,12 @@ import Testing
         let model = try await browserModel()
         model.setHidden(["a"], true)  // a hidden body's eye is always shown
         let panel = SidebarPanel(title: "Appearance", open: .constant(true), accessory: { EmptyView() }) { AppearancePanel(model: model) }
-        let size = CGSize(width: 260, height: 520)
+        let size = CGSize(width: 260, height: 900)
         let head = try await inkRuns(of: panel, size: size, band: 0..<PanelTouch.headerHeight, settle: .milliseconds(300))
-        let rows = try await inkRuns(of: panel, size: size, band: 396..<520, settle: .milliseconds(300))
+        // The body list sits under the colours, filament swatches, materials and opacity: its one row is about 674 pt down.
+        // Everything above it moves it, so the band covers only that row (a band on a swatch row measured a swatch).
+        let rows = try await inkRuns(of: panel, size: size, band: 655..<695, settle: .milliseconds(300))
+        try #require(rows.count >= 2, "the body row (its dot, name and eye) is in the band: \(rows)")
         let arrow = centre(try #require(head.last)), eye = centre(try #require(rows.last))
         #expect(abs(eye - arrow) <= 1.5, "the Appearance eye is at \(eye) pt, the header's collapse arrow at \(arrow)")
     }

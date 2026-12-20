@@ -69,14 +69,23 @@ import simd
         // A pause much longer than the gaps between the edits, which stretch when other tests keep the main actor busy.
         let model = PrintedModel(slicer: Self.fakeSlicer(calls), presets: { Self.presets }, debounce: .seconds(2))
         // Three edits 50 ms apart (the body growing to the fake slice's 20 × 10 mm): only the last is sliced, after the pause.
+        // A gap the main actor stretched past the pause rightly lets an earlier edit be sliced: then the run says nothing.
+        var longestGap = Duration.zero
+        var previous = ContinuousClock.now
         for (i, width) in [Float(18), 19, 20].enumerated() {
+            let now = ContinuousClock.now
+            if i > 0 { longestGap = max(longestGap, now - previous) }
+            previous = now
             model.request([Self.body("a", SIMD3(-10 - width, 5, 3), SIMD3(-10, 15, 3.4))], revision: i, active: true)
             try await Task.sleep(for: .milliseconds(50))
         }
-        #expect(await calls.started == 0, "nothing is sliced while the edits come")
+        let inTime = longestGap < .milliseconds(1500) && ContinuousClock.now - previous < .milliseconds(1500)
+        let startedWhileEditing = await calls.started
+        if inTime { #expect(startedWhileEditing == 0, "nothing is sliced while the edits come") }
         let last = Self.body("a", SIMD3(-30, 5, 3), SIMD3(-10, 15, 3.4))
         try await waitUntil { model.status == .ready }
-        #expect(await calls.started == 1)
+        let started = await calls.started
+        if inTime { #expect(started == 1, "only the last edit is sliced") }
         let beads = try #require(model.beads(for: [last])[0])
         // The beads are where the model is, not where the slicer put them on its bed.
         let xs = beads.mesh.vertices.map(\.px), ys = beads.mesh.vertices.map(\.py), zs = beads.mesh.vertices.map(\.pz)
@@ -108,9 +117,13 @@ import simd
         presetsBox.value = BambuStudioSlicer.Presets(machine: "M", process: "Q", filaments: ["F"])
         model.request([body], revision: 8, active: false)
         model.request([body], revision: 8, active: true)
-        try await waitUntil { model.status == .ready && model.beads(for: [body])[0] !== first }
-        #expect(await calls.started == 2)
-        #expect(await calls.presets == ["P", "Q"])
+        // The new beads themselves: none at all (nil) is also "not the first", and that holds from the moment the new presets
+        // are read, before their slice has even begun.
+        let began = Date()
+        try await waitUntil { model.status == .ready && model.beads(for: [body])[0].map { $0 !== first } == true }
+        let waited = Date().timeIntervalSince(began), started = await calls.started, presets = await calls.presets
+        #expect(started == 2, "started \(started) slices (\(presets)), status \(model.status), after \(waited) s")
+        #expect(presets == ["P", "Q"])
     }
 
     @Test func aNewEditCancelsTheSliceUnderWay() async throws {

@@ -38,7 +38,7 @@ struct RenderMeterHUD: View {
             row("Memory", readout.memoryText)
             GridRow {
                 Text("Heat").foregroundStyle(.secondary)
-                HStack(spacing: 5) {
+                HStack(spacing: DS.Spacing.space3) {
                     Circle().fill(readout.heat.color).frame(width: 7, height: 7)
                     Text(readout.heat.title)
                 }
@@ -46,8 +46,8 @@ struct RenderMeterHUD: View {
             if readout.lowPower { row("Low Power", "On") }
         }
         .font(.caption.monospacedDigit())
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .padding(.horizontal, DS.Spacing.space5)
+        .padding(.vertical, DS.Spacing.space4)
         .background {
             // Reduce Transparency asks for solid surfaces: the card is then the window's own colour, not glass.
             if reduceTransparency {

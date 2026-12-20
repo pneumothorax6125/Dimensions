@@ -6,6 +6,7 @@ import CADCore
 import CADKernel
 @testable import CADStress
 import Foundation
+import Synchronization
 import Testing
 import simd
 @testable import Dimensions
@@ -259,16 +260,18 @@ import simd
         let busy = MeshTicket()
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in Thread { busy.holdTurn(); c.resume() }.start() }
         defer { busy.releaseTurn() }
-        // Let go after 3 s whatever happens: a Stop that does not reach the waiting run then shows as a 3 s wait, not a hang.
-        Thread { Thread.sleep(forTimeInterval: 3); busy.releaseTurn() }.start()
+        // Let go after 60 s whatever happens, so a Stop that does not reach the waiting run shows as a long wait, not a hang.
+        // The run must end while the turn is still held: how long it takes says nothing, as the tests running alongside can
+        // slow its other work by many seconds.
+        let released = Mutex(false)
+        Thread { Thread.sleep(forTimeInterval: 60); released.withLock { $0 = true }; busy.releaseTurn() }.start()
 
         model.runStressTest()
         try await Task.sleep(for: .milliseconds(300))
         #expect(model.stressRunning, "it waits for its turn")
-        let stopped = ContinuousClock.now
         model.cancelStressTest()
         await model.stressTask?.value
-        #expect(ContinuousClock.now - stopped < .milliseconds(500), "the stopped run went on for \(ContinuousClock.now - stopped)")
+        #expect(!released.withLock { $0 }, "the stopped run waited for Netgen's turn instead of ending")
     }
 
     @Test func aRunKeepsWhenItStarted() async throws {
