@@ -258,6 +258,13 @@ extension StressPanel {
         return worst >= 3 ? .green : worst >= 1.5 ? .orange : .red
     }
 
+    /// Which way the layers were taken to lie, said plainly: as the part will print, which is how the export lays it on
+    /// the bed.
+    static func printWayLine(up: SIMD3<Double>) -> String {
+        let way = up.z > 0.5 ? "standing as modelled" : up.z < -0.5 ? "upside down" : "on its side"
+        return "The layers are checked with the part printed \(way), as the export lays it on the bed."
+    }
+
     /// Below this a bend can't be seen or felt on a printed part (a layer is 0.2 mm).
     static let unseenBend = 0.05
 
@@ -343,6 +350,10 @@ struct StressResultView: View {
                 }
                 if o.parts.count > 1 { parts(o, longTerm: longTerm) } else {
                     Text("In \(o.material.name).").font(.caption).foregroundStyle(.secondary)
+                }
+                if let w = o.weakest {
+                    Text(StressPanel.printWayLine(up: w.layersUp)).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if let w = o.weakest,
                    let line = StressPanel.heldLine(heldStress: w.heldStress, awayStress: w.material.strength / w.margin) {
