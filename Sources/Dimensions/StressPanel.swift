@@ -188,6 +188,7 @@ struct StressPanel: View {
         case .unsupportedMaterial(let name): "\(name) is too soft to simulate this way."
         case .looseBody(let name): "\(name) is not held, and not glued to anything held. Hold one of its faces."
         case .meshFailed(let why): "Couldn't fill this shape with elements: \(why)"
+        case .goesAllRound: "This face goes all the way round — pick a direction."
         case nil: error.localizedDescription
         }
     }

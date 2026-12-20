@@ -25,7 +25,7 @@ public enum StressSolver {
         f += [Double](repeating: 0, count: extra)
         // A stiff push's force acts on its plate, at the point its translation is measured from: no turning moment.
         var plate = n
-        for push in model.pushes { if case .stiff(_, let force, _) = push { for k in 0..<3 { f[plate + k] = force[k] }; plate += 6 } }
+        for push in model.pushes { if case .stiff(_, let force, _, _) = push { for k in 0..<3 { f[plate + k] = force[k] }; plate += 6 } }
         let penalty = linkStiffness(model)
         try checkCancellation()
 
@@ -153,14 +153,18 @@ public enum StressSolver {
         var links: [Link] = []
         var plate = mesh.nodes.count * 3
         for push in model.pushes {
-            guard case .stiff(let faces, _, let at) = push else { continue }
-            for node in faceNodes(mesh, faces) {
-                // u = t + θ × r, so u − t − θ × r = u − t + [r]× θ = 0.
+            guard case .stiff(_, _, let at, _) = push else { continue }
+            for (node, directions) in stiffTies(mesh, push) {
+                // u = t + θ × r, so u − t − θ × r = u − t + [r]× θ = 0; along v: v·u − v·t + vᵀ[r]× θ = 0.
                 let r = mesh.nodes[Int(node)] - at
                 let cross: [[Double]] = [[0, -r.z, r.y], [r.z, 0, -r.x], [-r.y, r.x, 0]]
-                for a in 0..<3 {
-                    var link: Link = [(Int(node) * 3 + a, 1), (plate + a, -1)]
-                    for b in 0..<3 where cross[a][b] != 0 { link.append((plate + 3 + b, cross[a][b])) }
+                for v in directions {
+                    var link: Link = []
+                    for a in 0..<3 where v[a] != 0 { link.append((Int(node) * 3 + a, v[a])); link.append((plate + a, -v[a])) }
+                    for b in 0..<3 {
+                        let c = (0..<3).reduce(0) { $0 + v[$1] * cross[$1][b] }
+                        if abs(c) > 1e-15 { link.append((plate + 3 + b, c)) }
+                    }
                     links.append(link)
                 }
             }
@@ -277,6 +281,57 @@ public enum StressSolver {
         return Array(Set(mesh.boundary.filter { wanted.contains($0.face) }.flatMap(\.n)))
     }
 
+    /// A boundary triangle's area and its normal out of the material.
+    static func geometry(_ mesh: TetMesh, _ tri: BoundaryTriangle) -> (area: Double, normal: SIMD3<Double>) {
+        let (a, b, c) = (mesh.nodes[Int(tri.n[0])], mesh.nodes[Int(tri.n[1])], mesh.nodes[Int(tri.n[2])])
+        let n = simd_cross(b - a, c - a)
+        return (simd_length(n) / 2, simd_normalize(n))
+    }
+
+    /// How much a triangle of a bearing face takes of a load along `along` (a unit vector): cos θ between its inward normal
+    /// and the load, on the half a pin presses; nothing on the half it pulls away from.
+    static func bearingWeight(_ normal: SIMD3<Double>, along: SIMD3<Double>) -> Double { max(0, -simd_dot(normal, along)) }
+
+    /// A bearing load whose faces, all together, hardly face it (pulled along a pin's own axis): spread as it would be
+    /// without a pin, rather than over a sliver.
+    static let bearingFloor = 0.1
+
+    /// The nodes a stiff push's plate holds, and along which directions. Every node of its faces, every way; or with
+    /// `bearing`, as a smooth pin holds a hole: only the nodes whose triangles face the load (more than they face away),
+    /// and only straight into the wall and along the hole's axis, so the wall may still stretch round the pin. One node,
+    /// the one facing the load most, is held round the hole too, so the pin can't spin in it.
+    static func stiffTies(_ mesh: TetMesh, _ push: Push) -> [(node: UInt32, along: [SIMD3<Double>])] {
+        guard case .stiff(let faces, let total, _, let bearing) = push else { return [] }
+        let every: [SIMD3<Double>] = [SIMD3(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1)]
+        let all = faceNodes(mesh, faces).map { (node: $0, along: every) }
+        guard bearing, simd_length(total) > 0 else { return all }
+        let along = simd_normalize(total), wanted = Set(faces)
+        var normal: [UInt32: SIMD3<Double>] = [:], area = 0.0, pressed = 0.0
+        // Σ A n nᵀ: its least direction is the hole's axis, the one way none of the wall faces.
+        var spread = simd_double3x3()
+        for tri in mesh.boundary where wanted.contains(tri.face) {
+            let g = geometry(mesh, tri)
+            area += g.area; pressed += g.area * bearingWeight(g.normal, along: along)
+            spread += simd_double3x3(columns: (g.normal * g.normal.x, g.normal * g.normal.y, g.normal * g.normal.z)) * g.area
+            for node in tri.n { normal[node, default: .zero] += g.area * g.normal }
+        }
+        guard pressed > bearingFloor * area else { return all }
+        // The least direction of `spread`: the greatest of (its trace) I − spread, by repeated multiplying.
+        let trace = spread[0][0] + spread[1][1] + spread[2][2]
+        let flipped = simd_double3x3(diagonal: SIMD3(repeating: trace)) - spread
+        var axis = simd_normalize(SIMD3(0.31, 0.57, 0.76))
+        for _ in 0..<100 { let next = flipped * axis; if simd_length(next) > 0 { axis = simd_normalize(next) } }
+        let facing = normal.filter { simd_dot($0.value, along) < 0 }
+        guard let front = facing.min(by: { simd_dot(simd_normalize($0.value), along) < simd_dot(simd_normalize($1.value), along) })
+        else { return all }
+        return facing.map { node, sum in
+            let n = simd_normalize(sum)
+            var ways = [n, simd_normalize(axis - simd_dot(axis, n) * n)]
+            if node == front.key { ways.append(simd_normalize(simd_cross(axis, n))) }
+            return (node, ways)
+        }
+    }
+
     /// The loads as forces on each degree of freedom: each face's traction spread over its 6-node triangles with their
     /// own shape functions (a uniform traction puts nothing on the corners and a third on each midpoint).
     static func nodalForces(_ model: StressModel) throws -> [Double] {
@@ -295,18 +350,33 @@ public enum StressSolver {
                 }
             }
         }
-        func geometry(_ tri: BoundaryTriangle) -> (area: Double, normal: SIMD3<Double>) {
-            let (a, b, c) = (mesh.nodes[Int(tri.n[0])], mesh.nodes[Int(tri.n[1])], mesh.nodes[Int(tri.n[2])])
-            let n = simd_cross(b - a, c - a)
-            return (simd_length(n) / 2, simd_normalize(n))
-        }
+        func geometry(_ tri: BoundaryTriangle) -> (area: Double, normal: SIMD3<Double>) { Self.geometry(mesh, tri) }
         for push in model.pushes {
             switch push {
-            case .force(let faces, let total):
+            case .force(let faces, let total, let bearing):
                 let wanted = Set(faces)
                 let tris = mesh.boundary.filter { wanted.contains($0.face) }
                 let area = tris.reduce(0) { $0 + geometry($1).area }
                 guard area > 0 else { throw StressError.noLoad }
+                // A smooth pin's load: a pressure straight into the wall, the most where the wall looks straight back at the
+                // load (p ∝ cos θ), none where it turns away; scaled to the same total, and the little the mesh leaves
+                // across it put back the same way, so the total is exact.
+                if bearing, simd_length(total) > 0 {
+                    let along = simd_normalize(total)
+                    let g = tris.map(geometry)
+                    let weights = g.map { bearingWeight($0.normal, along: along) }
+                    let pressed = zip(g, weights).reduce(0) { $0 + $1.0.area * $1.1 }
+                    let squared = zip(g, weights).reduce(0) { $0 + $1.0.area * $1.1 * $1.1 }
+                    if pressed > bearingFloor * area {
+                        let p = simd_length(total) / squared
+                        let made = zip(g, weights).reduce(SIMD3<Double>.zero) { $0 - p * $1.1 * $1.0.area * $1.0.normal }
+                        let rest = total - made
+                        for (k, tri) in tris.enumerated() where weights[k] > 0 {
+                            spread(tri, traction: -p * weights[k] * g[k].normal + rest * (weights[k] / pressed), area: g[k].area)
+                        }
+                        continue
+                    }
+                }
                 for tri in tris { spread(tri, traction: total / area, area: geometry(tri).area) }
             case .pressure(let faces, let mpa):
                 let wanted = Set(faces)
@@ -314,7 +384,7 @@ public enum StressSolver {
                     let g = geometry(tri)
                     spread(tri, traction: -mpa * g.normal, area: g.area)
                 }
-            case .stiff(let faces, _, _):
+            case .stiff(let faces, _, _, _):
                 // Its force goes on the plate (see solve); the faces only need to be there.
                 guard mesh.boundary.contains(where: { Set(faces).contains($0.face) }) else { throw StressError.noLoad }
             }

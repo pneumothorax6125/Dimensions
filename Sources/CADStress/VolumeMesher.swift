@@ -107,4 +107,7 @@ public enum StressError: Error, Equatable, Sendable {
     case unsupportedMaterial(String)
     /// A body in the test that is neither held nor glued (through others) to one that is: nothing stops it flying off.
     case looseBody(String)
+    /// "Into the face" on faces that go all the way round (a whole hole, a shaft, a ball): their inward directions cancel
+    /// out, so there is no one way to push.
+    case goesAllRound
 }

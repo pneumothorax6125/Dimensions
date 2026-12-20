@@ -8,6 +8,7 @@ import simd
 import CADCore
 import CADKernel
 import CADStress
+import CKernel
 @testable import Dimensions
 
 @Suite struct StressRunTests {
@@ -322,6 +323,68 @@ import CADStress
         #expect(o.glued >= 1)
         #expect(abs((o.parts[0].carried?.z ?? 0) - 9.81) < 0.05, "\(String(describing: o.parts[0].carried))")
         #expect(!o.threadsStraight, "nothing twists")
+    }
+
+    /// "Into the face" on a face that goes all the way round (a whole shaft) took the sum of its normals, which is all but
+    /// zero, and pushed the full weight along whatever was left of it: a direction made by the mesh, not the part.
+    @Test func intoAFaceThatGoesAllTheWayRoundIsRefused() throws {
+        let body = try KBody.primitive(.cylinder(diameter: 20, height: 40), on: .xy, featureID: "bar")
+        let m = try body.tessellate()
+        func face(_ test: ([SIMD3<Double>]) -> Bool) -> String {
+            let t = (0..<m.triangleFace.count).first { t in
+                test((0..<3).map { k in
+                    let i = Int(m.indices[3 * t + k]) * 3
+                    return SIMD3(Double(m.positions[i]), Double(m.positions[i + 1]), Double(m.positions[i + 2]))
+                })
+            }!
+            return m.faceNames[Int(m.triangleFace[t])]
+        }
+        let bottom = face { $0.allSatisfy { abs($0.z) < 1e-4 } }
+        let side = face { p in
+            p.allSatisfy { abs(simd_length(SIMD2($0.x, $0.y)) - 10) < 1e-3 } && p.map(\.z).max()! - p.map(\.z).min()! > 1
+        }
+        var setup = Self.setup(bottom, side, kg: 1)
+        setup.pushes[0].direction = .intoFace
+        setup.size = .coarse
+        #expect(throws: StressError.goesAllRound) { try StressRun.run(setup, body: body, filament: "PLA Basic") }
+    }
+
+    /// A lug: a 80 × 20 × 2 strip held at one end, a 10 mm hole 20 mm from the other, pulled through the hole with 100 N
+    /// toward that end as a pin would. The pin presses only on the near half of the hole; spread over the whole hole (the
+    /// far half pulled toward the load) the edge of the hole came out far too calm. Peterson's chart for a pin-loaded lug
+    /// (close-fitting pin, d/W = 0.5, end h/d ≥ 1) gives about 2.2 × the net-section stress P / ((W − d) t) = 5 MPa.
+    static func lug() throws -> (body: KBody, held: String, hole: String) {
+        let strip = try KBody.primitive(.box(width: 80, length: 20, height: 2), on: .xy, featureID: "bar")
+        let pin = try KBody.primitive(.cylinder(diameter: 10, height: 2), on: .xy, featureID: "pin").translated(SIMD3(20, 0, 0))
+        let body = try strip.boolean(pin, SK_CUT)
+        let m = try body.tessellate()
+        func face(_ test: (SIMD3<Double>) -> Bool) -> String {
+            let t = (0..<m.triangleFace.count).first { t in
+                (0..<3).allSatisfy { k in
+                    let i = Int(m.indices[3 * t + k]) * 3
+                    return test(SIMD3(Double(m.positions[i]), Double(m.positions[i + 1]), Double(m.positions[i + 2])))
+                }
+            }!
+            return m.faceNames[Int(m.triangleFace[t])]
+        }
+        return (body, face { abs($0.x + 40) < 1e-4 }, face { abs(simd_length(SIMD2($0.x - 20, $0.y)) - 5) < 1e-3 })
+    }
+
+    @Test(arguments: [StressPush.Spread.even, .stiff])
+    func aPinPressesOnTheNearSideOfItsHole(spread: StressPush.Spread) throws {
+        let (body, held, hole) = try Self.lug()
+        var setup = StressSetup(body: "bar", held: [FaceRef(body: "bar", face: held)],
+                                pushes: [StressPush(faces: [FaceRef(body: "bar", face: hole)], amount: 100, unit: .newtons,
+                                                    direction: .plusX, spread: spread)])
+        setup.size = .fine
+        let o = try StressRun.run(setup, body: body, filament: "PLA Basic")
+        // The pull along the strip at the hole's edge, beside the hole (where a lug breaks), over the net section's 5 MPa.
+        let edge = o.mesh.nodes.indices.filter { abs(simd_length(SIMD2(o.mesh.nodes[$0].x - 20, o.mesh.nodes[$0].y)) - 5) < 0.02 }
+        let peak = edge.map { o.result.nodeStress[$0].xx }.max() ?? 0
+        let kt = peak / 5
+        print("VERIFY pin-loaded lug, \(spread): hole-edge peak \(peak) MPa, Ktn \(kt) (Peterson about 2.2)")
+        #expect(simd_distance(o.result.applied, SIMD3(100, 0, 0)) < 1e-6, "the whole 100 N, no more, no less")
+        #expect(kt > 1.8 && kt < 2.8, "Ktn \(kt)")
     }
 
     /// A threaded screw in a plain hole 0.3 mm larger is not screwed in: only thread to thread counts.
