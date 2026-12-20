@@ -19,6 +19,9 @@ struct StressOutcome: @unchecked Sendable {
         var faces: Range<UInt32>
         var margin: Double
         var layerMargin: Double
+        /// The normal of its print layers, in the part as modelled: up from the bed as the export lays it (see
+        /// `PrintLayout.bestDown`), unless the test is given another.
+        var layersUp = SIMD3<Double>(0, 0, 1)
         /// MPa, the largest stress right where it is held fast: approximate (it grows as the mesh gets finer), and left out
         /// of the margins.
         var heldStress = 0.0
@@ -32,7 +35,8 @@ struct StressOutcome: @unchecked Sendable {
     var parts: [Part]
     /// How many times the load before the most worked spot (in any body) reaches its filament's strength.
     var margin: Double { parts.map(\.margin).min() ?? .infinity }
-    /// The same across the layers (Z), where prints split first; infinite when nothing pulls the layers apart.
+    /// The same for the print layers (pulled apart or slid along each other), where prints split first; infinite when
+    /// nothing works them. Each body's layers lie as it will print (`Part.layersUp`).
     var layerMargin: Double { parts.map(\.layerMargin).min() ?? .infinity }
     /// The body with the least margin.
     var weakest: Part? { parts.min { min($0.margin, $0.layerMargin) < min($1.margin, $1.layerMargin) } }
@@ -58,8 +62,8 @@ enum StressRun {
     /// cut or grow threads (Twist Sweeps); a thread and the bore it screws into are glued across their clearance.
     /// `straightThreads`: the bodies were built with those threads untwisted (see `straightThreads(_:)`), and the result says so.
     static func run(_ setup: StressSetup, bodies: [(body: BodyResult, filament: String?)], threads: Set<FeatureID> = [],
-                    straightThreads: Bool = false, ticket: MeshTicket? = nil,
-                    progress: ((Double) -> Void)? = nil) throws -> StressOutcome {
+                    straightThreads: Bool = false, layersUp: [FeatureID: SIMD3<Double>] = [:], bed: SIMD3<Double>? = nil,
+                    ticket: MeshTicket? = nil, progress: ((Double) -> Void)? = nil) throws -> StressOutcome {
         let prepared = try prepare(setup, bodies: bodies, threads: threads, ticket: ticket, progress: progress)
         let model = prepared.model
         let result = try StressSolver.solve(model, progress: { progress?(0.2 + 0.8 * $0) }, stop: { ticket?.isCancelled == true })
@@ -67,12 +71,17 @@ enum StressRun {
         // Where a face is held fast the stress at its edges grows without limit as the mesh gets finer: the margins go by
         // the rest of the part, and that spot's stress is kept apart.
         let zone = model.heldZone()
+        let printer = bed ?? Preferences.printerVolume
         for (k, part) in parts.enumerated() {
+            // The layers as the part will print: as the export lays it, unless the test says otherwise.
+            let up = layersUp[part.id] ?? bodies.first { $0.body.id == part.id }.map { Self.layersUp(of: $0.body.body, bed: printer) }
+                ?? SIMD3(0, 0, 1)
+            parts[k].layersUp = up
             let worst = result.peak(\.vonMises, nodes: part.nodes, outside: zone)
-            let tension = result.peak(\.zz, nodes: part.nodes, outside: zone).away
+            let demand = result.peak({ layerDemand($0, up: up) }, nodes: part.nodes, outside: zone).away
             parts[k].margin = part.material.strength / max(worst.away, 1e-12)
             parts[k].heldStress = worst.held
-            parts[k].layerMargin = tension > 0 ? part.material.strength * part.material.layerFactor / tension : .infinity
+            parts[k].layerMargin = demand > 1e-12 ? part.material.strength * part.material.layerFactor / demand : .infinity
             parts[k].carried = prepared.holdOf[k].map { result.holdReactions[$0] }
         }
         return StressOutcome(result: result, mesh: model.mesh, parts: parts,
@@ -96,6 +105,26 @@ enum StressRun {
         if ticket?.isCancelled == true { throw CancellationError() }
         return try run(setup, bodies: tested, threads: threadFeatures(document), straightThreads: straight, ticket: ticket,
                        progress: progress)
+    }
+
+    /// MPa, how hard the print layers (normal `up`) are worked: the pull across them and the slide along them together,
+    /// √(σn⁺² + τ²), set against the strength across the layers. That is the check (σn⁺/Zt)² + (τ/S)² ≤ 1 with the
+    /// strength against sliding S taken equal to the strength across the layers Zt: an assumption (printed layers are
+    /// held by the same weld either way; measured S runs from about 0.8 to 1.2 Zt). Pressing the layers together doesn't
+    /// split them, and is taken to give no help against sliding either.
+    static func layerDemand(_ s: StressTensor, up: SIMD3<Double>) -> Double {
+        let n = simd_normalize(up)
+        let t = SIMD3(s.xx * n.x + s.xy * n.y + s.zx * n.z,
+                      s.xy * n.x + s.yy * n.y + s.yz * n.z,
+                      s.zx * n.x + s.yz * n.y + s.zz * n.z)
+        let across = simd_dot(t, n)
+        let slide = simd_length(t - across * n)
+        return (max(across, 0) * max(across, 0) + slide * slide).squareRoot()
+    }
+
+    /// Up from the bed for `body` as the export lays it out for printing (it turns each body onto its best side).
+    static func layersUp(of body: KBody, bed: SIMD3<Double>) -> SIMD3<Double> {
+        -PrintLayout.bestDown(of: body, bed: bed)
     }
 
     /// The features that make threads: every Twist Sweep.

@@ -93,7 +93,8 @@ import CKernel
                                     pushes: [StressPush(faces: [FaceRef(body: "bar", face: face(atZ: 100))], amount: 1,
                                                         unit: .kilograms, direction: .plusX)])
             setup.size = size
-            let o = try StressRun.run(setup, body: body, filament: "PLA Basic")
+            // Printed standing up, as modelled (the export would lay it down).
+            let o = try StressRun.run(setup, body: body, filament: "PLA Basic", up: SIMD3(0, 0, 1))
             print("VERIFY PLA column layer margin on \(size): \(o.layerMargin)")
             margins.append(o.layerMargin)
         }
@@ -152,10 +153,91 @@ import CKernel
                                pushes: []).heldZone()
         let all = 0..<o.mesh.nodes.count
         #expect(abs(o.margin - 39 / o.result.peak(\.vonMises, nodes: all, outside: zone).away) < 1e-12)
-        let tension = o.result.peak(\.zz, nodes: all, outside: zone).away
-        #expect(tension > 0)
-        #expect(abs(o.layerMargin - 35 / tension) < 1e-9)
+        let up = o.parts[0].layersUp
+        let demand = o.result.peak({ StressRun.layerDemand($0, up: up) }, nodes: all, outside: zone).away
+        #expect(demand > 0)
+        #expect(abs(o.layerMargin - 35 / demand) < 1e-9)
         #expect(!o.bendsTooFar)
+    }
+
+    // MARK: the layers, as the part will print (DIM-16)
+
+    /// A face of `body` all of whose points have coordinate `axis` at `value`.
+    static func face(of body: KBody, axis: Int, at value: Double) throws -> String {
+        let m = try body.tessellate()
+        let t = (0..<m.triangleFace.count).first { t in
+            (0..<3).allSatisfy { k in abs(Double(m.positions[Int(m.indices[3 * t + k]) * 3 + axis]) - value) < 1e-4 }
+        }!
+        return m.faceNames[Int(m.triangleFace[t])]
+    }
+
+    /// Tension across the layers and sliding along them both count: √(σn⁺² + τ²), with n the layers' normal.
+    @Test func theLayerDemandTakesTensionAndSliding() {
+        let z = SIMD3<Double>(0, 0, 1), x = SIMD3<Double>(1, 0, 0)
+        let pull = StressTensor(xx: 0, yy: 0, zz: 5, xy: 0, yz: 0, zx: 0)
+        #expect(abs(StressRun.layerDemand(pull, up: z) - 5) < 1e-12)
+        #expect(StressRun.layerDemand(pull, up: x) < 1e-12, "pulled along the layers, not across them")
+        let squeeze = StressTensor(xx: 0, yy: 0, zz: -5, xy: 0, yz: 0, zx: 0)
+        #expect(StressRun.layerDemand(squeeze, up: z) < 1e-12, "pressing layers together doesn't split them")
+        let slide = StressTensor(xx: 0, yy: 0, zz: 0, xy: 0, yz: 0, zx: 2)
+        #expect(abs(StressRun.layerDemand(slide, up: z) - 2) < 1e-12)
+        let both = StressTensor(xx: 0, yy: 0, zz: 3, xy: 0, yz: 4, zx: 0)
+        #expect(abs(StressRun.layerDemand(both, up: z) - 5) < 1e-12)
+    }
+
+    /// The layers were always taken as model Z. A bar bent about Y, printed standing on its end (layers across its length),
+    /// splits at the root by the beam stress; printed as modelled only sliding along the layers is left.
+    @Test func theLayersFollowThePrintDirection() throws {
+        let (body, held, pushed) = try Self.bar(100, 10, 10)
+        let standing = try StressRun.run(Self.setup(held, pushed, kg: 1), body: body, filament: "PLA Basic", up: SIMD3(1, 0, 0))
+        let flat = try StressRun.run(Self.setup(held, pushed, kg: 1), body: body, filament: "PLA Basic", up: SIMD3(0, 0, 1))
+        let beam = 35 / (9.80665 * 100 * 5 / (10.0 * 1000 / 12))
+        print("VERIFY layers across the bend: \(standing.layerMargin) against \(beam); along it: \(flat.layerMargin)")
+        #expect(abs(standing.layerMargin - beam) < 0.12 * beam)
+        #expect(flat.layerMargin > 10 * standing.layerMargin)
+    }
+
+    /// The export lays a plate thin in X on its big side, so it prints with its layers across X: pulled along X, the
+    /// layers carry the whole pull, F / A. Taken as model Z, nothing pulled them apart (∞).
+    @Test func theLayersAreTakenAsTheExportLaysThePart() throws {
+        let body = try KBody.primitive(.box(width: 4, length: 40, height: 40), on: .xy, featureID: "bar")
+        let setup = StressSetup(body: "bar", held: [FaceRef(body: "bar", face: try Self.face(of: body, axis: 0, at: -2))],
+                                pushes: [StressPush(faces: [FaceRef(body: "bar", face: try Self.face(of: body, axis: 0, at: 2))],
+                                                    amount: 10, unit: .kilograms, direction: .plusX)])
+        let o = try StressRun.run(setup, body: body, filament: "PLA Basic")
+        let pull = 10 * 9.80665 / (40 * 40)
+        print("VERIFY plate printed on its side: layer margin \(o.layerMargin) against \(35 / pull), up \(o.parts[0].layersUp)")
+        #expect(abs(abs(o.parts[0].layersUp.x) - 1) < 1e-12)
+        #expect(abs(o.layerMargin - 35 / pull) < 0.15 * 35 / pull)
+        #expect(StressPanel.printWayLine(up: o.parts[0].layersUp).contains("on its side"))
+    }
+
+    /// A short tab printed flat and pushed down: only sliding along the layers works them, 1.5 F / A at the middle by the
+    /// beam's shear. Only tension across the layers was checked, so its layer margin came out very large.
+    @Test func aShortTabSlidesAlongItsLayers() throws {
+        let body = try KBody.primitive(.box(width: 20, length: 20, height: 4), on: .xy, featureID: "bar")
+        let setup = StressSetup(body: "bar", held: [FaceRef(body: "bar", face: try Self.face(of: body, axis: 0, at: -10))],
+                                pushes: [StressPush(faces: [FaceRef(body: "bar", face: try Self.face(of: body, axis: 0, at: 10))],
+                                                    amount: 10, unit: .kilograms, direction: .down)])
+        let o = try StressRun.run(setup, body: body, filament: "PLA Basic")
+        let shear = 1.5 * 10 * 9.80665 / (20 * 4)
+        print("VERIFY short tab: layer margin \(o.layerMargin) against \(35 / shear) by its shear, solid \(o.margin)")
+        #expect(o.parts[0].layersUp == SIMD3(0, 0, 1))
+        // Tension across the layers alone, as before: the slide must bring the margin down below it.
+        let zone = StressModel(mesh: o.mesh, material: o.material, holds: [Hold(nodes: .points { $0.x < -10 + 1e-9 }, axes: .all)],
+                               pushes: []).heldZone()
+        let tensionOnly = 35 / o.result.peak({ max($0.zz, 0) }, nodes: 0..<o.mesh.nodes.count, outside: zone).away
+        print("VERIFY short tab, tension across the layers alone: \(tensionOnly)")
+        #expect(o.layerMargin < 0.9 * tensionOnly)
+        #expect(o.layerMargin < 1.5 * 35 / shear)
+        // Below the beam's shear figure: the peak sits near the ends, where the slide meets the local pull (7.5× here).
+        #expect(o.layerMargin > 0.3 * 35 / shear)
+    }
+
+    @Test func thePrintWayIsSaidPlainly() {
+        #expect(StressPanel.printWayLine(up: SIMD3(0, 0, 1)).contains("as modelled"))
+        #expect(StressPanel.printWayLine(up: SIMD3(0, 0, -1)).contains("upside down"))
+        #expect(StressPanel.printWayLine(up: SIMD3(0, -1, 0)).contains("on its side"))
     }
 
     @Test func aBigBendIsFlagged() throws {
@@ -396,7 +478,8 @@ import CKernel
 
 extension StressRun {
     /// One body on its own, as the single-body tests above set it up.
-    static func run(_ setup: StressSetup, body: KBody, filament: String?) throws -> StressOutcome {
-        try run(setup, bodies: [(BodyResult(id: setup.body, name: setup.body, body: body), filament)])
+    static func run(_ setup: StressSetup, body: KBody, filament: String?, up: SIMD3<Double>? = nil) throws -> StressOutcome {
+        try run(setup, bodies: [(BodyResult(id: setup.body, name: setup.body, body: body), filament)],
+                layersUp: up.map { [setup.body: $0] } ?? [:], bed: SIMD3(180, 180, 180))
     }
 }
