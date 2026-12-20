@@ -26,7 +26,7 @@ struct PrintCheckPanel: View {
                 .fixedSize(horizontal: false, vertical: true)
             if let findings {
                 if findings.isEmpty {
-                    Label("Nothing found: it should print as it is.", systemImage: "checkmark.circle.fill")
+                    Label(Self.nothingFound, systemImage: "checkmark.circle.fill")
                         .foregroundStyle(.green)
                         .font(.callout)
                 } else {
@@ -150,6 +150,9 @@ struct PrintCheckPanel: View {
 
     /// The checks about printing: the ones about parameters are for an assistant building the part, and a part off the bed is set down
     /// on it when exported for printing.
+    /// Said when the check finds nothing: what it looked at, and what it can't yet.
+    static let nothingFound = "Nothing found on flat and round faces. Curved undersides (domes, rounded bottom edges) are not checked."
+
     static let printCodes: Set<String> = ["FEATURE_ERROR", "INVALID_BODY", "TOO_BIG", "NEEDS_ROTATING", "OVERHANG", "SHORT_BRIDGES",
                                           "PRINT_ORIENTATION", "THIN_WALL", "NARROW_GAP", "CLEARANCE"]
 }

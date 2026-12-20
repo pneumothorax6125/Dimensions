@@ -26,6 +26,51 @@ import Testing
         return model
     }
 
+    // MARK: round faces (DIM-20)
+
+    private func model(_ features: [Feature]) async throws -> DocumentModel {
+        var d = CADDocument()
+        d.features = features
+        let model = DocumentModel(document: d)
+        try await settle(model)
+        return model
+    }
+
+    private func cylinder(_ id: String, _ diameter: String, cut target: FeatureID? = nil) -> Feature {
+        Feature(id: id, name: id, .primitive(PrimitiveFeature(kind: .cylinder, plane: .xy, height: "20 mm", diameter: diameter,
+                                                               operation: target == nil ? .newBody : .cut, target: target)))
+    }
+
+    /// A 10 mm peg in a 10.1 mm hole: 0.05 mm all round, which fuses. Only flat faces were looked at, and it passed.
+    @Test func aPegTooTightInItsHoleIsFound() async throws {
+        let model = try await model([cylinder("sleeve", "20 mm"), cylinder("bore", "10.1 mm", cut: "sleeve"), cylinder("peg", "10 mm")])
+        let findings = model.printFindings()
+        let fit = try #require(findings.first { $0.code == "CLEARANCE" }, "\(findings.map(\.code))")
+        #expect(fit.severity == "warning")
+        #expect(fit.message.contains("0.05 mm"), "\(fit.message)")
+        #expect(fit.about.count == 2)
+    }
+
+    /// A tube with a 0.6 mm wall: too thin for a 0.4 mm nozzle to make well.
+    @Test func aThinTubeWallIsFound() async throws {
+        let model = try await model([cylinder("tube", "11.2 mm"), cylinder("bore", "10 mm", cut: "tube")])
+        let wall = try #require(model.printFindings().first { $0.code == "THIN_WALL" })
+        #expect(wall.message.contains("0.6 mm"), "\(wall.message)")
+    }
+
+    /// A plain round peg in a 10.6 mm hole: 0.3 mm all round is a snug fit, said as a note.
+    @Test func aRoundFitWithRoomIsANote() async throws {
+        let model = try await model([cylinder("sleeve", "20 mm"), cylinder("bore", "10.6 mm", cut: "sleeve"), cylinder("peg", "10 mm")])
+        let fit = try #require(model.printFindings().first { $0.code == "CLEARANCE" })
+        #expect(fit.severity == "note")
+        #expect(fit.message.contains("0.3 mm"), "\(fit.message)")
+    }
+
+    /// Nothing found no longer reads as if every face had been checked.
+    @Test func nothingFoundSaysWhatIsNotChecked() {
+        #expect(PrintCheckPanel.nothingFound.contains("not checked"))
+    }
+
     @Test func theCheckNamesTheBodyAndSelectsTheThinWalls() async throws {
         let model = try await cup()
         let findings = model.printFindings()

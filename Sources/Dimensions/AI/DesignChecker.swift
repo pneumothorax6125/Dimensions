@@ -1,6 +1,7 @@
 // A second pair of eyes on a part meant to be printed: what is likely to go wrong that the numbers of a single feature do not
 // show. It reads the built bodies (faces, sizes) and the feature list, and says what it finds; it never changes anything. The checks
-// are heuristics on flat faces and are worded as such.
+// are heuristics on flat faces, plus walls, gaps and fits between round (cylinder) faces on one axis; curved undersides are not
+// looked at. They are worded as such.
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
@@ -37,6 +38,29 @@ enum DesignChecker {
         var min: [Double]
         var max: [Double]
         var faces: [FaceInfo]
+        /// Its round (cylinder) faces, as the kernel reads them: for fits and walls between faces that share an axis.
+        var rounds: [Round] = []
+    }
+
+    /// A cylinder face: its axis (a point on it and its direction), radius, where it runs along the axis, and whether it is
+    /// the wall of a hole (material outside it) or the side of a shaft (material inside).
+    struct Round: Equatable {
+        var id: String
+        var body: String
+        var start: SIMD3<Double>
+        var axis: SIMD3<Double>
+        var radius: Double
+        var length: Double
+        var isHole: Bool
+    }
+
+    /// The gap in radius between two round faces on one axis that run alongside each other for at least 0.1 mm, or nil.
+    private static func coaxial(_ a: Round, _ b: Round) -> Bool {
+        guard abs(simd_dot(a.axis, b.axis)) > 0.999 else { return false }
+        let off = b.start - a.start
+        guard simd_length(off - simd_dot(off, a.axis) * a.axis) < 0.01 else { return false }  // b's axis on a's
+        let t0 = simd_dot(off, a.axis), t1 = t0 + simd_dot(b.axis, a.axis) * b.length
+        return min(max(t0, t1), a.length) - max(min(t0, t1), 0) > 0.1
     }
 
     /// Flat faces only: their normal, centre and box are what the checks use.
@@ -153,26 +177,47 @@ enum DesignChecker {
                     if d < -0.01, -d < 0.15, boxesOverlap(a, c, slack: -d) { gaps.append((-d, a, c)) }
                 }
             }
-            for (d, a, c) in walls.sorted(by: { $0.0 < $1.0 }).prefix(4) {
-                out.append(DesignFinding(severity: "warning", code: "THIN_WALL", message: "\(label(b.id)) is \(num(d)) mm thick between two faces (less than \(num(minWall)) mm): a 0.4 mm nozzle makes this weak or leaves it out.",
-                                         about: [a.id, c.id], fix: "Thicken it to \(num(minWall)) mm or more (wall parameter), or accept it if it is decoration."))
+            var wallPairs = walls.map { ($0.0, $0.1.id, $0.2.id) }, gapPairs = gaps.map { ($0.0, $0.1.id, $0.2.id) }
+            // Round faces on one axis: a hole inside a shaft's side is a tube's wall, a shaft inside a hole a ring of air.
+            for i in 0..<b.rounds.count {
+                for j in (i + 1)..<b.rounds.count {
+                    let a = b.rounds[i], c = b.rounds[j]
+                    guard a.isHole != c.isHole, coaxial(a, c) else { continue }
+                    let (hole, shaft) = a.isHole ? (a, c) : (c, a)
+                    let d = abs(shaft.radius - hole.radius)
+                    if hole.radius < shaft.radius, d > 0.01, d < minWall { wallPairs.append((d, a.id, c.id)) }
+                    if hole.radius > shaft.radius, d > 0.01, d < 0.15 { gapPairs.append((d, a.id, c.id)) }
+                }
             }
-            for (d, a, c) in gaps.sorted(by: { $0.0 < $1.0 }).prefix(3) {
-                out.append(DesignFinding(severity: "warning", code: "NARROW_GAP", message: "\(label(b.id)) has a gap of \(num(d)) mm between two faces: it will fuse shut when printed.", about: [a.id, c.id],
+            for (d, a, c) in wallPairs.sorted(by: { $0.0 < $1.0 }).prefix(4) {
+                out.append(DesignFinding(severity: "warning", code: "THIN_WALL", message: "\(label(b.id)) is \(num(d)) mm thick between two faces (less than \(num(minWall)) mm): a 0.4 mm nozzle makes this weak or leaves it out.",
+                                         about: [a, c], fix: "Thicken it to \(num(minWall)) mm or more (wall parameter), or accept it if it is decoration."))
+            }
+            for (d, a, c) in gapPairs.sorted(by: { $0.0 < $1.0 }).prefix(3) {
+                out.append(DesignFinding(severity: "warning", code: "NARROW_GAP", message: "\(label(b.id)) has a gap of \(num(d)) mm between two faces: it will fuse shut when printed.", about: [a, c],
                                          fix: "Open it to 0.2 mm or more, or close it if it is not meant to be a gap."))
             }
         }
 
         // The fit between separate bodies: the smallest clearances.
         if bodies.count > 1 {
-            var fits: [(Double, Flat, Flat)] = []
+            // (gap, face, face, body, body, round: a shaft in a hole, the gap all round)
+            var fits: [(Double, String, String, String, String, Bool)] = []
             let all = bodies.map(flats)
             for i in 0..<all.count {
                 for j in (i + 1)..<all.count {
                     for a in all[i] {
                         for c in all[j] where simd_dot(a.n, c.n) < -0.999 {
                             let g = simd_dot(c.c - a.c, a.n)  // > 0: c lies in front of a: they face each other with air between
-                            if g > 0.01, g < 1.0, boxesOverlap(a, c, slack: g) { fits.append((g, a, c)) }
+                            if g > 0.01, g < 1.0, boxesOverlap(a, c, slack: g) { fits.append((g, a.id, c.id, a.body, c.body, false)) }
+                        }
+                    }
+                    // A shaft of one body in a hole of the other, on one axis.
+                    for a in bodies[i].rounds {
+                        for c in bodies[j].rounds where a.isHole != c.isHole && coaxial(a, c) {
+                            let (hole, shaft) = a.isHole ? (a, c) : (c, a)
+                            let g = hole.radius - shaft.radius
+                            if g > 0.01, g < 1.0 { fits.append((g, a.id, c.id, a.body, c.body, true)) }
                         }
                     }
                 }
@@ -180,9 +225,10 @@ enum DesignChecker {
             if let tightest = fits.min(by: { $0.0 < $1.0 }) {
                 let g = tightest.0
                 let verdict = g < 0.1 ? "too tight: it will fuse or need sanding" : g < 0.15 ? "a tight press fit" : g <= 0.3 ? "a snug fit" : "loose"
+                let apart = tightest.5 ? "\(num(g)) mm apart all round, a round fit" : "\(num(g)) mm apart"
                 out.append(DesignFinding(severity: g < 0.1 ? "warning" : "note", code: "CLEARANCE",
-                                         message: "The closest flat faces of two different bodies are \(num(g)) mm apart (\(verdict)): \(label(tightest.1.body)) and \(label(tightest.2.body)).",
-                                         about: [tightest.1.id, tightest.2.id], fix: g < 0.1 ? "Make the clearance 0.2 mm per side for FDM." : nil))
+                                         message: "The closest faces of two different bodies are \(apart) (\(verdict)): \(label(tightest.3)) and \(label(tightest.4)).",
+                                         about: [tightest.1, tightest.2], fix: g < 0.1 ? "Make the clearance 0.2 mm per side for FDM." : nil))
             }
         }
 
@@ -197,9 +243,15 @@ extension DesignChecker {
         model.bodies.filter { !shownOnly || !model.isHidden($0.id) }.map { b in
             // The tight box (what the Measure tool shows), not the quick padded one.
             let bounds = (try? b.body.measure(.body))?.bounds ?? b.body.bounds
+            let rounds = b.body.faceNames.prefix(300).compactMap { name -> Round? in
+                guard (try? b.body.measure(.face(name)))?.geometry == .cylinder, let c = try? b.body.faceCylinder(name),
+                      simd_length(c.direction) > 0 else { return nil }
+                return Round(id: AIEntityRef.face(FaceRef(body: b.id, face: name)).string, body: b.id, start: c.start,
+                             axis: simd_normalize(c.direction), radius: c.radius, length: c.length, isHole: c.isHole)
+            }
             return BodyData(id: b.id, valid: b.body.isValid,
                             min: bounds.map { [$0.min.x, $0.min.y, $0.min.z] } ?? [], max: bounds.map { [$0.max.x, $0.max.y, $0.max.z] } ?? [],
-                            faces: CADService.faceInfos(of: b.body, bodyID: b.id))
+                            faces: CADService.faceInfos(of: b.body, bodyID: b.id), rounds: rounds)
         }
     }
 }
