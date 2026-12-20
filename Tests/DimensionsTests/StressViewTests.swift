@@ -111,6 +111,7 @@ import Testing
         func lowestColoured(_ column: [SIMD3<Int>]) -> Int {
             column.indices.last { let c = column[$0]; return max(c.x, c.y, c.z) - min(c.x, c.y, c.z) > 80 } ?? -1
         }
+        model.showStressBend = false  // on after a run
         let straight = lowestColoured(try await picture(model).column(b.max.x - 1))
         model.showStressBend = true
         let bent = lowestColoured(try await picture(model).column(b.max.x - 1))
