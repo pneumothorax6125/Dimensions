@@ -64,18 +64,40 @@ enum StressRun {
     static func run(_ setup: StressSetup, bodies: [(body: BodyResult, filament: String?)], threads: Set<FeatureID> = [],
                     straightThreads: Bool = false, layersUp: [FeatureID: SIMD3<Double>] = [:], bed: SIMD3<Double>? = nil,
                     ticket: MeshTicket? = nil, progress: ((Double) -> Void)? = nil) throws -> StressOutcome {
-        let prepared = try prepare(setup, bodies: bodies, threads: threads, ticket: ticket, progress: progress)
+        // Two passes but on Coarse: the second meshes finer round where the first found the most stress (an inner corner,
+        // a hole, a hook's bend), which a mesh fine only at the holds and loads cuts short.
+        let passes = setup.size == .coarse ? 1.0 : 2.0
+        func step(_ pass: Double) -> (Double) -> Void { { p in progress?((pass + p) / passes) } }
+        var prepared = try prepare(setup, bodies: bodies, threads: threads, ticket: ticket, progress: { step(0)(0.2 * $0) })
+        var result = try StressSolver.solve(prepared.model, progress: { step(0)(0.2 + 0.8 * $0) },
+                                            stop: { ticket?.isCancelled == true })
+        let printer = bed ?? Preferences.printerVolume
+        // The layers as each body will print: as the export lays it, unless the test says otherwise.
+        let ups = prepared.parts.map { part in
+            layersUp[part.id] ?? bodies.first { $0.body.id == part.id }.map { Self.layersUp(of: $0.body.body, bed: printer) }
+                ?? SIMD3(0, 0, 1)
+        }
+        if passes > 1 {
+            let hot = hotSpots(result, prepared, ups: ups)
+            if !hot.isEmpty {
+                do {
+                    let finer = try prepare(setup, bodies: bodies, threads: threads, finerAt: hot, ticket: ticket,
+                                            progress: { step(1)(0.2 * $0) })
+                    result = try StressSolver.solve(finer.model, progress: { step(1)(0.2 + 0.8 * $0) },
+                                                    stop: { ticket?.isCancelled == true })
+                    prepared = finer
+                } catch StressError.tooDetailed {
+                    // Too many elements made finer: the first pass's answer stands.
+                }
+            }
+        }
         let model = prepared.model
-        let result = try StressSolver.solve(model, progress: { progress?(0.2 + 0.8 * $0) }, stop: { ticket?.isCancelled == true })
         var parts = prepared.parts
         // Where a face is held fast the stress at its edges grows without limit as the mesh gets finer: the margins go by
         // the rest of the part, and that spot's stress is kept apart.
         let zone = model.heldZone()
-        let printer = bed ?? Preferences.printerVolume
         for (k, part) in parts.enumerated() {
-            // The layers as the part will print: as the export lays it, unless the test says otherwise.
-            let up = layersUp[part.id] ?? bodies.first { $0.body.id == part.id }.map { Self.layersUp(of: $0.body.body, bed: printer) }
-                ?? SIMD3(0, 0, 1)
+            let up = ups[k]
             parts[k].layersUp = up
             let worst = result.peak(\.vonMises, nodes: part.nodes, outside: zone)
             let demand = result.peak({ layerDemand($0, up: up) }, nodes: part.nodes, outside: zone).away
@@ -121,6 +143,40 @@ enum StressRun {
         let slide = simd_length(t - across * n)
         return (max(across, 0) * max(across, 0) + slide * slide).squareRoot()
     }
+
+    /// Where the second pass meshes finer, by body: the most worked nodes of the first (the top 2 %, and only those at
+    /// least half as worked as the worst, so an evenly worked part isn't made finer everywhere), away from where it is
+    /// held fast, a stiff weight's faces or a glued face, and two elements round them: the stress at the edge of a face that
+    /// can't give grows with any refinement, so making the mesh finer there only chases it. At most 200 a body, the worst
+    /// first. None when the first mesh is already big (`finerUpTo`): a second pass would take as long again.
+    static func hotSpots(_ result: StressResult, _ prepared: Prepared, ups: [SIMD3<Double>]) -> [FeatureID: [SIMD3<Double>]] {
+        let model = prepared.model, mesh = model.mesh
+        guard mesh.elements.count <= finerUpTo else { return [:] }
+        var avoid = model.heldZone()
+        var rigid = Set<UInt32>()
+        for push in model.pushes { if case .stiff(let faces, _, _, _) = push { rigid.formUnion(faces) } }
+        for tie in model.ties { rigid.formUnion(tie.faces); rigid.formUnion(tie.onto) }
+        for t in mesh.boundary where rigid.contains(t.face) { avoid.formUnion(t.n.map(Int.init)) }
+        for _ in 0..<2 {
+            var grown = avoid
+            for e in mesh.elements where e.n.contains(where: { avoid.contains(Int($0)) }) { grown.formUnion(e.n.map(Int.init)) }
+            avoid = grown
+        }
+        var out: [FeatureID: [SIMD3<Double>]] = [:]
+        for (k, part) in prepared.parts.enumerated() {
+            let worked = part.nodes.filter { !avoid.contains($0) }
+                .map { (node: $0, work: StressView.work(result.nodeStress[$0], part.material, up: ups[k])) }
+                .sorted { $0.work > $1.work }
+            guard let top = worked.first?.work, top > 0 else { continue }
+            let count = min(200, max(8, worked.count / 50))
+            let points = worked.prefix(count).filter { $0.work >= 0.5 * top }.map { prepared.model.mesh.nodes[$0.node] }
+            if !points.isEmpty { out[part.id] = points }
+        }
+        return out
+    }
+
+    /// The most elements a first mesh may have for the second pass to run.
+    static let finerUpTo = 40_000
 
     /// Up from the bed for `body` as the export lays it out for printing (it turns each body onto its best side).
     static func layersUp(of body: KBody, bed: SIMD3<Double>) -> SIMD3<Double> {
@@ -252,7 +308,9 @@ enum StressRun {
     /// The test as a stress model: its bodies (and, with `glueTouching`, those glued to them), each meshed at the test's
     /// size and finer near the faces that are held, pushed or glued (where parts break); the held faces fixed, each weight
     /// on its faces, and touching faces tied.
+    /// `finerAt`: points, by body, round which its mesh is made a sixth of its size (see `hotSpots`).
     static func prepare(_ setup: StressSetup, bodies all: [(body: BodyResult, filament: String?)], threads: Set<FeatureID> = [],
+                        finerAt: [FeatureID: [SIMD3<Double>]] = [:],
                         ticket: MeshTicket? = nil, progress: ((Double) -> Void)? = nil) throws -> Prepared {
         let named = setup.bodies
         guard !named.isEmpty else { throw setup.held.isEmpty ? StressError.notHeld : StressError.noLoad }
@@ -320,7 +378,7 @@ enum StressRun {
             let refine = stride(from: 0, to: near.count, by: step).map { j -> (point: SIMD3<Double>, size: Double) in
                 let t = tris[near[j]]
                 return ((pos[Int(t.x)] + pos[Int(t.y)] + pos[Int(t.z)]) / 3, size / 3)
-            }
+            } + (finerAt[id] ?? []).map { (point: $0, size: size / 6) }
             meshes.append(try VolumeMesher.mesh(fine.surface, faceNames: fine.names, size: size, refine: refine, ticket: ticket))
             materials.append(material); sizes.append(size)
             progress?(0.2 * Double(k + 1) / Double(included.count))
