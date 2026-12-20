@@ -17,11 +17,15 @@ public struct StressSetup: Codable, Hashable, Sendable, Identifiable {
     public var size: MeshSizeChoice
     /// Bodies whose faces touch are glued there (tape, glue, a tight screw), so force passes from one to the next.
     public var glueTouching: Bool
+    /// The weight stays on for a long time (a hook, a shelf, a stand), so the plastic creeps: the margin is judged against
+    /// the strength it keeps under a lasting load (PrintMaterial.heldFraction). Off for a short push, a button or a knock.
+    /// Changes only how the result is judged, not the run.
+    public var longTerm: Bool
 
     public init(id: String = UUID().uuidString, name: String = "Test 1", body: FeatureID, held: [FaceRef] = [],
-                pushes: [StressPush] = [], size: MeshSizeChoice = .normal, glueTouching: Bool = true) {
+                pushes: [StressPush] = [], size: MeshSizeChoice = .normal, glueTouching: Bool = true, longTerm: Bool = true) {
         self.id = id; self.name = name; self.body = body; self.held = held; self.pushes = pushes; self.size = size
-        self.glueTouching = glueTouching
+        self.glueTouching = glueTouching; self.longTerm = longTerm
     }
 
     /// The bodies the held and pushed faces are on, in the order first named.
@@ -31,7 +35,7 @@ public struct StressSetup: Codable, Hashable, Sendable, Identifiable {
         return seen
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, body, held, pushes, size, glueTouching }
+    enum CodingKeys: String, CodingKey { case id, name, body, held, pushes, size, glueTouching, longTerm }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -42,6 +46,7 @@ public struct StressSetup: Codable, Hashable, Sendable, Identifiable {
         pushes = try c.decode([StressPush].self, forKey: .pushes)
         size = try c.decode(MeshSizeChoice.self, forKey: .size)
         glueTouching = try c.decodeIfPresent(Bool.self, forKey: .glueTouching) ?? true  // older files: one body, nothing to glue
+        longTerm = try c.decodeIfPresent(Bool.self, forKey: .longTerm) ?? true  // older files: most parts hold a weight
     }
 }
 

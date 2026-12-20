@@ -29,6 +29,15 @@ import simd
         let test = try JSONDecoder().decode(StressSetup.self, from: Data(old.utf8))
         #expect(test.pushes[0].spread == .even)
         #expect(test.glueTouching)
+        #expect(test.longTerm, "most saved parts are hooks and stands: the weight stays on")
+    }
+
+    @Test func whetherTheWeightStaysOnIsSaved() throws {
+        var test = Self.setup
+        test.longTerm = false
+        #expect(try JSONDecoder().decode(StressSetup.self, from: JSONEncoder().encode(test)).longTerm == false)
+        test.longTerm = true
+        #expect(try JSONDecoder().decode(StressSetup.self, from: JSONEncoder().encode(test)).longTerm)
     }
 
     @Test func aTestNamesTheBodiesItsFacesAreOn() {

@@ -10,10 +10,22 @@ public struct PrintMaterial: Sendable, Equatable {
     public var poisson: Double
     public var strength: Double        // MPa, tensile, along the layers (X-Y)
     public var layerFactor: Double     // tensile strength across the layers (Z) ÷ along them
+    /// The share of `strength` a weight left on for months is judged against: printed plastic under a lasting load creeps
+    /// (slowly sags) and can break well below its short-test strength.
+    ///
+    /// A DESIGN VALUE, NOT MEASURED. 0.3 for every filament here, until better data. The anchor is printed PLA:
+    /// held at a steady 15 MPa (about a third of its 39–50 MPa short-test strength) at 25 °C, test bars broke within
+    /// 1.2–2.3 hours (Waseem et al. 2020, "Multi-Response Optimization of Tensile Creep Behavior of PLA 3D Printed Parts",
+    /// Polymers 12(12):2962, doi:10.3390/polym12122962). The 1.5× and 3× bands of the verdict sit on top of this, so
+    /// "Tight" under a lasting load means at most 0.2 × strength (about 8 MPa in PLA). No creep-rupture data for printed
+    /// PETG was found (a University of Technology Sydney creep study notes how little there is); it gets the same value,
+    /// as do the other filaments. Tune per filament here when measured data turns up.
+    public var heldFraction: Double
 
-    public init(name: String, youngsModulus: Double, poisson: Double, strength: Double, layerFactor: Double) {
+    public init(name: String, youngsModulus: Double, poisson: Double, strength: Double, layerFactor: Double,
+                heldFraction: Double = 0.3) {
         self.name = name; self.youngsModulus = youngsModulus; self.poisson = poisson
-        self.strength = strength; self.layerFactor = layerFactor
+        self.strength = strength; self.layerFactor = layerFactor; self.heldFraction = heldFraction
     }
 
     // Stiffness and strength from Bambu Lab's Technical Data Sheets (printed specimens, ISO 527); the sheet's version is
@@ -27,7 +39,8 @@ public struct PrintMaterial: Sendable, Equatable {
     static let pa = PrintMaterial(name: "PA", youngsModulus: 3860, poisson: 0.35, strength: 88, layerFactor: 64.0 / 88)    // PAHT-CF V2.0
 
     /// Steel, for checking the solver against textbook answers.
-    public static let steelForTests = PrintMaterial(name: "Steel", youngsModulus: 210_000, poisson: 0.3, strength: 250, layerFactor: 1)
+    public static let steelForTests = PrintMaterial(name: "Steel", youngsModulus: 210_000, poisson: 0.3, strength: 250, layerFactor: 1,
+                                                    heldFraction: 1)
 
     /// The material of a filament line ("PLA Basic", "PETG HF"); no line is PLA. TPU is nil: too soft to simulate as a
     /// stiff solid. A plastic not in the table is taken for PLA, and says so.

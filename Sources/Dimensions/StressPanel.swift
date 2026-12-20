@@ -86,7 +86,9 @@ struct StressPanel: View {
     static func verdict(of id: String, _ model: DocumentModel) -> String {
         guard let o = model.stressOutcomes[id] else { return "Not run yet" }
         if model.stressStale(id) { return "Changed, run again" }
-        return marginLines(margin: o.margin, layerMargin: o.layerMargin, bendsTooFar: o.bendsTooFar).verdict
+        let longTerm = model.document.stressTests.first { $0.id == id }?.longTerm ?? true
+        return marginLines(margin: o.margin, layerMargin: o.layerMargin, bendsTooFar: o.bendsTooFar,
+                           longTerm: longTerm, material: o.material).verdict
     }
 
     private var sizeBinding: Binding<MeshSizeChoice> {
@@ -122,6 +124,14 @@ struct StressPanel: View {
                 if let total = Self.totalLine(test.pushes) {
                     Text(total).font(.caption).foregroundStyle(.secondary)
                 }
+                Toggle("The weight stays on for a long time", isOn: Binding(get: { test.longTerm }, set: { on in
+                    model.mutate(on ? "Weight Stays On" : "Short Push") { doc in
+                        if let i = doc.stressTests.firstIndex(where: { $0.id == test.id }) { doc.stressTests[i].longTerm = on }
+                    }
+                }))
+                .font(.callout)
+                .help("On for hooks, shelves, stands and holders: plastic under a weight that stays slowly sags and can give "
+                    + "way, so the margin is judged more strictly. Off for a short push, like pressing a button.")
                 Toggle("Glue bodies where they touch", isOn: Binding(get: { test.glueTouching }, set: { on in
                     model.mutate("Glue Touching") { doc in
                         if let i = doc.stressTests.firstIndex(where: { $0.id == test.id }) { doc.stressTests[i].glueTouching = on }
@@ -190,34 +200,60 @@ struct StressPanel: View {
 }
 
 extension StressPanel {
+    /// Said under any PLA result: it softens not far above room temperature.
+    static let plaHeatLine = "PLA softens from about 55 °C: keep it out of a hot car or a sunny window."
+
+    /// The share of the short-test strength a test is judged against: all of it for a short push, less for a weight left
+    /// on (the plastic creeps).
+    static func heldFraction(longTerm: Bool, material: PrintMaterial?) -> Double {
+        longTerm ? material?.heldFraction ?? 0.3 : 1
+    }
+
     /// The margin as the panel words it: a verdict, the sentence, and the warnings that go with it.
     /// The verdict goes by the smaller of the two margins, and the sentence leads with it: a printed part that is strong in
-    /// the solid can still split along its layers first.
-    static func marginLines(margin: Double, layerMargin: Double, bendsTooFar: Bool)
+    /// the solid can still split along its layers first. The margins come in against the short-test strength; with the
+    /// weight left on (`longTerm`) both are cut to the share the material keeps under a lasting load, and the verdict goes
+    /// by those.
+    static func marginLines(margin: Double, layerMargin: Double, bendsTooFar: Bool, longTerm: Bool = false,
+                            material: PrintMaterial? = nil)
         -> (verdict: String, sentence: String, notes: [String]) {
-        let worst = min(margin, layerMargin)
+        let f = heldFraction(longTerm: longTerm, material: material)
+        let solid = margin * f, layers = layerMargin * f
+        let worst = min(solid, layers)
         let verdict = worst >= 3 ? "Comfortable" : worst >= 1.5 ? "Tight" : "May break"
         var notes: [String] = []
         let sentence: String
-        if layerMargin < margin {
+        let layersFirst = layerMargin < margin
+        if longTerm {
+            let lead = layersFirst ? "Across the layers" : "Safety margin"
+            sentence = "\(lead) \(times(worst))× with the weight left on (\(times(min(margin, layerMargin)))× in a short test)"
+        } else if layersFirst {
             let l = times(layerMargin)
-            sentence = "Across the layers \(l)× (about \(l) times the weight before the layers split apart)"
-            notes.append("In the solid \(times(margin))×: printed parts split along layer lines first.")
+            sentence = "Across the layers \(l)× (about \(l) times the weight before the layers split apart in a short test)"
         } else {
             let m = times(margin)
-            sentence = "Safety margin \(m)× (about \(m) times the weight before it breaks)"
+            sentence = "Safety margin \(m)× (about \(m) times the weight before it reaches its strength in a short test)"
+        }
+        if layersFirst { notes.append("In the solid \(times(solid))×: printed parts split along layer lines first.") }
+        if longTerm {
+            let name = (material?.name ?? "PLA").replacingOccurrences(of: " (assumed)", with: "")
+            notes.append("A weight left on for months makes \(name) slowly sag and give way at a fraction of its "
+                + "short-test strength, so the margin counts \(Int((f * 100).rounded())) % of it.")
         }
         if bendsTooFar { notes.append("It bends a lot; the real part may behave differently.") }
+        if material?.name.hasPrefix("PLA") ?? false { notes.append(plaHeatLine) }
         return (verdict, sentence, notes)
     }
 
-    /// Whether the smaller margin is comfortable, the one the verdict goes by.
-    static func isComfortable(margin: Double, layerMargin: Double) -> Bool { min(margin, layerMargin) >= 3 }
+    /// Whether the smaller margin is comfortable, the one the verdict goes by (`heldFraction`: 1 for a short push).
+    static func isComfortable(margin: Double, layerMargin: Double, heldFraction: Double = 1) -> Bool {
+        min(margin, layerMargin) * heldFraction >= 3
+    }
 
     /// The colour a margin is shown in, by the smaller of the two: green when comfortable, orange when tight, red when it
     /// may break.
-    static func marginColor(margin: Double, layerMargin: Double) -> Color {
-        let worst = min(margin, layerMargin)
+    static func marginColor(margin: Double, layerMargin: Double, heldFraction: Double = 1) -> Color {
+        let worst = min(margin, layerMargin) * heldFraction
         return worst >= 3 ? .green : worst >= 1.5 ? .orange : .red
     }
 
@@ -292,16 +328,19 @@ struct StressResultView: View {
     @Bindable var model: DocumentModel
     var body: some View {
         if let o = model.stressOutcome, !model.stressStale {
-            let lines = StressPanel.marginLines(margin: o.margin, layerMargin: o.layerMargin, bendsTooFar: o.bendsTooFar)
+            let longTerm = model.activeStressTest?.longTerm ?? true
+            let f = StressPanel.heldFraction(longTerm: longTerm, material: o.material)
+            let lines = StressPanel.marginLines(margin: o.margin, layerMargin: o.layerMargin, bendsTooFar: o.bendsTooFar,
+                                                longTerm: longTerm, material: o.material)
             VStack(alignment: .leading, spacing: DS.Spacing.space2) {
-                Label(lines.verdict, systemImage: StressPanel.isComfortable(margin: o.margin, layerMargin: o.layerMargin) ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .foregroundStyle(StressPanel.marginColor(margin: o.margin, layerMargin: o.layerMargin))
+                Label(lines.verdict, systemImage: StressPanel.isComfortable(margin: o.margin, layerMargin: o.layerMargin, heldFraction: f) ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(StressPanel.marginColor(margin: o.margin, layerMargin: o.layerMargin, heldFraction: f))
                     .font(.callout.weight(.semibold))
                 Text(lines.sentence).font(.callout).fixedSize(horizontal: false, vertical: true)
                 ForEach(lines.notes, id: \.self) { note in
                     Text(note).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 }
-                if o.parts.count > 1 { parts(o) } else {
+                if o.parts.count > 1 { parts(o, longTerm: longTerm) } else {
                     Text("In \(o.material.name).").font(.caption).foregroundStyle(.secondary)
                 }
                 if let w = o.weakest,
@@ -331,23 +370,26 @@ struct StressResultView: View {
         }
     }
 
-    /// Each body of the test: its margin in its own filament, and the share of the weight it carries to its holds.
-    private func parts(_ o: StressOutcome) -> some View {
+    /// Each body of the test: its margin in its own filament (cut for creep when the weight stays on), and the share of the
+    /// weight it carries to its holds.
+    private func parts(_ o: StressOutcome, longTerm: Bool) -> some View {
         let weakest = o.weakest?.id
         return VStack(alignment: .leading, spacing: DS.Spacing.space1) {
             ForEach(o.parts, id: \.id) { part in
+                let f = StressPanel.heldFraction(longTerm: longTerm, material: part.material)
                 HStack(alignment: .firstTextBaseline) {
                     Text(part.name).fontWeight(part.id == weakest ? .semibold : .regular).lineLimit(1)
                     Spacer()
                     if let carried = part.carried, simd_length(carried) > 1e-6 {
                         Text("carries \(Self.newtons(simd_length(carried)))").foregroundStyle(.secondary)
                     }
-                    Text("\(StressPanel.times(min(part.margin, part.layerMargin)))×")
+                    Text("\(StressPanel.times(min(part.margin, part.layerMargin) * f))×")
                         .monospacedDigit()
-                        .foregroundStyle(part.id == weakest ? StressPanel.marginColor(margin: part.margin, layerMargin: part.layerMargin) : .primary)
+                        .foregroundStyle(part.id == weakest ? StressPanel.marginColor(margin: part.margin, layerMargin: part.layerMargin, heldFraction: f) : .primary)
                 }
                 .font(.caption)
-                .help("\(part.name), in \(part.material.name): margin \(StressPanel.times(part.margin))×, across the layers \(StressPanel.times(part.layerMargin))×")
+                .help("\(part.name), in \(part.material.name)\(longTerm ? ", with the weight left on" : ""): "
+                    + "margin \(StressPanel.times(part.margin * f))×, across the layers \(StressPanel.times(part.layerMargin * f))×")
             }
             if o.glued > 0 {
                 Text(o.glued == 1 ? "Glued where 2 faces touch." : "Glued at \(o.glued) touching faces.")

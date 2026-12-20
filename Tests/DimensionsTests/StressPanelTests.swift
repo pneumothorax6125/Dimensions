@@ -196,4 +196,78 @@ import Testing
         #expect(StressPanel.heldLine(heldStress: 6.2, awayStress: 5.9) == nil)
         #expect(StressPanel.heldLine(heldStress: 0, awayStress: 5.9) == nil)
     }
+
+    // MARK: a weight left on (DIM-14)
+
+    private static let pla = PrintMaterial.forFilament(line: "PLA Basic")!
+    private static let petg = PrintMaterial.forFilament(line: "PETG Basic")!
+
+    /// A wall hook holding a bag for good at 1.8× in a short test: under a weight that stays, PLA creeps and gives way at a
+    /// fraction of its short-test strength, so it must not read as holding.
+    @Test func aWeightLeftOnIsJudgedAgainstCreep() {
+        let hook = StressPanel.marginLines(margin: 1.8, layerMargin: .infinity, bendsTooFar: false, longTerm: true, material: Self.pla)
+        #expect(hook.verdict == "May break")
+        #expect(hook.sentence == "Safety margin 0.5× with the weight left on (1.8× in a short test)")
+        #expect(hook.notes.contains("A weight left on for months makes PLA slowly sag and give way at a fraction of its "
+            + "short-test strength, so the margin counts 30 % of it."))
+        #expect(StressPanel.marginColor(margin: 1.8, layerMargin: .infinity, heldFraction: Self.pla.heldFraction) == .red)
+        #expect(!StressPanel.isComfortable(margin: 12, layerMargin: 9, heldFraction: Self.pla.heldFraction))
+        #expect(StressPanel.isComfortable(margin: 12, layerMargin: 11, heldFraction: Self.pla.heldFraction))
+    }
+
+    /// A short push (a button, a knock) is judged against the short-test strength, and says so.
+    @Test func aShortPushIsJudgedAgainstTheShortTest() {
+        let push = StressPanel.marginLines(margin: 1.8, layerMargin: .infinity, bendsTooFar: false, longTerm: false, material: Self.petg)
+        #expect(push.verdict == "Tight")
+        #expect(push.sentence == "Safety margin 1.8× (about 1.8 times the weight before it reaches its strength in a short test)")
+        #expect(push.notes.isEmpty, "PETG gets no heat note")
+    }
+
+    /// Across the layers, with the weight left on: both numbers count the creep.
+    @Test func theLayersUnderAWeightLeftOn() {
+        let hook = StressPanel.marginLines(margin: 20, layerMargin: 8, bendsTooFar: false, longTerm: true, material: Self.petg)
+        #expect(hook.verdict == "Tight", "8 × 0.3 = 2.4")
+        #expect(hook.sentence == "Across the layers 2.4× with the weight left on (8.0× in a short test)")
+        #expect(hook.notes.first == "In the solid 6.0×: printed parts split along layer lines first.")
+    }
+
+    /// PLA softens not far above room temperature, whatever the load.
+    @Test func plaGetsAHeatNote() {
+        let lines = StressPanel.marginLines(margin: 5, layerMargin: .infinity, bendsTooFar: false, longTerm: false, material: Self.pla)
+        #expect(StressPanel.plaHeatLine == "PLA softens from about 55 °C: keep it out of a hot car or a sunny window.")
+        #expect(lines.notes == [StressPanel.plaHeatLine])
+    }
+
+    /// Most parts are hooks, stands and holders, so a new test counts the weight as staying on.
+    @Test func aNewTestCountsTheWeightAsLeftOn() async throws {
+        let model = try await setUpBox()
+        #expect(try #require(model.activeStressTest).longTerm)
+    }
+
+    /// Whether the weight stays on changes only how the margin is judged: the result stands without a new run, and the
+    /// margin follows at once.
+    @Test func switchingToAShortPushNeedsNoNewRun() async throws {
+        let model = try await setUpBox()
+        let id = try #require(model.activeStressTest).id
+        model.runStressTest()
+        await model.stressTask?.value
+        let before = StrengthToolbar.statusText(model)
+        model.mutate("Short Push") { $0.stressTests[0].longTerm = false }
+        #expect(!model.stressStale(id))
+        #expect(StrengthToolbar.statusText(model) != before)
+    }
+
+    /// 1 kg left on counts for more than 2 kg pushed briefly.
+    @Test func aWeightLeftOnCanMakeATestTheWeakest() async throws {
+        let model = try await setUpBox()
+        let left = try #require(model.activeStressTest).id
+        model.mutate("Left On") { $0.stressTests[0].longTerm = true }
+        model.duplicateStressTest(left)
+        let pushed = try #require(model.activeStressTest).id
+        let index = try #require(model.document.stressTests.firstIndex { $0.id == pushed })
+        model.mutate("Short Push") { $0.stressTests[index].longTerm = false; $0.stressTests[index].pushes[0].amount = 2 }
+        model.runAllStressTests()
+        await model.stressTask?.value
+        #expect(model.weakestStressTest == left)
+    }
 }

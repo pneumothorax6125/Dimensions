@@ -154,7 +154,7 @@ import Testing
     @Test func theLayersDecideTheVerdictWhenTheyAreWeaker() {
         let hook = StressPanel.marginLines(margin: 4, layerMargin: 0.8, bendsTooFar: false)
         #expect(hook.verdict == "May break")
-        #expect(hook.sentence == "Across the layers 0.8× (about 0.8 times the weight before the layers split apart)")
+        #expect(hook.sentence == "Across the layers 0.8× (about 0.8 times the weight before the layers split apart in a short test)")
         #expect(hook.notes == ["In the solid 4.0×: printed parts split along layer lines first."])
         #expect(StressPanel.marginColor(margin: 4, layerMargin: 0.8) == .red)
         #expect(StressPanel.marginColor(margin: 4, layerMargin: 2) == .orange)

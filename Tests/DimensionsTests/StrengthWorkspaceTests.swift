@@ -204,7 +204,10 @@ import simd
         await model.stressTask?.value
         let text = StrengthToolbar.statusText(model)
         #expect(text.hasPrefix("Test 1: safety margin "), "\(text)")
-        #expect(text.hasSuffix("×, Comfortable"), "\(text)")
+        #expect(text.hasSuffix("×, Tight"), "the weight left on counts the creep: \(text)")
+        model.mutate("Short Push") { $0.stressTests[0].longTerm = false }
+        let pushed = StrengthToolbar.statusText(model)
+        #expect(pushed.hasSuffix("×, Comfortable"), "\(pushed)")
     }
 
     @Test func theMenuItemGoesToStrength() async throws {
