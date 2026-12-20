@@ -3,6 +3,7 @@
 import CADCore
 import CADKernel
 import Foundation
+import simd
 import Testing
 @testable import Dimensions
 
@@ -92,6 +93,29 @@ import Testing
         let fit = try #require(model.printFindings().first { $0.code == "CLEARANCE" })
         #expect(fit.severity == "note")
         #expect(fit.message.contains("0.3 mm"), "\(fit.message)")
+    }
+
+    /// The fit verdict went by fixed numbers (under 0.1 mm too tight); now by the clearance the fit test found. A 0.15 mm
+    /// gap is a tight press fit at 0.2 and too tight for a printer that needs 0.4 to slide.
+    @Test(arguments: [(0.2, "note"), (0.4, "warning")])
+    func theFitVerdictGoesByTheFoundClearance(fit: Double, severity: String) {
+        func round(_ body: String, _ r: Double, hole: Bool) -> DesignChecker.BodyData {
+            DesignChecker.BodyData(id: body, valid: true, min: [-10, -10, 0], max: [10, 10, 20], faces: [],
+                                   rounds: [DesignChecker.Round(id: "face:\(body)/r", body: body, start: .zero, axis: SIMD3(0, 0, 1),
+                                                                radius: r, length: 20, isHole: hole)])
+        }
+        let findings = DesignChecker.check(bodies: [round("sleeve", 5.15, hole: true), round("peg", 5, hole: false)], errors: [],
+                                           parameterCount: 1, fixedSizes: [], featureCount: 2, bed: [180, 180, 180], minWall: 1.2,
+                                           fit: fit)
+        let found = findings.first { $0.code == "CLEARANCE" }
+        #expect(found?.severity == severity, "\(found?.message ?? "none")")
+    }
+
+    /// The guide taught a hole 0.2 mm over the pin (0.1 a side) and a nut 3 % over: now the fit clearance on each side.
+    @Test func theGuideSizesHolesAndNutsByTheFit() {
+        let text = AIDesignGuide.topics.map(\.body).joined()
+        #expect(text.contains("2 × fit_clearance"))
+        #expect(!text.contains("a nut gets +3 %"))
     }
 
     /// Nothing found no longer reads as if every face had been checked.

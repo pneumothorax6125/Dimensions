@@ -211,7 +211,8 @@ import Testing
         // One tolerance offset for all of them.
         let id = try lastFeature(model).id
         model.updateFeature(id, "Change Thread Tolerance") { f in
-            if case .thread(var t) = f.kind { t.tolerance = "4"; t.toleranceMaterial = .abs; f.kind = .thread(t) }
+            // As the inspector's ABS choice sets it: 4 percent (a nut's thread starts with a distance, 2 × the fit).
+            if case .thread(var t) = f.kind { t.toleranceUnit = .percent; t.tolerance = "4"; t.toleranceMaterial = .abs; f.kind = .thread(t) }
         }
         try await settle(model)
         #expect(model.result?.errors.isEmpty == true, "\(model.result?.errors ?? [:])")

@@ -170,8 +170,11 @@ extension DocumentModel {
         // Bambu Studio's printer goes in the file as its size, since the file must say the same thing on any Mac.
         let fromBambu = Preferences.printerID == Preferences.bambuStudioPrinterID
         let custom = fromBambu ? Preferences.printerVolume : Preferences.printerCustomVolume
+        // The connectors fit by the gap the fit test found.
+        let fit = SplitFit.matching(Preferences.fitClearanceValue)
         let setup = PrintSplit(name: title, body: bodyID, printer: fromBambu ? PrinterPreset.customID : Preferences.printerID,
-                               customVolume: [custom.x, custom.y, custom.z].map { String(format: "%g mm", $0) })
+                               customVolume: [custom.x, custom.y, custom.z].map { String(format: "%g mm", $0) },
+                               fit: fit.fit, customClearance: fit.custom ?? "0.2 mm")
         choosingWorkspaceBody = false
         mutate("Make Split") { $0.printSplits.append(setup) }
         activeSplitID = setup.id

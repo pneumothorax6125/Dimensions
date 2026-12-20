@@ -90,7 +90,7 @@ enum DesignChecker {
     static func num(_ x: Double) -> String { AIValues.number((x * 100).rounded() / 100) }
 
     static func check(bodies: [BodyData], errors: [(feature: String, message: String)], parameterCount: Int, fixedSizes: [String], featureCount: Int,
-                      bed: [Double], minWall: Double, names: [String: String] = [:]) -> [DesignFinding] {
+                      bed: [Double], minWall: Double, fit: Double = 0.2, names: [String: String] = [:]) -> [DesignFinding] {
         var out: [DesignFinding] = []
         /// A body as the messages name it: its name where one is given (the app's panel), else its id (for an assistant to act on).
         func label(_ id: String) -> String { names[id] ?? id }
@@ -224,11 +224,14 @@ enum DesignChecker {
             }
             if let tightest = fits.min(by: { $0.0 < $1.0 }) {
                 let g = tightest.0
-                let verdict = g < 0.1 ? "too tight: it will fuse or need sanding" : g < 0.15 ? "a tight press fit" : g <= 0.3 ? "a snug fit" : "loose"
+                // Against the gap that slides on this printer (`fit`, from the fit test; 0.2 mm gives 0.1 / 0.15 / 0.3).
+                let tooTight = g < 0.5 * fit
+                let verdict = tooTight ? "too tight: it will fuse or need sanding" : g < 0.75 * fit ? "a tight press fit"
+                    : g <= 1.5 * fit ? "a snug fit" : "loose"
                 let apart = tightest.5 ? "\(num(g)) mm apart all round, a round fit" : "\(num(g)) mm apart"
-                out.append(DesignFinding(severity: g < 0.1 ? "warning" : "note", code: "CLEARANCE",
+                out.append(DesignFinding(severity: tooTight ? "warning" : "note", code: "CLEARANCE",
                                          message: "The closest faces of two different bodies are \(apart) (\(verdict)): \(label(tightest.3)) and \(label(tightest.4)).",
-                                         about: [tightest.1, tightest.2], fix: g < 0.1 ? "Make the clearance 0.2 mm per side for FDM." : nil))
+                                         about: [tightest.1, tightest.2], fix: tooTight ? "Make the clearance \(num(fit)) mm per side, the fit that slides on this printer." : nil))
             }
         }
 
@@ -277,7 +280,7 @@ extension CADService {
             }
         }
         let findings = DesignChecker.check(bodies: data, errors: errors.map { (feature: $0.0, message: $0.1) }, parameterCount: doc.parameters.count, fixedSizes: fixed,
-                                           featureCount: doc.features.count, bed: bedSize, minWall: wall)
+                                           featureCount: doc.features.count, bed: bedSize, minWall: wall, fit: Preferences.fitClearanceValue)
         let errorsN = findings.filter { $0.severity == "error" }.count, warnings = findings.filter { $0.severity == "warning" }.count
         let notes = findings.filter { $0.severity == "note" }.count
         let summary = findings.isEmpty ? "No problems found." : [errorsN > 0 ? "\(errorsN) error\(errorsN == 1 ? "" : "s")" : nil, warnings > 0 ? "\(warnings) warning\(warnings == 1 ? "" : "s")" : nil,

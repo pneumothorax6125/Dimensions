@@ -25,6 +25,6 @@ import Testing
 
     @Test func aMagnetPocketIsAPushFit() throws {
         let p = try #require(HolePreset.preset("magnet-6x3"))
-        #expect(p.diameter == "6.2 mm" && p.depth == "3.2 mm")
+        #expect(p.diameter == "6.4 mm" && p.depth == "3.2 mm", "at the usual 0.2 mm fit")
     }
 }

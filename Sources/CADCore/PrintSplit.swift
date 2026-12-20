@@ -172,6 +172,12 @@ public enum SplitFit: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    /// The fit for a gap of `clearance` mm (the fit test's): the named one with that gap, else Custom with it.
+    public static func matching(_ clearance: Double) -> (fit: SplitFit, custom: String?) {
+        if let named = allCases.first(where: { $0.clearance.map { abs($0 - clearance) < 1e-9 } ?? false }) { return (named, nil) }
+        return (.custom, String(format: "%g mm", (clearance * 100).rounded() / 100))
+    }
+
     /// The gap (mm); nil for a custom fit, which has its own number.
     public var clearance: Double? {
         switch self {
