@@ -26,6 +26,34 @@ import Testing
         return model
     }
 
+    // MARK: what goes to the printer (DIM-21)
+
+    /// Open in Bambu Studio sent every body, hidden ones too: a hidden reference (the towel holder's paper roll) or the
+    /// unsplit original landed on the plate. It sends the shown ones, as the check and the gram estimate count.
+    @Test func bambuStudioGetsOnlyTheShownBodies() async throws {
+        let model = try await model([cylinder("peg", "10 mm"),
+                                     Feature(id: "roll", name: "Paper roll (reference)",
+                                             .primitive(PrimitiveFeature(kind: .box, plane: .xy, u: "40 mm", width: "10 mm",
+                                                                         length: "10 mm", height: "10 mm")))])
+        model.setHidden(["roll"], true)
+        #expect(model.printBodies.map(\.id) == ["peg"])
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("PrintToolsTests-\(UUID().uuidString).3mf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(model.write(model.printBodies, format: .threeMF, to: url, layOut: true))
+        // The model inside the 3MF (a zip): one <object> per body.
+        let unzip = Process()
+        unzip.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        unzip.arguments = ["-p", url.path, "3D/3dmodel.model"]
+        let pipe = Pipe()
+        unzip.standardOutput = pipe
+        try unzip.run()
+        let xml = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        unzip.waitUntilExit()
+        let objects = xml.components(separatedBy: "<object ").count - 1
+        print("VERIFY Bambu Studio file: \(objects) objects")
+        #expect(objects == 1)
+    }
+
     // MARK: round faces (DIM-20)
 
     private func model(_ features: [Feature]) async throws -> DocumentModel {

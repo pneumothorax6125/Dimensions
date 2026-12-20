@@ -74,11 +74,17 @@ extension DocumentModel {
         }
     }
 
-    /// File ▸ Open in Bambu Studio: the bodies laid out for printing in a 3MF file, opened in Bambu Studio to slice.
+    /// What goes to the printer: the shown bodies, as the print check and the gram estimate count them. A hidden one (a
+    /// reference, a helper, the original of a split) stays off the plate.
+    var printBodies: [BodyResult] { bodies.filter { !isHidden($0.id) } }
+
+    /// File ▸ Open in Bambu Studio: the shown bodies laid out for printing in a 3MF file, opened in Bambu Studio to slice.
     func openInBambuStudio() {
-        let all = bodies
+        let all = printBodies
         guard !all.isEmpty else {
-            alert = AlertInfo(title: "There's nothing to print", message: "Create a body first, for example by extruding a sketch.")
+            alert = bodies.isEmpty
+                ? AlertInfo(title: "There's nothing to print", message: "Create a body first, for example by extruding a sketch.")
+                : AlertInfo(title: "Every body is hidden", message: "Show the bodies you want to print, then try again.")
             return
         }
         guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.bambuStudioID) else {
