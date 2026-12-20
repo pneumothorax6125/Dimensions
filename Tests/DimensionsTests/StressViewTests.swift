@@ -132,9 +132,13 @@ import Testing
 
     @Test func theMarginSentence() {
         let a = StressPanel.marginLines(margin: 3.4, layerMargin: 1.7, bendsTooFar: false)
-        #expect(a.verdict == "Comfortable")
-        #expect(a.sentence == "Safety margin 3.4× (about 3.4 times the weight before it breaks)")
-        #expect(a.notes == ["Across the layers only 1.7×: printed parts split along layer lines first."])
+        #expect(a.verdict == "Tight", "the layers, at 1.7×, decide")
+        #expect(a.sentence == "Across the layers 1.7× (about 1.7 times the weight before the layers split apart)")
+        #expect(a.notes == ["In the solid 3.4×: printed parts split along layer lines first."])
+        let c = StressPanel.marginLines(margin: 3.4, layerMargin: 5, bendsTooFar: false)
+        #expect(c.verdict == "Comfortable")
+        #expect(c.sentence == "Safety margin 3.4× (about 3.4 times the weight before it breaks)")
+        #expect(c.notes.isEmpty)
         let b = StressPanel.marginLines(margin: 1.7, layerMargin: .infinity, bendsTooFar: true)
         #expect(b.verdict == "Tight")
         #expect(b.notes == ["It bends a lot; the real part may behave differently."])

@@ -12,7 +12,7 @@ struct StressVertex {
     var nx, ny, nz: Float
     /// How far the spot moves under the load, mm.
     var dx, dy, dz: Float
-    /// Von Mises stress ÷ the filament's strength: 0 barely worked, 1 at its strength.
+    /// How hard the spot is worked (StressView.work): 0 barely, 1 at the filament's strength, in the solid or across the layers.
     var value: Float
     /// The face it lies on, as a click finds it (PickID raw).
     var id: UInt32
@@ -40,7 +40,7 @@ enum StressView {
         for tri in o.mesh.boundary {
             let n = tri.n.map(Int.init)
             let id = pick(tri.face)
-            let strength = (o.parts.first { $0.faces.contains(tri.face) } ?? o.parts[0]).material.strength
+            let material = (o.parts.first { $0.faces.contains(tri.face) } ?? o.parts[0]).material
             // Corners 0 1 2, midpoints 3 (0-1), 4 (1-2), 5 (2-0); all four keep the outward winding.
             for (a, b, c) in [(n[0], n[3], n[5]), (n[3], n[1], n[4]), (n[5], n[4], n[2]), (n[3], n[4], n[5])] {
                 let normal = simd_normalize(simd_cross(nodes[b] - nodes[a], nodes[c] - nodes[a]))
@@ -49,11 +49,17 @@ enum StressView {
                     out.append(StressVertex(px: Float(p.x), py: Float(p.y), pz: Float(p.z),
                                             nx: Float(normal.x), ny: Float(normal.y), nz: Float(normal.z),
                                             dx: Float(d.x), dy: Float(d.y), dz: Float(d.z),
-                                            value: Float(o.result.nodeStress[k].vonMises / strength), id: id))
+                                            value: Float(work(o.result.nodeStress[k], material)), id: id))
                 }
             }
         }
         return out
+    }
+
+    /// How hard a spot is worked, 0 barely to 1 at the filament's strength: the worse of the stress in the solid against
+    /// its strength and the pull across the layers (Z) against the weaker strength there, so where the layers split shows.
+    static func work(_ s: StressTensor, _ material: PrintMaterial) -> Double {
+        max(s.vonMises / material.strength, max(s.zz, 0) / (material.strength * material.layerFactor))
     }
 
     /// How much a bend is blown up by: its largest move then shows as 6 to 15 % of the part's size (a round scale, so the

@@ -6,6 +6,7 @@
 import CADCore
 import CADStress
 import Foundation
+import SwiftUI
 import Testing
 @testable import Dimensions
 
@@ -147,5 +148,25 @@ import Testing
         model.runStressTest()
         await model.stressTask?.value
         #expect(model.showStressBend, "a new run shows the bend again")
+    }
+
+    /// An upright-printed L-hook: strong in the solid (4×) but only 0.8× across the layers, so it splits at the corner.
+    @Test func theLayersDecideTheVerdictWhenTheyAreWeaker() {
+        let hook = StressPanel.marginLines(margin: 4, layerMargin: 0.8, bendsTooFar: false)
+        #expect(hook.verdict == "May break")
+        #expect(hook.sentence == "Across the layers 0.8× (about 0.8 times the weight before the layers split apart)")
+        #expect(hook.notes == ["In the solid 4.0×: printed parts split along layer lines first."])
+        #expect(StressPanel.marginColor(margin: 4, layerMargin: 0.8) == .red)
+        #expect(StressPanel.marginColor(margin: 4, layerMargin: 2) == .orange)
+        #expect(StressPanel.marginColor(margin: 4, layerMargin: 3.5) == .green)
+    }
+
+    /// The colours count the pull across the layers against the weaker strength there, so the spot that splits shows red.
+    @Test func theColoursShowWhereTheLayersSplit() {
+        let pla = try! #require(PrintMaterial.forFilament(line: "PLA Basic"))
+        let pull = StressTensor(xx: 0, yy: 0, zz: 35, xy: 0, yz: 0, zx: 0)  // PLA holds 35 MPa across the layers
+        #expect(abs(StressView.work(pull, pla) - 1) < 1e-9, "at its strength across the layers")
+        let squeeze = StressTensor(xx: 0, yy: 0, zz: -35, xy: 0, yz: 0, zx: 0)
+        #expect(abs(StressView.work(squeeze, pla) - 35.0 / 39) < 1e-9, "pressing layers together doesn't split them")
     }
 }

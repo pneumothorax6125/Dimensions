@@ -191,16 +191,34 @@ struct StressPanel: View {
 
 extension StressPanel {
     /// The margin as the panel words it: a verdict, the sentence, and the warnings that go with it.
+    /// The verdict goes by the smaller of the two margins, and the sentence leads with it: a printed part that is strong in
+    /// the solid can still split along its layers first.
     static func marginLines(margin: Double, layerMargin: Double, bendsTooFar: Bool)
         -> (verdict: String, sentence: String, notes: [String]) {
-        let verdict = margin >= 3 ? "Comfortable" : margin >= 1.5 ? "Tight" : "May break"
-        let m = times(margin)
+        let worst = min(margin, layerMargin)
+        let verdict = worst >= 3 ? "Comfortable" : worst >= 1.5 ? "Tight" : "May break"
         var notes: [String] = []
+        let sentence: String
         if layerMargin < margin {
-            notes.append("Across the layers only \(times(layerMargin))×: printed parts split along layer lines first.")
+            let l = times(layerMargin)
+            sentence = "Across the layers \(l)× (about \(l) times the weight before the layers split apart)"
+            notes.append("In the solid \(times(margin))×: printed parts split along layer lines first.")
+        } else {
+            let m = times(margin)
+            sentence = "Safety margin \(m)× (about \(m) times the weight before it breaks)"
         }
         if bendsTooFar { notes.append("It bends a lot; the real part may behave differently.") }
-        return (verdict, "Safety margin \(m)× (about \(m) times the weight before it breaks)", notes)
+        return (verdict, sentence, notes)
+    }
+
+    /// Whether the smaller margin is comfortable, the one the verdict goes by.
+    static func isComfortable(margin: Double, layerMargin: Double) -> Bool { min(margin, layerMargin) >= 3 }
+
+    /// The colour a margin is shown in, by the smaller of the two: green when comfortable, orange when tight, red when it
+    /// may break.
+    static func marginColor(margin: Double, layerMargin: Double) -> Color {
+        let worst = min(margin, layerMargin)
+        return worst >= 3 ? .green : worst >= 1.5 ? .orange : .red
     }
 
     /// Below this a bend can't be seen or felt on a printed part (a layer is 0.2 mm).
@@ -268,8 +286,8 @@ struct StressResultView: View {
         if let o = model.stressOutcome, !model.stressStale {
             let lines = StressPanel.marginLines(margin: o.margin, layerMargin: o.layerMargin, bendsTooFar: o.bendsTooFar)
             VStack(alignment: .leading, spacing: DS.Spacing.space2) {
-                Label(lines.verdict, systemImage: o.margin >= 3 ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .foregroundStyle(o.margin >= 3 ? .green : o.margin >= 1.5 ? .orange : .red)
+                Label(lines.verdict, systemImage: StressPanel.isComfortable(margin: o.margin, layerMargin: o.layerMargin) ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(StressPanel.marginColor(margin: o.margin, layerMargin: o.layerMargin))
                     .font(.callout.weight(.semibold))
                 Text(lines.sentence).font(.callout).fixedSize(horizontal: false, vertical: true)
                 ForEach(lines.notes, id: \.self) { note in
@@ -314,7 +332,7 @@ struct StressResultView: View {
                     }
                     Text("\(StressPanel.times(min(part.margin, part.layerMargin)))×")
                         .monospacedDigit()
-                        .foregroundStyle(part.id == weakest ? (part.margin >= 3 ? .green : part.margin >= 1.5 ? .orange : .red) : .primary)
+                        .foregroundStyle(part.id == weakest ? StressPanel.marginColor(margin: part.margin, layerMargin: part.layerMargin) : .primary)
                 }
                 .font(.caption)
                 .help("\(part.name), in \(part.material.name): margin \(StressPanel.times(part.margin))×, across the layers \(StressPanel.times(part.layerMargin))×")
