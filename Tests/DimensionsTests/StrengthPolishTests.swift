@@ -128,4 +128,24 @@ import Testing
         model.setWorkspace(.design)
         #expect(model.highlighted.isEmpty, "no peek outside Strength")
     }
+
+    /// The bend is shown without asking: a part just opened starts with it on, and every run shows it again, even after it
+    /// was turned off for the one before. Turning it off still works, and it stays off until the next run.
+    @Test func theBendIsOnByDefault() async throws {
+        let model = try await box()
+        #expect(model.showStressBend, "a part just opened shows the bend")
+        model.click(PickID(body: 0, face: 0), additive: false)
+        model.holdSelectedFaces()
+        model.click(PickID(body: 0, face: 1), additive: false)
+        model.pushOnSelectedFaces(amount: 2, unit: .kilograms, direction: .down)
+        model.runStressTest()
+        await model.stressTask?.value
+        let o = try #require(model.stressOutcome, "\(model.stressMessage ?? "")")
+        #expect(try #require(model.stressOverlay()).bendScale == Float(StressView.bendScale(o)), "drawn bent after the run")
+        model.showStressBend = false
+        #expect(try #require(model.stressOverlay()).bendScale == 0, "the button still turns it off")
+        model.runStressTest()
+        await model.stressTask?.value
+        #expect(model.showStressBend, "a new run shows the bend again")
+    }
 }

@@ -249,6 +249,7 @@ extension DocumentModel {
                         self.stressRanOn[job.test.id] = (Dictionary(job.bodies.filter { used.contains($0.body.id) }
                             .map { ($0.body.id, ObjectIdentifier($0.body.body)) }, uniquingKeysWith: { a, _ in a }), job.test)
                         self.stressRunNumbers[job.test.id] = self.stressRun
+                        self.showStressBend = true  // a fresh result is shown bent, even if the last one was turned flat
                         if outcome.missingFaces > 0 {
                             let what = outcome.missingFaces == 1 ? "1 face is no longer on the part and was left out."
                                 : "\(outcome.missingFaces) faces are no longer on the part and were left out."

@@ -298,8 +298,9 @@ final class DocumentModel {
     var stressStartedAt: Date?
     /// A plain message about the last thing the panel was asked ("Hold at least one face.").
     var stressMessage: String?
-    /// The colours show the part bent, exaggerated so the bend can be seen.
-    var showStressBend = false
+    /// The colours show the part bent, exaggerated so the bend can be seen. On from the start, and turned on again by every
+    /// run (StrengthTests.runStressTests): the bend is what one wants to see after a run; the panel's button turns it off.
+    var showStressBend = true
     /// Strength: the faces of the panel row or mark under the pointer, lit in the view so one can see which they are.
     var strengthPeek: [FaceRef]?
     /// The bodies (as built then) and setup each outcome was worked out for; a rebuilt body or a changed setup makes it out
