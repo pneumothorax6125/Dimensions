@@ -188,4 +188,12 @@ import Testing
         #expect(StressPanel.infillLine(1) == nil)
         #expect(StressPanel.infillLine(nil) == nil)
     }
+
+    /// The spike at the hold is left out of the margin, but said when it stands well above the rest.
+    @Test func theHeldSpotIsSaidWhenItReadsHigher() {
+        #expect(StressPanel.heldLine(heldStress: 9.3, awayStress: 5.9)
+                == "Right where it is held the stress reads higher, about 9 MPa. That reading is rough (a real clamp gives a little), so the margin goes by the rest of the part.")
+        #expect(StressPanel.heldLine(heldStress: 6.2, awayStress: 5.9) == nil)
+        #expect(StressPanel.heldLine(heldStress: 0, awayStress: 5.9) == nil)
+    }
 }

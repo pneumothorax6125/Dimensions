@@ -270,6 +270,14 @@ extension StressPanel {
         return "\(total) in all: the weights add up."
     }
 
+    /// Said when the stress right at the hold reads well above the rest of the part (MPa both): that reading grows as the
+    /// mesh gets finer, so the margin leaves it out, but the user should know it is there.
+    static func heldLine(heldStress: Double, awayStress: Double) -> String? {
+        guard heldStress > 1.15 * awayStress else { return nil }
+        return "Right where it is held the stress reads higher, about \(StrengthWeight.number(heldStress, digits: 0...0)) MPa. "
+            + "That reading is rough (a real clamp gives a little), so the margin goes by the rest of the part."
+    }
+
     /// Said under the result when Twist Sweep threads were meshed untwisted.
     static let straightThreadsLine = "Threads tested as straight."
 
@@ -295,6 +303,10 @@ struct StressResultView: View {
                 }
                 if o.parts.count > 1 { parts(o) } else {
                     Text("In \(o.material.name).").font(.caption).foregroundStyle(.secondary)
+                }
+                if let w = o.weakest,
+                   let line = StressPanel.heldLine(heldStress: w.heldStress, awayStress: w.material.strength / w.margin) {
+                    Text(line).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 if o.threadsStraight {
                     Text(StressPanel.straightThreadsLine).font(.caption).foregroundStyle(.secondary)

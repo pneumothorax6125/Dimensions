@@ -55,6 +55,36 @@ import CADCore
         #expect(errors[2] < 0.01)
     }
 
+    /// The cantilever as the app meshes it: finer (a third of the size) along the held face.
+    static func heldCantilever(size: Double) throws -> (StressModel, StressResult) {
+        let (surface, names) = TestShapes.box(SIMD3(100, 10, 10))
+        var refine: [(point: SIMD3<Double>, size: Double)] = []
+        for y in stride(from: 0.5, to: 10, by: 1.0) { for z in stride(from: 0.5, to: 10, by: 1.0) { refine.append((SIMD3(0, y, z), size / 3)) } }
+        let m = try VolumeMesher.mesh(surface, faceNames: names, size: size, refine: refine)
+        let face = { (n: String) in UInt32(m.faceNames.firstIndex(of: n)!) }
+        let model = StressModel(mesh: m, material: .steelForTests, holds: [Hold(nodes: .faces([face("x-")]), axes: .all)],
+                                pushes: [.force(faces: [face("x+")], total: SIMD3(0, 0, -100))])
+        return (model, try StressSolver.solve(model))
+    }
+
+    /// The margin goes by the largest stress. At the edges of a face held fast the stress grows without limit as the mesh
+    /// gets finer, so that spot is left out, with one layer of elements round it: what is left settles on the beam's 60 MPa
+    /// at the root (M c / I = 100 · 100 · 5 / 833.33).
+    @Test func theRootStressSettlesAsTheMeshGetsFiner() throws {
+        var peaks: [Double] = []
+        for size in [5.0, 2.5, 1.25] {
+            let (model, r) = try Self.heldCantilever(size: size)
+            let p = r.peak(\.vonMises, nodes: 0..<model.mesh.nodes.count, outside: model.heldZone())
+            print("VERIFY cantilever root at size \(size): everywhere \(String(format: "%.1f", r.maxVonMises)) MPa, "
+                  + "where held \(String(format: "%.1f", p.held)) MPa")
+            peaks.append(p.away)
+            #expect(Self.report("cantilever largest von Mises away from the hold at size \(size), MPa", formula: 60, solver: p.away) < 0.10)
+        }
+        let spread = (peaks.max()! - peaks.min()!) / peaks.min()!
+        print("VERIFY cantilever root peaks \(peaks.map { String(format: "%.1f", $0) }): spread \(String(format: "%.1f", spread * 100)) %")
+        #expect(spread < 0.10)
+    }
+
     // MARK: A plate with a hole
 
     @Test func aHoleTriplesTheStress() throws {

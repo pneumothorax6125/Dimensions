@@ -19,6 +19,9 @@ struct StressOutcome: @unchecked Sendable {
         var faces: Range<UInt32>
         var margin: Double
         var layerMargin: Double
+        /// MPa, the largest stress right where it is held fast: approximate (it grows as the mesh gets finer), and left out
+        /// of the margins.
+        var heldStress = 0.0
         /// N, what its own holds push back with: the share of the load it carries to where it is fixed (nil: not held,
         /// it passes its load on through glue).
         var carried: SIMD3<Double>?
@@ -61,11 +64,14 @@ enum StressRun {
         let model = prepared.model
         let result = try StressSolver.solve(model, progress: { progress?(0.2 + 0.8 * $0) }, stop: { ticket?.isCancelled == true })
         var parts = prepared.parts
+        // Where a face is held fast the stress at its edges grows without limit as the mesh gets finer: the margins go by
+        // the rest of the part, and that spot's stress is kept apart.
+        let zone = model.heldZone()
         for (k, part) in parts.enumerated() {
-            let stress = result.nodeStress[part.nodes]
-            let worst = stress.map(\.vonMises).max() ?? 0
-            let tension = stress.map(\.zz).max() ?? 0
-            parts[k].margin = part.material.strength / max(worst, 1e-12)
+            let worst = result.peak(\.vonMises, nodes: part.nodes, outside: zone)
+            let tension = result.peak(\.zz, nodes: part.nodes, outside: zone).away
+            parts[k].margin = part.material.strength / max(worst.away, 1e-12)
+            parts[k].heldStress = worst.held
             parts[k].layerMargin = tension > 0 ? part.material.strength * part.material.layerFactor / tension : .infinity
             parts[k].carried = prepared.holdOf[k].map { result.holdReactions[$0] }
         }

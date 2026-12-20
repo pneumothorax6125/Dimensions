@@ -55,6 +55,52 @@ import CADStress
         #expect(abs(solver - formula) < 0.05 * formula)
     }
 
+    /// Fine gave a smaller margin than Normal for the same part: the margin went by the stress at the held face's edges,
+    /// which grows as the mesh does. Away from the hold, both agree with the beam: 9.81 N · 100 mm · 5 / 833.33 = 5.89 MPa,
+    /// PLA's 39 MPa over that 6.6×.
+    @Test func theMarginIsTheSameOnNormalAndFine() throws {
+        let (body, held, pushed) = try Self.bar(100, 10, 10)
+        var margins: [Double] = []
+        for size in [MeshSizeChoice.normal, .fine] {
+            var setup = Self.setup(held, pushed, kg: 1)
+            setup.size = size
+            let o = try StressRun.run(setup, body: body, filament: "PLA Basic")
+            print("VERIFY PLA cantilever margin on \(size): \(o.margin), stress where held \(o.parts[0].heldStress) MPa")
+            margins.append(o.margin)
+            // The spike at the hold is kept apart, above what the margin goes by.
+            #expect(o.parts[0].heldStress > 39 / o.margin)
+        }
+        let beam = 39 / (9.80665 * 100 * 5 / (10.0 * 1000 / 12))
+        #expect(abs(margins[1] - margins[0]) < 0.10 * margins[0], "\(margins)")
+        #expect(margins.allSatisfy { abs($0 - beam) < 0.12 * beam }, "\(margins) against \(beam)")
+    }
+
+    /// The same for the layers: an upright column pushed sideways pulls its layers apart at the root, 5.89 MPa by the beam,
+    /// PLA's 35 MPa across the layers over that 5.9×.
+    @Test func theLayerMarginIsTheSameOnNormalAndFine() throws {
+        let body = try KBody.primitive(.box(width: 10, length: 10, height: 100), on: .xy, featureID: "bar")
+        let m = try body.tessellate()
+        func face(atZ z: Double) -> String {
+            let t = (0..<m.triangleFace.count).first { t in
+                (0..<3).allSatisfy { k in abs(Double(m.positions[Int(m.indices[3 * t + k]) * 3 + 2]) - z) < 1e-4 }
+            }!
+            return m.faceNames[Int(m.triangleFace[t])]
+        }
+        var margins: [Double] = []
+        for size in [MeshSizeChoice.normal, .fine] {
+            var setup = StressSetup(body: "bar", held: [FaceRef(body: "bar", face: face(atZ: 0))],
+                                    pushes: [StressPush(faces: [FaceRef(body: "bar", face: face(atZ: 100))], amount: 1,
+                                                        unit: .kilograms, direction: .plusX)])
+            setup.size = size
+            let o = try StressRun.run(setup, body: body, filament: "PLA Basic")
+            print("VERIFY PLA column layer margin on \(size): \(o.layerMargin)")
+            margins.append(o.layerMargin)
+        }
+        let beam = 35 / (9.80665 * 100 * 5 / (10.0 * 1000 / 12))
+        #expect(abs(margins[1] - margins[0]) < 0.10 * margins[0], "\(margins)")
+        #expect(margins.allSatisfy { abs($0 - beam) < 0.12 * beam }, "\(margins) against \(beam)")
+    }
+
     @Test func tpuIsRefused() throws {
         let (body, held, pushed) = try Self.bar(100, 10, 10)
         #expect(throws: StressError.unsupportedMaterial("TPU 95A")) {
@@ -100,8 +146,12 @@ import CADStress
     @Test func theMarginsComeFromTheMaterial() throws {
         let (body, held, pushed) = try Self.bar(100, 10, 10)
         let o = try StressRun.run(Self.setup(held, pushed, kg: 1), body: body, filament: "PLA Basic")
-        #expect(abs(o.margin - 39 / o.result.maxVonMises) < 1e-12)
-        let tension = o.result.nodeStress.map(\.zz).max()!
+        // Both by the stress away from where it is held fast (the face at x = -50; see `StressModel.heldZone`).
+        let zone = StressModel(mesh: o.mesh, material: o.material, holds: [Hold(nodes: .points { $0.x < -50 + 1e-9 }, axes: .all)],
+                               pushes: []).heldZone()
+        let all = 0..<o.mesh.nodes.count
+        #expect(abs(o.margin - 39 / o.result.peak(\.vonMises, nodes: all, outside: zone).away) < 1e-12)
+        let tension = o.result.peak(\.zz, nodes: all, outside: zone).away
         #expect(tension > 0)
         #expect(abs(o.layerMargin - 35 / tension) < 1e-9)
         #expect(!o.bendsTooFar)
