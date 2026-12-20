@@ -46,7 +46,7 @@ import CADCore
             if line.contains("displacements") { section = "u"; continue }
             if line.contains("stresses") { section = "s"; continue }
             let v = line.split(separator: " ").compactMap { Double($0.replacingOccurrences(of: "D", with: "E")) }
-            if section == "u", v.count == 4 { u[Int(v[0]) - 1] = SIMD3(v[1], v[2], v[3]) }
+            if section == "u", v.count == 4, Int(v[0]) <= nodes { u[Int(v[0]) - 1] = SIMD3(v[1], v[2], v[3]) }
             if section == "s", v.count == 8 {
                 // elem, point, sxx, syy, szz, sxy, sxz, syz
                 vm.append(StressTensor(xx: v[2], yy: v[3], zz: v[4], xy: v[5], yz: v[7], zx: v[6]).vonMises)
@@ -55,7 +55,9 @@ import CADCore
         return Answer(displacement: u, gaussVonMises: vm)
     }
 
-    static func compare(_ name: String, _ model: StressModel) throws {
+    /// `tolerance`: how far apart the worst node may be, as a share of the largest displacement (and the stress five times
+    /// that). Ties are made differently in each (Dimensions' springs, CalculiX's exact equations), so they get more room.
+    static func compare(_ name: String, _ model: StressModel, tolerance: Double = 1e-3) throws {
         let ours = try StressSolver.solve(model)
         let theirs = try calculix(model)
         let largest = ours.maxDisplacement
@@ -64,8 +66,8 @@ import CADCore
         print("REFEREE \(name): largest displacement Dimensions \(largest), CalculiX \(theirs.displacement.map(simd_length).max() ?? 0); "
               + "worst node apart \(worst / largest * 100) %; largest von Mises Dimensions \(a), CalculiX \(b)")
         #expect(theirs.gaussVonMises.count == ours.gaussVonMises.count, "CalculiX answered for every point")
-        #expect(worst < 1e-3 * largest)
-        #expect(abs(a - b) < 5e-3 * b)
+        #expect(worst < tolerance * largest)
+        #expect(abs(a - b) < 5 * tolerance * b)
     }
 
     @Test(.enabled(if: hasCalculix)) func calculixAgreesOnTheCantilever() throws {

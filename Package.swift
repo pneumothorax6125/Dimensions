@@ -98,7 +98,10 @@ let package = Package(
         // Swift wrapper over CKernel + the timeline regenerator.
         .target(name: "CADKernel", dependencies: ["CADCore", "CKernel"], path: "Sources/CADKernel"),
         // The Stress Test's engine: quadratic tetrahedra, the stiffness of each, and the solve (Accelerate). No UI.
+        // Always optimised, Debug included (the app run from Xcode): unoptimised, the solve of a 17 000-element part took 40 s
+        // instead of under one.
         .target(name: "CADStress", dependencies: ["CADCore", "CMesher"], path: "Sources/CADStress",
+                swiftSettings: [.unsafeFlags(["-O"], .when(configuration: .debug))],
                 linkerSettings: [.linkedFramework("Accelerate")]),
         // The macOS app (SwiftUI + Metal).
         .executableTarget(

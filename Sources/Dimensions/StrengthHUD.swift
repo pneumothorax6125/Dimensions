@@ -1,0 +1,322 @@
+// Strength in the view itself: a small bar over the picked faces (Hold, Push and the weight, or what those faces already
+// are), and a marker on every held face and every weight, so the test can be set up and read without the panel.
+// Copyright © 2026 pneumothorax6125
+// SPDX-License-Identifier: GPL-3.0-or-later
+import CADCore
+import simd
+import SwiftUI
+
+/// A held group or a weight, drawn where it sits on the part.
+struct StrengthMark: Identifiable, Equatable {
+    enum Kind: Equatable {
+        case held
+        /// The weight's index in the test, its words ("2 kg") and how it spreads.
+        case push(Int, label: String, spread: StressPush.Spread)
+    }
+
+    var id: String
+    var kind: Kind
+    var faces: [FaceRef]
+    /// The middle of its faces, and their outward normal there.
+    var point: SIMD3<Double>
+    var normal: SIMD3<Double>
+    /// For a weight: the way it pushes (unit length).
+    var direction: SIMD3<Double>?
+}
+
+extension DocumentModel {
+    /// The middle of some faces (by area) and their average outward normal, from the drawn meshes.
+    func faceAnchor(_ faces: [FaceRef]) -> (point: SIMD3<Double>, normal: SIMD3<Double>)? {
+        if let hit = strengthAnchorCache[faces], hit.revision == sceneRevision { return hit.anchor }
+        var sum = SIMD3<Double>.zero, normal = SIMD3<Double>.zero, area = 0.0
+        for body in meshes {
+            let wanted = Set(faces.filter { $0.body == body.id }.compactMap { body.mesh.faceNames.firstIndex(of: $0.face) }.map(UInt32.init))
+            guard !wanted.isEmpty else { continue }
+            let m = body.mesh
+            func p(_ i: UInt32) -> SIMD3<Double> {
+                SIMD3(Double(m.positions[Int(i) * 3]), Double(m.positions[Int(i) * 3 + 1]), Double(m.positions[Int(i) * 3 + 2]))
+            }
+            for t in 0..<m.triangleFace.count where wanted.contains(m.triangleFace[t]) {
+                let (a, b, c) = (p(m.indices[3 * t]), p(m.indices[3 * t + 1]), p(m.indices[3 * t + 2]))
+                let n = simd_cross(b - a, c - a), s = simd_length(n) / 2
+                sum += (a + b + c) / 3 * s
+                normal += n
+                area += s
+            }
+        }
+        guard area > 0 else { return nil }
+        let anchor = (point: sum / area, normal: simd_length(normal) > 0 ? simd_normalize(normal) : SIMD3(0, 0, 1))
+        strengthAnchorCache[faces] = (sceneRevision, anchor)
+        return anchor
+    }
+
+    /// The active test's marks: a lock on each body's held faces, an arrow and its weight on each push. None outside
+    /// Strength.
+    var strengthMarks: [StrengthMark] {
+        guard workspace == .strength, let test = activeStressTest else { return [] }
+        var marks: [StrengthMark] = []
+        for body in test.bodies {
+            let faces = test.held.filter { $0.body == body }
+            guard !faces.isEmpty, let a = faceAnchor(faces) else { continue }
+            marks.append(StrengthMark(id: "held-\(body)", kind: .held, faces: faces, point: a.point, normal: a.normal))
+        }
+        for (i, push) in test.pushes.enumerated() {
+            guard let a = faceAnchor(push.faces) else { continue }
+            let f = push.force(inward: -a.normal)
+            let label = StrengthWeight.words(push.amount, push.unit)
+            marks.append(StrengthMark(id: "push-\(i)", kind: .push(i, label: label, spread: push.spread), faces: push.faces,
+                                      point: a.point, normal: a.normal,
+                                      direction: simd_length(f) > 0 ? simd_normalize(f) : SIMD3(0, 0, -1)))
+        }
+        return marks
+    }
+
+    /// Picks the faces of a mark, so the bar over them shows what they are and can change it.
+    func selectFaces(_ faces: [FaceRef]) { selection = picks(of: faces) }
+
+    /// The faces as clicks in the view (those still on the part).
+    func picks(of faces: [FaceRef]) -> [PickID] {
+        var picks: [PickID] = []
+        for (k, body) in meshes.enumerated() {
+            for ref in faces where ref.body == body.id {
+                if let f = body.mesh.faceNames.firstIndex(of: ref.face) { picks.append(PickID(body: k, face: f)) }
+            }
+        }
+        return picks
+    }
+
+    /// Lights `faces` (nil: none). With `ifShowing`, only takes away the light of those faces, not another row's.
+    func peekStrengthFaces(_ faces: [FaceRef]?, ifShowing shown: [FaceRef]? = nil) {
+        if let shown, strengthPeek != shown { return }
+        if strengthPeek != faces { strengthPeek = faces }
+    }
+
+    /// The faces of the panel row or mark under the pointer, lit like picked ones (in Strength only).
+    var strengthPeekHighlight: [UInt32] {
+        guard workspace == .strength, let peek = strengthPeek, !peek.isEmpty else { return [] }
+        let picked = Set(selection.map(\.raw))
+        return picks(of: peek).map(\.raw).filter { !picked.contains($0) }
+    }
+}
+
+/// Where the bar over the picked faces goes.
+enum StrengthPlacement {
+    /// Above the faces' middle `at` (below it when there is no room above), inside a view of `view`'s size.
+    /// Moved the shortest way clear of the `marks` (the locks and weights), so it never hides one.
+    static func bar(size s: CGSize, at: CGPoint, in view: CGSize, avoiding marks: [CGRect],
+                    panels: (left: CGFloat, right: CGFloat) = (0, 0)) -> CGRect {
+        // Between the side panels (at most 45 % of the view each, as the other bars), so its glass doesn't bleed over them.
+        let minX = min(panels.left, view.width * 0.45) + 8
+        let maxX = max(view.width - min(panels.right, view.width * 0.45) - s.width - 8, minX)
+        let maxY = max(view.height - s.height - 8, 8)
+        let x = min(max(at.x - s.width / 2, minX), maxX)
+        var y = at.y - s.height - 28
+        if y < 8 { y = min(at.y + 28, maxY) }
+        return ControlPlacement.clear(CGRect(x: x, y: y, width: s.width, height: s.height), of: marks, x: minX...maxX, y: 8...maxY)
+    }
+}
+
+/// How a weight is said and set.
+enum StrengthWeight {
+    static func words(_ amount: Double, _ unit: StressPush.Unit) -> String {
+        let n = number(amount, digits: 0...2)
+        return unit == .kilograms ? "\(n) kg" : "\(n) N"
+    }
+
+    /// A number as Strength writes it, whatever the language setting: a dot before the decimals and no thousands mark, so
+    /// "1000" can't read as "1.000" (one, in many languages) and every number on the screen looks the same.
+    static func number(_ x: Double, digits: ClosedRange<Int>) -> String {
+        x.formatted(.number.precision(.fractionLength(digits)).grouping(.never).locale(Locale(identifier: "en_US_POSIX")))
+    }
+
+    static func icon(of d: StressPush.Direction) -> String {
+        switch d {
+        case .down: "arrow.down"
+        case .up: "arrow.up"
+        case .intoFace: "arrow.down.to.line"
+        case .plusX: "arrow.right"
+        case .minusX: "arrow.left"
+        case .plusY: "arrow.up.right"
+        case .minusY: "arrow.down.left"
+        }
+    }
+
+    static func icon(of s: StressPush.Spread) -> String { s == .even ? "square.grid.3x3.fill" : "laptopcomputer" }
+    static func title(of s: StressPush.Spread) -> String { s == .even ? "Evenly" : "Stiff object" }
+    static func help(of s: StressPush.Spread) -> String {
+        s == .even ? "Spread evenly over the faces, like water, a bag or a hand"
+            : "Through one stiff object resting on all the faces, like a laptop or a shelf board: each face takes its own share"
+    }
+}
+
+/// A weight's amount, unit, direction and spread, in one row.
+struct StrengthWeightControls: View {
+    @Binding var amount: Double
+    @Binding var unit: StressPush.Unit
+    @Binding var direction: StressPush.Direction
+    @Binding var spread: StressPush.Spread
+
+    var body: some View {
+        HStack(spacing: DS.Spacing.space2) {
+            TextField("Amount", value: $amount, format: .number.precision(.fractionLength(0...2)))
+                .frame(width: 52)
+                .multilineTextAlignment(.trailing)
+                .help("How heavy, or how hard it pushes")
+            SegmentedPicker(selection: $unit, options: StressPush.Unit.allCases, compact: true) { $0 == .kilograms ? "kg" : "N" }
+                .fixedSize()
+                .help("Kilograms (a weight) or newtons (a force)")
+            Picker("Direction", selection: $direction) {
+                ForEach(StressPush.Direction.allCases, id: \.self) { d in
+                    Label(StressPanel.title(of: d), systemImage: StrengthWeight.icon(of: d)).tag(d)
+                }
+            }
+            .labelsHidden()
+            .fixedSize()
+            .help("Which way it pushes: Down is the way a weight hangs, whatever way the face points")
+            Picker("Spread", selection: $spread) {
+                ForEach(StressPush.Spread.allCases, id: \.self) { s in
+                    Label(StrengthWeight.title(of: s), systemImage: StrengthWeight.icon(of: s)).tag(s)
+                }
+            }
+            .labelsHidden()
+            .fixedSize()
+            .help(StrengthWeight.help(of: spread))
+        }
+    }
+}
+
+/// The bar over the picked faces.
+struct StrengthFaceBar: View {
+    @Bindable var model: DocumentModel
+    @State private var pushing = false
+
+    var body: some View {
+        if let faces = model.strengthPickedFaces {
+            VStack(alignment: .leading, spacing: DS.Spacing.space2) {
+                HStack(spacing: DS.Spacing.space3) { controls(faces) }
+                Text(hint(faces)).font(.caption2).foregroundStyle(.secondary)
+            }
+            .controlSize(.small)
+            .padding(.horizontal, DS.Spacing.space4)
+            .padding(.vertical, DS.Spacing.space3)
+            .panelMaterial(in: .rect(cornerRadius: DS.Radius.xl2))
+            .fixedSize()
+            .id(faces)  // a new pick starts at Hold / Push again
+        }
+    }
+
+    @ViewBuilder private func controls(_ faces: [FaceRef]) -> some View {
+        switch model.strengthPickedRole {
+        case .held:
+            Label("Held", systemImage: "lock.fill").foregroundStyle(StrengthMarkView.heldColor).font(.callout.weight(.semibold))
+            free
+        case .pushed(let i):
+            if let test = model.activeStressTest, test.pushes.indices.contains(i) {
+                Image(systemName: "scalemass.fill").foregroundStyle(StrengthMarkView.pushColor)
+                StrengthWeightControls(
+                    amount: Binding(get: { test.pushes[i].amount }, set: { v in model.editStressPush(i) { $0.amount = max(0, v) } }),
+                    unit: Binding(get: { test.pushes[i].unit }, set: { v in model.editStressPush(i) { $0.unit = v } }),
+                    direction: Binding(get: { test.pushes[i].direction }, set: { v in model.editStressPush(i) { $0.direction = v } }),
+                    spread: Binding(get: { test.pushes[i].spread }, set: { v in model.editStressPush(i) { $0.spread = v } }))
+                free
+            }
+        case .free, .mixed:
+            if pushing {
+                StrengthWeightControls(amount: $model.stressPushAmount, unit: $model.stressPushUnit,
+                                       direction: $model.stressPushDirection, spread: spreadBinding(faces))
+                Button {
+                    model.pushOnSelectedFaces(amount: model.stressPushAmount, unit: model.stressPushUnit,
+                                              direction: model.stressPushDirection, spread: spreadBinding(faces).wrappedValue)
+                } label: { Label("Add", systemImage: "checkmark") }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .help("Put this weight on the picked faces")
+                Button { pushing = false } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.borderless)
+                    .help("Back")
+                    .accessibilityLabel("Back")
+            } else {
+                Button { model.holdSelectedFaces() } label: { Label("Hold", systemImage: "lock.fill") }
+                    .help("Held: where it is screwed, glued or clamped, and cannot move")
+                Button { pushing = true } label: { Label("Push", systemImage: "arrow.down.to.line") }
+                    .help("A weight or force on these faces")
+                if model.strengthPickedRole == .mixed { free }
+            }
+        }
+    }
+
+    private var free: some View {
+        Button { model.freeSelectedFaces() } label: { Label("Free", systemImage: "lock.open") }
+            .buttonStyle(.borderless)
+            .help("Take these faces out of the test: neither held nor pushed")
+    }
+
+    /// The spread a new weight gets: as set, else through a stiff object when the faces are on several bodies.
+    private func spreadBinding(_ faces: [FaceRef]) -> Binding<StressPush.Spread> {
+        Binding(get: { model.stressPushSpread ?? (Set(faces.map(\.body)).count > 1 ? .stiff : .even) },
+                set: { model.stressPushSpread = $0 })
+    }
+
+    private func hint(_ faces: [FaceRef]) -> String { Self.hint(faces, test: model.activeStressTest) }
+
+    /// How many faces are picked; while the test holds nothing yet, also what Hold is for (a weight needs something to
+    /// push against).
+    static func hint(_ faces: [FaceRef], test: StressSetup?) -> String {
+        let count = faces.count == 1 ? "1 face" : "\(faces.count) faces"
+        let bodies = Set(faces.map(\.body)).count
+        let line = bodies > 1 ? "\(count) on \(bodies) bodies · ⇧-click to add more" : "\(count) · ⇧-click to add more"
+        let free = test.map { t in faces.allSatisfy { f in !t.held.contains(f) && !t.pushes.contains { $0.faces.contains(f) } } } ?? true
+        guard free, test?.held.isEmpty ?? true else { return line }
+        return line + "\nIs it fixed here (desk, wall, tape)? Hold. Does the weight go here? Push."
+    }
+}
+
+/// A held group's lock, or a weight's arrow and amount, on the part. Clicking it picks its faces.
+struct StrengthMarkView: View {
+    static let heldColor = Color(red: 0.25, green: 0.55, blue: 1)
+    static let pushColor = Color.orange
+
+    let mark: StrengthMark
+    /// The weight's arrow on screen, radians from straight down (0: pointing down).
+    var angle: Double = 0
+    let pick: () -> Void
+    /// The pointer came onto the mark (true) or left it: its faces light up in the view meanwhile.
+    var peek: (Bool) -> Void = { _ in }
+
+    var body: some View {
+        Button(action: pick) {
+            switch mark.kind {
+            case .held:
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 22, height: 22)
+                    .background(Self.heldColor, in: .circle)
+            case .push(_, let label, let spread):
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.down")
+                        .font(.system(size: 13, weight: .heavy))
+                        .rotationEffect(.radians(angle))
+                    Text(label).font(.system(size: 11, weight: .semibold)).monospacedDigit()
+                    if spread == .stiff { Image(systemName: "laptopcomputer").font(.system(size: 10)) }
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 8)
+                .frame(height: 22)
+                .background(Self.pushColor, in: .capsule)
+            }
+        }
+        .buttonStyle(.plain)
+        .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+        .fixedSize()
+        .onHover(perform: peek)
+        .help(helpText)
+    }
+
+    private var helpText: String {
+        switch mark.kind {
+        case .held: "Held here: these faces can't move. Click to pick them"
+        case .push(_, let label, let spread): "\(label), \(StrengthWeight.title(of: spread).lowercased()). Click to pick these faces and change it"
+        }
+    }
+}

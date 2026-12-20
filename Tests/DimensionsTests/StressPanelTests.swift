@@ -47,25 +47,29 @@ import Testing
         #expect(model.activeStressTest?.held == [model.faceRef(PickID(body: 0, face: 0))!, model.faceRef(PickID(body: 0, face: 2))!])
     }
 
-    @Test func aFaceOfAnotherBodyIsNotAdded() async throws {
+    /// Faces of two bodies picked together go into the one test (it used to refuse them: a test was on one body).
+    @Test func facesOfTwoBodiesAreHeldTogether() async throws {
         let model = DocumentModel(document: boxes(2))
         try await settle(model)
         model.click(PickID(body: 0, face: 0), additive: false)
         model.click(PickID(body: 1, face: 0), additive: true)
         model.holdSelectedFaces()
-        #expect(model.document.stressTests.isEmpty)
-        #expect(model.stressMessage == "Pick faces of one body.")
+        #expect(model.activeStressTest?.held.count == 2)
+        #expect(model.activeStressTest?.bodies.count == 2)
+        #expect(model.stressMessage == nil)
     }
 
-    @Test func aFaceOfAnotherBodyIsRefused() async throws {
+    /// A face of another body joins the test already set up, keeping what it has (it used to be refused).
+    @Test func aFaceOfAnotherBodyJoinsTheTest() async throws {
         let model = DocumentModel(document: boxes(2))
         try await settle(model)
         model.click(PickID(body: 0, face: 0), additive: false)
         model.holdSelectedFaces()
         model.click(PickID(body: 1, face: 0), additive: false)
         model.holdSelectedFaces()
-        #expect(model.activeStressTest?.held.count == 1)
-        #expect(model.stressMessage == "This test is on Body1. Make a new test for that body.")  // the body's name, as the browser shows it
+        #expect(model.document.stressTests.count == 1)
+        #expect(model.activeStressTest?.held.count == 2)
+        #expect(model.stressMessage == nil)
     }
 
     @Test func pushingNeedsPickedFaces() async throws {
@@ -166,13 +170,14 @@ import Testing
         model.pushOnSelectedFaces(amount: 1, unit: .kilograms, direction: .down)
         model.runStressTest()
         await model.stressTask?.value
-        #expect(model.stressMessage == "Hold at least one face.")
+        #expect(model.stressMessage == StressPanel.message(for: StressError.notHeld))
+        #expect(model.stressMessage?.hasPrefix("Nothing is held yet.") == true)
         #expect(model.stressOutcome == nil)
     }
 
     @Test func eachErrorHasAPlainMessage() {
         #expect(StressPanel.message(for: StressError.unstable) == "The part can still move. Hold another face.")
-        #expect(StressPanel.message(for: StressError.noLoad) == "Push on at least one face.")
+        #expect(StressPanel.message(for: StressError.noLoad) == "Nothing pushes on it yet. Click where the weight goes, then Push.")
         #expect(StressPanel.message(for: StressError.tooDetailed(estimated: 400_000)) == "Too detailed for this size. Try Coarse.")
         #expect(StressPanel.message(for: StressError.unsupportedMaterial("TPU 95A")) == "TPU 95A is too soft to simulate this way.")
         #expect(StressPanel.message(for: StressError.meshFailed("x")) == "Couldn't fill this shape with elements: x")

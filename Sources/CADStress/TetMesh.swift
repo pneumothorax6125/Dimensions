@@ -25,6 +25,24 @@ public struct TetMesh: Sendable {
     public var faceNames: [String]
 }
 
+extension TetMesh {
+    /// Several bodies' meshes as one, to solve together. Each keeps its own nodes (bodies touch only through ties); where
+    /// each body's nodes, elements and faces start in the whole.
+    public static func merged(_ meshes: [TetMesh]) -> (mesh: TetMesh, nodeStart: [Int], elementStart: [Int], faceStart: [UInt32]) {
+        var out = TetMesh(nodes: [], elements: [], boundary: [], faceNames: [])
+        var nodeStart: [Int] = [], elementStart: [Int] = [], faceStart: [UInt32] = []
+        for m in meshes {
+            let base = UInt32(out.nodes.count), fbase = UInt32(out.faceNames.count)
+            nodeStart.append(out.nodes.count); elementStart.append(out.elements.count); faceStart.append(fbase)
+            out.nodes += m.nodes
+            out.elements += m.elements.map { Tet10(n: $0.n.map { $0 + base }) }
+            out.boundary += m.boundary.map { BoundaryTriangle(n: $0.n.map { $0 + base }, face: $0.face + fbase) }
+            out.faceNames += m.faceNames
+        }
+        return (out, nodeStart, elementStart, faceStart)
+    }
+}
+
 /// How fine the mesh is, as a fraction of the part's size.
 public enum MeshSize: String, Sendable, CaseIterable {
     case coarse, normal, fine
@@ -43,7 +61,7 @@ extension VolumeMesher {
 
     /// Fills `surface` with 10-node tetrahedra about `size` mm across (smaller near each refine point).
     public static func mesh(_ surface: SurfaceMesh, faceNames: [String], size: Double,
-                            refine: [(point: SIMD3<Double>, size: Double)] = []) throws -> TetMesh {
+                            refine: [(point: SIMD3<Double>, size: Double)] = [], ticket: MeshTicket? = nil) throws -> TetMesh {
         // Netgen cannot fill a surface wound inside out (it gives up partway); turn one the right way out first.
         var surface = surface
         let held = volume(of: surface)
@@ -51,14 +69,21 @@ extension VolumeMesher {
         // A regular tetrahedron with edge h holds h³ / (6√2).
         let estimate = Int(abs(held) / (0.1178 * size * size * size))
         if estimate > maxElements { throw StressError.tooDetailed(estimated: estimate) }
-        let raw = try tetrahedra(of: surface, maxSize: size, minSize: size / 20, refine: refine)
-        // Netgen can give up on part of a volume and still answer OK; a mesh that does not fill the part is a failure.
+        let raw = try tetrahedra(of: surface, maxSize: size, minSize: size / 20, refine: refine, ticket: ticket)
+        // Netgen can give up on part of a volume and still answer OK; a mesh that does not fill its own surface is a failure.
+        // Its surface, not the part's: Netgen's triangles cut across curves, a percent or so on a coarse round part, and that
+        // is no failure.
         let filled = raw.tets.reduce(0.0) { v, t in
             let (a, b, c, d) = (raw.positions[Int(t.x)], raw.positions[Int(t.y)], raw.positions[Int(t.z)], raw.positions[Int(t.w)])
             return v + simd_dot(b - a, simd_cross(c - a, d - a)) / 6
         }
-        if abs(filled - abs(held)) > 1e-3 * abs(held) {
-            throw StressError.meshFailed("only \(Int((filled / abs(held) * 100).rounded())) % of the part could be filled")
+        // Netgen gives its boundary back wound outward (see below), so it holds a positive volume.
+        let enclosed = raw.boundary.reduce(0.0) { v, t in
+            v + simd_dot(raw.positions[Int(t.x)], simd_cross(raw.positions[Int(t.y)], raw.positions[Int(t.z)])) / 6
+        }
+        if abs(filled - enclosed) > 1e-3 * enclosed {
+            let percent = (filled / enclosed * 1000).rounded(.down) / 10
+            throw StressError.meshFailed("only \(percent) % of the part could be filled")
         }
         var nodes = raw.positions
         var midpoint: [SIMD2<UInt32>: UInt32] = [:]

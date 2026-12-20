@@ -1,5 +1,5 @@
-// Runs a stress test on a body: its surface to Netgen, its held faces and weights to the solver, and the answer with its
-// safety margins in the body's filament.
+// Runs a stress test: the bodies it takes in, each meshed by Netgen, glued where their faces touch, held and pushed as set
+// up, solved together, and each one's safety margin in its own filament.
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
@@ -9,88 +9,291 @@ import simd
 
 /// A finished stress test.
 struct StressOutcome: @unchecked Sendable {
+    /// One body of the test and how it stands.
+    struct Part: Sendable {
+        var id: FeatureID
+        var name: String
+        var material: PrintMaterial
+        /// Its nodes and boundary faces in the joined mesh.
+        var nodes: Range<Int>
+        var faces: Range<UInt32>
+        var margin: Double
+        var layerMargin: Double
+        /// N, what its own holds push back with: the share of the load it carries to where it is fixed (nil: not held,
+        /// it passes its load on through glue).
+        var carried: SIMD3<Double>?
+    }
+
     var result: StressResult
     var mesh: TetMesh
-    var material: PrintMaterial
-    /// How many times the load before the most worked spot reaches the filament's strength.
-    var margin: Double
+    var parts: [Part]
+    /// How many times the load before the most worked spot (in any body) reaches its filament's strength.
+    var margin: Double { parts.map(\.margin).min() ?? .infinity }
     /// The same across the layers (Z), where prints split first; infinite when nothing pulls the layers apart.
-    var layerMargin: Double
+    var layerMargin: Double { parts.map(\.layerMargin).min() ?? .infinity }
+    /// The body with the least margin.
+    var weakest: Part? { parts.min { min($0.margin, $0.layerMargin) < min($1.margin, $1.layerMargin) } }
+    /// The weakest body's filament.
+    var material: PrintMaterial { weakest?.material ?? parts[0].material }
     /// It bends more than 5 % of its size: past where a straight-line answer can be trusted.
     var bendsTooFar: Bool
-    /// Held or pushed faces the body no longer has.
+    /// Held or pushed faces the bodies no longer have.
     var missingFaces: Int
-    /// The body's size corner to corner, mm.
+    /// The tested bodies' size corner to corner, together, mm.
     var diagonal: Double
+    /// Pairs of faces glued because they touch.
+    var glued: Int
+
+    /// The part (body) node `k` belongs to.
+    func part(ofNode k: Int) -> Part? { parts.first { $0.nodes.contains(k) } }
 }
 
 enum StressRun {
-    static func run(_ setup: StressSetup, body: KBody, filament: String?, progress: ((Double) -> Void)? = nil) throws -> StressOutcome {
-        guard let material = PrintMaterial.forFilament(line: filament) else {
-            throw StressError.unsupportedMaterial(filament ?? "")
+    /// `bodies`: every body of the document, with its filament; the test takes in those it needs.
+    static func run(_ setup: StressSetup, bodies: [(body: BodyResult, filament: String?)], ticket: MeshTicket? = nil,
+                    progress: ((Double) -> Void)? = nil) throws -> StressOutcome {
+        let prepared = try prepare(setup, bodies: bodies, ticket: ticket, progress: progress)
+        let model = prepared.model
+        let result = try StressSolver.solve(model, progress: { progress?(0.2 + 0.8 * $0) }, stop: { ticket?.isCancelled == true })
+        var parts = prepared.parts
+        for (k, part) in parts.enumerated() {
+            let stress = result.nodeStress[part.nodes]
+            let worst = stress.map(\.vonMises).max() ?? 0
+            let tension = stress.map(\.zz).max() ?? 0
+            parts[k].margin = part.material.strength / max(worst, 1e-12)
+            parts[k].layerMargin = tension > 0 ? part.material.strength * part.material.layerFactor / tension : .infinity
+            parts[k].carried = prepared.holdOf[k].map { result.holdReactions[$0] }
         }
-        let (model, missing, diagonal) = try prepare(setup, body: body, material: material)
-        let result = try StressSolver.solve(model) { progress?(0.2 + 0.8 * $0) }
-        let tension = result.nodeStress.map(\.zz).max() ?? 0
-        return StressOutcome(result: result, mesh: model.mesh, material: material,
-                             margin: material.strength / max(result.maxVonMises, 1e-12),
-                             layerMargin: tension > 0 ? material.strength * material.layerFactor / tension : .infinity,
-                             bendsTooFar: result.maxDisplacement > 0.05 * diagonal,
-                             missingFaces: missing, diagonal: diagonal)
+        return StressOutcome(result: result, mesh: model.mesh, parts: parts,
+                             bendsTooFar: result.maxDisplacement > 0.05 * prepared.diagonal,
+                             missingFaces: prepared.missing, diagonal: prepared.diagonal, glued: model.ties.count)
     }
 
-    /// The body as a stress model: meshed at the setup's size, finer near the faces that are held or pushed (where parts
-    /// break), with the held faces fixed and each weight spread over its faces.
-    static func prepare(_ setup: StressSetup, body: KBody, material: PrintMaterial) throws
-        -> (model: StressModel, missingFaces: Int, diagonal: Double) {
-        let bounds = try body.tessellate().positions
-        var lo = SIMD3<Double>(repeating: .infinity), hi = SIMD3<Double>(repeating: -.infinity)
-        for i in stride(from: 0, to: bounds.count, by: 3) {
-            let p = SIMD3(Double(bounds[i]), Double(bounds[i + 1]), Double(bounds[i + 2]))
-            lo = simd_min(lo, p); hi = simd_max(hi, p)
-        }
-        let diagonal = simd_length(hi - lo)
-        let size = MeshSize(rawValue: setup.size.rawValue)!.maxSize(diagonal: diagonal)
-        let tess = try body.tessellate(linearDeflection: size / 10, angularDeflection: 0.2)
+    /// A body as Netgen and the touch test take it: its surface, face names and size.
+    struct Surface {
+        var surface: SurfaceMesh
+        var names: [String]
+        var lo: SIMD3<Double>, hi: SIMD3<Double>
+        var diagonal: Double { simd_length(hi - lo) }
+    }
+
+    static func surface(of body: KBody, deflection: Double? = nil) throws -> Surface {
+        let tess = try deflection.map { try body.tessellate(linearDeflection: $0, angularDeflection: 0.2) } ?? body.tessellate()
         let positions = stride(from: 0, to: tess.positions.count, by: 3).map {
             SIMD3(Double(tess.positions[$0]), Double(tess.positions[$0 + 1]), Double(tess.positions[$0 + 2]))
         }
         let triangles = stride(from: 0, to: tess.indices.count, by: 3).map {
             SIMD3(tess.indices[$0], tess.indices[$0 + 1], tess.indices[$0 + 2])
         }
-        let surface = SurfaceMesh(positions: positions, triangles: triangles, triangleFace: tess.triangleFace)
+        var lo = SIMD3<Double>(repeating: .infinity), hi = SIMD3<Double>(repeating: -.infinity)
+        for p in positions { lo = simd_min(lo, p); hi = simd_max(hi, p) }
+        return Surface(surface: SurfaceMesh(positions: positions, triangles: triangles, triangleFace: tess.triangleFace),
+                       names: tess.faceNames, lo: lo, hi: hi)
+    }
 
+    /// Faces of two bodies that touch: lie on each other, facing opposite ways. Each pair as (face of a, face of b).
+    /// A face counts when a good share of its triangles' middles lie on the other body's face; `gap` mm apart at most.
+    static func touching(_ a: Surface, _ b: Surface, gap: Double = 0.02) -> [(UInt32, UInt32)] {
+        guard simd_reduce_min(simd_min(a.hi, b.hi) - simd_max(a.lo, b.lo)) > -gap else { return [] }
+        let p = a.surface.positions
+        let tris = a.surface.triangles
+        var cell = 0.0
+        for t in tris { cell = max(cell, simd_distance(p[Int(t.x)], p[Int(t.y)]), simd_distance(p[Int(t.y)], p[Int(t.z)]),
+                                  simd_distance(p[Int(t.z)], p[Int(t.x)])) }
+        cell = max(cell, 1e-3)
+        func key(_ q: SIMD3<Double>) -> SIMD3<Int> { SIMD3(Int((q.x / cell).rounded(.down)), Int((q.y / cell).rounded(.down)), Int((q.z / cell).rounded(.down))) }
+        var grid: [SIMD3<Int>: [Int]] = [:]
+        for (i, t) in tris.enumerated() {
+            let c = [p[Int(t.x)], p[Int(t.y)], p[Int(t.z)]]
+            let lo = key(c.reduce(c[0], simd_min) - gap), hi = key(c.reduce(c[0], simd_max) + gap)
+            for x in lo.x...hi.x { for y in lo.y...hi.y { for z in lo.z...hi.z { grid[SIMD3(x, y, z), default: []].append(i) } } }
+        }
+        func normal(_ s: SurfaceMesh, _ t: SIMD3<UInt32>) -> SIMD3<Double> {
+            let n = simd_cross(s.positions[Int(t.y)] - s.positions[Int(t.x)], s.positions[Int(t.z)] - s.positions[Int(t.x)])
+            return simd_length(n) > 0 ? simd_normalize(n) : .zero
+        }
+        // For each face of b, how many of its triangles land on each face of a, out of how many.
+        var hits: [UInt32: [UInt32: Int]] = [:], counts: [UInt32: Int] = [:]
+        for (i, t) in b.surface.triangles.enumerated() {
+            let face = b.surface.triangleFace[i]
+            counts[face, default: 0] += 1
+            let q = b.surface.positions
+            let middle = (q[Int(t.x)] + q[Int(t.y)] + q[Int(t.z)]) / 3
+            let nb = normal(b.surface, t)
+            for j in grid[key(middle)] ?? [] {
+                let ta = tris[j]
+                guard simd_dot(normal(a.surface, ta), nb) < -0.95 else { continue }
+                let (pa, pb, pc) = (p[Int(ta.x)], p[Int(ta.y)], p[Int(ta.z)])
+                let l = StressSolver.closest(middle, pa, pb, pc)
+                let on: SIMD3<Double> = l.x * pa + l.y * pb + l.z * pc
+                if simd_distance(on, middle) <= gap {
+                    hits[face, default: [:]][a.surface.triangleFace[j], default: 0] += 1
+                    break
+                }
+            }
+        }
+        var pairs: [(UInt32, UInt32)] = []
+        for (fb, onto) in hits.sorted(by: { $0.key < $1.key }) {
+            for (fa, n) in onto.sorted(by: { $0.key < $1.key }) where Double(n) >= 0.1 * Double(counts[fb] ?? 1) { pairs.append((fa, fb)) }
+        }
+        return pairs
+    }
+
+    struct Prepared {
+        var model: StressModel
+        var parts: [StressOutcome.Part]
+        /// Each part's hold, as an index into the model's holds (nil: not held).
+        var holdOf: [Int?]
+        var missing: Int
+        var diagonal: Double
+    }
+
+    /// The test as a stress model: its bodies (and, with `glueTouching`, those glued to them), each meshed at the test's
+    /// size and finer near the faces that are held, pushed or glued (where parts break); the held faces fixed, each weight
+    /// on its faces, and touching faces tied.
+    static func prepare(_ setup: StressSetup, bodies all: [(body: BodyResult, filament: String?)], ticket: MeshTicket? = nil,
+                        progress: ((Double) -> Void)? = nil) throws -> Prepared {
+        let named = setup.bodies
+        guard !named.isEmpty else { throw setup.held.isEmpty ? StressError.notHeld : StressError.noLoad }
+        let known = all.filter { b in named.contains(b.body.id) || setup.glueTouching }
+        var shapes: [FeatureID: Surface] = [:]
+        for b in known { shapes[b.body.id] = try surface(of: b.body.body) }
+
+        // The bodies taken in: those named, then any glued to one already in, until no more join.
+        var included = named.filter { id in all.contains { $0.body.id == id } }
+        var glue: [(a: FeatureID, b: FeatureID, faces: [(UInt32, UInt32)])] = []
+        if setup.glueTouching {
+            var k = 0
+            while k < included.count {
+                let a = included[k]
+                for other in known where other.body.id != a {
+                    let id = other.body.id
+                    if glue.contains(where: { ($0.a == a && $0.b == id) || ($0.a == id && $0.b == a) }) { continue }
+                    guard let sa = shapes[a], let sb = shapes[id] else { continue }
+                    let faces = touching(sa, sb)
+                    guard !faces.isEmpty else { continue }
+                    glue.append((a, id, faces))
+                    if !included.contains(id) { included.append(id) }
+                }
+                k += 1
+            }
+        }
+
+        // Each body meshed on its own, at the test's size for its own size.
+        var meshes: [TetMesh] = [], materials: [PrintMaterial] = [], sizes: [Double] = []
+        var lo = SIMD3<Double>(repeating: .infinity), hi = SIMD3<Double>(repeating: -.infinity)
         var missing = 0
-        func faces(_ refs: [FaceRef]) -> [UInt32] {
-            refs.compactMap { ref in
-                guard ref.body == setup.body, let i = tess.faceNames.firstIndex(of: ref.face) else { missing += 1; return nil }
-                return UInt32(i)
+        var heldFaces: [[UInt32]] = [], pushedFaces: [[[UInt32]]] = []
+        for (k, id) in included.enumerated() {
+            guard let entry = all.first(where: { $0.body.id == id }), let coarse = shapes[id] else { continue }
+            guard let material = PrintMaterial.forFilament(line: entry.filament) else {
+                throw StressError.unsupportedMaterial(entry.filament ?? entry.body.name)
             }
+            lo = simd_min(lo, coarse.lo); hi = simd_max(hi, coarse.hi)
+            let size = MeshSize(rawValue: setup.size.rawValue)!.maxSize(diagonal: coarse.diagonal)
+            let fine = try surface(of: entry.body.body, deflection: size / 10)
+            func faces(_ refs: [FaceRef]) -> [UInt32] {
+                refs.filter { $0.body == id }.compactMap { ref in
+                    guard let i = fine.names.firstIndex(of: ref.face) else { missing += 1; return nil }
+                    return UInt32(i)
+                }
+            }
+            let held = faces(setup.held), pushed = setup.pushes.map { faces($0.faces) }
+            if !Set(held).isDisjoint(with: pushed.flatMap { $0 }) { throw StressError.pushOnHeld }
+            heldFaces.append(held); pushedFaces.append(pushed)
+            // Glued faces by name, from the coarse surface the touch test used.
+            let gluedNames = glue.flatMap { g -> [String] in
+                if g.a == id { return g.faces.map { coarse.names[Int($0.0)] } }
+                if g.b == id { return g.faces.map { coarse.names[Int($0.1)] } }
+                return []
+            }
+            let gluedHere = gluedNames.compactMap { fine.names.firstIndex(of: $0).map(UInt32.init) }
+            // Finer near the faces that matter: a point on every few of their triangles.
+            let touched = Set(held + pushed.flatMap { $0 } + gluedHere)
+            let tris = fine.surface.triangles, pos = fine.surface.positions
+            let near = tris.indices.filter { touched.contains(fine.surface.triangleFace[$0]) }
+            let step = max(1, near.count / 300)
+            let refine = stride(from: 0, to: near.count, by: step).map { j -> (point: SIMD3<Double>, size: Double) in
+                let t = tris[near[j]]
+                return ((pos[Int(t.x)] + pos[Int(t.y)] + pos[Int(t.z)]) / 3, size / 3)
+            }
+            meshes.append(try VolumeMesher.mesh(fine.surface, faceNames: fine.names, size: size, refine: refine, ticket: ticket))
+            materials.append(material); sizes.append(size)
+            progress?(0.2 * Double(k + 1) / Double(included.count))
         }
-        let held = faces(setup.held)
-        let pushed = setup.pushes.map { faces($0.faces) }
+        let joined = TetMesh.merged(meshes)
+        let mesh = joined.mesh
+        func whole(_ k: Int, _ face: UInt32) -> UInt32 { face + joined.faceStart[k] }
+        func index(of id: FeatureID) -> Int? { included.firstIndex(of: id) }
+        func faceIndex(_ k: Int, _ name: String) -> UInt32? { meshes[k].faceNames.firstIndex(of: name).map { whole(k, UInt32($0)) } }
 
-        // Finer near the faces that matter: a point on every few of their triangles.
-        let touched = Set(held + pushed.flatMap { $0 })
-        let near = triangles.indices.filter { touched.contains(tess.triangleFace[$0]) }
-        let step = max(1, near.count / 300)
-        let refine = stride(from: 0, to: near.count, by: step).map { k -> (point: SIMD3<Double>, size: Double) in
-            let t = triangles[near[k]]
-            return ((positions[Int(t.x)] + positions[Int(t.y)] + positions[Int(t.z)]) / 3, size / 3)
+        // One hold per body, so the answer says what each carries.
+        var holds: [Hold] = [], holdOf: [Int?] = []
+        for k in included.indices {
+            if heldFaces[k].isEmpty { holdOf.append(nil); continue }
+            holdOf.append(holds.count)
+            holds.append(Hold(nodes: .faces(heldFaces[k].map { whole(k, $0) }), axes: .all))
         }
-        let mesh = try VolumeMesher.mesh(surface, faceNames: tess.faceNames, size: size, refine: refine)
 
-        let pushes = zip(setup.pushes, pushed).compactMap { push, faces -> Push? in
-            guard !faces.isEmpty else { return nil }
-            // The faces' inward normal, weighted by area, for "into the face".
+        // Each weight on its faces, whichever bodies they are on.
+        var pushes: [Push] = []
+        for (p, push) in setup.pushes.enumerated() {
+            let faces = included.indices.flatMap { k in pushedFaces[k][p].map { whole(k, $0) } }
+            guard !faces.isEmpty else { continue }
             let wanted = Set(faces)
-            var inward = SIMD3<Double>.zero
-            for (i, t) in triangles.enumerated() where wanted.contains(tess.triangleFace[i]) {
-                inward -= simd_cross(positions[Int(t.y)] - positions[Int(t.x)], positions[Int(t.z)] - positions[Int(t.x)])
+            var inward = SIMD3<Double>.zero, middle = SIMD3<Double>.zero, area = 0.0
+            for t in mesh.boundary where wanted.contains(t.face) {
+                let (a, b, c) = (mesh.nodes[Int(t.n[0])], mesh.nodes[Int(t.n[1])], mesh.nodes[Int(t.n[2])])
+                let n = simd_cross(b - a, c - a)
+                inward -= n
+                area += simd_length(n) / 2
+                middle += (a + b + c) / 3 * simd_length(n) / 2
             }
-            return .force(faces: faces, total: push.force(inward: inward))
+            let force = push.force(inward: inward)
+            switch push.spread {
+            case .even: pushes.append(.force(faces: faces, total: force))
+            // The object's weight acts at the middle of where it rests.
+            case .stiff: pushes.append(.stiff(faces: faces, total: force, at: area > 0 ? middle / area : .zero))
+            }
         }
-        let holds = held.isEmpty ? [] : [Hold(nodes: .faces(held), axes: .all)]
-        return (StressModel(mesh: mesh, material: material, holds: holds, pushes: pushes), missing, diagonal)
+
+        // Touching faces tied: the second body's face onto the first's, as far apart as a fifth of the finer mesh at most
+        // (both are meshed from the same touching surfaces, so they differ only by how each mesh cuts curves).
+        var ties: [Tie] = []
+        for g in glue {
+            guard let ka = index(of: g.a), let kb = index(of: g.b), let sa = shapes[g.a], let sb = shapes[g.b] else { continue }
+            for (fa, fb) in g.faces {
+                guard let onto = faceIndex(ka, sa.names[Int(fa)]), let face = faceIndex(kb, sb.names[Int(fb)]) else { continue }
+                ties.append(Tie(faces: [face], onto: [onto], gap: max(0.05, min(sizes[ka], sizes[kb]) / 5)))
+            }
+        }
+
+        // Every body must be held or glued, through others, to one that is.
+        var fixed = Set(included.indices.filter { !heldFaces[$0].isEmpty })
+        var grew = true
+        while grew {
+            grew = false
+            for g in glue {
+                guard let ka = index(of: g.a), let kb = index(of: g.b) else { continue }
+                if fixed.contains(ka) != fixed.contains(kb) { fixed.formUnion([ka, kb]); grew = true }
+            }
+        }
+        if holds.isEmpty { throw StressError.notHeld }
+        if let loose = included.indices.first(where: { !fixed.contains($0) }) {
+            throw StressError.looseBody(all.first { $0.body.id == included[loose] }?.body.name ?? included[loose])
+        }
+
+        var parts: [StressOutcome.Part] = []
+        for (k, id) in included.enumerated() {
+            let end = k + 1 < included.count ? joined.nodeStart[k + 1] : mesh.nodes.count
+            let faceEnd = k + 1 < included.count ? joined.faceStart[k + 1] : UInt32(mesh.faceNames.count)
+            parts.append(StressOutcome.Part(id: id, name: all.first { $0.body.id == id }?.body.name ?? id, material: materials[k],
+                                            nodes: joined.nodeStart[k]..<end, faces: joined.faceStart[k]..<faceEnd,
+                                            margin: .infinity, layerMargin: .infinity, carried: nil))
+        }
+        let elementMaterial = mesh.elements.indices.map { e in (joined.elementStart.lastIndex { $0 <= e }) ?? 0 }
+        let model = StressModel(mesh: mesh, materials: materials, elementMaterial: elementMaterial,
+                                holds: holds, pushes: pushes, ties: ties)
+        return Prepared(model: model, parts: parts, holdOf: holdOf, missing: missing, diagonal: simd_length(hi - lo))
     }
 }

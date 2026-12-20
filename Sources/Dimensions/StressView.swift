@@ -18,11 +18,11 @@ struct StressVertex {
     var id: UInt32
 }
 
-/// What the renderer draws in place of the tested body.
+/// What the renderer draws in place of the tested bodies.
 struct StressOverlay {
     var vertices: [StressVertex]
-    /// The tested body's index among the meshes (BodyMesh.index): the renderer hides its own faces.
-    var bodyIndex: Int
+    /// The tested bodies' indices among the meshes (BodyMesh.index): the renderer hides their own faces.
+    var bodyIndices: Set<Int>
     /// The bend drawn this many times bigger than it is (0: not drawn).
     var bendScale: Float
     /// Which run the vertices are from; a new one is uploaded again.
@@ -31,13 +31,16 @@ struct StressOverlay {
 
 enum StressView {
     /// The outer triangles, each split at its midpoints into four so the stress, which varies across an element, shows.
-    static func vertices(_ o: StressOutcome, bodyIndex: Int, faceIndex: (UInt32) -> Int?) -> [StressVertex] {
-        let nodes = o.mesh.nodes, strength = o.material.strength
+    /// `pick` gives a boundary face's click id (its body's mesh and face there); each spot is worked against its own body's
+    /// filament.
+    static func vertices(_ o: StressOutcome, pick: (UInt32) -> UInt32) -> [StressVertex] {
+        let nodes = o.mesh.nodes
         var out: [StressVertex] = []
         out.reserveCapacity(o.mesh.boundary.count * 12)
         for tri in o.mesh.boundary {
             let n = tri.n.map(Int.init)
-            let id = PickID(body: bodyIndex, face: faceIndex(tri.face) ?? 0).raw
+            let id = pick(tri.face)
+            let strength = (o.parts.first { $0.faces.contains(tri.face) } ?? o.parts[0]).material.strength
             // Corners 0 1 2, midpoints 3 (0-1), 4 (1-2), 5 (2-0); all four keep the outward winding.
             for (a, b, c) in [(n[0], n[3], n[5]), (n[3], n[1], n[4]), (n[5], n[4], n[2]), (n[3], n[4], n[5])] {
                 let normal = simd_normalize(simd_cross(nodes[b] - nodes[a], nodes[c] - nodes[a]))
@@ -53,9 +56,14 @@ enum StressView {
         return out
     }
 
-    /// The most a bend is blown up by: its largest move then shows as 5 % of the part's size.
+    /// How much a bend is blown up by: its largest move then shows as 6 to 15 % of the part's size (a round scale, so the
+    /// label reads well; it used to aim at 5 %, which the rounding could halve to a bend too small to notice).
     static func bendScale(_ o: StressOutcome) -> Double {
-        readableScale(0.05 * o.diagonal / max(o.result.maxDisplacement, 1e-12))
+        bendScale(maxBend: o.result.maxDisplacement, diagonal: o.diagonal)
+    }
+
+    static func bendScale(maxBend: Double, diagonal: Double) -> Double {
+        readableScale(0.15 * diagonal / max(maxBend, 1e-12))
     }
 
     /// A scale one can read off a label: 1, 2 or 5 times a power of ten, at most `s`, and never below 1.
@@ -70,17 +78,23 @@ extension DocumentModel {
     /// The active test's colours to draw, or nil: not in Strength, it has not run, or the part changed since.
     func stressOverlay() -> StressOverlay? {
         guard workspace == .strength, let test = activeStressTest, let o = stressOutcomes[test.id], !stressStale(test.id),
-              let ran = stressRanOn[test.id], let run = stressRunNumbers[test.id],
-              let mesh = meshes.first(where: { $0.id == ran.setup.body }) else { return nil }
+              let run = stressRunNumbers[test.id] else { return nil }
+        let shown = o.parts.compactMap { part in meshes.first { $0.id == part.id }.map { (part, $0) } }
+        guard shown.count == o.parts.count else { return nil }
         let vertices: [StressVertex]
         if let cache = stressVertexCache, cache.run == run {
             vertices = cache.vertices
         } else {
-            let names = Dictionary(mesh.mesh.faceNames.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
-            vertices = StressView.vertices(o, bodyIndex: mesh.index) { f in o.mesh.faceNames[safe: Int(f)].flatMap { names[$0] } }
+            // Each body's face names to its face index in the drawn mesh.
+            let names = shown.map { _, mesh in Dictionary(mesh.mesh.faceNames.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a }) }
+            vertices = StressView.vertices(o) { f in
+                guard let k = shown.firstIndex(where: { $0.0.faces.contains(f) }) else { return 0 }
+                let face = o.mesh.faceNames[safe: Int(f)].flatMap { names[k][$0] } ?? 0
+                return PickID(body: shown[k].1.index, face: face).raw
+            }
             stressVertexCache = (run, vertices)
         }
-        return StressOverlay(vertices: vertices, bodyIndex: mesh.index,
+        return StressOverlay(vertices: vertices, bodyIndices: Set(shown.map(\.1.index)),
                              bendScale: showStressBend ? Float(StressView.bendScale(o)) : 0, run: run)
     }
 }

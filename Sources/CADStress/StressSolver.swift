@@ -7,29 +7,42 @@ import CADCore
 import simd
 
 public enum StressSolver {
-    public static func solve(_ model: StressModel, progress: ((Double) -> Void)? = nil) throws -> StressResult {
+    /// `stop`: asked now and then, besides the task's own cancellation, for a solve run on a thread of its own.
+    public static func solve(_ model: StressModel, progress: ((Double) -> Void)? = nil, stop: (() -> Bool)? = nil) throws
+        -> StressResult {
+        func checkCancellation() throws {
+            try Task.checkCancellation()
+            if stop?() == true { throw CancellationError() }
+        }
         let mesh = model.mesh
         let n = mesh.nodes.count * 3
         guard !model.holds.isEmpty else { throw StressError.notHeld }
         guard !model.pushes.isEmpty else { throw StressError.noLoad }
         let held = heldDegrees(model)
-        let f = try nodalForces(model)
-        try Task.checkCancellation()
+        let (links, extra) = self.links(model)
+        let total = n + extra
+        var f = try nodalForces(model)
+        f += [Double](repeating: 0, count: extra)
+        // A stiff push's force acts on its plate, at the point its translation is measured from: no turning moment.
+        var plate = n
+        for push in model.pushes { if case .stiff(_, let force, _) = push { for k in 0..<3 { f[plate + k] = force[k] }; plate += 6 } }
+        let penalty = linkStiffness(model)
+        try checkCancellation()
 
-        // Free degrees of freedom are numbered 0…; held ones are −1.
-        var free = [Int32](repeating: -1, count: n)
+        // Free degrees of freedom are numbered 0…; held ones are −1. A stiff push's plate (past the nodes) is never held.
+        var free = [Int32](repeating: -1, count: total)
         var count: Int32 = 0
-        for i in 0..<n where !held[i] { free[i] = count; count += 1 }
+        for i in 0..<total where i >= n || !held[i] { free[i] = count; count += 1 }
         let m = Int(count)
         guard m > 0 else { throw StressError.notHeld }
 
         // The lower triangle of the free part of the stiffness, as (row, column) keys to be summed.
         var entries: [(key: UInt64, value: Double)] = []
-        entries.reserveCapacity(mesh.elements.count * 465)
+        entries.reserveCapacity(mesh.elements.count * 465 + links.reduce(0) { $0 + $1.count * $1.count })
         for (e, element) in mesh.elements.enumerated() {
-            if e % 2000 == 0 { progress?(0.5 * Double(e) / Double(mesh.elements.count)); try Task.checkCancellation() }
+            if e % 2000 == 0 { progress?(0.5 * Double(e) / Double(mesh.elements.count)); try checkCancellation() }
             let x = element.n.map { mesh.nodes[Int($0)] }
-            let k = Tet10Element.stiffness(x, model.material)
+            let k = Tet10Element.stiffness(x, model.material(of: e))
             for r in 0..<30 {
                 let gr = free[Int(element.n[r / 3]) * 3 + r % 3]
                 if gr < 0 { continue }
@@ -37,6 +50,18 @@ public enum StressSolver {
                     let gc = free[Int(element.n[c / 3]) * 3 + c % 3]
                     if gc < 0 || gc > gr { continue }
                     entries.append((UInt64(gr) << 32 | UInt64(gc), k[r * 30 + c]))
+                }
+            }
+        }
+        // Each link Σ c·u = 0 adds the stiff spring penalty · c cᵀ, which keeps the matrix symmetric positive definite.
+        for link in links {
+            for (i, ci) in link {
+                let gr = free[i]
+                if gr < 0 { continue }
+                for (j, cj) in link {
+                    let gc = free[j]
+                    if gc < 0 || gc > gr { continue }
+                    entries.append((UInt64(gr) << 32 | UInt64(gc), penalty * ci * cj))
                 }
             }
         }
@@ -51,30 +76,32 @@ public enum StressSolver {
             }
         }
         entries = []
-        try Task.checkCancellation()
+        try checkCancellation()
         progress?(0.6)
 
         var rhs = [Double](repeating: 0, count: m)
-        for i in 0..<n where free[i] >= 0 { rhs[Int(free[i])] = f[i] }
+        for i in 0..<total where free[i] >= 0 { rhs[Int(free[i])] = f[i] }
         let solution = try factorAndSolve(size: m, rows: rows, cols: cols, values: values, rhs: rhs)
         progress?(0.9)
 
-        var u = [SIMD3<Double>](repeating: .zero, count: mesh.nodes.count)
-        for i in 0..<n where free[i] >= 0 { u[i / 3][i % 3] = solution[Int(free[i])] }
-        guard u.allSatisfy({ $0.x.isFinite && $0.y.isFinite && $0.z.isFinite }) else { throw StressError.unstable }
+        var all = [Double](repeating: 0, count: total)
+        for i in 0..<total where free[i] >= 0 { all[i] = solution[Int(free[i])] }
+        guard all.allSatisfy(\.isFinite) else { throw StressError.unstable }
+        let u = (0..<mesh.nodes.count).map { SIMD3(all[$0 * 3], all[$0 * 3 + 1], all[$0 * 3 + 2]) }
 
-        // Reactions: what the holds push with, the force the stiffness needs at a held degree of freedom beyond the load
-        // there. In balance they cancel the loads.
+        // Reactions: what the holds push with, the force the stiffness (and any link through a held node) needs at a held
+        // degree of freedom beyond the load there. In balance they cancel the loads.
         var inner = [Double](repeating: 0, count: n)
         var stressSum = [StressTensor](repeating: .zero, count: mesh.nodes.count)
         var shared = [Double](repeating: 0, count: mesh.nodes.count)
         var gauss: [Double] = []
         gauss.reserveCapacity(mesh.elements.count * 4)
-        for element in mesh.elements {
+        for (e, element) in mesh.elements.enumerated() {
+            let material = model.material(of: e)
             let x = element.n.map { mesh.nodes[Int($0)] }
             let ue = element.n.map { u[Int($0)] }
             if element.n.contains(where: { held[Int($0) * 3] || held[Int($0) * 3 + 1] || held[Int($0) * 3 + 2] }) {
-                let k = Tet10Element.stiffness(x, model.material)
+                let k = Tet10Element.stiffness(x, material)
                 let flat = ue.flatMap { [$0.x, $0.y, $0.z] }
                 for r in 0..<30 {
                     var s = 0.0
@@ -83,21 +110,152 @@ public enum StressSolver {
                 }
             }
             for (a, xi) in Tet10Element.nodeCoordinates.enumerated() {
-                stressSum[Int(element.n[a])] = stressSum[Int(element.n[a])] + Tet10Element.stress(x, ue, at: xi, model.material)
+                stressSum[Int(element.n[a])] = stressSum[Int(element.n[a])] + Tet10Element.stress(x, ue, at: xi, material)
                 shared[Int(element.n[a])] += 1
             }
-            for xi in Tet10Element.gaussPoints { gauss.append(Tet10Element.stress(x, ue, at: xi, model.material).vonMises) }
+            for xi in Tet10Element.gaussPoints { gauss.append(Tet10Element.stress(x, ue, at: xi, material).vonMises) }
+        }
+        for link in links where link.contains(where: { $0.dof < n && held[$0.dof] }) {
+            let stretch = link.reduce(0) { $0 + $1.c * all[$1.dof] }
+            for (i, c) in link where i < n && held[i] { inner[i] += penalty * c * stretch }
         }
         var reaction = SIMD3<Double>.zero, applied = SIMD3<Double>.zero
-        for i in 0..<n {
-            applied[i % 3] += f[i]
-            if held[i] { reaction[i % 3] += inner[i] - f[i] }
+        for i in 0..<total { applied[i % 3] += i < n || (i - n) % 6 < 3 ? f[i] : 0 }
+        for i in 0..<n where held[i] { reaction[i % 3] += inner[i] - f[i] }
+        // Each held degree of freedom counts for the first hold that names it.
+        var holdReactions = [SIMD3<Double>](repeating: .zero, count: model.holds.count)
+        var counted = [Bool](repeating: false, count: n)
+        for (h, hold) in model.holds.enumerated() {
+            for node in nodes(of: hold, mesh) {
+                for a in 0..<3 where hold.axes.contains(a == 0 ? .x : a == 1 ? .y : .z) {
+                    let i = Int(node) * 3 + a
+                    if counted[i] { continue }
+                    counted[i] = true
+                    holdReactions[h][a] += inner[i] - f[i]
+                }
+            }
         }
         let nodeStress = zip(stressSum, shared).map { $1 > 0 ? $0 * (1 / $1) : $0 }
         progress?(1)
-        return StressResult(displacement: u, nodeStress: nodeStress, gaussVonMises: gauss, reaction: reaction, applied: applied,
+        return StressResult(displacement: u, nodeStress: nodeStress, gaussVonMises: gauss, reaction: reaction,
+                            holdReactions: holdReactions, applied: applied,
                             maxDisplacement: u.map(simd_length).max() ?? 0,
                             maxVonMises: nodeStress.map(\.vonMises).max() ?? 0)
+    }
+
+    /// A constraint Σ c·u = 0 over degrees of freedom: node × 3 + axis, or past the nodes, a stiff push's plate.
+    public typealias Link = [(dof: Int, c: Double)]
+
+    /// The links the ties and the stiff pushes make, and how many degrees of freedom the plates add (6 each: how far the
+    /// plate moves, then how far it turns, about the push's point).
+    static func links(_ model: StressModel) -> (links: [Link], extra: Int) {
+        let mesh = model.mesh
+        var links: [Link] = []
+        var plate = mesh.nodes.count * 3
+        for push in model.pushes {
+            guard case .stiff(let faces, _, let at) = push else { continue }
+            for node in faceNodes(mesh, faces) {
+                // u = t + θ × r, so u − t − θ × r = u − t + [r]× θ = 0.
+                let r = mesh.nodes[Int(node)] - at
+                let cross: [[Double]] = [[0, -r.z, r.y], [r.z, 0, -r.x], [-r.y, r.x, 0]]
+                for a in 0..<3 {
+                    var link: Link = [(Int(node) * 3 + a, 1), (plate + a, -1)]
+                    for b in 0..<3 where cross[a][b] != 0 { link.append((plate + 3 + b, cross[a][b])) }
+                    links.append(link)
+                }
+            }
+            plate += 6
+        }
+        for tie in model.ties { links += tieLinks(mesh, tie) }
+        return (links, plate - mesh.nodes.count * 3)
+    }
+
+    /// Each node of the tie's faces moves with the point under it on `onto` (that 6-node triangle's quadratic shape there);
+    /// a node further than the tie's gap from `onto` is not glued (the faces overlap only in part).
+    static func tieLinks(_ mesh: TetMesh, _ tie: Tie) -> [Link] {
+        let wanted = Set(tie.onto)
+        let tris = mesh.boundary.filter { wanted.contains($0.face) }
+        guard !tris.isEmpty else { return [] }
+        // The triangles in a grid of cells about the size of the largest, to look only at those nearby.
+        var cell = 0.0
+        for t in tris {
+            let (a, b, c) = (mesh.nodes[Int(t.n[0])], mesh.nodes[Int(t.n[1])], mesh.nodes[Int(t.n[2])])
+            cell = max(cell, simd_distance(a, b), simd_distance(b, c), simd_distance(c, a))
+        }
+        cell = max(cell, tie.gap * 2, 1e-6)
+        func key(_ p: SIMD3<Double>) -> SIMD3<Int> { SIMD3(Int((p.x / cell).rounded(.down)), Int((p.y / cell).rounded(.down)), Int((p.z / cell).rounded(.down))) }
+        var grid: [SIMD3<Int>: [Int]] = [:]
+        for (i, t) in tris.enumerated() {
+            let corners = (0..<3).map { mesh.nodes[Int(t.n[$0])] }
+            let lo = key(corners.reduce(corners[0], simd_min)), hi = key(corners.reduce(corners[0], simd_max))
+            for x in lo.x...hi.x { for y in lo.y...hi.y { for z in lo.z...hi.z { grid[SIMD3(x, y, z), default: []].append(i) } } }
+        }
+        var links: [Link] = []
+        for node in faceNodes(mesh, tie.faces) {
+            let p = mesh.nodes[Int(node)]
+            let k = key(p)
+            var best: (d: Double, t: Int, l: SIMD3<Double>)?
+            for x in k.x - 1...k.x + 1 { for y in k.y - 1...k.y + 1 { for z in k.z - 1...k.z + 1 {
+                for i in grid[SIMD3(x, y, z)] ?? [] {
+                    let t = tris[i]
+                    let (a, b, c) = (mesh.nodes[Int(t.n[0])], mesh.nodes[Int(t.n[1])], mesh.nodes[Int(t.n[2])])
+                    let l = closest(p, a, b, c)
+                    let d = simd_distance(p, l.x * a + l.y * b + l.z * c)
+                    if best == nil || d < best!.d { best = (d, i, l) }
+                }
+            } } }
+            guard let best, best.d <= tie.gap else { continue }
+            let l = best.l, t = tris[best.t]
+            let shape = [l.x * (2 * l.x - 1), l.y * (2 * l.y - 1), l.z * (2 * l.z - 1), 4 * l.x * l.y, 4 * l.y * l.z, 4 * l.z * l.x]
+            for a in 0..<3 {
+                var link: Link = [(Int(node) * 3 + a, 1)]
+                for (j, s) in shape.enumerated() where abs(s) > 1e-12 { link.append((Int(t.n[j]) * 3 + a, -s)) }
+                links.append(link)
+            }
+        }
+        return links
+    }
+
+    /// The point of triangle a b c nearest `p`, as barycentric weights (each 0…1, summing to 1).
+    public static func closest(_ p: SIMD3<Double>, _ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>) -> SIMD3<Double> {
+        let v0 = b - a, v1 = c - a, v2 = p - a
+        let d00 = simd_dot(v0, v0), d01 = simd_dot(v0, v1), d11 = simd_dot(v1, v1)
+        let d20 = simd_dot(v2, v0), d21 = simd_dot(v2, v1)
+        let den = d00 * d11 - d01 * d01
+        if den > 1e-18 {
+            let v = (d11 * d20 - d01 * d21) / den, w = (d00 * d21 - d01 * d20) / den
+            if v >= 0, w >= 0, v + w <= 1 { return SIMD3(1 - v - w, v, w) }
+        }
+        // Outside: the nearest point on the nearest edge.
+        func onEdge(_ s: SIMD3<Double>, _ e: SIMD3<Double>) -> Double {
+            let d = e - s, len = simd_dot(d, d)
+            return len > 0 ? min(max(simd_dot(p - s, d) / len, 0), 1) : 0
+        }
+        let tab = onEdge(a, b), tbc = onEdge(b, c), tca = onEdge(c, a)
+        let options: [SIMD3<Double>] = [SIMD3(1 - tab, tab, 0), SIMD3(0, 1 - tbc, tbc), SIMD3(tca, 0, 1 - tca)]
+        return options.min { simd_distance(p, $0.x * a + $0.y * b + $0.z * c) < simd_distance(p, $1.x * a + $1.y * b + $1.z * c) }!
+    }
+
+    /// How stiff a link's spring is, N/mm: ten thousand times an element's own stiffness (its modulus × its size), so a
+    /// link gives way about 1/10 000 as much as the part, and the solve stays well within double precision.
+    static func linkStiffness(_ model: StressModel) -> Double {
+        let mesh = model.mesh
+        guard !mesh.elements.isEmpty else { return 0 }
+        var volume = 0.0
+        for e in mesh.elements {
+            let (a, b, c, d) = (mesh.nodes[Int(e.n[0])], mesh.nodes[Int(e.n[1])], mesh.nodes[Int(e.n[2])], mesh.nodes[Int(e.n[3])])
+            volume += abs(simd_dot(b - a, simd_cross(c - a, d - a))) / 6
+        }
+        let size = cbrt(volume / Double(mesh.elements.count) * 6 * 2.squareRoot())  // a regular tet's edge
+        return 1e4 * (model.materials.map(\.youngsModulus).max() ?? 0) * size
+    }
+
+    static func nodes(of hold: Hold, _ mesh: TetMesh) -> [UInt32] {
+        switch hold.nodes {
+        case .faces(let faces): faceNodes(mesh, faces)
+        case .nodes(let list): list
+        case .points(let test): mesh.nodes.indices.filter { test(mesh.nodes[$0]) }.map(UInt32.init)
+        }
     }
 
     /// Which degrees of freedom (node × 3 + axis) are held.
@@ -105,13 +263,7 @@ public enum StressSolver {
         let mesh = model.mesh
         var held = [Bool](repeating: false, count: mesh.nodes.count * 3)
         for hold in model.holds {
-            let nodes: [UInt32]
-            switch hold.nodes {
-            case .faces(let faces): nodes = faceNodes(mesh, faces)
-            case .nodes(let list): nodes = list
-            case .points(let test): nodes = mesh.nodes.indices.filter { test(mesh.nodes[$0]) }.map(UInt32.init)
-            }
-            for node in nodes {
+            for node in nodes(of: hold, mesh) {
                 if hold.axes.contains(.x) { held[Int(node) * 3] = true }
                 if hold.axes.contains(.y) { held[Int(node) * 3 + 1] = true }
                 if hold.axes.contains(.z) { held[Int(node) * 3 + 2] = true }
@@ -162,6 +314,9 @@ public enum StressSolver {
                     let g = geometry(tri)
                     spread(tri, traction: -mpa * g.normal, area: g.area)
                 }
+            case .stiff(let faces, _, _):
+                // Its force goes on the plate (see solve); the faces only need to be there.
+                guard mesh.boundary.contains(where: { Set(faces).contains($0.face) }) else { throw StressError.noLoad }
             }
         }
         return f

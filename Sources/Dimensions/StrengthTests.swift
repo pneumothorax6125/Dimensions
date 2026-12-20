@@ -68,28 +68,27 @@ extension DocumentModel {
 
     // MARK: holding and pushing
 
-    /// The picked faces, if they all belong to one body the active test can take; otherwise nil, with the reason in the panel.
+    /// The picked faces, on any bodies (a test takes in every body its faces are on); nil, with the reason, when none.
     private func pickedFaces() -> (body: FeatureID, faces: [FaceRef])? {
         let refs = selection.compactMap { faceRef($0) }
         guard let first = refs.first else { stressMessage = "Pick the faces first."; return nil }
-        guard refs.allSatisfy({ $0.body == first.body }) else { stressMessage = "Pick faces of one body."; return nil }
-        // A test is on one body: one with something set up keeps it (while that body is there).
-        if let test = activeStressTest, test.body != first.body, !(test.held.isEmpty && test.pushes.isEmpty),
-           let owner = bodies.first(where: { $0.id == test.body }) {
-            stressMessage = "This test is on \(owner.name). Make a new test for that body."
-            return nil
-        }
         stressMessage = nil
         return (first.body, refs)
     }
 
-    /// Changes the active test (made, as "Test 1" and so on, when there is none), moved to `body` if it is on another.
+    /// The picked faces, as the bar over the view offers them: nil when nothing but faces is picked, or not in Strength.
+    var strengthPickedFaces: [FaceRef]? {
+        guard workspace == .strength, !selection.isEmpty else { return nil }
+        let refs = selection.compactMap { faceRef($0) }
+        return refs.count == selection.count ? refs : nil
+    }
+
+    /// Changes the active test (made, as "Test 1" and so on, when there is none).
     private func editActiveStressTest(_ action: String, body: FeatureID, _ change: @escaping (inout StressSetup) -> Void) {
         let id = activeStressTest?.id ?? UUID().uuidString
         let name = Self.nextStressTestName(document.stressTests)
         mutate(action) { doc in
             if let i = doc.stressTests.firstIndex(where: { $0.id == id }) {
-                if doc.stressTests[i].body != body { doc.stressTests[i].body = body; doc.stressTests[i].held = []; doc.stressTests[i].pushes = [] }
                 change(&doc.stressTests[i])
             } else {
                 var test = StressSetup(id: id, name: name, body: body)
@@ -98,20 +97,70 @@ extension DocumentModel {
             }
         }
         activeStressTestID = id
+        strengthPeek = nil  // the row or mark pointed at may be gone or changed
     }
 
     func holdSelectedFaces() {
         guard let (body, faces) = pickedFaces() else { return }
+        // A face is held or pushed, never both: a weight on a held face goes straight into the hold.
+        if let test = activeStressTest, test.pushes.contains(where: { !Set($0.faces).isDisjoint(with: faces) }) {
+            stressMessage = "That face has a weight on it. Hold a different face."
+            return
+        }
         editActiveStressTest("Hold Faces", body: body) { test in
             for f in faces where !test.held.contains(f) { test.held.append(f) }
         }
+        selection = []
     }
 
-    func pushOnSelectedFaces(amount: Double, unit: StressPush.Unit, direction: StressPush.Direction) {
+    /// `spread` nil: through a stiff object when the faces are on several bodies (something resting across them), else evenly.
+    func pushOnSelectedFaces(amount: Double, unit: StressPush.Unit, direction: StressPush.Direction,
+                             spread: StressPush.Spread? = nil) {
         guard let (body, faces) = pickedFaces() else { return }
-        editActiveStressTest("Push on Faces", body: body) { test in
-            test.pushes.append(StressPush(faces: faces, amount: amount, unit: unit, direction: direction))
+        if let test = activeStressTest, !Set(test.held).isDisjoint(with: faces) {
+            stressMessage = "That face is held. Push on a face that is free to move."
+            return
         }
+        let spread = spread ?? (Set(faces.map(\.body)).count > 1 ? .stiff : .even)
+        editActiveStressTest("Push on Faces", body: body) { test in
+            // A face is in one weight: picking it again for another takes it out of the first.
+            for i in test.pushes.indices { test.pushes[i].faces.removeAll { faces.contains($0) } }
+            test.pushes.removeAll { $0.faces.isEmpty }
+            test.pushes.append(StressPush(faces: faces, amount: amount, unit: unit, direction: direction, spread: spread))
+        }
+        selection = []
+    }
+
+    /// Takes the faces out of the active test: no longer held, no longer pushed.
+    func freeSelectedFaces() {
+        guard let (_, faces) = pickedFaces(), let test = activeStressTest else { return }
+        mutate("Free Faces") { doc in
+            guard let i = doc.stressTests.firstIndex(where: { $0.id == test.id }) else { return }
+            doc.stressTests[i].held.removeAll { faces.contains($0) }
+            for p in doc.stressTests[i].pushes.indices { doc.stressTests[i].pushes[p].faces.removeAll { faces.contains($0) } }
+            doc.stressTests[i].pushes.removeAll { $0.faces.isEmpty }
+        }
+        selection = []
+        strengthPeek = nil
+    }
+
+    /// Changes one weight of the active test (its amount, unit, direction or how it spreads).
+    func editStressPush(_ index: Int, _ change: @escaping (inout StressPush) -> Void) {
+        guard let test = activeStressTest, test.pushes.indices.contains(index) else { return }
+        mutate("Change Weight") { doc in
+            guard let i = doc.stressTests.firstIndex(where: { $0.id == test.id }), doc.stressTests[i].pushes.indices.contains(index) else { return }
+            change(&doc.stressTests[i].pushes[index])
+        }
+    }
+
+    /// What the picked faces are in the active test: all held, all in one weight (its index), or a mix / nothing.
+    enum PickedRole: Equatable { case free, held, pushed(Int), mixed }
+    var strengthPickedRole: PickedRole {
+        guard let faces = strengthPickedFaces, !faces.isEmpty, let test = activeStressTest else { return .free }
+        if faces.allSatisfy(test.held.contains) { return .held }
+        if let p = test.pushes.firstIndex(where: { push in faces.allSatisfy(push.faces.contains) }) { return .pushed(p) }
+        let touched = faces.contains { f in test.held.contains(f) || test.pushes.contains { $0.faces.contains(f) } }
+        return touched ? .mixed : .free
     }
 
     // MARK: results
@@ -119,9 +168,9 @@ extension DocumentModel {
     /// A test's result no longer matches the part: its body was rebuilt or the test changed since the run.
     func stressStale(_ id: String) -> Bool {
         guard stressOutcomes[id] != nil, let ran = stressRanOn[id] else { return false }
-        guard let test = document.stressTests.first(where: { $0.id == id }),
-              let body = bodies.first(where: { $0.id == ran.setup.body })?.body else { return true }
-        return ObjectIdentifier(body) != ran.body || test != ran.setup
+        guard let test = document.stressTests.first(where: { $0.id == id }) else { return true }
+        let now = Dictionary(bodies.map { ($0.id, ObjectIdentifier($0.body)) }, uniquingKeysWith: { a, _ in a })
+        return ran.bodies.contains { now[$0.key] != $0.value } || test != ran.setup
     }
 
     /// The active test's result is out of date.
@@ -139,7 +188,9 @@ extension DocumentModel {
 
     /// Runs the active test off the main thread; the panel shows its progress and can stop it.
     func runStressTest() {
-        guard let test = activeStressTest else { stressMessage = "Hold at least one face."; return }
+        // Said at once, before any meshing: what is missing, and how to add it.
+        guard let test = activeStressTest, !test.held.isEmpty else { stressMessage = StressPanel.message(for: StressError.notHeld); return }
+        guard !test.pushes.isEmpty else { stressMessage = StressPanel.message(for: StressError.noLoad); return }
         runStressTests([test])
     }
 
@@ -148,16 +199,16 @@ extension DocumentModel {
 
     /// Runs `tests` in order; each result is kept as it comes. One that fails says why (with its name when there are several).
     func runStressTests(_ tests: [StressSetup]) {
-        struct Job: @unchecked Sendable { let test: StressSetup; let body: KBody; let filament: String? }
-        let jobs = tests.compactMap { t in
-            bodies.first(where: { $0.id == t.body }).map { Job(test: t, body: $0.body, filament: filamentLine(of: t.body)) }
-        }
-        guard !jobs.isEmpty else { stressMessage = "Hold at least one face."; return }
+        struct Job: @unchecked Sendable { let test: StressSetup; let bodies: [(body: BodyResult, filament: String?)] }
+        let all = bodies.map { (body: $0, filament: filamentLine(of: $0.id)) }
+        let jobs = tests.filter { !$0.bodies.isEmpty }.map { Job(test: $0, bodies: all) }
+        guard !jobs.isEmpty else { stressMessage = StressPanel.message(for: StressError.notHeld); return }
         stressTask?.cancel()
         stressGeneration += 1
         let generation = stressGeneration
         stressRunning = true
         stressProgress = 0
+        stressStartedAt = Date()
         stressMessage = nil
         stressRunningIDs = Set(jobs.map(\.test.id))
         let count = Double(jobs.count), several = jobs.count > 1
@@ -165,18 +216,36 @@ extension DocumentModel {
             for (k, job) in jobs.enumerated() {
                 if Task.isCancelled { break }
                 do {
-                    let outcome = try StressRun.run(job.test, body: job.body, filament: job.filament) { p in
-                        Task { @MainActor in
-                            guard let self, self.stressGeneration == generation else { return }
-                            self.stressProgress = (Double(k) + p) / count
+                    // Stop (or a new run) cancels this task; the ticket passes that on to Netgen, which otherwise meshes on.
+                    let ticket = MeshTicket()
+                    // On a thread of its own: meshing (and waiting for Netgen's turn) blocks for seconds, and must not take
+                    // one of the few shared task threads everything else runs on. The ticket stops it.
+                    let outcome = try await withTaskCancellationHandler {
+                        try await withCheckedThrowingContinuation { (done: CheckedContinuation<StressOutcome, Error>) in
+                            let work = Thread {
+                                done.resume(with: Result {
+                                    try StressRun.run(job.test, bodies: job.bodies, ticket: ticket) { p in
+                                        Task { @MainActor in
+                                            guard let self, self.stressGeneration == generation else { return }
+                                            self.stressProgress = (Double(k) + p) / count
+                                        }
+                                    }
+                                })
+                            }
+                            work.stackSize = 8 << 20  // Netgen recurses deep
+                            work.start()
                         }
+                    } onCancel: {
+                        ticket.cancel()
                     }
                     try Task.checkCancellation()
                     await MainActor.run {
                         guard let self, self.stressGeneration == generation, self.stressRunningIDs.contains(job.test.id) else { return }
                         self.stressRun += 1
                         self.stressOutcomes[job.test.id] = outcome
-                        self.stressRanOn[job.test.id] = (ObjectIdentifier(job.body), job.test)
+                        let used = Set(outcome.parts.map(\.id))
+                        self.stressRanOn[job.test.id] = (Dictionary(job.bodies.filter { used.contains($0.body.id) }
+                            .map { ($0.body.id, ObjectIdentifier($0.body.body)) }, uniquingKeysWith: { a, _ in a }), job.test)
                         self.stressRunNumbers[job.test.id] = self.stressRun
                         if outcome.missingFaces > 0 {
                             let what = outcome.missingFaces == 1 ? "1 face is no longer on the part and was left out."
