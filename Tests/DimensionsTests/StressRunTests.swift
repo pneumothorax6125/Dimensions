@@ -234,6 +234,26 @@ import CKernel
         #expect(o.layerMargin > 0.3 * 35 / shear)
     }
 
+    // MARK: finer where the stress is high (DIM-17)
+
+    /// A 200 × 100 × 2 plate with a 10 mm hole in its middle, held at one end and pulled at the other, 10 MPa on the gross
+    /// section: the hole triples it at its edge (Heywood, 3.03 on the gross for d/W = 0.1). Neither held nor pushed, the
+    /// hole got no finer mesh, and its peak came out low.
+    @Test(arguments: [MeshSizeChoice.normal, .fine])
+    func aHoleFarFromHoldAndLoadGetsItsPeak(size: MeshSizeChoice) throws {
+        let plate = try KBody.primitive(.box(width: 200, length: 100, height: 2), on: .xy, featureID: "bar")
+        let hole = try KBody.primitive(.cylinder(diameter: 10, height: 2), on: .xy, featureID: "hole")
+        let body = try plate.boolean(hole, SK_CUT)
+        var setup = StressSetup(body: "bar", held: [FaceRef(body: "bar", face: try Self.face(of: body, axis: 0, at: -100))],
+                                pushes: [StressPush(faces: [FaceRef(body: "bar", face: try Self.face(of: body, axis: 0, at: 100))],
+                                                    amount: 10 * 200 / 9.80665, unit: .kilograms, direction: .plusX)])
+        setup.size = size
+        let o = try StressRun.run(setup, body: body, filament: "PLA Basic", up: SIMD3(0, 0, 1))
+        let peak = 39 / o.margin
+        print("VERIFY plate with a hole on \(size): peak \(peak) MPa against 30.3, \(o.mesh.elements.count) elements")
+        #expect(abs(peak - 30.3) < 0.06 * 30.3)
+    }
+
     @Test func thePrintWayIsSaidPlainly() {
         #expect(StressPanel.printWayLine(up: SIMD3(0, 0, 1)).contains("as modelled"))
         #expect(StressPanel.printWayLine(up: SIMD3(0, 0, -1)).contains("upside down"))
