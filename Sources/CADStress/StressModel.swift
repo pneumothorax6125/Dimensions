@@ -80,3 +80,33 @@ public struct StressResult: Sendable {
     public var maxDisplacement: Double
     public var maxVonMises: Double
 }
+
+extension StressModel {
+    /// The nodes where the stress can't be trusted: those on a face held fast (along all three axes) and every node of the
+    /// elements that touch one. A real clamp gives a little; a held face here gives nothing, so the stress along its edges
+    /// grows without limit as the mesh gets finer. One element further on it settles (a cantilever's root reads the beam's
+    /// stress within 5 % from 5 mm elements down to 1.25 mm). Faces held along one or two axes (a plane of symmetry, a
+    /// part sliding on a surface) are left in: they don't make that spike.
+    public func heldZone() -> Set<Int> {
+        var held = Set<Int>()
+        for hold in holds where hold.axes == .all { held.formUnion(StressSolver.nodes(of: hold, mesh).map(Int.init)) }
+        guard !held.isEmpty else { return [] }
+        var zone = held
+        for e in mesh.elements where e.n.contains(where: { held.contains(Int($0)) }) { zone.formUnion(e.n.map(Int.init)) }
+        return zone
+    }
+}
+
+extension StressResult {
+    /// The largest of `measure` over `nodes` outside `zone` (`away`), and inside it (`held`, 0 when the zone has none of
+    /// them). When the zone takes in every node, `away` is the largest over all of them.
+    public func peak(_ measure: (StressTensor) -> Double, nodes: Range<Int>, outside zone: Set<Int>) -> (away: Double, held: Double) {
+        var away = -Double.infinity, held = -Double.infinity
+        for k in nodes {
+            let v = measure(nodeStress[k])
+            if zone.contains(k) { held = max(held, v) } else { away = max(away, v) }
+        }
+        if away == -.infinity { away = held }
+        return (away == -.infinity ? 0 : away, held == -.infinity ? 0 : held)
+    }
+}

@@ -79,6 +79,20 @@ import CADCore
                                                    pushes: [.force(faces: [face("x+")], total: SIMD3(0, 0, -100))]))
     }
 
+    /// The largest stress away from the hold (what the margin goes by) is CalculiX's too, on the very mesh the app makes:
+    /// at the elements' own points, leaving out those that touch the held zone.
+    @Test(.enabled(if: hasCalculix)) func calculixAgreesAwayFromTheHold() throws {
+        let (model, ours) = try VerificationTests.heldCantilever(size: 2.5)
+        let theirs = try Self.calculix(model)
+        let zone = model.heldZone()
+        let away = model.mesh.elements.indices.filter { !model.mesh.elements[$0].n.contains { zone.contains(Int($0)) } }
+        func peak(_ vm: [Double]) -> Double { away.flatMap { e in (0..<4).map { vm[4 * e + $0] } }.max() ?? 0 }
+        let (a, b) = (peak(ours.gaussVonMises), peak(theirs.gaussVonMises))
+        print("REFEREE cantilever away from the hold: Dimensions \(a) MPa, CalculiX \(b) MPa, beam 60 MPa")
+        #expect(abs(a - b) < 0.01 * b)
+        #expect(abs(b - 60) < 0.10 * 60)
+    }
+
     @Test(.enabled(if: hasCalculix)) func calculixAgreesOnTheHole() throws {
         let (surface, names) = try TestShapes.plateWithHole()
         let m = try VolumeMesher.mesh(surface, faceNames: names, size: 4)
