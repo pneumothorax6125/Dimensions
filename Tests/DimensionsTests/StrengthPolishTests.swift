@@ -167,6 +167,7 @@ import Testing
         let pull = StressTensor(xx: 0, yy: 0, zz: 35, xy: 0, yz: 0, zx: 0)  // PLA holds 35 MPa across the layers
         #expect(abs(StressView.work(pull, pla) - 1) < 1e-9, "at its strength across the layers")
         let squeeze = StressTensor(xx: 0, yy: 0, zz: -35, xy: 0, yz: 0, zx: 0)
-        #expect(abs(StressView.work(squeeze, pla) - 35.0 / 39) < 1e-9, "pressing layers together doesn't split them")
+        // Squeezed, only the solid counts, and PLA is half as strong again squeezed (35 / 1.5 against 39).
+        #expect(abs(StressView.work(squeeze, pla) - 35.0 / 1.5 / 39) < 1e-9, "pressing layers together doesn't split them")
     }
 }
