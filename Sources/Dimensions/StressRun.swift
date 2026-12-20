@@ -52,6 +52,9 @@ struct StressOutcome: @unchecked Sendable {
     var glued: Int
     /// The threads were meshed untwisted (straight), which is all a mesher can take in a few seconds.
     var threadsStraight = false
+    /// Touching joints that are pulled apart: the glue holds them, but a part resting on another lets go unless it is glued
+    /// or screwed there. The two bodies' names and the pull across the joint (N). A thread in its bore isn't counted.
+    var pulledApart: [(a: String, b: String, newtons: Double)] = []
 
     /// The part (body) node `k` belongs to.
     func part(ofNode k: Int) -> Part? { parts.first { $0.nodes.contains(k) } }
@@ -109,7 +112,7 @@ enum StressRun {
         return StressOutcome(result: result, mesh: model.mesh, parts: parts,
                              bendsTooFar: result.maxDisplacement > 0.05 * prepared.diagonal,
                              missingFaces: prepared.missing, diagonal: prepared.diagonal, glued: model.ties.count,
-                             threadsStraight: straightThreads)
+                             threadsStraight: straightThreads, pulledApart: pulledApart(result, prepared))
     }
 
     /// The test on the part as `document` draws it, `bodies` being what it built (with their filaments): any twisted thread
@@ -303,6 +306,48 @@ enum StressRun {
         var holdOf: [Int?]
         var missing: Int
         var diagonal: Double
+        /// The ties of faces that only touch (not a thread in its bore), as indices into the model's ties, and the bodies.
+        var resting: [(tie: Int, a: FeatureID, b: FeatureID)] = []
+    }
+
+    /// The share of the load a resting joint may be pulled apart by before it is said: below it, the pull is the glue
+    /// evening out the faces, not the joint letting go.
+    static let pulledApartShare = 0.05
+
+    /// Resting joints pulled apart, by body pair, with the pull across them: the stress across each tied face (σ·n·n,
+    /// with n its outward normal) where it pulls, over its area.
+    static func pulledApart(_ result: StressResult, _ prepared: Prepared) -> [(a: String, b: String, newtons: Double)] {
+        let mesh = prepared.model.mesh
+        func name(_ id: FeatureID) -> String { prepared.parts.first { $0.id == id }?.name ?? id }
+        var pull: [[FeatureID]: Double] = [:], order: [[FeatureID]] = []
+        // Each tied face's body pair, so the surface is gone through once.
+        var pairOf: [UInt32: [FeatureID]] = [:]
+        for r in prepared.resting {
+            let key = [r.a, r.b]
+            if pull[key] == nil { order.append(key); pull[key] = 0 }
+            for f in prepared.model.ties[r.tie].faces { pairOf[f] = key }
+        }
+        guard !pairOf.isEmpty else { return [] }
+        for t in mesh.boundary {
+            guard let key = pairOf[t.face] else { continue }
+            let (a, b, c) = (mesh.nodes[Int(t.n[0])], mesh.nodes[Int(t.n[1])], mesh.nodes[Int(t.n[2])])
+            let cross = simd_cross(b - a, c - a)
+            let area = simd_length(cross) / 2
+            guard area > 0 else { continue }
+            let n = cross / (2 * area)
+            let across = [t.n[0], t.n[1], t.n[2]].map { k in
+                let s = result.nodeStress[Int(k)]
+                let t = SIMD3(s.xx * n.x + s.xy * n.y + s.zx * n.z, s.xy * n.x + s.yy * n.y + s.yz * n.z,
+                              s.zx * n.x + s.yz * n.y + s.zz * n.z)
+                return simd_dot(t, n)
+            }.reduce(0, +) / 3
+            pull[key, default: 0] += max(across, 0) * area
+        }
+        let load = simd_length(result.applied)
+        return order.compactMap { key in
+            guard let n = pull[key], n > pulledApartShare * max(load, 1e-9) else { return nil }
+            return (name(key[0]), name(key[1]), n)
+        }
     }
 
     /// The test as a stress model: its bodies (and, with `glueTouching`, those glued to them), each meshed at the test's
@@ -430,10 +475,12 @@ enum StressRun {
         // (both are meshed from the same touching surfaces, so they differ only by how each mesh cuts curves), plus the
         // clearance for a thread in its bore.
         var ties: [Tie] = []
+        var resting: [(tie: Int, a: FeatureID, b: FeatureID)] = []
         for g in glue {
             guard let ka = index(of: g.a), let kb = index(of: g.b), let sa = shapes[g.a], let sb = shapes[g.b] else { continue }
             for (fa, fb) in g.faces {
                 guard let onto = faceIndex(ka, sa.names[Int(fa)]), let face = faceIndex(kb, sb.names[Int(fb)]) else { continue }
+                if g.gap == 0 { resting.append((ties.count, g.a, g.b)) }
                 ties.append(Tie(faces: [face], onto: [onto], gap: max(0.05, min(sizes[ka], sizes[kb]) / 5) + g.gap))
             }
         }
@@ -464,6 +511,7 @@ enum StressRun {
         let elementMaterial = mesh.elements.indices.map { e in (joined.elementStart.lastIndex { $0 <= e }) ?? 0 }
         let model = StressModel(mesh: mesh, materials: materials, elementMaterial: elementMaterial,
                                 holds: holds, pushes: pushes, ties: ties)
-        return Prepared(model: model, parts: parts, holdOf: holdOf, missing: missing, diagonal: simd_length(hi - lo))
+        return Prepared(model: model, parts: parts, holdOf: holdOf, missing: missing, diagonal: simd_length(hi - lo),
+                        resting: resting)
     }
 }

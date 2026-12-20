@@ -258,6 +258,11 @@ extension StressPanel {
         return worst >= 3 ? .green : worst >= 1.5 ? .orange : .red
     }
 
+    /// Said for a touching joint the load pulls apart: the test glued it, which a part only resting there isn't.
+    static func pulledApartLine(_ a: String, _ b: String) -> String {
+        "The joint between \(a) and \(b) is pulled apart: it only holds if glued or screwed."
+    }
+
     /// Which way the layers were taken to lie, said plainly: as the part will print, which is how the export lays it on
     /// the bed.
     static func printWayLine(up: SIMD3<Double>) -> String {
@@ -347,6 +352,10 @@ struct StressResultView: View {
                 Text(lines.sentence).font(.callout).fixedSize(horizontal: false, vertical: true)
                 ForEach(lines.notes, id: \.self) { note in
                     Text(note).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(o.pulledApart.map { StressPanel.pulledApartLine($0.a, $0.b) }, id: \.self) { line in
+                    Text(line).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                        .help("The test joins parts where they touch, so they can't come apart. Pulled this way, a part that only rests there would lift off.")
                 }
                 if o.parts.count > 1 { parts(o, longTerm: longTerm) } else {
                     Text("In \(o.material.name).").font(.caption).foregroundStyle(.secondary)
