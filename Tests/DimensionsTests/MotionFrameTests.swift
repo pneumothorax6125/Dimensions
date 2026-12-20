@@ -27,16 +27,25 @@ import Testing
 
         var frames: [(pass: CGSize, drawable: CGSize)] = []
         renderer.onFrame = { frames.append($0) }
+        // A frame that changes the buffers' size is skipped (the window's picture is still the old size) and a later one draws.
+        // With the tests alongside holding the main actor and the GPU, that later frame came after the 0.12 s settle time and
+        // every small frame was lost: so the settle time is long while orbiting and none when still, and each step draws
+        // until a frame is drawn.
         func frame() async throws {
-            view.draw(view.bounds)
-            try await Task.sleep(for: .milliseconds(20))
+            let before = frames.count
+            for _ in 0..<20 where frames.count == before {
+                view.draw(view.bounds)
+                try await Task.sleep(for: .milliseconds(20))
+            }
         }
         try await frame()                                   // still: every pixel
+        renderer.motionResolution.settle = 60
         for i in 0..<4 {                                    // orbiting: fewer
             renderer.camera.yaw += 0.1 * Float(i + 1)
             try await frame()
+            try await frame()
         }
-        try await Task.sleep(for: .milliseconds(200))       // still again: every pixel comes back
+        renderer.motionResolution.settle = 0                // still again: every pixel comes back
         try await frame()
         try await frame()
         #expect(frames.contains { $0.drawable.width < 1000 }, "it did draw smaller while moving: \(frames)")

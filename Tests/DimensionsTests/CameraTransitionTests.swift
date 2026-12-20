@@ -102,11 +102,12 @@ import Testing
     private let iso = CameraPose(target: SIMD3(30, 20, 0), distance: 220, yaw: -.pi / 3, pitch: 0.55)
     private let flat = CameraPose(target: SIMD3(0, 0, 0), distance: 60, yaw: -.pi / 2, pitch: 1.55)
 
-    /// Waits (up to two seconds) for the view to stop moving by itself, noting each pose it passes through.
+    /// Waits (up to ten seconds: the tests alongside can hold the main actor for several) for the view to stop moving by
+    /// itself, noting each pose it passes through.
     private func poses(until view: ViewportMTKView) async throws -> [CameraPose] {
         var seen: [CameraPose] = []
         let began = Date()
-        while view.isAnimatingCamera && Date().timeIntervalSince(began) < 2 {
+        while view.isAnimatingCamera && Date().timeIntervalSince(began) < 10 {
             if let pose = view.renderer?.camera.pose, pose != seen.last { seen.append(pose) }
             try await Task.sleep(for: .milliseconds(5))
         }

@@ -5553,6 +5553,11 @@ static void quietDataExchange() {
   (void)quiet;
 }
 
+/// Held while a STEP file is read or written. OpenCascade keeps the STEP settings in one table for the whole process
+/// (Interface_Static), fills it in when the first reader or writer is made and reads it while it works: two threads at it
+/// together crashed in Interface_Static::Standards. So one STEP file at a time; the rest of the kernel is not held.
+static std::mutex g_dataExchange;
+
 /// Makes a body of the solids read from a file: one solid as it is, several as a compound. A file has no feature
 /// history, so faces are named by their place in it, which a rebuild repeats.
 static SKHandle storeImported(const std::vector<TopoDS_Shape> &solids, const std::string &feat) {
@@ -5584,6 +5589,7 @@ SKHandle sk_import_step(const char *data, size_t size, const char *featureId) {
     return 0;
   }
   quietDataExchange();
+  std::unique_lock<std::mutex> oneFile(g_dataExchange);
   std::istringstream in(std::string(data, size));
   STEPControl_Reader reader;
   if (reader.ReadStream("import.step", in) != IFSelect_RetDone) {
@@ -5799,6 +5805,7 @@ bool sk_export_step(const SKHandle *bodies, int count, const char *path) {
   TopoDS_Compound comp;
   if (!compoundOf(bodies, count, comp)) return false;
   quietDataExchange();
+  std::lock_guard<std::mutex> oneFile(g_dataExchange);
   STEPControl_Writer w;
   if (w.Transfer(comp, STEPControl_AsIs) != IFSelect_RetDone || w.Write(path) != IFSelect_RetDone) {
     setError(std::string("STEP export failed: ") + path);
