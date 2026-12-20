@@ -252,6 +252,14 @@ public struct ThreadFeature: Codable, Hashable, Sendable {
     /// The faces are not all threaded in one size.
     public var isMixed: Bool { moreSpecs.contains { $0 != own } }
 
+    /// The offset a new thread gets: a nut's (a hole's) is made 2 × `fit` larger across, the gap each side that slides on
+    /// this printer (the fit test's), whatever its size; a bolt stays as drawn. A share of the size (3 %) was too much on a
+    /// jar lid (1 mm a side, it skips) and too little on an M10 (0.15 mm, too tight).
+    public static func suggestedTolerance(hole: Bool, fit: Double) -> (tolerance: String, unit: ThreadToleranceUnit)? {
+        guard hole, fit > 0 else { return nil }
+        return (String(format: "%g mm", ((2 * fit) * 100).rounded() / 100), .distance)
+    }
+
     /// The major diameter to model, mm: the size's own, plus the tolerance offset.
     public func modeledDiameter(of size: ThreadSize, _ parameters: ParameterValues) throws -> Double {
         guard let tolerance else { return size.diameter }

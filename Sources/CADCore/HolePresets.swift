@@ -2,7 +2,8 @@
 // heads, countersunk for flat heads), pilot holes for screws cut into the plastic, pockets for heat-set inserts and for round
 // magnets. Picking one fills in a Hole's type and sizes; they stay ordinary numbers that can be changed afterwards.
 // The insert pockets follow the common sizes for short brass inserts (hole Ø, insert length + 1 mm so the melt has room); the
-// magnet pockets are the magnet plus 0.2 mm across and deep, a firm push fit to be glued.
+// magnet pockets are the magnet plus the fit clearance on each side (the fit test's, 0.2 mm unless found otherwise; holes print
+// a little small, so less than that won't take the magnet) and 0.2 mm deeper, to be glued.
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
@@ -32,12 +33,30 @@ public struct HolePreset: Identifiable, Hashable, Sendable {
         if let headAngle { hole.headAngle = headAngle }
     }
 
-    public static func preset(_ id: String) -> HolePreset? { all.first { $0.id == id.lowercased() } }
+    public static func preset(_ id: String, fit: Double = defaultFit) -> HolePreset? { all(fit: fit).first { $0.id == id.lowercased() } }
 
     /// The groups, in the order they are listed.
     public static var groups: [String] { all.reduce(into: []) { if !$0.contains($1.group) { $0.append($1.group) } } }
 
-    public static let all: [HolePreset] = {
+    /// The gap each side that slides, when no fit test has said otherwise (mm).
+    public static let defaultFit = 0.2
+
+    public static var all: [HolePreset] { all(fit: defaultFit) }
+
+    /// The presets, the magnet pockets sized by `fit` (the gap each side that slides, from the fit test).
+    public static func all(fit: Double) -> [HolePreset] {
+        fixed.map { p in
+            guard p.group == magnetGroup, let d = Double(p.diameter.replacingOccurrences(of: " mm", with: "")) else { return p }
+            var out = p
+            out.diameter = String(format: "%g mm", ((d + 2 * fit) * 100).rounded() / 100)
+            return out
+        }
+    }
+
+    static let magnetGroup = "Magnet pocket"
+
+    /// The magnet pockets hold the magnet's own size here; `all(fit:)` adds the fit.
+    private static let fixed: [HolePreset] = {
         func mm(_ v: Double) -> String { String(format: "%g mm", v) }
         var out: [HolePreset] = []
         for (m, d) in [("M2", 2.4), ("M2.5", 2.9), ("M3", 3.4), ("M4", 4.5), ("M5", 5.5)] {
@@ -61,8 +80,8 @@ public struct HolePreset: Identifiable, Hashable, Sendable {
                                   kind: .simple, diameter: mm(d), depth: mm(length + 1), tipAngle: "0 deg"))
         }
         for (d, h) in [(5.0, 2.0), (6.0, 2.0), (6.0, 3.0), (8.0, 2.0), (8.0, 3.0), (10.0, 2.0), (10.0, 3.0), (12.0, 3.0)] {
-            out.append(HolePreset(id: "magnet-\(Int(d))x\(Int(h))", group: "Magnet pocket", title: "\(Int(d)) × \(Int(h)) mm magnet",
-                                  kind: .simple, diameter: mm(d + 0.2), depth: mm(h + 0.2), tipAngle: "0 deg"))
+            out.append(HolePreset(id: "magnet-\(Int(d))x\(Int(h))", group: magnetGroup, title: "\(Int(d)) × \(Int(h)) mm magnet",
+                                  kind: .simple, diameter: mm(d), depth: mm(h + 0.2), tipAngle: "0 deg"))
         }
         return out
     }()

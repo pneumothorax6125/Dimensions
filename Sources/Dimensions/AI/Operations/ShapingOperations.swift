@@ -211,16 +211,20 @@ struct CreateThreadOperation: AIOperation {
         if let tolerance {
             _ = try AIValues.evaluate(tolerance, kind: toleranceUnit == .percent ? .none : .length, field: "tolerance", positive: false, values: context.values)
         }
-        var refs: [FaceRef] = []
+        var refs: [FaceRef] = [], firstIsHole = false
         for text in faces {
             let (ref, body) = try AIChecks.face(text, field: "faces", context)
-            guard (try? body.faceCylinder(ref.face, flipped: flipped)) != nil else {
+            guard let cylinder = try? body.faceCylinder(ref.face, flipped: flipped) else {
                 throw AIError(.invalidArguments, "\"\(text)\" is not a round (cylindrical) face.", reason: "A thread goes on the outside of a shaft or the inside of a hole; get_body shows each face's shape.")
             }
+            if refs.isEmpty { firstIsHole = cylinder.isHole }
             if !refs.contains(ref) { refs.append(ref) }
         }
+        // No offset given: a nut's thread is made the fit test's gap larger all round (a bolt's stays as drawn).
+        let suggested = tolerance == nil ? ThreadFeature.suggestedTolerance(hole: firstIsHole, fit: Preferences.fitClearanceValue) : nil
         let feature = ThreadFeature(face: refs[0], moreFaces: Array(refs.dropFirst()), standard: standard, size: size, length: length, flipped: flipped,
-                                    leftHanded: leftHanded, tolerance: tolerance, toleranceUnit: toleranceUnit)
+                                    leftHanded: leftHanded, tolerance: tolerance ?? suggested?.tolerance,
+                                    toleranceUnit: suggested?.unit ?? toleranceUnit)
         let featureID = try AIValues.newFeatureID(id, in: doc)
         let featureName = name?.trimmingCharacters(in: .whitespaces).nonEmpty ?? doc.nextName("Thread")
         doc.addFeature(Feature(id: featureID, name: featureName, .thread(feature)))

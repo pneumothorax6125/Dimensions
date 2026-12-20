@@ -955,6 +955,12 @@ extension DocumentModel {
         var thread = ThreadFeature(face: faces[0], moreFaces: Array(faces.dropFirst()), moreSpecs: Array(specs.dropFirst()),
                                    standard: first.standard, size: first.size, diameter: first.diameter, pitch: first.pitch)
         if !thread.isMixed { thread.moreSpecs = [] }
+        // A nut's thread (in a hole) is made the fit test's gap larger all round, so it turns.
+        if let ref = faces.first, let cyl = try? result?.body(ref.body)?.faceCylinder(ref.face),
+           let offset = ThreadFeature.suggestedTolerance(hole: cyl.isHole, fit: Preferences.fitClearanceValue) {
+            thread.tolerance = offset.tolerance
+            thread.toleranceUnit = offset.unit
+        }
         add(Feature(name: document.nextName("Thread"), .thread(thread)))
         return true
     }

@@ -131,7 +131,7 @@ enum AIOperationParser {
             // A preset fills in the type and sizes; anything sent as well overrides it.
             var preset: HolePreset?
             if let presetID = try a.string("preset") {
-                guard let found = HolePreset.preset(presetID) else {
+                guard let found = HolePreset.preset(presetID, fit: Preferences.fitClearanceValue) else {
                     throw AIError(.invalidArguments, "preset \"\(presetID)\" is not a hole preset.", reason: "The presets are: \(HolePreset.all.map(\.id).joined(separator: ", ")).")
                 }
                 preset = found

@@ -132,8 +132,9 @@ enum AIDesignGuide {
         Clearances (per side) for parts that must fit together: 0.1–0.15 tight press fit, 0.2 snug sliding, 0.3 easy, 0.4–0.5 \
         loose or moving. State the clearance as a parameter ("clr") so the user can tune it for their printer and filament: this is \
         the number they will change most.
-        Holes print a little small and round shapes slightly off: make a hole 0.2 mm larger than the pin or screw it takes. Very \
-        small holes (under 3 mm) get 0.3 mm extra.
+        Holes print a little small and round shapes slightly off: make a hole for a pin, peg or magnet pin + 2 × fit_clearance \
+        across (the fit_clearance get_document's printing info gives, from the user's fit test; 0.2 mm a side unless found \
+        otherwise, so a 6 mm pin gets 6.4). Very small holes (under 3 mm) get 0.1 mm more.
         Overhangs: a surface leaning more than 45° from vertical needs support. Use 45° chamfers instead of flat undersides \
         (a chamfer under a bead, the top of a hole turned into a teardrop or chamfered). A flat roof over a gap of up to about 5 mm \
         bridges; longer needs support. First layer: a 0.4–0.6 mm chamfer on the bottom edge keeps "elephant's foot" from squashing \
@@ -365,7 +366,7 @@ enum AIDesignGuide {
         M2: 2.4 / 4.4 × 2 · M2.5: 2.9 / 5.2 × 2.5 · M3: 3.4 / 6.2 × 3 · M4: 4.5 / 8.2 × 4 · M5: 5.5 / 9.8 × 5 · M6: 6.6 / 11.5 × 6 · M8: 9 / 15 × 8.
         Screw into plastic directly (self-tapping): hole 0.3–0.5 mm under the thread diameter, at least 6 mm deep: M3 → 2.6.
         Heat-set insert (brass): M2 → 3.2, M3 → 4.2, M4 → 5.6 hole diameter, depth the insert's length + 1 mm; wall at least 1.6 mm round it.
-        Magnets: hole 0.2 mm larger than the magnet's diameter, 0.1–0.2 mm deeper; leave at least 0.4 mm of floor between magnet and \
+        Magnets: hole the magnet's diameter + 2 × fit_clearance (the magnet presets do this), 0.2 mm deeper; leave at least 0.4 mm of floor between magnet and \
         the outside, or print a pause so it can be placed.
         A countersunk head: kind "countersink", head_diameter 2 × the screw, head_angle 90.
         Use create_hole on a flat face for these, with at = [x, y, z] (a point of the face) or none for the middle; several holes: one \
@@ -382,8 +383,10 @@ enum AIDesignGuide {
         last (they are slow to build). Size the shaft or hole first; the thread tool resizes the face to the thread.
         Printable sizes: M8 and larger in coarse pitch (M8x1.25, M10x1.5, M12x1.75…) print reliably; M6 is marginal; below M5 do not print \
         threads, use a screw into a hole instead. For a lid on a jar use a coarse thread, 20 mm or more across, 3–4 turns.
-        Tolerance: model the OUTER part (bolt) at 0 and the INNER part (nut, hole) with tolerance 3 (percent) so they turn \
-        freely; for a tight fit use 1.5–2. The offset goes on the part that must be bigger: a nut gets +3 %, a bolt stays nominal.
+        Tolerance: model the OUTER part (bolt) at 0; the INNER part (nut, hole) is made 2 × fit_clearance larger across \
+        (tolerance_unit "distance"), which create_thread does by itself on a hole when no tolerance is given. A distance, not a \
+        percentage: 3 % is a whole millimetre a side on a 70 mm jar lid and too little on an M10. For a tighter thread give a \
+        smaller distance (fit_clearance alone).
         Print the thread axis vertical. Start with a 0.5–1 mm chamfer at the thread's end so it starts.
         left_handed for a left-hand thread. A thread that fails with REBUILD_FAILED lists sizes that do fit that face: use one of those or \
         change the diameter of the face.
