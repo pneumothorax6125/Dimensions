@@ -59,8 +59,10 @@ struct StrengthToolbar: View {
         guard let test = model.activeStressTest else { return "Hold a face and push on another to start" }
         guard let o = model.stressOutcome else { return "\(test.name): not run yet" }
         if model.stressStale { return "\(test.name): the part changed, run again" }
-        let verdict = StressPanel.marginLines(margin: o.margin, layerMargin: o.layerMargin, bendsTooFar: o.bendsTooFar).verdict
-        return "\(test.name): safety margin \(StressPanel.times(o.margin))×, \(verdict)"
+        let verdict = StressPanel.marginLines(margin: o.margin, layerMargin: o.layerMargin, bendsTooFar: o.bendsTooFar,
+                                              longTerm: test.longTerm, material: o.material).verdict
+        let f = StressPanel.heldFraction(longTerm: test.longTerm, material: o.material)
+        return "\(test.name): safety margin \(StressPanel.times(o.margin * f))×, \(verdict)"
     }
 }
 

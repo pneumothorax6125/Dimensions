@@ -165,10 +165,12 @@ extension DocumentModel {
 
     // MARK: results
 
-    /// A test's result no longer matches the part: its body was rebuilt or the test changed since the run.
+    /// A test's result no longer matches the part: its body was rebuilt or the test changed since the run. Whether the
+    /// weight stays on doesn't count: it changes how the result is judged, not the result.
     func stressStale(_ id: String) -> Bool {
         guard stressOutcomes[id] != nil, let ran = stressRanOn[id] else { return false }
-        guard let test = document.stressTests.first(where: { $0.id == id }) else { return true }
+        guard var test = document.stressTests.first(where: { $0.id == id }) else { return true }
+        test.longTerm = ran.setup.longTerm
         let now = Dictionary(bodies.map { ($0.id, ObjectIdentifier($0.body)) }, uniquingKeysWith: { a, _ in a })
         return ran.bodies.contains { now[$0.key] != $0.value } || test != ran.setup
     }
@@ -176,12 +178,17 @@ extension DocumentModel {
     /// The active test's result is out of date.
     var stressStale: Bool { activeStressTest.map { stressStale($0.id) } ?? false }
 
-    /// The test that leaves the least margin (across the layers too), among those whose results are up to date; nil with fewer
-    /// than two to compare.
+    /// The test that leaves the least margin (across the layers too, and cut for creep where the weight stays on), among
+    /// those whose results are up to date; nil with fewer than two to compare.
     var weakestStressTest: String? {
-        let fresh = document.stressTests.compactMap { t in stressOutcomes[t.id].flatMap { stressStale(t.id) ? nil : (t.id, $0) } }
+        let fresh = document.stressTests.compactMap { t in
+            stressOutcomes[t.id].flatMap { o in
+                stressStale(t.id) ? nil
+                    : (t.id, min(o.margin, o.layerMargin) * StressPanel.heldFraction(longTerm: t.longTerm, material: o.material))
+            }
+        }
         guard fresh.count >= 2 else { return nil }
-        return fresh.min { min($0.1.margin, $0.1.layerMargin) < min($1.1.margin, $1.1.layerMargin) }?.0
+        return fresh.min { $0.1 < $1.1 }?.0
     }
 
     // MARK: running
