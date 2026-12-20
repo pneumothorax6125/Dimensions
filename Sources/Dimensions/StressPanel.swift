@@ -252,6 +252,9 @@ extension StressPanel {
         return "\(total) in all: the weights add up."
     }
 
+    /// Said under the result when Twist Sweep threads were meshed untwisted.
+    static let straightThreadsLine = "Threads tested as straight."
+
     /// A margin with one decimal ("3.4"), or none past 100.
     static func times(_ x: Double) -> String {
         x >= 100 ? String(Int(x.rounded())) : String(format: "%.1f", x)
@@ -274,6 +277,10 @@ struct StressResultView: View {
                 }
                 if o.parts.count > 1 { parts(o) } else {
                     Text("In \(o.material.name).").font(.caption).foregroundStyle(.secondary)
+                }
+                if o.threadsStraight {
+                    Text(StressPanel.straightThreadsLine).font(.caption).foregroundStyle(.secondary)
+                        .help("A twisted thread is too much for the mesher; the test runs it straight, the same profile. Only the notch at the thread's root is lost.")
                 }
                 legend
                 Toggle(isOn: $model.showStressBend) {

@@ -199,9 +199,11 @@ extension DocumentModel {
 
     /// Runs `tests` in order; each result is kept as it comes. One that fails says why (with its name when there are several).
     func runStressTests(_ tests: [StressSetup]) {
-        struct Job: @unchecked Sendable { let test: StressSetup; let bodies: [(body: BodyResult, filament: String?)] }
+        struct Job: @unchecked Sendable {
+            let test: StressSetup; let document: CADDocument; let bodies: [(body: BodyResult, filament: String?)]
+        }
         let all = bodies.map { (body: $0, filament: filamentLine(of: $0.id)) }
-        let jobs = tests.filter { !$0.bodies.isEmpty }.map { Job(test: $0, bodies: all) }
+        let jobs = tests.filter { !$0.bodies.isEmpty }.map { Job(test: $0, document: document, bodies: all) }
         guard !jobs.isEmpty else { stressMessage = StressPanel.message(for: StressError.notHeld); return }
         stressTask?.cancel()
         stressGeneration += 1
@@ -224,7 +226,7 @@ extension DocumentModel {
                         try await withCheckedThrowingContinuation { (done: CheckedContinuation<StressOutcome, Error>) in
                             let work = Thread {
                                 done.resume(with: Result {
-                                    try StressRun.run(job.test, bodies: job.bodies, ticket: ticket) { p in
+                                    try StressRun.run(job.test, document: job.document, bodies: job.bodies, ticket: ticket) { p in
                                         Task { @MainActor in
                                             guard let self, self.stressGeneration == generation else { return }
                                             self.stressProgress = (Double(k) + p) / count
