@@ -51,6 +51,12 @@ import Testing
         return nil
     }
 
+    private func segmentedControl(in view: NSView) -> NSSegmentedControl? {
+        if let control = view as? NSSegmentedControl { return control }
+        for sub in view.subviews { if let found = segmentedControl(in: sub) { return found } }
+        return nil
+    }
+
     private static let button = NSAccessibility.Role.button.rawValue
 
     @Test func eachSegmentIsAButtonThatChoosesIt() async throws {
@@ -63,7 +69,14 @@ import Testing
         let daylight = try #require(find("Daylight", in: window), "a segment VoiceOver can find")
         // The system's segmented control: each segment is a radio button, pressed with the AXPress action.
         #expect(daylight.role == NSAccessibility.Role.radioButton.rawValue, "a segment is announced as one of a set")
-        daylight.object.accessibilityPerformAction(.press)
+        let actions = daylight.object.value(forKey: "accessibilityActionNames") as? [NSAccessibility.Action] ?? []
+        #expect(actions.contains(.press), "VoiceOver can press it")
+        // AppKit carries the press out as a click with its own event loop, and that loop stops the main run loop when it
+        // ends: in a test process that is the loop the tests run on, so the whole run ended there, as if all had passed.
+        // The click is the control's own; what it calls is ours, so choose the segment the way the click does.
+        let control = try #require(segmentedControl(in: window.contentView!), "the system's segmented control")
+        control.selectedSegment = 1
+        _ = control.sendAction(control.action, to: control.target)
         #expect(chosen == "Daylight")
     }
 

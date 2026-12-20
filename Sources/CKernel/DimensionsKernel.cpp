@@ -5488,12 +5488,20 @@ SKMesh *sk_body_tessellate(SKHandle body, double linearDeflection, double angula
   Body *b;
   auto keep = lookup(body, b);
   if (!b) return nullptr;
-  BRepMesh_IncrementalMesh mesher(b->shape, linearDeflection, false, angularDeflection, true);
+  // Meshed on a copy of its faces and edges (the curves and surfaces are shared, only read): the mesher writes into the
+  // edges it meshes and swaps those entries out when it meshes again at another fineness, and another thread may be
+  // reading the body's edges then (a boolean, a measure, another mesh): it read freed curves and the app went down.
+  BRepBuilderAPI_Copy copy(b->shape, false, false);
+  BRepMesh_IncrementalMesh mesher(copy.Shape(), linearDeflection, false, angularDeflection, true);
 
   std::vector<float> pos, nrm, seg;
   std::vector<uint32_t> idx, triFace, segEdge;
-  for (int i = 1; i <= b->faces.Extent(); ++i)
-    appendFace(TopoDS::Face(b->faces(i)), (uint32_t)(i - 1), pos, nrm, idx, triFace);
+  for (int i = 1; i <= b->faces.Extent(); ++i) {
+    // The copy is found by the face alone, whichever way it faces: keep the body's own orientation, or the face's
+    // triangles come out inside out.
+    const TopoDS_Shape &own = b->faces(i);
+    appendFace(TopoDS::Face(copy.ModifiedShape(own).Oriented(own.Orientation())), (uint32_t)(i - 1), pos, nrm, idx, triFace);
+  }
   for (int j = 1; j <= b->edges.Extent(); ++j) {
     if (b->edgeHidden[j - 1]) continue;
     BRepAdaptor_Curve c(TopoDS::Edge(b->edges(j)));
@@ -5804,8 +5812,10 @@ bool sk_export_stl(const SKHandle *bodies, int count, const char *path, double l
   SK_TRY
   TopoDS_Compound comp;
   if (!compoundOf(bodies, count, comp)) return false;
-  BRepMesh_IncrementalMesh mesher(comp, linearDeflection, false, 0.3, true);
-  if (!StlAPI_Writer().Write(comp, path)) {
+  // Meshed on a copy, as in sk_body_tessellate: the bodies may be read by another thread meanwhile.
+  BRepBuilderAPI_Copy copy(comp, false, false);
+  BRepMesh_IncrementalMesh mesher(copy.Shape(), linearDeflection, false, 0.3, true);
+  if (!StlAPI_Writer().Write(copy.Shape(), path)) {
     setError(std::string("STL export failed: ") + path);
     return false;
   }
