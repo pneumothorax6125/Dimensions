@@ -2,6 +2,7 @@
 // the body's own filament.
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
+import Foundation
 import Testing
 import simd
 import CADCore
@@ -197,6 +198,86 @@ import CADStress
                                                     direction: .down)])
         let o = try StressRun.run(setup, bodies: [(lower, nil), (upper, nil), (apart, nil)])
         #expect(Set(o.parts.map(\.id)) == ["upper", "lower"])
+    }
+
+    // MARK: threads
+
+    /// A screw in a nut, threaded as the paper towel holder's poles are: the screw an 11.2 mm circle 0.8 mm off the axis,
+    /// twisted about it (`turns` over its 19 mm); the nut a 30 mm round with the same thread cut 0.3 mm larger
+    /// (`threadedBore`) or a plain round hole 0.3 mm larger. The two touch nowhere. The screw is held at the bottom, the
+    /// nut pushed down (1 kg) on its top.
+    static func screwInNut(turns: Double, threadedBore: Bool = true, size: MeshSizeChoice = .normal)
+        -> (doc: CADDocument, setup: StressSetup) {
+        func circle(_ x: Double, _ r: Double) -> Sketch {
+            var s = Sketch()
+            _ = s.addCircle(center: SketchSnap(SIMD2(x, 0)), through: SketchSnap(SIMD2(x + r, 0)))
+            return s
+        }
+        let whole = [ProfileRef(curves: [], hintU: 0, hintV: 0)]
+        func twist(_ sketch: FeatureID, _ op: BodyOperation, _ target: FeatureID?) -> TwistSweepFeature {
+            TwistSweepFeature(sketch: sketch, profiles: whole, distance: "19 mm", endAngle: "\(turns * 360) deg",
+                              pivotU: "0 mm", pivotV: "0 mm", operation: op, target: target)
+        }
+        var d = CADDocument()
+        d.bodyNames = ["screw": "Screw", "nut": "Nut"]
+        d.features = [
+            Feature(id: "rodSk", name: "Rod", .sketch(SketchFeature(plane: .xy, sketch: circle(0.8, 11.2)))),
+            Feature(id: "screw", name: "Screw", .twistSweep(twist("rodSk", .newBody, nil))),
+            Feature(id: "nutSk", name: "Nut outline", .sketch(SketchFeature(plane: .xy, sketch: circle(0, 15)))),
+            Feature(id: "nut", name: "Nut", .extrude(ExtrudeFeature(sketch: "nutSk", profiles: whole, extent: .distance("19 mm")))),
+            Feature(id: "boreSk", name: "Bore", .sketch(SketchFeature(plane: .xy, sketch: circle(threadedBore ? 0.8 : 0, 11.5)))),
+            threadedBore ? Feature(id: "bore", name: "Thread", .twistSweep(twist("boreSk", .cut, "nut")))
+                : Feature(id: "bore", name: "Hole", .extrude(ExtrudeFeature(sketch: "boreSk", profiles: whole, extent: .distance("19 mm"),
+                                                                           operation: .cut, target: "nut"))),
+        ]
+        var setup = StressSetup(body: "screw", held: [FaceRef(body: "screw", face: "screw.start")],
+                                pushes: [StressPush(faces: [FaceRef(body: "nut", face: "nut.end")], amount: 1, unit: .kilograms,
+                                                    direction: .down)])
+        setup.size = size
+        return (d, setup)
+    }
+
+    static func built(_ doc: CADDocument) throws -> [(body: BodyResult, filament: String?)] {
+        let r = Regenerator.regenerate(doc)
+        #expect(r.errors.isEmpty, "\(r.errors)")
+        return r.bodies.map { ($0, nil) }
+    }
+
+    /// A twisted thread is some 30,000 thin curved triangles: Netgen meshed on for minutes (the towel holder's lower pole) or
+    /// gave up on the bore ("the surface is not closed"). The test untwists it and is done in seconds, and says so.
+    @Test func aTwistedThreadIsMeshedStraightInSeconds() throws {
+        let (doc, setup) = Self.screwInNut(turns: 3.8)
+        let bodies = try Self.built(doc)
+        let ticket = MeshTicket()
+        // Twisted, it was still at it when stopped (minutes); straight, about 20 s here in a debug build, most of it solving.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 60) { ticket.cancel() }
+        let began = Date()
+        let o = try StressRun.run(setup, document: doc, bodies: bodies, ticket: ticket)
+        let took = Date().timeIntervalSince(began)
+        print("VERIFY twisted screw in nut at Normal: \(took) s, \(o.mesh.elements.count) elements")
+        #expect(took < 60)
+        #expect(o.threadsStraight)
+        #expect(o.parts.map(\.id) == ["screw", "nut"])
+        // The part itself keeps its twist.
+        guard case .twistSweep(let t) = doc.features[1].kind else { Issue.record("not a twist sweep"); return }
+        #expect(t.endAngle != t.startAngle)
+    }
+
+    /// The nut touches the screw nowhere: it sits 0.3 mm off it, on the thread. The thread holds it, so it is glued there
+    /// and carries the weight to the screw's hold.
+    @Test func aThreadIsGluedIntoItsBoreAcrossTheClearance() throws {
+        let (doc, setup) = Self.screwInNut(turns: 0, size: .coarse)
+        let o = try StressRun.run(setup, document: doc, bodies: try Self.built(doc))
+        #expect(o.parts.map(\.id) == ["screw", "nut"])
+        #expect(o.glued >= 1)
+        #expect(abs((o.parts[0].carried?.z ?? 0) - 9.81) < 0.05, "\(String(describing: o.parts[0].carried))")
+        #expect(!o.threadsStraight, "nothing twists")
+    }
+
+    /// A threaded screw in a plain hole 0.3 mm larger is not screwed in: only thread to thread counts.
+    @Test func aThreadInAPlainHoleIsNotGlued() throws {
+        let (doc, setup) = Self.screwInNut(turns: 0, threadedBore: false, size: .coarse)
+        #expect(throws: StressError.looseBody("Nut")) { try StressRun.run(setup, document: doc, bodies: try Self.built(doc)) }
     }
 }
 

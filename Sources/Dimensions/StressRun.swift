@@ -41,18 +41,23 @@ struct StressOutcome: @unchecked Sendable {
     var missingFaces: Int
     /// The tested bodies' size corner to corner, together, mm.
     var diagonal: Double
-    /// Pairs of faces glued because they touch.
+    /// Pairs of faces glued because they touch (or a thread sits in its bore).
     var glued: Int
+    /// The threads were meshed untwisted (straight), which is all a mesher can take in a few seconds.
+    var threadsStraight = false
 
     /// The part (body) node `k` belongs to.
     func part(ofNode k: Int) -> Part? { parts.first { $0.nodes.contains(k) } }
 }
 
 enum StressRun {
-    /// `bodies`: every body of the document, with its filament; the test takes in those it needs.
-    static func run(_ setup: StressSetup, bodies: [(body: BodyResult, filament: String?)], ticket: MeshTicket? = nil,
+    /// `bodies`: every body of the document, with its filament; the test takes in those it needs. `threads`: the features that
+    /// cut or grow threads (Twist Sweeps); a thread and the bore it screws into are glued across their clearance.
+    /// `straightThreads`: the bodies were built with those threads untwisted (see `straightThreads(_:)`), and the result says so.
+    static func run(_ setup: StressSetup, bodies: [(body: BodyResult, filament: String?)], threads: Set<FeatureID> = [],
+                    straightThreads: Bool = false, ticket: MeshTicket? = nil,
                     progress: ((Double) -> Void)? = nil) throws -> StressOutcome {
-        let prepared = try prepare(setup, bodies: bodies, ticket: ticket, progress: progress)
+        let prepared = try prepare(setup, bodies: bodies, threads: threads, ticket: ticket, progress: progress)
         let model = prepared.model
         let result = try StressSolver.solve(model, progress: { progress?(0.2 + 0.8 * $0) }, stop: { ticket?.isCancelled == true })
         var parts = prepared.parts
@@ -66,7 +71,66 @@ enum StressRun {
         }
         return StressOutcome(result: result, mesh: model.mesh, parts: parts,
                              bendsTooFar: result.maxDisplacement > 0.05 * prepared.diagonal,
-                             missingFaces: prepared.missing, diagonal: prepared.diagonal, glued: model.ties.count)
+                             missingFaces: prepared.missing, diagonal: prepared.diagonal, glued: model.ties.count,
+                             threadsStraight: straightThreads)
+    }
+
+    /// The test on the part as `document` draws it, `bodies` being what it built (with their filaments): any twisted thread
+    /// is untwisted first, on a rebuilt copy of the document (the part itself is not touched), and threads are glued into
+    /// their bores.
+    static func run(_ setup: StressSetup, document: CADDocument, bodies: [(body: BodyResult, filament: String?)],
+                    ticket: MeshTicket? = nil, progress: ((Double) -> Void)? = nil) throws -> StressOutcome {
+        var tested = bodies, straight = false
+        if let copy = straightThreads(document) {
+            let rebuilt = Regenerator.regenerate(copy).bodies
+            // A body the copy could not build is tested as it is.
+            tested = bodies.map { b in rebuilt.first { $0.id == b.body.id }.map { (body: $0, filament: b.filament) } ?? b }
+            straight = true
+        }
+        if ticket?.isCancelled == true { throw CancellationError() }
+        return try run(setup, bodies: tested, threads: threadFeatures(document), straightThreads: straight, ticket: ticket,
+                       progress: progress)
+    }
+
+    /// The features that make threads: every Twist Sweep.
+    static func threadFeatures(_ doc: CADDocument) -> Set<FeatureID> {
+        Set(doc.features.compactMap { f in if case .twistSweep = f.kind { return f.id } else { return nil } })
+    }
+
+    /// The widest clearance between a thread and its bore that still counts as screwed together, mm. Printed threads are
+    /// given 0.1 to 0.4 mm.
+    static let threadGap = 0.5
+
+    /// Faces of a thread on one body and of the thread it screws into on the other: both made by one of `threads`, facing
+    /// each other `threadGap` apart at most. Touching faces (see `touching`) are not repeated.
+    static func threaded(_ a: Surface, _ b: Surface, threads: Set<FeatureID>, touching near: [(UInt32, UInt32)] = [],
+                         ticket: MeshTicket? = nil) throws -> [(UInt32, UInt32)] {
+        guard !threads.isEmpty else { return [] }
+        func isThread(_ name: String) -> Bool { threads.contains(String(name.prefix { $0 != "." })) }
+        guard a.names.contains(where: isThread), b.names.contains(where: isThread) else { return [] }
+        return try touching(a, b, gap: threadGap, ticket: ticket).filter { pair in
+            isThread(a.names[Int(pair.0)]) && isThread(b.names[Int(pair.1)]) && !near.contains { $0 == pair }
+        }
+    }
+
+    /// A copy of `doc` with every Twist Sweep untwisted: the same profile, run straight (its end turned as its start). A twisted
+    /// thread is thousands of thin curved faces Netgen takes minutes over or cannot close; straight, it meshes in a second
+    /// and loses only the notch at the thread's root. Nil when nothing twists, so the bodies as built are used.
+    static func straightThreads(_ doc: CADDocument) -> CADDocument? {
+        var copy = doc, changed = false
+        let p = ParameterEvaluator.evaluate(doc.parameters)
+        func turns(_ t: TwistSweepFeature) -> Bool {
+            guard let start = try? p.value(of: t.startAngle, kind: .angle), let end = try? p.value(of: t.endAngle, kind: .angle)
+            else { return t.endAngle != t.startAngle }
+            return abs(end - start) > 1e-9
+        }
+        for (i, feature) in copy.features.enumerated() {
+            guard case .twistSweep(var t) = feature.kind, turns(t) else { continue }
+            t.endAngle = t.startAngle
+            copy.features[i].kind = .twistSweep(t)
+            changed = true
+        }
+        return changed ? copy : nil
     }
 
     /// A body as Netgen and the touch test take it: its surface, face names and size.
@@ -93,7 +157,8 @@ enum StressRun {
 
     /// Faces of two bodies that touch: lie on each other, facing opposite ways. Each pair as (face of a, face of b).
     /// A face counts when a good share of its triangles' middles lie on the other body's face; `gap` mm apart at most.
-    static func touching(_ a: Surface, _ b: Surface, gap: Double = 0.02) -> [(UInt32, UInt32)] {
+    /// Long thin triangles (a twisted surface's) make it slow; `ticket` stops it.
+    static func touching(_ a: Surface, _ b: Surface, gap: Double = 0.02, ticket: MeshTicket? = nil) throws -> [(UInt32, UInt32)] {
         guard simd_reduce_min(simd_min(a.hi, b.hi) - simd_max(a.lo, b.lo)) > -gap else { return [] }
         let p = a.surface.positions
         let tris = a.surface.triangles
@@ -115,6 +180,7 @@ enum StressRun {
         // For each face of b, how many of its triangles land on each face of a, out of how many.
         var hits: [UInt32: [UInt32: Int]] = [:], counts: [UInt32: Int] = [:]
         for (i, t) in b.surface.triangles.enumerated() {
+            if i % 256 == 0, ticket?.isCancelled == true { throw CancellationError() }
             let face = b.surface.triangleFace[i]
             counts[face, default: 0] += 1
             let q = b.surface.positions
@@ -151,8 +217,8 @@ enum StressRun {
     /// The test as a stress model: its bodies (and, with `glueTouching`, those glued to them), each meshed at the test's
     /// size and finer near the faces that are held, pushed or glued (where parts break); the held faces fixed, each weight
     /// on its faces, and touching faces tied.
-    static func prepare(_ setup: StressSetup, bodies all: [(body: BodyResult, filament: String?)], ticket: MeshTicket? = nil,
-                        progress: ((Double) -> Void)? = nil) throws -> Prepared {
+    static func prepare(_ setup: StressSetup, bodies all: [(body: BodyResult, filament: String?)], threads: Set<FeatureID> = [],
+                        ticket: MeshTicket? = nil, progress: ((Double) -> Void)? = nil) throws -> Prepared {
         let named = setup.bodies
         guard !named.isEmpty else { throw setup.held.isEmpty ? StressError.notHeld : StressError.noLoad }
         let known = all.filter { b in named.contains(b.body.id) || setup.glueTouching }
@@ -161,7 +227,8 @@ enum StressRun {
 
         // The bodies taken in: those named, then any glued to one already in, until no more join.
         var included = named.filter { id in all.contains { $0.body.id == id } }
-        var glue: [(a: FeatureID, b: FeatureID, faces: [(UInt32, UInt32)])] = []
+        // `gap`: how far apart the faces are at most (a thread sits a clearance away from its bore).
+        var glue: [(a: FeatureID, b: FeatureID, faces: [(UInt32, UInt32)], gap: Double)] = []
         if setup.glueTouching {
             var k = 0
             while k < included.count {
@@ -170,9 +237,11 @@ enum StressRun {
                     let id = other.body.id
                     if glue.contains(where: { ($0.a == a && $0.b == id) || ($0.a == id && $0.b == a) }) { continue }
                     guard let sa = shapes[a], let sb = shapes[id] else { continue }
-                    let faces = touching(sa, sb)
-                    guard !faces.isEmpty else { continue }
-                    glue.append((a, id, faces))
+                    let faces = try touching(sa, sb, ticket: ticket)
+                    let thread = try threaded(sa, sb, threads: threads, touching: faces, ticket: ticket)
+                    guard !faces.isEmpty || !thread.isEmpty else { continue }
+                    if !faces.isEmpty { glue.append((a, id, faces, 0)) }
+                    if !thread.isEmpty { glue.append((a, id, thread, threadGap)) }
                     if !included.contains(id) { included.append(id) }
                 }
                 k += 1
@@ -258,13 +327,14 @@ enum StressRun {
         }
 
         // Touching faces tied: the second body's face onto the first's, as far apart as a fifth of the finer mesh at most
-        // (both are meshed from the same touching surfaces, so they differ only by how each mesh cuts curves).
+        // (both are meshed from the same touching surfaces, so they differ only by how each mesh cuts curves), plus the
+        // clearance for a thread in its bore.
         var ties: [Tie] = []
         for g in glue {
             guard let ka = index(of: g.a), let kb = index(of: g.b), let sa = shapes[g.a], let sb = shapes[g.b] else { continue }
             for (fa, fb) in g.faces {
                 guard let onto = faceIndex(ka, sa.names[Int(fa)]), let face = faceIndex(kb, sb.names[Int(fb)]) else { continue }
-                ties.append(Tie(faces: [face], onto: [onto], gap: max(0.05, min(sizes[ka], sizes[kb]) / 5)))
+                ties.append(Tie(faces: [face], onto: [onto], gap: max(0.05, min(sizes[ka], sizes[kb]) / 5) + g.gap))
             }
         }
 
