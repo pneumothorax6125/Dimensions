@@ -294,12 +294,21 @@ final class DocumentModel {
     var stressOutcomes: [String: StressOutcome] = [:]
     var stressRunning = false
     var stressProgress = 0.0
+    /// When the run going started, for the panel's "Meshing… 12 s" (meshing itself reports no progress).
+    var stressStartedAt: Date?
     /// A plain message about the last thing the panel was asked ("Hold at least one face.").
     var stressMessage: String?
     /// The colours show the part bent, exaggerated so the bend can be seen.
     var showStressBend = false
-    /// The body and setup each outcome was worked out for; a rebuilt body or a changed setup makes it out of date.
-    @ObservationIgnored var stressRanOn: [String: (body: ObjectIdentifier, setup: StressSetup)] = [:]
+    /// Strength: the faces of the panel row or mark under the pointer, lit in the view so one can see which they are.
+    var strengthPeek: [FaceRef]?
+    /// The bodies (as built then) and setup each outcome was worked out for; a rebuilt body or a changed setup makes it out
+    /// of date.
+    @ObservationIgnored var stressRanOn: [String: (bodies: [FeatureID: ObjectIdentifier], setup: StressSetup)] = [:]
+    /// The weight the Push bar starts with, and how it is spread (nil: by the faces, see pushOnSelectedFaces).
+    var stressPushSpread: StressPush.Spread?
+    /// Where the faces of a mark or the Strength bar sit, as of a scene revision.
+    @ObservationIgnored var strengthAnchorCache: [[FaceRef]: (revision: Int, anchor: (point: SIMD3<Double>, normal: SIMD3<Double>))] = [:]
     @ObservationIgnored var stressTask: Task<Void, Never>?
     /// The tests the running task works through, so deleting one of them stops it.
     @ObservationIgnored var stressRunningIDs: Set<String> = []
@@ -2480,7 +2489,9 @@ final class DocumentModel {
         if let session = sketchSession {
             return (session.selection + session.dimensionPicks).compactMap { session.pickID(for: $0)?.raw }
         }
-        guard picksWholeBodies else { return selection.map(\.raw) + threadHighlight + (patternAxisPick.map { [$0.raw] } ?? []) }
+        guard picksWholeBodies else {
+            return selection.map(\.raw) + threadHighlight + (patternAxisPick.map { [$0.raw] } ?? []) + strengthPeekHighlight
+        }
         // A face or edge picked for a body tool stands for its whole body.
         var out: [UInt32] = []
         for pick in selection {

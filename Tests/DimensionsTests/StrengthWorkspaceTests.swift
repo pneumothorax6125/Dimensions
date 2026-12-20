@@ -3,8 +3,11 @@
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
+import CADKernel
+@testable import CADStress
 import Foundation
 import Testing
+import simd
 @testable import Dimensions
 
 @MainActor @Suite struct StrengthWorkspaceTests {
@@ -37,6 +40,118 @@ import Testing
         model.mutate("Coarse") { $0.stressTests[0].size = .coarse }
         model.selection = []
         return model
+    }
+
+    /// Two 10 × 10 × 50 posts, 40 mm apart along x, standing on z = 0, in Strength (bodies "a" and "b"). The pick of each
+    /// one's face at z.
+    private func posts() async throws -> (model: DocumentModel, face: (Int, Float) -> PickID) {
+        var d = CADDocument()
+        d.features = [Feature(id: "a", name: "Post A", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "10 mm", length: "10 mm",
+                                                                                     height: "50 mm"))),
+                      Feature(id: "b", name: "Post B", .primitive(PrimitiveFeature(kind: .box, plane: .xy, u: "40 mm", width: "10 mm",
+                                                                                     length: "10 mm", height: "50 mm", operation: .newBody)))]
+        d.bodyFilaments = ["a": "PLA Basic", "b": "PLA Basic"]
+        let model = DocumentModel(document: d)
+        try await settle(model)
+        model.setWorkspace(.strength)
+        let meshes = model.meshes
+        return (model, { body, z in
+            let m = meshes[body].mesh
+            let t = (0..<m.triangleFace.count).first { t in
+                (0..<3).allSatisfy { k in abs(m.positions[Int(m.indices[3 * t + k]) * 3 + 2] - z) < 1e-3 }
+            }!
+            return PickID(body: body, face: Int(m.triangleFace[t]))
+        })
+    }
+
+    /// One test takes faces of several bodies: both posts held at the foot, a stiff weight across both tops by default.
+    @Test func oneTestTakesFacesOfSeveralBodies() async throws {
+        let (model, face) = try await posts()
+        #expect(model.meshes.count == 2)
+        model.click(face(0, 0), additive: false)
+        model.click(face(1, 0), additive: true)
+        model.holdSelectedFaces()
+        #expect(model.selection.isEmpty, "the bar goes once it has done its job")
+        model.click(face(0, 50), additive: false)
+        model.click(face(1, 50), additive: true)
+        #expect(model.strengthPickedFaces?.count == 2)
+        model.pushOnSelectedFaces(amount: 3, unit: .kilograms, direction: .down)
+        let test = try #require(model.activeStressTest)
+        #expect(test.bodies == ["a", "b"])
+        #expect(test.held.count == 2)
+        #expect(test.pushes.count == 1 && test.pushes[0].spread == .stiff, "something resting across two bodies is stiff")
+        #expect(model.stressMessage == nil)
+    }
+
+    /// The picked faces' bar knows what they are: held, in a weight, or free; Free takes them out again.
+    @Test func theBarKnowsWhatThePickedFacesAre() async throws {
+        let (model, face) = try await posts()
+        model.click(face(0, 0), additive: false)
+        #expect(model.strengthPickedRole == .free)
+        model.holdSelectedFaces()
+        model.click(face(0, 0), additive: false)
+        #expect(model.strengthPickedRole == .held)
+        model.click(face(0, 50), additive: false)
+        model.pushOnSelectedFaces(amount: 1, unit: .kilograms, direction: .down)
+        model.click(face(0, 50), additive: false)
+        #expect(model.strengthPickedRole == .pushed(0))
+        #expect(model.activeStressTest?.pushes[0].spread == .even, "one body's face: spread evenly")
+        model.freeSelectedFaces()
+        #expect(model.activeStressTest?.pushes.isEmpty == true)
+        model.setWorkspace(.design)
+        model.click(face(0, 0), additive: false)
+        #expect(model.strengthPickedFaces == nil, "no bar outside Strength")
+    }
+
+    /// A face is in one weight: pushing it again moves it to the new weight instead of loading it twice.
+    @Test func aFacePushedAgainMovesToTheNewWeight() async throws {
+        let (model, face) = try await posts()
+        model.click(face(0, 50), additive: false)
+        model.pushOnSelectedFaces(amount: 1, unit: .kilograms, direction: .down)
+        model.click(face(0, 50), additive: false)
+        model.pushOnSelectedFaces(amount: 5, unit: .kilograms, direction: .plusX)
+        let pushes = try #require(model.activeStressTest?.pushes)
+        #expect(pushes.count == 1 && pushes[0].amount == 5 && pushes[0].direction == .plusX)
+    }
+
+    /// The marks: a lock per body's held faces, an arrow with the weight on each push, pointing the push's way; none
+    /// outside Strength. Clicking a mark picks its faces.
+    @Test func theMarksShowWhatIsHeldAndPushed() async throws {
+        let (model, face) = try await posts()
+        model.click(face(0, 0), additive: false)
+        model.click(face(1, 0), additive: true)
+        model.holdSelectedFaces()
+        model.click(face(1, 50), additive: false)
+        model.pushOnSelectedFaces(amount: 2, unit: .kilograms, direction: .down)
+        let marks = model.strengthMarks
+        #expect(marks.filter { $0.kind == .held }.count == 2)
+        let push = try #require(marks.first { if case .push = $0.kind { true } else { false } })
+        #expect(push.kind == .push(0, label: "2 kg", spread: .even))
+        #expect(simd_distance(push.direction ?? .zero, SIMD3(0, 0, -1)) < 1e-9)
+        #expect(abs(push.point.z - 50) < 1e-6 && abs(push.point.x - 40) < 1e-6, "at the middle of the top of post B")
+        model.selectFaces(push.faces)
+        #expect(model.strengthPickedRole == .pushed(0))
+        model.setWorkspace(.design)
+        #expect(model.strengthMarks.isEmpty)
+    }
+
+    /// Two posts under one stiff weight, run in the app: both are tested and colour together, each with its share.
+    @Test func aTestOfTwoBodiesRunsAndShowsBoth() async throws {
+        let (model, face) = try await posts()
+        model.click(face(0, 0), additive: false)
+        model.click(face(1, 0), additive: true)
+        model.holdSelectedFaces()
+        model.click(face(0, 50), additive: false)
+        model.click(face(1, 50), additive: true)
+        model.pushOnSelectedFaces(amount: 2, unit: .kilograms, direction: .down)
+        model.mutate("Coarse") { $0.stressTests[0].size = .coarse }
+        model.runStressTest()
+        await model.stressTask?.value
+        let o = try #require(model.stressOutcome, "\(model.stressMessage ?? "")")
+        #expect(o.parts.map(\.id) == ["a", "b"])
+        let shares = o.parts.compactMap { $0.carried?.z }
+        #expect(shares.count == 2 && abs(shares[0] - shares[1]) < 0.02 * 19.62, "the weight sits in the middle: half each")
+        #expect(model.stressOverlay()?.bodyIndices == [0, 1])
     }
 
     private func lengthen(_ model: DocumentModel) async throws {
@@ -102,5 +217,64 @@ import Testing
     @Test func theStrengthToolsAreAllThere() async throws {
         let model = try await bar()
         #expect(StrengthToolbar(model: model).sections.map(\.id) == ["test", "setup", "run", "view"])
+    }
+
+    /// Meshing reports no progress, so the panel says how long it has been going instead of showing a bar that sits still.
+    @Test func theProgressLineSaysHowLongItHasBeenGoing() {
+        #expect(StressPanel.progressLine(progress: 0, elapsed: 0.4) == "Meshing… 0 s")
+        #expect(StressPanel.progressLine(progress: 0.1, elapsed: 12.7) == "Meshing… 12 s")
+        #expect(StressPanel.progressLine(progress: 0.5, elapsed: 65) == "Solving… 1 min 05 s")
+        #expect(StressPanel.progressLine(progress: 0.2, elapsed: 3600) == "Solving… 60 min 00 s")
+    }
+
+    /// The panel will not push on a held face, or hold a pushed one, and says why.
+    @Test func aFaceIsEitherHeldOrPushed() async throws {
+        let model = try await bar()
+        let test = try #require(model.activeStressTest)
+        let held = test.held[0], pushed = test.pushes[0].faces[0]
+        let mesh = try #require(model.meshes.first).mesh
+        func pick(_ ref: FaceRef) {
+            let t = (0..<mesh.triangleFace.count).first { model.faceRef(PickID(body: 0, face: Int(mesh.triangleFace[$0]))) == ref }!
+            model.click(PickID(body: 0, face: Int(mesh.triangleFace[t])), additive: false)
+        }
+        pick(held)
+        model.pushOnSelectedFaces(amount: 1, unit: .kilograms, direction: .down)
+        #expect(model.activeStressTest?.pushes.count == 1)
+        #expect(model.stressMessage == "That face is held. Push on a face that is free to move.")
+        pick(pushed)
+        model.holdSelectedFaces()
+        #expect(model.activeStressTest?.held.count == 1)
+        #expect(model.stressMessage == "That face has a weight on it. Hold a different face.")
+    }
+
+    /// Stop ends the mesh, so the next run starts at once instead of waiting behind it (Netgen meshes one part at a time).
+    /// Stop works while a run waits for Netgen, which meshes one part at a time: before, Stop only reset the panel and the
+    /// run went on waiting and then meshing, and every later run queued behind it.
+    @Test func stopEndsARunWaitingForTheMesher() async throws {
+        let model = try await bar()
+        // Netgen busy, as behind an earlier run's long mesh: held until the test lets go (taking it may wait for other tests).
+        let busy = MeshTicket()
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in Thread { busy.holdTurn(); c.resume() }.start() }
+        defer { busy.releaseTurn() }
+        // Let go after 3 s whatever happens: a Stop that does not reach the waiting run then shows as a 3 s wait, not a hang.
+        Thread { Thread.sleep(forTimeInterval: 3); busy.releaseTurn() }.start()
+
+        model.runStressTest()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(model.stressRunning, "it waits for its turn")
+        let stopped = ContinuousClock.now
+        model.cancelStressTest()
+        await model.stressTask?.value
+        #expect(ContinuousClock.now - stopped < .milliseconds(500), "the stopped run went on for \(ContinuousClock.now - stopped)")
+    }
+
+    @Test func aRunKeepsWhenItStarted() async throws {
+        let model = try await bar()
+        #expect(model.stressStartedAt == nil)
+        let before = Date()
+        model.runStressTest()
+        let started = try #require(model.stressStartedAt)
+        #expect(started >= before && started <= Date())
+        await model.stressTask?.value
     }
 }

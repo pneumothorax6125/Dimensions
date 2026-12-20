@@ -6,6 +6,7 @@
 import CADCore
 import CADKernel
 import CADStress
+import simd
 import SwiftUI
 
 struct StressPanel: View {
@@ -16,28 +17,7 @@ struct StressPanel: View {
         VStack(alignment: .leading, spacing: DS.Spacing.space4) {
             Text("Strength").font(.headline)
             if !model.document.stressTests.isEmpty { testList }
-            step("Hold — pick the faces that are screwed, glued or clamped, then click Hold",
-                 count: model.activeStressTest?.held.count ?? 0, noun: "held")
-            Button("Hold") { model.holdSelectedFaces() }
-            step("Push — pick the faces the weight presses on", count: model.activeStressTest?.pushes.count ?? 0, noun: "weight")
-            HStack {
-                TextField("Amount", value: $model.stressPushAmount, format: .number.precision(.fractionLength(0...2)))
-                    .frame(width: 64)
-                Picker("Unit", selection: $model.stressPushUnit) {
-                    Text("kg").tag(StressPush.Unit.kilograms)
-                    Text("N").tag(StressPush.Unit.newtons)
-                }
-                .labelsHidden()
-                .fixedSize()
-                Picker("Direction", selection: $model.stressPushDirection) {
-                    ForEach(StressPush.Direction.allCases, id: \.self) { Text(Self.title(of: $0)).tag($0) }
-                }
-                .labelsHidden()
-                .fixedSize()
-            }
-            Button("Push") {
-                model.pushOnSelectedFaces(amount: model.stressPushAmount, unit: model.stressPushUnit, direction: model.stressPushDirection)
-            }
+            setup
             Divider()
             HStack {
                 Picker("Detail", selection: sizeBinding) {
@@ -56,8 +36,17 @@ struct StressPanel: View {
                 }
             }
             if model.stressRunning {
-                ProgressView(value: model.stressProgress) {
-                    Text(model.stressProgress < 0.2 ? "Meshing…" : "Solving…").font(.caption)
+                // Meshing reports nothing until it is done, so it gets a moving bar and the seconds instead of a still one.
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let elapsed = context.date.timeIntervalSince(model.stressStartedAt ?? context.date)
+                    let line = Text(Self.progressLine(progress: model.stressProgress, elapsed: elapsed))
+                        .font(.caption).monospacedDigit()
+                    if model.stressProgress < 0.2 {
+                        ProgressView { line }
+                            .progressViewStyle(.linear)
+                    } else {
+                        ProgressView(value: model.stressProgress) { line }
+                    }
                 }
             }
             if let message = model.stressMessage {
@@ -110,14 +99,52 @@ struct StressPanel: View {
                 })
     }
 
-    private func step(_ text: String, count: Int, noun: String) -> some View {
-        VStack(alignment: .leading, spacing: DS.Spacing.space1) {
-            Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
-            if count > 0 {
-                Text(count == 1 ? "1 \(noun == "held" ? "face held" : "weight")" : "\(count) \(noun == "held" ? "faces held" : "weights")")
-                    .font(.caption).foregroundStyle(.secondary)
+    /// How to set a test up (in the view), what it holds and pushes so far, and whether touching bodies are glued.
+    private var setup: some View {
+        let test = model.activeStressTest
+        return VStack(alignment: .leading, spacing: DS.Spacing.space2) {
+            if let step = Self.nextStep(test) {
+                Label {
+                    Text(step).fixedSize(horizontal: false, vertical: true)
+                } icon: { Image(systemName: "cursorarrow.click") }
+                .font(.callout)
+            }
+            if let test {
+                if !test.held.isEmpty {
+                    row(icon: "lock.fill", color: StrengthMarkView.heldColor,
+                        text: test.held.count == 1 ? "1 face held" : "\(test.held.count) faces held", faces: test.held)
+                }
+                ForEach(Array(test.pushes.enumerated()), id: \.offset) { _, push in
+                    row(icon: StrengthWeight.icon(of: push.direction), color: StrengthMarkView.pushColor,
+                        text: "\(StrengthWeight.words(push.amount, push.unit)) \(Self.title(of: push.direction).lowercased()), "
+                            + "\(StrengthWeight.title(of: push.spread).lowercased())", faces: push.faces)
+                }
+                if let total = Self.totalLine(test.pushes) {
+                    Text(total).font(.caption).foregroundStyle(.secondary)
+                }
+                Toggle("Glue bodies where they touch", isOn: Binding(get: { test.glueTouching }, set: { on in
+                    model.mutate("Glue Touching") { doc in
+                        if let i = doc.stressTests.firstIndex(where: { $0.id == test.id }) { doc.stressTests[i].glueTouching = on }
+                    }
+                }))
+                .font(.callout)
+                .help("Faces of two bodies that touch are joined there, as tape, glue or a tight screw would, so force passes from one to the other")
             }
         }
+    }
+
+    /// A line of the setup; pointing at it lights its faces in the view, clicking it picks them, where the bar can change
+    /// them.
+    private func row(icon: String, color: Color, text: String, faces: [FaceRef]) -> some View {
+        Button { model.selectFaces(faces) } label: {
+            Label { Text(text) } icon: { Image(systemName: icon).foregroundStyle(color) }
+                .font(.callout)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in model.peekStrengthFaces(inside ? faces : nil, ifShowing: inside ? nil : faces) }
+        .onDisappear { model.peekStrengthFaces(nil, ifShowing: faces) }
+        .help("Point here to see these faces in the view; click to pick them and change them")
     }
 
     static func title(of d: StressPush.Direction) -> String {
@@ -132,14 +159,24 @@ struct StressPanel: View {
         }
     }
 
+    /// What the run is doing and for how long: "Meshing… 12 s", "Solving… 1 min 05 s".
+    static func progressLine(progress: Double, elapsed: TimeInterval) -> String {
+        let seconds = max(0, Int(elapsed))
+        let time = seconds < 60 ? "\(seconds) s" : String(format: "%d min %02d s", seconds / 60, seconds % 60)
+        return (progress < 0.2 ? "Meshing… " : "Solving… ") + time
+    }
+
     /// What went wrong, as the panel says it.
     static func message(for error: Error) -> String {
         switch error as? StressError {
-        case .notHeld: "Hold at least one face."
+        case .notHeld: "Nothing is held yet. Click where the part is fixed (\(fixedPlaces)), then Hold. "
+            + "Without a hold, the weight would just push the part away."
         case .unstable: "The part can still move. Hold another face."
-        case .noLoad: "Push on at least one face."
+        case .noLoad: "Nothing pushes on it yet. Click where the weight goes, then Push."
+        case .pushOnHeld: "A face is both held and pushed. Push on a face that is free to move."
         case .tooDetailed: "Too detailed for this size. Try Coarse."
         case .unsupportedMaterial(let name): "\(name) is too soft to simulate this way."
+        case .looseBody(let name): "\(name) is not held, and not glued to anything held. Hold one of its faces."
         case .meshFailed(let why): "Couldn't fill this shape with elements: \(why)"
         case nil: error.localizedDescription
         }
@@ -166,6 +203,55 @@ extension StressPanel {
         return (verdict, "Safety margin \(m)× (about \(m) times the weight before it breaks)", notes)
     }
 
+    /// Below this a bend can't be seen or felt on a printed part (a layer is 0.2 mm).
+    static let unseenBend = 0.05
+
+    /// The largest bend, with enough decimals that a small one doesn't read as "0.00 mm", and a plain word when it is far
+    /// too small to see (the view blows it up anyway, so it can't be taken for a real bend that big).
+    static func bendLine(maxBend: Double) -> String {
+        if maxBend < 0.001 { return "Largest bend under 0.001 mm: far too small to see or feel." }
+        let mm = StrengthWeight.number(maxBend, digits: maxBend < 0.1 ? 3...3 : 2...2)
+        return maxBend < unseenBend ? "Largest bend \(mm) mm: far too small to see or feel." : "Largest bend \(mm) mm."
+    }
+
+    /// The bend button's title while the bend is shown: how much it is blown up.
+    static func bendTitle(scale: Double) -> String {
+        scale > 1 ? "Bend shown \(StrengthWeight.number(scale, digits: 0...0))× bigger" : "Bend shown at true size"
+    }
+
+    /// Where the part is fixed, in words a first-timer knows.
+    static let fixedPlaces = "the face on the desk, the wall, the tape"
+
+    /// What to do next, until the test has both a hold and a weight; nil once it can run.
+    static func nextStep(_ test: StressSetup?) -> String? {
+        let held = !(test?.held.isEmpty ?? true), pushed = !(test?.pushes.isEmpty ?? true)
+        switch (held, pushed) {
+        case (true, true): return nil
+        case (false, false):
+            return "First click where the part is fixed (\(fixedPlaces)), then Hold in the bar over it. "
+                + "Then click where the weight goes and Push. ⇧-click picks more faces, on any body."
+        case (false, true):
+            return "Next: click where the part is fixed (\(fixedPlaces)), then Hold. "
+                + "Without a hold, the weight would just push the part away."
+        case (true, false):
+            return "Next: click where the weight goes, then Push and say how heavy."
+        }
+    }
+
+    /// All the weights together, when there are several: two 2 kg weights read "2 kg" twice, but push with 4 kg.
+    static func totalLine(_ pushes: [StressPush]) -> String? {
+        guard pushes.count > 1 else { return nil }
+        let total: String
+        if pushes.allSatisfy({ $0.unit == .kilograms }) {
+            total = StrengthWeight.words(pushes.reduce(0) { $0 + $1.amount }, .kilograms)
+        } else if pushes.allSatisfy({ $0.unit == .newtons }) {
+            total = StrengthWeight.words(pushes.reduce(0) { $0 + $1.amount }, .newtons)
+        } else {
+            total = StressResultView.newtons(pushes.reduce(0) { $0 + $1.newtons })
+        }
+        return "\(total) in all: the weights add up."
+    }
+
     /// A margin with one decimal ("3.4"), or none past 100.
     static func times(_ x: Double) -> String {
         x >= 100 ? String(Int(x.rounded())) : String(format: "%.1f", x)
@@ -186,13 +272,19 @@ struct StressResultView: View {
                 ForEach(lines.notes, id: \.self) { note in
                     Text(note).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 }
-                Text("In \(o.material.name). Largest bend \(o.result.maxDisplacement, format: .number.precision(.fractionLength(2))) mm.")
-                    .font(.caption).foregroundStyle(.secondary)
-                legend
-                Toggle("Show the bend", isOn: $model.showStressBend)
-                if model.showStressBend {
-                    Text("Bend shown ×\(Int(StressView.bendScale(o)))").font(.caption).foregroundStyle(.secondary)
+                if o.parts.count > 1 { parts(o) } else {
+                    Text("In \(o.material.name).").font(.caption).foregroundStyle(.secondary)
                 }
+                legend
+                Toggle(isOn: $model.showStressBend) {
+                    Label(model.showStressBend ? StressPanel.bendTitle(scale: StressView.bendScale(o)) : "Show the bend",
+                          systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                        .frame(maxWidth: .infinity)
+                }
+                .toggleStyle(.button)
+                .help("Draw the part as it bends under the load, blown up so the bend can be seen")
+                Text(StressPanel.bendLine(maxBend: o.result.maxDisplacement))
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if let line = StressPanel.infillLine(Preferences.bambuStudioProcess?.infill) {
                     Text(line).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -200,6 +292,36 @@ struct StressResultView: View {
         } else if model.stressOutcome != nil {
             Text("The part changed. Run again.").font(.callout).foregroundStyle(.secondary)
         }
+    }
+
+    /// Each body of the test: its margin in its own filament, and the share of the weight it carries to its holds.
+    private func parts(_ o: StressOutcome) -> some View {
+        let weakest = o.weakest?.id
+        return VStack(alignment: .leading, spacing: DS.Spacing.space1) {
+            ForEach(o.parts, id: \.id) { part in
+                HStack(alignment: .firstTextBaseline) {
+                    Text(part.name).fontWeight(part.id == weakest ? .semibold : .regular).lineLimit(1)
+                    Spacer()
+                    if let carried = part.carried, simd_length(carried) > 1e-6 {
+                        Text("carries \(Self.newtons(simd_length(carried)))").foregroundStyle(.secondary)
+                    }
+                    Text("\(StressPanel.times(min(part.margin, part.layerMargin)))×")
+                        .monospacedDigit()
+                        .foregroundStyle(part.id == weakest ? (part.margin >= 3 ? .green : part.margin >= 1.5 ? .orange : .red) : .primary)
+                }
+                .font(.caption)
+                .help("\(part.name), in \(part.material.name): margin \(StressPanel.times(part.margin))×, across the layers \(StressPanel.times(part.layerMargin))×")
+            }
+            if o.glued > 0 {
+                Text(o.glued == 1 ? "Glued where 2 faces touch." : "Glued at \(o.glued) touching faces.")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// A force as one reads it: "4.2 N (0.43 kg)".
+    static func newtons(_ n: Double) -> String {
+        "\(StrengthWeight.number(n, digits: 1...1)) N (\(StrengthWeight.number(n / StressPush.gravity, digits: 2...2)) kg)"
     }
 
     /// The colour ramp the part is drawn in, from barely worked to the filament's strength.

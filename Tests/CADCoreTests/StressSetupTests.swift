@@ -23,6 +23,21 @@ import simd
         #expect(back.stressTests.map(\.name) == ["Test 1", "Pushed sideways"])
     }
 
+    /// A file saved before tests took several bodies: every weight spread evenly, and touching bodies glued (it had one).
+    @Test func anOlderTestReadsWithTheDefaults() throws {
+        let old = #"{"id":"t","name":"Test 1","body":"box","held":[],"pushes":[{"faces":[],"amount":2,"unit":"kilograms","direction":"down"}],"size":"normal"}"#
+        let test = try JSONDecoder().decode(StressSetup.self, from: Data(old.utf8))
+        #expect(test.pushes[0].spread == .even)
+        #expect(test.glueTouching)
+    }
+
+    @Test func aTestNamesTheBodiesItsFacesAreOn() {
+        let test = StressSetup(body: "a", held: [FaceRef(body: "a", face: "a.bottom"), FaceRef(body: "b", face: "b.bottom")],
+                               pushes: [StressPush(faces: [FaceRef(body: "c", face: "c.top"), FaceRef(body: "a", face: "a.top")],
+                                                   amount: 1, unit: .kilograms, direction: .down, spread: .stiff)])
+        #expect(test.bodies == ["a", "b", "c"])
+    }
+
     @Test func aDocumentWithoutTestsWritesNoKey() throws {
         let json = String(decoding: try JSONEncoder().encode(CADDocument()), as: UTF8.self)
         #expect(!json.contains("stressTests"))

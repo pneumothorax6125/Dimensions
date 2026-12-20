@@ -617,7 +617,7 @@ final class Renderer {
     private var stressBuffer: MTLBuffer?
     private var stressCount = 0
     private var stressRunShown = -1
-    private(set) var stressBody: Int?
+    private(set) var stressBodies: Set<Int> = []
     private(set) var stressBendScale: Float = 0
     private let stressPipeline: MTLRenderPipelineState
     /// How long the last upload of beads took (seconds), and how much GPU memory the beads take now (bytes): for timing tests.
@@ -1138,7 +1138,7 @@ final class Renderer {
     /// The stress test's colours in place of the tested body, or (nil) the body as it is. A run's vertices go to the GPU once.
     func setStress(_ s: StressOverlay?) {
         guard let s, !s.vertices.isEmpty else {
-            stressBuffer = nil; stressCount = 0; stressRunShown = -1; stressBody = nil; stressBendScale = 0
+            stressBuffer = nil; stressCount = 0; stressRunShown = -1; stressBodies = []; stressBendScale = 0
             return
         }
         if s.run != stressRunShown || stressBuffer == nil {
@@ -1146,12 +1146,12 @@ final class Renderer {
             stressCount = s.vertices.count
             stressRunShown = s.run
         }
-        stressBody = s.bodyIndex
+        stressBodies = s.bodyIndices
         stressBendScale = s.bendScale
     }
 
-    /// The body at `i` in `bodies` is the stress-tested one, drawn by its colours instead.
-    private func isStressed(_ i: Int) -> Bool { stressBody != nil && bodyIndices[safe: i] == stressBody }
+    /// The body at `i` in `bodies` is a stress-tested one, drawn by its colours instead.
+    private func isStressed(_ i: Int) -> Bool { bodyIndices[safe: i].map(stressBodies.contains) ?? false }
 
     /// The printer bed's plate, at 90 %: a dark grey at its front edge that lightens subtly toward the back.
     static let bedNear = SIMD4<Float>(0.06, 0.06, 0.06, 0.9)
@@ -2544,6 +2544,7 @@ final class Renderer {
             enc.setVertexBuffer(stress, offset: 0, index: 0)
             enc.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
             enc.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
+            enc.setFragmentBytes(&sel, length: MemoryLayout<UInt32>.stride * sel.count, index: 2)  // picked faces show paler
             enc.setVertexBytes(&bend, length: MemoryLayout<Float>.stride, index: 3)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: stressCount)
         }

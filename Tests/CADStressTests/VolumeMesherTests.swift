@@ -1,6 +1,7 @@
 // Netgen fills closed surfaces with tetrahedra that keep the volume and the surface.
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
+import Foundation
 import Testing
 import simd
 @testable import CADStress
@@ -118,6 +119,85 @@ import simd
             if tri.face == left { #expect(xs.allSatisfy { $0 <= 7 + 1e-9 }, "a top-left triangle reaches \(xs.max()!)") }
             else { #expect(xs.allSatisfy { $0 >= 7 - 1e-9 }, "a top triangle reaches \(xs.min()!)") }
         }
+    }
+
+    typealias Raw = (positions: [SIMD3<Double>], tets: [SIMD4<UInt32>], boundary: [SIMD3<UInt32>])
+    typealias Finished = (result: Result<Raw, Error>, at: ContinuousClock.Instant)
+
+    /// Meshes on a thread of its own and notes when it returned. Every time in these tests is taken on plain threads: other
+    /// tests waiting for Netgen block the shared task threads, which can hold up a task's sleep or wake-up by half a minute.
+    static func onThread(_ work: @escaping @Sendable () throws -> Raw) async -> Finished {
+        await withCheckedContinuation { (c: CheckedContinuation<Finished, Never>) in
+            Thread { let r = Result { try work() }; c.resume(returning: (r, .now)) }.start()
+        }
+    }
+
+    /// When a cancel was sent, written on one thread and read on another.
+    final class Moment: @unchecked Sendable {
+        private let lock = NSLock()
+        private var at: ContinuousClock.Instant?
+        func mark() { lock.withLock { at = .now } }
+        var value: ContinuousClock.Instant? { lock.withLock { at } }
+    }
+
+    /// Waits on a plain thread until `ticket` is meshing, then `milliseconds` more, then cancels `target` and notes when.
+    static func cancel(_ target: MeshTicket, onceMeshing ticket: MeshTicket, afterMilliseconds milliseconds: UInt32,
+                       noting at: Moment) {
+        Thread {
+            let deadline = ContinuousClock.now + .seconds(60)
+            while !ticket.isMeshing, ContinuousClock.now < deadline { usleep(1000) }
+            usleep(milliseconds * 1000)
+            at.mark()
+            target.cancel()
+        }.start()
+    }
+
+    /// Stopping a run stops Netgen too: before, the mesher went on to the end and every later run queued behind it.
+    @Test func cancellingStopsTheMesher() async throws {
+        let (surface, _) = TestShapes.box(SIMD3(100, 100, 100))
+        let ticket = MeshTicket()
+        let cancelledAt = Moment()
+        Self.cancel(ticket, onceMeshing: ticket, afterMilliseconds: 300, noting: cancelledAt)
+        let done = await Self.onThread { try VolumeMesher.tetrahedra(of: surface, maxSize: 1.5, ticket: ticket) }
+        let at = try #require(cancelledAt.value)
+        #expect(done.at - at < .seconds(2), "the mesher went on for \(done.at - at)")
+        #expect(throws: CancellationError.self) { try done.result.get() }
+    }
+
+    /// Stopping at any moment is a plain cancel: Netgen throws "Meshing stopped" from some of its steps, and before, that
+    /// went uncaught and closed the whole app.
+    @Test(arguments: [0, 5, 20, 60, 150, 400] as [UInt32])
+    func cancellingAtAnyMomentIsSafe(afterMilliseconds ms: UInt32) async throws {
+        let (surface, _) = TestShapes.box(SIMD3(60, 60, 60))
+        let ticket = MeshTicket()
+        Self.cancel(ticket, onceMeshing: ticket, afterMilliseconds: ms, noting: Moment())
+        let done = await Self.onThread { try VolumeMesher.tetrahedra(of: surface, maxSize: 1.5, ticket: ticket) }
+        #expect(throws: CancellationError.self) { try done.result.get() }
+    }
+
+    /// A cancelled run waiting for its turn leaves the queue at once, and does not stop the run meshing now.
+    @Test func cancellingAWaitingRunLeavesTheOtherAlone() async throws {
+        let (big, _) = TestShapes.box(SIMD3(100, 100, 100))
+        let (small, _) = TestShapes.box(SIMD3(10, 10, 10))
+        let meshing = MeshTicket(), waiting = MeshTicket()
+        async let first = Self.onThread { try VolumeMesher.tetrahedra(of: big, maxSize: 1.5, ticket: meshing) }
+        let cancelledAt = Moment()
+        Self.cancel(waiting, onceMeshing: meshing, afterMilliseconds: 100, noting: cancelledAt)
+        // Asked for once the first is meshing, all on plain threads: a task's sleep can be held up by other tests.
+        // Whether the first still meshes is read there too, the moment the second gives up.
+        let firstStillMeshing = Moment()
+        let second = await Self.onThread {
+            let deadline = ContinuousClock.now + .seconds(60)
+            while !meshing.isMeshing, ContinuousClock.now < deadline { usleep(1000) }
+            defer { if meshing.isMeshing { firstStillMeshing.mark() } }
+            return try VolumeMesher.tetrahedra(of: small, maxSize: 3, ticket: waiting)
+        }
+        let at = try #require(cancelledAt.value, "the first mesh never got its turn")
+        #expect(second.at - at < .milliseconds(500), "it kept waiting for its turn: \(second.at - at)")
+        #expect(throws: CancellationError.self) { try second.result.get() }
+        #expect(firstStillMeshing.value != nil, "the first run was stopped too")
+        meshing.cancel()
+        _ = await first
     }
 
     @Test func aFarTooFineMeshIsRefusedBeforeMeshing() throws {

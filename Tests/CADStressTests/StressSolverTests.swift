@@ -24,6 +24,19 @@ import CADCore
          Hold(nodes: .nodes([nearest(SIMD3(0, 10, 0), m)]), axes: .z)]
     }
 
+    /// A part the size of a real one (~17 000 elements, a MacBook-holder bracket) solves in seconds even in a Debug build,
+    /// the way the app is run from Xcode. Unoptimised, the assembly alone took over half a minute.
+    @Test func aRealSizedPartSolvesInSeconds() throws {
+        let (surface, names) = TestShapes.box(SIMD3(100, 20, 20))
+        let m = try VolumeMesher.mesh(surface, faceNames: names, size: 2.4)
+        #expect(m.elements.count > 12_000, "\(m.elements.count) elements")
+        let model = StressModel(mesh: m, material: .steelForTests, holds: [Hold(nodes: .faces([Self.face("x-", m)]), axes: .all)],
+                                pushes: [.force(faces: [Self.face("x+", m)], total: SIMD3(0, 0, -100))])
+        let start = ContinuousClock.now
+        _ = try StressSolver.solve(model)
+        #expect(ContinuousClock.now - start < .seconds(5), "the solve took \(ContinuousClock.now - start)")
+    }
+
     @Test func aBarPulledStretchesByTheFormula() throws {
         let m = try Self.bar()
         let model = StressModel(mesh: m, material: .steelForTests, holds: Self.rollerHolds(m),

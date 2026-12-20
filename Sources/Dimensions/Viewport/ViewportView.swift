@@ -84,6 +84,9 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     private var featureHUD: SelfSizingHostingView<FeatureHUD>?
     /// The sketch Pattern tool's options (grid or circle, OK, Cancel), under its fields.
     private var patternHUD: SelfSizingHostingView<SketchPatternHUD>?
+    /// Strength: the bar over the picked faces, and the marks on the held faces and the weights.
+    private var strengthBar: SelfSizingHostingView<StrengthFaceBar>?
+    private var strengthMarkViews: [String: NSHostingView<StrengthMarkView>] = [:]
     /// Typed values for the sketch step in progress (a line's length and angle, ...), beside the cursor.
     private var sketchPanel: SketchFieldPanel?
     private var sketchFields: [SketchInput: ValueField] = [:]
@@ -1551,6 +1554,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         syncSketchFields()
         syncPatternHUD()
         syncTextEntry()
+        syncStrengthHUD()
         fitControls()
     }
 
@@ -1900,6 +1904,79 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     }
 
     /// Shows the Pattern tool's options just under its fields, or takes them away.
+    /// Strength's marks on the part (a lock where it is held, an arrow and the weight where it is pushed) and the bar over
+    /// the picked faces. Each mark sits just off its faces on the side the force comes from; the bar above the faces.
+    private func syncStrengthHUD() {
+        guard let renderer, let model else { return }
+        let cam = renderer.camera, size = bounds.size
+        func screen(_ p: SIMD3<Double>) -> CGPoint? { cam.project(SIMD3(Float(p.x), Float(p.y), Float(p.z)), viewSize: size) }
+
+        let marks = model.strengthMarks
+        let ids = Set(marks.map(\.id))
+        for (id, view) in strengthMarkViews where !ids.contains(id) {
+            view.removeFromSuperview()
+            strengthMarkViews[id] = nil
+        }
+        var placed: [NSRect] = []
+        for mark in marks {
+            guard let at = screen(mark.point), bounds.insetBy(dx: -20, dy: -20).contains(at) else {
+                strengthMarkViews[mark.id]?.isHidden = true
+                continue
+            }
+            // The arrow as it looks on screen: from a little before the face to the face.
+            var angle = 0.0, offset = CGVector(dx: 0, dy: -18)
+            if let d = mark.direction, let before = screen(mark.point - d * 10) {
+                let v = CGVector(dx: at.x - before.x, dy: at.y - before.y), len = hypot(v.dx, v.dy)
+                if len > 2 {
+                    angle = atan2(Double(v.dy), Double(v.dx)) - .pi / 2  // the view is flipped: down is +y
+                    offset = CGVector(dx: -v.dx / len * 34, dy: -v.dy / len * 34)
+                }
+            }
+            let root = StrengthMarkView(mark: mark, angle: angle, pick: { [weak model] in model?.selectFaces(mark.faces) },
+                                        peek: { [weak model] inside in
+                                            model?.peekStrengthFaces(inside ? mark.faces : nil, ifShowing: inside ? nil : mark.faces)
+                                        })
+            let view: NSHostingView<StrengthMarkView>
+            if let existing = strengthMarkViews[mark.id] {
+                view = existing
+                if existing.rootView.mark != mark || abs(existing.rootView.angle - angle) > 0.02 { existing.rootView = root }
+            } else {
+                view = NSHostingView(rootView: root)
+                raiseControls().addSubview(view)
+                strengthMarkViews[mark.id] = view
+            }
+            raiseControls()
+            view.isHidden = false
+            let s = view.fittingSize
+            var frame = NSRect(x: at.x + offset.dx - s.width / 2, y: at.y + offset.dy - s.height / 2, width: s.width, height: s.height)
+            for _ in 0..<6 {
+                guard let hit = placed.first(where: { $0.insetBy(dx: -2, dy: -2).intersects(frame) }) else { break }
+                frame.origin.y = hit.maxY + 3
+            }
+            if view.frame != frame { view.frame = frame }
+            placed.append(frame)
+        }
+
+        guard let faces = model.strengthPickedFaces, let anchor = model.faceAnchor(faces), let at = screen(anchor.point),
+              !model.stressRunning else {
+            strengthBar?.removeFromSuperview()
+            strengthBar = nil
+            return
+        }
+        let bar: SelfSizingHostingView<StrengthFaceBar>
+        if let strengthBar {
+            bar = strengthBar
+        } else {
+            bar = SelfSizingHostingView(rootView: StrengthFaceBar(model: model))
+            raiseControls().addSubview(bar)
+            strengthBar = bar
+        }
+        raiseControls()
+        let frame = StrengthPlacement.bar(size: bar.fittingSize, at: at, in: bounds.size, avoiding: placed,
+                                          panels: (panelInsets.left, panelInsets.right))
+        if bar.frame != frame { bar.frame = frame }
+    }
+
     private func syncPatternHUD() {
         guard model?.sketchSession?.isPatterning == true || model?.sketchSession?.isOffsetting == true,
               let model, let panel = sketchPanel, !panel.isHidden else {
@@ -2608,6 +2685,11 @@ final class SketchFieldPanel: NSStackView {
 /// the controls in it.
 final class ControlsLayer: NSView {
     override var isFlipped: Bool { true }  // the viewport's coordinates
+    /// Its own empty area takes no click: between controls spread over the view (Strength's marks), the view gets it.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        return hit === self ? nil : hit
+    }
 }
 
 /// SwiftUI wrapper. The revision numbers are passed in so SwiftUI calls updateNSView exactly

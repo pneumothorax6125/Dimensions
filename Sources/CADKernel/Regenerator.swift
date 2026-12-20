@@ -74,6 +74,8 @@ public struct BodyResult: Sendable, Identifiable {
     public var id: FeatureID
     public var name: String
     public var body: KBody
+
+    public init(id: FeatureID, name: String, body: KBody) { self.id = id; self.name = name; self.body = body }
 }
 
 /// Where a reference image lies: its middle and axes (x along the picture's top edge, y up it, both

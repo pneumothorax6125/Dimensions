@@ -2,12 +2,39 @@
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CMesher
+import Synchronization
 import simd
+
+/// Stops one mesh from any thread: Netgen gives up if it is meshing, or the mesh is skipped if it is still waiting for its
+/// turn (Netgen meshes one part at a time). A stopped run therefore never holds up the next one.
+public final class MeshTicket: Sendable {
+    let id = sm_new_ticket()
+    private let cancelled = Mutex(false)
+
+    public init() {}
+    deinit { sm_ticket_done(id) }
+
+    public func cancel() {
+        cancelled.withLock { $0 = true }
+        sm_cancel(id)
+    }
+
+    public var isCancelled: Bool { cancelled.withLock { $0 } }
+
+    /// Its mesh has Netgen's turn and is being made now (not waiting, not done).
+    public var isMeshing: Bool { sm_is_meshing(id) != 0 }
+
+    /// For tests: holds Netgen's turn (waiting for it first) without meshing, until `releaseTurn`; meshes asked for meanwhile
+    /// wait, as they would behind a long one.
+    public func holdTurn() { sm_hold_turn(id) }
+    public func releaseTurn() { sm_release_turn(id) }
+}
 
 public enum VolumeMesher {
     /// Netgen's tetrahedra for a closed surface: corner nodes, 4 per tetrahedron, and the outward boundary triangles.
     static func tetrahedra(of surface: SurfaceMesh, maxSize: Double, minSize: Double = 0,
-                           refine: [(point: SIMD3<Double>, size: Double)] = [], closeEdges: Bool = true) throws
+                           refine: [(point: SIMD3<Double>, size: Double)] = [], closeEdges: Bool = true,
+                           ticket: MeshTicket? = nil) throws
         -> (positions: [SIMD3<Double>], tets: [SIMD4<UInt32>], boundary: [SIMD3<UInt32>]) {
         var xyz: [Double] = []
         xyz.reserveCapacity(surface.triangles.count * 9)
@@ -21,11 +48,15 @@ public enum VolumeMesher {
         let sizes = refine.map(\.size)
         let edges = faceBoundaries(surface)
         var error = [CChar](repeating: 0, count: 256)
-        guard let m = sm_mesh_surface(xyz, UInt32(surface.triangles.count), edges, UInt32(edges.count / 6), maxSize, minSize,
-                                      points, sizes,
-                                      UInt32(refine.count), closeEdges ? 1 : 0, &error, error.count) else {
-            throw StressError.meshFailed(String(cString: error))
+        let ticket = ticket ?? MeshTicket()
+        if ticket.isCancelled { throw CancellationError() }
+        let mesh = sm_mesh_surface(xyz, UInt32(surface.triangles.count), edges, UInt32(edges.count / 6), maxSize, minSize,
+                                   points, sizes, UInt32(refine.count), closeEdges ? 1 : 0, ticket.id, &error, error.count)
+        if ticket.isCancelled {
+            if let mesh { sm_tet_mesh_free(mesh) }
+            throw CancellationError()
         }
+        guard let m = mesh else { throw StressError.meshFailed(String(cString: error)) }
         defer { sm_tet_mesh_free(m) }
         let positions = (0..<Int(m.pointee.nodeCount)).map { i in
             SIMD3(m.pointee.positions[3 * i], m.pointee.positions[3 * i + 1], m.pointee.positions[3 * i + 2])
@@ -71,5 +102,9 @@ public enum StressError: Error, Equatable, Sendable {
     case notHeld
     case unstable
     case noLoad
+    /// A weight on a held face: it goes straight into the hold and the part feels nothing.
+    case pushOnHeld
     case unsupportedMaterial(String)
+    /// A body in the test that is neither held nor glued (through others) to one that is: nothing stops it flying off.
+    case looseBody(String)
 }

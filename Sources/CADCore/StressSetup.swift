@@ -5,17 +5,43 @@ import Foundation
 import simd
 
 /// One named test of a part ("3 kg straight down", "pushed sideways"); a part keeps several (CADDocument.stressTests).
+/// A test may take in several bodies: those its held and pushed faces are on, and (with `glueTouching`) those glued to
+/// them where their faces touch.
 public struct StressSetup: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var name: String
+    /// The body the test was first set up on. Older files tested this body only; now the faces say which bodies.
     public var body: FeatureID
     public var held: [FaceRef]
     public var pushes: [StressPush]
     public var size: MeshSizeChoice
+    /// Bodies whose faces touch are glued there (tape, glue, a tight screw), so force passes from one to the next.
+    public var glueTouching: Bool
 
     public init(id: String = UUID().uuidString, name: String = "Test 1", body: FeatureID, held: [FaceRef] = [],
-                pushes: [StressPush] = [], size: MeshSizeChoice = .normal) {
+                pushes: [StressPush] = [], size: MeshSizeChoice = .normal, glueTouching: Bool = true) {
         self.id = id; self.name = name; self.body = body; self.held = held; self.pushes = pushes; self.size = size
+        self.glueTouching = glueTouching
+    }
+
+    /// The bodies the held and pushed faces are on, in the order first named.
+    public var bodies: [FeatureID] {
+        var seen: [FeatureID] = []
+        for ref in held + pushes.flatMap(\.faces) where !seen.contains(ref.body) { seen.append(ref.body) }
+        return seen
+    }
+
+    enum CodingKeys: String, CodingKey { case id, name, body, held, pushes, size, glueTouching }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        body = try c.decode(FeatureID.self, forKey: .body)
+        held = try c.decode([FaceRef].self, forKey: .held)
+        pushes = try c.decode([StressPush].self, forKey: .pushes)
+        size = try c.decode(MeshSizeChoice.self, forKey: .size)
+        glueTouching = try c.decodeIfPresent(Bool.self, forKey: .glueTouching) ?? true  // older files: one body, nothing to glue
     }
 }
 
@@ -23,14 +49,30 @@ public struct StressSetup: Codable, Hashable, Sendable, Identifiable {
 public struct StressPush: Codable, Hashable, Sendable {
     public enum Unit: String, Codable, Sendable, CaseIterable { case kilograms, newtons }
     public enum Direction: String, Codable, Sendable, CaseIterable { case down, up, intoFace, plusX, minusX, plusY, minusY }
+    /// How the weight meets its faces. `even`: spread evenly over their area (water, a soft bag, a hand). `stiff`: through
+    /// one stiff object resting on them all (a laptop on its brackets), so a face that gives way less takes more, and the
+    /// solver finds each one's share.
+    public enum Spread: String, Codable, Sendable, CaseIterable { case even, stiff }
 
     public var faces: [FaceRef]
     public var amount: Double
     public var unit: Unit
     public var direction: Direction
+    public var spread: Spread
 
-    public init(faces: [FaceRef], amount: Double, unit: Unit, direction: Direction) {
-        self.faces = faces; self.amount = amount; self.unit = unit; self.direction = direction
+    public init(faces: [FaceRef], amount: Double, unit: Unit, direction: Direction, spread: Spread = .even) {
+        self.faces = faces; self.amount = amount; self.unit = unit; self.direction = direction; self.spread = spread
+    }
+
+    enum CodingKeys: String, CodingKey { case faces, amount, unit, direction, spread }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        faces = try c.decode([FaceRef].self, forKey: .faces)
+        amount = try c.decode(Double.self, forKey: .amount)
+        unit = try c.decode(Unit.self, forKey: .unit)
+        direction = try c.decode(Direction.self, forKey: .direction)
+        spread = try c.decodeIfPresent(Spread.self, forKey: .spread) ?? .even  // older files spread every weight evenly
     }
 
     /// Standard gravity: a kilogram weighs this many newtons.

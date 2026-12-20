@@ -25,21 +25,48 @@ public struct Hold: Sendable {
     public init(nodes: NodeSet, axes: Axes) { self.nodes = nodes; self.axes = axes }
 }
 
-/// A load on some faces: a total force spread evenly over their area (N), or a pressure along their inward normal (MPa;
-/// negative pulls outward).
+/// A load on some faces: a total force spread evenly over their area (N), a pressure along their inward normal (MPa;
+/// negative pulls outward), or a total force through a stiff object resting on the faces (a laptop on its brackets).
+///
+/// `stiff`: the faces move together as one rigid plate does, and the force acts on that plate at `at`; how much each face
+/// (and each body) takes is the solver's answer, by where the force sits and how stiff each is under it.
 public enum Push: Sendable {
     case force(faces: [UInt32], total: SIMD3<Double>)
     case pressure(faces: [UInt32], mpa: Double)
+    case stiff(faces: [UInt32], total: SIMD3<Double>, at: SIMD3<Double>)
+}
+
+/// Two faces glued together (tape, glue, a tight screw): each node of `faces` moves with the point it touches on `onto`.
+/// The faces may be meshed apart, their nodes need not meet.
+public struct Tie: Sendable {
+    public var faces: [UInt32]
+    public var onto: [UInt32]
+    /// How far apart two faces may be and still count as touching, mm.
+    public var gap: Double
+    public init(faces: [UInt32], onto: [UInt32], gap: Double = 0.05) { self.faces = faces; self.onto = onto; self.gap = gap }
 }
 
 public struct StressModel: Sendable {
     public var mesh: TetMesh
-    public var material: PrintMaterial
+    /// The materials, and which each element is made of (an index into them; empty: all the first).
+    public var materials: [PrintMaterial]
+    public var elementMaterial: [Int]
     public var holds: [Hold]
     public var pushes: [Push]
+    public var ties: [Tie]
+    public var material: PrintMaterial { materials[0] }
+
     public init(mesh: TetMesh, material: PrintMaterial, holds: [Hold], pushes: [Push]) {
-        self.mesh = mesh; self.material = material; self.holds = holds; self.pushes = pushes
+        self.init(mesh: mesh, materials: [material], elementMaterial: [], holds: holds, pushes: pushes, ties: [])
     }
+
+    public init(mesh: TetMesh, materials: [PrintMaterial], elementMaterial: [Int], holds: [Hold], pushes: [Push], ties: [Tie]) {
+        self.mesh = mesh; self.materials = materials; self.elementMaterial = elementMaterial
+        self.holds = holds; self.pushes = pushes; self.ties = ties
+    }
+
+    /// The material of element `e`.
+    public func material(of e: Int) -> PrintMaterial { materials[elementMaterial.isEmpty ? 0 : elementMaterial[e]] }
 }
 
 public struct StressResult: Sendable {
@@ -47,6 +74,8 @@ public struct StressResult: Sendable {
     public var nodeStress: [StressTensor]      // MPa, per node, averaged over the elements that share it
     public var gaussVonMises: [Double]         // MPa, 4 per element, in element order
     public var reaction: SIMD3<Double>         // N, the total the holds push back with
+    /// N, what each hold (in the model's order) pushes back with: with several bodies, which carries how much.
+    public var holdReactions: [SIMD3<Double>]
     public var applied: SIMD3<Double>          // N, the total of the loads
     public var maxDisplacement: Double
     public var maxVonMises: Double

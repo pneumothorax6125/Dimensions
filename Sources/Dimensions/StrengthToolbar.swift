@@ -21,8 +21,10 @@ struct StrengthToolbar: View {
                  ToolButton(title: "Hold", icon: "lock", help: "Hold the picked faces: where it is screwed, glued or clamped") {
                      model.holdSelectedFaces()
                  }
-                 ToolButton(title: "Push", icon: "arrow.down.to.line", help: "Push on the picked faces with the weight in the panel") {
-                     model.pushOnSelectedFaces(amount: model.stressPushAmount, unit: model.stressPushUnit, direction: model.stressPushDirection)
+                 ToolButton(title: "Push", icon: "arrow.down.to.line",
+                            help: "Push on the picked faces with the last weight set; change it in the bar over the faces") {
+                     model.pushOnSelectedFaces(amount: model.stressPushAmount, unit: model.stressPushUnit, direction: model.stressPushDirection,
+                                               spread: model.stressPushSpread)
                  }
              }
          },
