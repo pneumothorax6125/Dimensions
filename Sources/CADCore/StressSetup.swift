@@ -100,6 +100,16 @@ public struct StressPush: Codable, Hashable, Sendable {
         }
         return along * newtons
     }
+
+    /// Faces whose inward directions all but cancel (a whole hole, a shaft, a ball): `inward`, their normals summed by
+    /// area, is less than `closedShare` of `normals`, those normals' lengths summed the same way. "Into the face" on them
+    /// has no one way to push; what is left of the sum is the mesh's noise.
+    public static func goesAllRound(inward: SIMD3<Double>, normals: Double) -> Bool {
+        simd_length(inward) < closedShare * normals
+    }
+
+    /// A half-round face (a channel) sums to about 0.64 of its normals, a flat one to 1; a closed one to nearly 0.
+    public static let closedShare = 0.3
 }
 
 public enum MeshSizeChoice: String, Codable, Sendable, CaseIterable { case coarse, normal, fine }

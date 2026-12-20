@@ -30,10 +30,14 @@ public struct Hold: Sendable {
 ///
 /// `stiff`: the faces move together as one rigid plate does, and the force acts on that plate at `at`; how much each face
 /// (and each body) takes is the solver's answer, by where the force sits and how stiff each is under it.
+///
+/// `bearing`: the faces are a hole (or a peg) and the load comes through a pin or screw in it, which presses only on the
+/// side it is pushed toward. `force` then goes on that half, the most where the face looks straight back at the load and
+/// none where it turns away (∝ max(0, cos θ)), the same total; `stiff` ties only the nodes that face the load.
 public enum Push: Sendable {
-    case force(faces: [UInt32], total: SIMD3<Double>)
+    case force(faces: [UInt32], total: SIMD3<Double>, bearing: Bool = false)
     case pressure(faces: [UInt32], mpa: Double)
-    case stiff(faces: [UInt32], total: SIMD3<Double>, at: SIMD3<Double>)
+    case stiff(faces: [UInt32], total: SIMD3<Double>, at: SIMD3<Double>, bearing: Bool = false)
 }
 
 /// Two faces glued together (tape, glue, a tight screw): each node of `faces` moves with the point it touches on `onto`.

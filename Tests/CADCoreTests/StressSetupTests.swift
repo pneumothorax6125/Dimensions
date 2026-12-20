@@ -66,6 +66,16 @@ import simd
         #expect(simd_distance(push.force(inward: SIMD3(0, 2, 0)), SIMD3(0, 10, 0)) < 1e-12)
     }
 
+    /// A ring of eight equal facets, all facing its middle, sums to nothing; half of one (a channel) and a flat face don't.
+    @Test func aFaceAllTheWayRoundIsToldApart() {
+        let ring = (0..<8).map { k in SIMD3(cos(Double(k) * .pi / 4), sin(Double(k) * .pi / 4), 0) }
+        let half = Array(ring[0...4])
+        func sum(_ n: [SIMD3<Double>]) -> SIMD3<Double> { n.reduce(.zero, +) }
+        #expect(StressPush.goesAllRound(inward: sum(ring) + SIMD3(0, 0, 0.01), normals: 8))
+        #expect(!StressPush.goesAllRound(inward: sum(half), normals: 5))
+        #expect(!StressPush.goesAllRound(inward: SIMD3(0, 0, 4), normals: 4))
+    }
+
     @Test func changingTheSetupNeedsNoRebuild() {
         var a = CADDocument(), b = CADDocument()
         b.stressTests = [Self.setup]

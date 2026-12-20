@@ -28,14 +28,16 @@ public enum CalculixExport {
         }
         s += "*ELSET, ELSET=Eall\n" + sets.indices.filter { !sets[$0].isEmpty }.map { "E\($0)" }.joined(separator: ", ") + "\n"
 
-        // Stiff pushes: a reference node (where the force acts) and a rotation node each, past the mesh's own.
+        // Stiff pushes: a reference node (where the force acts) and a rotation node each, past the mesh's own. A bearing
+        // push's nodes go into the rigid body every way, where Dimensions holds them only into the wall and along the hole:
+        // not a referee for that.
         var next = mesh.nodes.count + 1
         var plates: [(ref: Int, force: SIMD3<Double>)] = []
         for (k, push) in model.pushes.enumerated() {
-            guard case .stiff(let faces, let force, let at) = push else { continue }
+            guard case .stiff(_, let force, let at, _) = push else { continue }
             s += "*NODE, NSET=Nref\(k)\n\(next), \(number(at.x)), \(number(at.y)), \(number(at.z))\n"
             s += "\(next + 1), \(number(at.x)), \(number(at.y)), \(number(at.z))\n"
-            s += "*NSET, NSET=Rigid\(k)\n" + lines(StressSolver.faceNodes(mesh, faces).map { Int($0) + 1 })
+            s += "*NSET, NSET=Rigid\(k)\n" + lines(StressSolver.stiffTies(mesh, push).map { Int($0.node) + 1 })
             s += "*RIGID BODY, NSET=Rigid\(k), REF NODE=\(next), ROT NODE=\(next + 1)\n"
             plates.append((next, force))
             next += 2

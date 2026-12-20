@@ -324,11 +324,18 @@ enum StressRun {
                 area += simd_length(n) / 2
                 middle += (a + b + c) / 3 * simd_length(n) / 2
             }
+            if push.direction == .intoFace, StressPush.goesAllRound(inward: inward, normals: 2 * area) {
+                throw StressError.goesAllRound
+            }
             let force = push.force(inward: inward)
+            // A weight on round faces (a hole, a peg) comes through a pin or screw, which presses on one side only.
+            let bearing = push.faces.allSatisfy { ref in
+                (try? all.first { $0.body.id == ref.body }?.body.body.faceCylinder(ref.face)) != nil
+            }
             switch push.spread {
-            case .even: pushes.append(.force(faces: faces, total: force))
+            case .even: pushes.append(.force(faces: faces, total: force, bearing: bearing))
             // The object's weight acts at the middle of where it rests.
-            case .stiff: pushes.append(.stiff(faces: faces, total: force, at: area > 0 ? middle / area : .zero))
+            case .stiff: pushes.append(.stiff(faces: faces, total: force, at: area > 0 ? middle / area : .zero, bearing: bearing))
             }
         }
 
