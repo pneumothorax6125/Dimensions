@@ -21,16 +21,25 @@ public struct PrintMaterial: Sendable, Equatable {
     /// PETG was found (a University of Technology Sydney creep study notes how little there is); it gets the same value,
     /// as do the other filaments. Tune per filament here when measured data turns up.
     public var heldFraction: Double
+    /// How many times stronger it is squeezed than pulled (compressive ÷ tensile strength). 1: it gives way the same either
+    /// way, and the stress is judged by von Mises (PETG, ABS, PC… yield). Above 1 a brittle plastic, judged by
+    /// Drucker–Prager, which credits squeezing and is stricter where it is pulled two ways at once (at a notch).
+    ///
+    /// PLA's 1.5 is A DESIGN VALUE: printed PLA is reported at roughly 1.3 to 2 times its tensile strength in compression
+    /// (it varies with infill and direction more than the tensile figure does); 1.5 stays on the careful side.
+    public var compressionFactor: Double
 
     public init(name: String, youngsModulus: Double, poisson: Double, strength: Double, layerFactor: Double,
-                heldFraction: Double = 0.3) {
+                heldFraction: Double = 0.3, compressionFactor: Double = 1) {
         self.name = name; self.youngsModulus = youngsModulus; self.poisson = poisson
         self.strength = strength; self.layerFactor = layerFactor; self.heldFraction = heldFraction
+        self.compressionFactor = compressionFactor
     }
 
     // Stiffness and strength from Bambu Lab's Technical Data Sheets (printed specimens, ISO 527); the sheet's version is
     // noted beside each. The sheets give no Poisson's ratio; those are typical values for the plastic.
-    static let pla = PrintMaterial(name: "PLA", youngsModulus: 2680, poisson: 0.36, strength: 39, layerFactor: 35.0 / 39)  // PLA Basic V2.0
+    static let pla = PrintMaterial(name: "PLA", youngsModulus: 2680, poisson: 0.36, strength: 39, layerFactor: 35.0 / 39,
+                                   compressionFactor: 1.5)  // PLA Basic V2.0
     static let petg = PrintMaterial(name: "PETG", youngsModulus: 1460, poisson: 0.38, strength: 48, layerFactor: 39.0 / 48) // PETG Basic V2.0
     static let petgHF = PrintMaterial(name: "PETG HF", youngsModulus: 1810, poisson: 0.38, strength: 34, layerFactor: 23.0 / 34) // PETG HF V1.0
     static let abs = PrintMaterial(name: "ABS", youngsModulus: 2200, poisson: 0.35, strength: 41, layerFactor: 32.0 / 41)  // ABS V2.0

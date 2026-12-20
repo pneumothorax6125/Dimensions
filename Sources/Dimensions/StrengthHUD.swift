@@ -218,6 +218,18 @@ struct StrengthFaceBar: View {
                     unit: Binding(get: { test.pushes[i].unit }, set: { v in model.editStressPush(i) { $0.unit = v } }),
                     direction: Binding(get: { test.pushes[i].direction }, set: { v in model.editStressPush(i) { $0.direction = v } }),
                     spread: Binding(get: { test.pushes[i].spread }, set: { v in model.editStressPush(i) { $0.spread = v } }))
+                if test.pushes[i].spread == .stiff {
+                    HStack(spacing: DS.Spacing.space1) {
+                        Text("Sits").foregroundStyle(.secondary)
+                        TextField("Height", value: Binding(get: { test.pushes[i].height },
+                                                           set: { v in model.editStressPush(i) { $0.height = max(0, v) } }),
+                                  format: .number.precision(.fractionLength(0...1)))
+                            .frame(width: 44)
+                            .multilineTextAlignment(.trailing)
+                        Text("mm up").foregroundStyle(.secondary)
+                    }
+                    .help("How far above the faces the object's own middle sits (half a stack of books' height). A sideways push there tips it onto the faces it leans toward.")
+                }
                 free
             }
         case .free, .mixed:

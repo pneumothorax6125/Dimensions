@@ -152,7 +152,7 @@ import CKernel
         let zone = StressModel(mesh: o.mesh, material: o.material, holds: [Hold(nodes: .points { $0.x < -50 + 1e-9 }, axes: .all)],
                                pushes: []).heldZone()
         let all = 0..<o.mesh.nodes.count
-        #expect(abs(o.margin - 39 / o.result.peak(\.vonMises, nodes: all, outside: zone).away) < 1e-12)
+        #expect(abs(o.margin - 39 / o.result.peak({ o.material.equivalent($0) }, nodes: all, outside: zone).away) < 1e-12)
         let up = o.parts[0].layersUp
         let demand = o.result.peak({ StressRun.layerDemand($0, up: up) }, nodes: all, outside: zone).away
         #expect(demand > 0)
@@ -339,6 +339,76 @@ import CKernel
         } else {
             #expect(o.pulledApart.isEmpty)
         }
+    }
+
+    // MARK: smaller refinements (DIM-19)
+
+    /// Printed PLA is stronger squeezed than pulled; von Mises has no sign, so a squeezed spot was judged as if pulled.
+    @Test func plaIsStrongerSqueezedThanPulled() {
+        let pla = PrintMaterial.forFilament(line: "PLA Basic")!, petg = PrintMaterial.forFilament(line: "PETG Basic")!
+        let pull = StressTensor(xx: 10, yy: 0, zz: 0, xy: 0, yz: 0, zx: 0)
+        let squeeze = StressTensor(xx: -10, yy: 0, zz: 0, xy: 0, yz: 0, zx: 0)
+        let both = StressTensor(xx: 10, yy: 10, zz: 0, xy: 0, yz: 0, zx: 0)
+        #expect(abs(pla.equivalent(pull) - 10) < 1e-9)
+        #expect(abs(pla.equivalent(squeeze) - 10 / 1.5) < 1e-9)
+        #expect(pla.equivalent(both) > 10, "pulled two ways at a notch, brittle PLA is judged harder than von Mises does")
+        #expect(abs(petg.equivalent(squeeze) - 10) < 1e-9, "PETG gives way the same either way: von Mises")
+        #expect(abs(petg.equivalent(both) - both.vonMises) < 1e-9)
+    }
+
+    /// A short PLA column squeezed from the top lasts half as much again as pulled; in PETG the same.
+    @Test(arguments: ["PLA Basic", "PETG Basic"])
+    func aSqueezedColumnIsCredited(filament: String) throws {
+        let body = try KBody.primitive(.box(width: 10, length: 10, height: 20), on: .xy, featureID: "bar")
+        func run(_ direction: StressPush.Direction) throws -> Double {
+            var setup = StressSetup(body: "bar", held: [FaceRef(body: "bar", face: try Self.face(of: body, axis: 2, at: 0))],
+                                    pushes: [StressPush(faces: [FaceRef(body: "bar", face: try Self.face(of: body, axis: 2, at: 20))],
+                                                        amount: 50, unit: .kilograms, direction: direction)])
+            setup.size = .coarse  // one pass: the suite runs many tests side by side
+            return try StressRun.run(setup, body: body, filament: filament, up: SIMD3(0, 0, 1)).margin
+        }
+        let squeezed = try run(.down), pulled = try run(.up)
+        print("VERIFY \(filament) column: squeezed \(squeezed), pulled \(pulled)")
+        #expect(abs(squeezed / pulled - (filament.hasPrefix("PLA") ? 1.5 : 1)) < 0.1)
+    }
+
+    /// "Bends a lot" went by all the bodies together: a thin arm on a big base could bend far past 5 % of its own size.
+    @Test func aThinArmOnABigBaseThatBendsIsSaid() throws {
+        let base = try Self.block("base", SIMD3(100, 100, 20), at: .zero)
+        let arm = try Self.block("arm", SIMD3(4, 4, 60), at: SIMD3(0, 0, 20))
+        var setup = StressSetup(body: "base", held: [try Self.face(base) { $0.z < 1e-4 }],
+                                pushes: [StressPush(faces: [try Self.face(arm) { $0.z > 80 - 1e-4 }], amount: 4, unit: .newtons,
+                                                    direction: .plusX)])
+        setup.size = .coarse
+        let o = try StressRun.run(setup, bodies: [(base, "PLA Basic"), (arm, "PLA Basic")])
+        print("VERIFY thin arm on a big base: moves \(o.result.maxDisplacement) mm, all together \(o.diagonal) mm")
+        #expect(o.result.maxDisplacement < 0.05 * o.diagonal, "under 5 % of the two together")
+        #expect(o.bendsTooFar)
+    }
+
+    /// A stiff weight on two posts nudged sideways: sitting `height` above where it rests, the nudge tips it, pressing the
+    /// far post down and lifting the near one by F h / d (d = 40 mm between the posts' middles). Its height was ignored.
+    @Test func aStiffWeightSetHighTipsOnASidewaysPush() throws {
+        let thin = try Self.block("thin", SIMD3(10, 10, 50), at: .zero)
+        let wide = try Self.block("wide", SIMD3(20, 10, 50), at: SIMD3(40, 0, 0))
+        let tops = [try Self.face(thin) { $0.z > 50 - 1e-4 }, try Self.face(wide) { $0.z > 50 - 1e-4 }]
+        func upward(height: Double) throws -> [Double] {
+            var push = StressPush(faces: tops, amount: 1, unit: .kilograms, direction: .plusX, spread: .stiff)
+            push.height = height
+            var setup = StressSetup(body: "thin", held: [try Self.face(thin) { $0.z < 1e-4 }, try Self.face(wide) { $0.z < 1e-4 }],
+                                    pushes: [push])
+            setup.size = .coarse
+            return try StressRun.run(setup, bodies: [(thin, "PLA Basic"), (wide, "PLA Basic")]).parts.map { $0.carried?.z ?? 0 }
+        }
+        // Set at the tops, the nudge already tips a little (the stiff top makes a frame of the posts). Raised 45 mm it tips by
+        // F h more, taken mostly as push and pull in the posts (F h / 40 if they couldn't bend; by their stiffnesses, about
+        // 78 % of the turn goes that way and the rest into bending them).
+        let low = try upward(height: 0), high = try upward(height: 45)
+        let extra = zip(high, low).map { $0 - $1 }
+        let tip = 9.81 * 45 / 40
+        print("VERIFY stiff weight nudged: posts push back \(low) N up at the tops, \(high) N 45 mm up; extra \(extra), by hand ∓\(tip) rigid")
+        #expect(extra[1] > 0.6 * tip && extra[1] < 1.0 * tip, "the far post is pressed harder")
+        #expect(extra[0] < -0.6 * tip && extra[0] > -1.0 * tip, "the near one lifted")
     }
 
     /// A body only touching what is held, with glue turned off, has nothing stopping it: the panel names it.

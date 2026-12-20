@@ -64,12 +64,15 @@ public struct StressPush: Codable, Hashable, Sendable {
     public var unit: Unit
     public var direction: Direction
     public var spread: Spread
+    /// mm, for a stiff weight: how far above where it rests its own middle sits (a laptop's is a few mm, a stack of books'
+    /// half its height). A sideways push there tips it, pressing harder on the faces it tips toward. 0: at the faces.
+    public var height: Double = 0
 
     public init(faces: [FaceRef], amount: Double, unit: Unit, direction: Direction, spread: Spread = .even) {
         self.faces = faces; self.amount = amount; self.unit = unit; self.direction = direction; self.spread = spread
     }
 
-    enum CodingKeys: String, CodingKey { case faces, amount, unit, direction, spread }
+    enum CodingKeys: String, CodingKey { case faces, amount, unit, direction, spread, height }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -78,6 +81,7 @@ public struct StressPush: Codable, Hashable, Sendable {
         unit = try c.decode(Unit.self, forKey: .unit)
         direction = try c.decode(Direction.self, forKey: .direction)
         spread = try c.decodeIfPresent(Spread.self, forKey: .spread) ?? .even  // older files spread every weight evenly
+        height = try c.decodeIfPresent(Double.self, forKey: .height) ?? 0  // older files put a stiff weight at its faces
     }
 
     /// Standard gravity: a kilogram weighs this many newtons.

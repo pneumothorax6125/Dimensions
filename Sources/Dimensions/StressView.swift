@@ -61,7 +61,7 @@ enum StressView {
     /// its strength and the work on the print layers (normal `up`; see `StressRun.layerDemand`) against the weaker
     /// strength there, so where the layers split shows.
     static func work(_ s: StressTensor, _ material: PrintMaterial, up: SIMD3<Double> = SIMD3(0, 0, 1)) -> Double {
-        max(s.vonMises / material.strength, StressRun.layerDemand(s, up: up) / (material.strength * material.layerFactor))
+        max(material.equivalent(s) / material.strength, StressRun.layerDemand(s, up: up) / (material.strength * material.layerFactor))
     }
 
     /// How much a bend is blown up by: its largest move then shows as 6 to 15 % of the part's size (a round scale, so the

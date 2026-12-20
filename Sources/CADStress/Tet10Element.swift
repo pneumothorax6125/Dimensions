@@ -26,6 +26,19 @@ public struct StressTensor: Sendable, Equatable {
     static func * (a: StressTensor, s: Double) -> StressTensor { StressTensor(voigt: a.voigt.map { $0 * s }) }
 }
 
+extension PrintMaterial {
+    /// MPa, one number for how hard a spot is worked, to set against `strength`. Von Mises where the plastic gives way the
+    /// same squeezed or pulled (`compressionFactor` 1); for a brittle one, Drucker–Prager with m = compressionFactor:
+    /// (m − 1)/(2m) · I₁ + (m + 1)/(2m) · von Mises, which is the pull itself in plain tension, a squeeze over m, and more
+    /// than von Mises where it is pulled two ways at once. Never below 0 (squeezed from all sides it doesn't break).
+    public func equivalent(_ s: StressTensor) -> Double {
+        let m = compressionFactor
+        guard m > 1 else { return s.vonMises }
+        let i1 = s.xx + s.yy + s.zz
+        return max(0, (m - 1) / (2 * m) * i1 + (m + 1) / (2 * m) * s.vonMises)
+    }
+}
+
 public enum Tet10Element {
     /// The 4-point rule, exact for the quadratic products the stiffness needs; each point weighs 1/24 (the reference
     /// tetrahedron's volume, 1/6, shared four ways).

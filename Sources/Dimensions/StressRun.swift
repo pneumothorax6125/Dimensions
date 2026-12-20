@@ -42,7 +42,8 @@ struct StressOutcome: @unchecked Sendable {
     var weakest: Part? { parts.min { min($0.margin, $0.layerMargin) < min($1.margin, $1.layerMargin) } }
     /// The weakest body's filament.
     var material: PrintMaterial { weakest?.material ?? parts[0].material }
-    /// It bends more than 5 % of its size: past where a straight-line answer can be trusted.
+    /// It bends more than 5 % of its size, all bodies together or any one on its own: past where a straight-line answer
+    /// can be trusted.
     var bendsTooFar: Bool
     /// Held or pushed faces the bodies no longer have.
     var missingFaces: Int
@@ -102,7 +103,7 @@ enum StressRun {
         for (k, part) in parts.enumerated() {
             let up = ups[k]
             parts[k].layersUp = up
-            let worst = result.peak(\.vonMises, nodes: part.nodes, outside: zone)
+            let worst = result.peak({ part.material.equivalent($0) }, nodes: part.nodes, outside: zone)
             let demand = result.peak({ layerDemand($0, up: up) }, nodes: part.nodes, outside: zone).away
             parts[k].margin = part.material.strength / max(worst.away, 1e-12)
             parts[k].heldStress = worst.held
@@ -110,7 +111,8 @@ enum StressRun {
             parts[k].carried = prepared.holdOf[k].map { result.holdReactions[$0] }
         }
         return StressOutcome(result: result, mesh: model.mesh, parts: parts,
-                             bendsTooFar: result.maxDisplacement > 0.05 * prepared.diagonal,
+                             bendsTooFar: result.maxDisplacement > 0.05 * prepared.diagonal
+                                || parts.contains { bendsTooFar($0, result, model.mesh) },
                              missingFaces: prepared.missing, diagonal: prepared.diagonal, glued: model.ties.count,
                              threadsStraight: straightThreads, pulledApart: pulledApart(result, prepared))
     }
@@ -176,6 +178,20 @@ enum StressRun {
             if !points.isEmpty { out[part.id] = points }
         }
         return out
+    }
+
+    /// Whether `part` bends more than 5 % of its own size: its nodes' moves against its least moving node's, so a part
+    /// carried along whole by another that bends isn't counted (only its own bend is). A thin arm on a big base is judged
+    /// by the arm's size, not the two together.
+    static func bendsTooFar(_ part: StressOutcome.Part, _ result: StressResult, _ mesh: TetMesh) -> Bool {
+        guard let still = part.nodes.min(by: { simd_length(result.displacement[$0]) < simd_length(result.displacement[$1]) })
+        else { return false }
+        var lo = SIMD3<Double>(repeating: .infinity), hi = SIMD3<Double>(repeating: -.infinity), bend = 0.0
+        for k in part.nodes {
+            lo = simd_min(lo, mesh.nodes[k]); hi = simd_max(hi, mesh.nodes[k])
+            bend = max(bend, simd_distance(result.displacement[k], result.displacement[still]))
+        }
+        return bend > 0.05 * simd_length(hi - lo)
     }
 
     /// The most elements a first mesh may have for the second pass to run.
@@ -467,7 +483,10 @@ enum StressRun {
             switch push.spread {
             case .even: pushes.append(.force(faces: faces, total: force, bearing: bearing))
             // The object's weight acts at the middle of where it rests.
-            case .stiff: pushes.append(.stiff(faces: faces, total: force, at: area > 0 ? middle / area : .zero, bearing: bearing))
+            // set `height` above it (up is +Z, the way a weight doesn't hang), so a sideways push there tips it.
+            case .stiff: pushes.append(.stiff(faces: faces, total: force,
+                                              at: (area > 0 ? middle / area : .zero) + SIMD3(0, 0, max(0, push.height)),
+                                              bearing: bearing))
             }
         }
 
