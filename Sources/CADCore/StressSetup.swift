@@ -21,6 +21,9 @@ public struct StressSetup: Codable, Hashable, Sendable, Identifiable {
     /// the strength it keeps under a lasting load (PrintMaterial.heldFraction). Off for a short push, a button or a knock.
     /// Changes only how the result is judged, not the run.
     public var longTerm: Bool
+    /// The held faces are stuck on with double-sided foam tape (VHB), not screwed or clamped: the result says whether the tape
+    /// holds what they carry (TapeCheck). Changes only how the result is judged, not the run.
+    public var tape = false
 
     public init(id: String = UUID().uuidString, name: String = "Test 1", body: FeatureID, held: [FaceRef] = [],
                 pushes: [StressPush] = [], size: MeshSizeChoice = .normal, glueTouching: Bool = true, longTerm: Bool = true) {
@@ -35,7 +38,7 @@ public struct StressSetup: Codable, Hashable, Sendable, Identifiable {
         return seen
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, body, held, pushes, size, glueTouching, longTerm }
+    enum CodingKeys: String, CodingKey { case id, name, body, held, pushes, size, glueTouching, longTerm, tape }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -47,6 +50,7 @@ public struct StressSetup: Codable, Hashable, Sendable, Identifiable {
         size = try c.decode(MeshSizeChoice.self, forKey: .size)
         glueTouching = try c.decodeIfPresent(Bool.self, forKey: .glueTouching) ?? true  // older files: one body, nothing to glue
         longTerm = try c.decodeIfPresent(Bool.self, forKey: .longTerm) ?? true  // older files: most parts hold a weight
+        tape = try c.decodeIfPresent(Bool.self, forKey: .tape) ?? false
     }
 }
 
