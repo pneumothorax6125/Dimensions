@@ -260,11 +260,11 @@ import simd
         let busy = MeshTicket()
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in Thread { busy.holdTurn(); c.resume() }.start() }
         defer { busy.releaseTurn() }
-        // Let go after 60 s whatever happens, so a Stop that does not reach the waiting run shows as a long wait, not a hang.
-        // The run must end while the turn is still held: how long it takes says nothing, as the tests running alongside can
-        // slow its other work by many seconds.
+        // Let go after 300 s whatever happens, so a Stop that does not reach the waiting run shows as a long wait, not a hang.
+        // The run must end while the turn is still held: how long it takes says nothing, as the tests running alongside
+        // (meshing for minutes on task threads of their own) can keep the stopped run from resuming for over a minute.
         let released = Mutex(false)
-        Thread { Thread.sleep(forTimeInterval: 60); released.withLock { $0 = true }; busy.releaseTurn() }.start()
+        Thread { Thread.sleep(forTimeInterval: 300); released.withLock { $0 = true }; busy.releaseTurn() }.start()
 
         model.runStressTest()
         try await Task.sleep(for: .milliseconds(300))

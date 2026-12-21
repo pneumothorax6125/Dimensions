@@ -83,10 +83,17 @@ import simd
 
         var picture = Picture(width: 0, height: 0, bgra: [])
         var last: [UInt8] = []
+        // Only a frame that was drawn counts: a busy GPU skips one now and then, and two reads of the same old frame (the
+        // scene not drawn yet) looked settled when the tests alongside kept it busy.
+        var drawn = 0
+        renderer.onFrame = { _ in drawn += 1 }
+        defer { renderer.onFrame = nil }
         for _ in 0..<40 {
+            let before = drawn
             view.draw(view.bounds)
+            renderer.waitForGPU()
             try await Task.sleep(for: .milliseconds(100))
-            guard let texture = view.fullSizeTexture else { continue }
+            guard drawn > before, let texture = view.fullSizeTexture else { continue }
             var bytes = [UInt8](repeating: 0, count: texture.width * texture.height * 4)
             texture.getBytes(&bytes, bytesPerRow: texture.width * 4, from: MTLRegionMake2D(0, 0, texture.width, texture.height), mipmapLevel: 0)
             picture = Picture(width: texture.width, height: texture.height, bgra: bytes)
@@ -1326,9 +1333,13 @@ import simd
         settings.vignette = 0; settings.bloom = 0; settings.occlusion = 0; settings.contactShadows = 0
         settings.depthOfField = 1
         // Focus on the floor at the middle of the view, then on the floor far away: the box's edge is sharp in the first, blurred in the second.
-        func edge(_ p: Picture, at q: (x: Int, y: Int)) -> Float {
+        // The steepest change across one point of the view, whatever the screen's scale: on a 2× screen an edge spreads over
+        // a few pixels, and the step between two pixels came out the same small amount sharp or blurred.
+        func edge(_ p: Picture, at q: (x: Int, y: Int), scale: Int) -> Float {
             var steepest: Float = 0
-            for x in (q.x - 14)..<(q.x + 14) { steepest = max(steepest, abs(p.color(x + 1, q.y).x - p.color(x, q.y).x)) }
+            for x in (q.x - 14 * scale)..<(q.x + 14 * scale) {
+                steepest = max(steepest, abs(p.color(x + scale, q.y).x - p.color(x, q.y).x))
+            }
             return steepest
         }
         let spots: [SIMD3<Float>] = [SIMD3(45, 20, 0), SIMD3(400, 400, 0)]
@@ -1336,7 +1347,8 @@ import simd
         for focus in spots {
             let (picture, renderer, view) = try await render(model, name: "focus-\(Int(focus.x))", settings: settings, yaw: -.pi / 3, pitch: 0.35,
                                                               orthographic: false, distance: 150, focus: focus)
-            seen.append(edge(picture, at: pixel(of: SIMD3(30, -20, 15), picture, renderer, view)))
+            let scale = max(Int((CGFloat(picture.width) / view.bounds.width).rounded()), 1)
+            seen.append(edge(picture, at: pixel(of: SIMD3(30, -20, 15), picture, renderer, view), scale: scale))
         }
         #expect(seen[0] > seen[1] * 1.3, "the box's edge is sharper when the focus is near it: \(seen)")
     }

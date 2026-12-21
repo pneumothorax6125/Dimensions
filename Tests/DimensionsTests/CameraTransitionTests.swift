@@ -118,18 +118,29 @@ import Testing
         guard NSWorkspace.shared.accessibilityDisplayShouldReduceMotion == false else { return }
         let view = try makeView()
         let renderer = try #require(view.renderer)
-        // The animation goes by the clock, and the main actor is shared with the tests running alongside: held up for
-        // longer than the whole turn, it rightly jumps to the end, and that run shows nothing. So a few tries.
-        var between: CameraPose?
-        for _ in 0..<5 where between == nil {
-            renderer.camera.pose = flat
-            view.animateCamera(to: iso, duration: 0.3)
-            #expect(view.isAnimatingCamera)
-            between = try await poses(until: view).first { $0 != flat && !$0.isClose(to: iso) }
-            #expect(renderer.camera.pose.isClose(to: iso))
-            #expect(!view.isAnimatingCamera)
+        // The animation goes by the clock; on the real one, a main actor held up by the tests alongside for longer than
+        // the whole turn rightly jumps to the end. So the test moves the clock itself, a tenth of the turn at a time.
+        var now = 0.0
+        view.cameraClock = { now }
+        renderer.camera.pose = flat
+        view.animateCamera(to: iso, duration: 0.3)
+        #expect(view.isAnimatingCamera)
+        var seen: [CameraPose] = []
+        for _ in 0..<10 {
+            now += 0.03
+            let before = renderer.camera.pose
+            let began = Date()
+            while renderer.camera.pose == before, view.isAnimatingCamera, Date().timeIntervalSince(began) < 10 {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            seen.append(renderer.camera.pose)
         }
-        #expect(between != nil, "part of the way, not jumped")
+        let between = seen.dropLast().filter { $0 != flat && !$0.isClose(to: iso) }
+        #expect(between.count >= 5, "in stages: \(between.count) poses on the way")
+        let began = Date()
+        while view.isAnimatingCamera, Date().timeIntervalSince(began) < 10 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(renderer.camera.pose.isClose(to: iso))
+        #expect(!view.isAnimatingCamera)
     }
 
     @Test func takingHoldOfTheViewStopsIt() async throws {

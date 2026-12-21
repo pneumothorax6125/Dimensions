@@ -439,13 +439,17 @@ import simd
         renderer.camera.yaw += 0.05
         view.needsDisplay = true
         var shownWhileRefining: Set<Int> = []
+        // Done only once the moved view has started refining: before its first frame is drawn nothing is pending yet, and
+        // the count of the picture from before the move (1) looked finished when the tests alongside delayed that frame.
+        var refining = false
         let start = ProcessInfo.processInfo.systemUptime
-        while ProcessInfo.processInfo.systemUptime - start < 30 {
+        while ProcessInfo.processInfo.systemUptime - start < 120 {
             // One screen refresh: AppKit draws the views marked for display, and only those.
             window.displayIfNeeded()
             try await Task.sleep(for: .milliseconds(16))
+            if status.refining { refining = true }
             if status.refining && status.samples > 0 { shownWhileRefining.insert(status.samples) }
-            if !renderer.traceRedrawPending && tracer.sampleCount > 0 { break }
+            if refining && !renderer.traceRedrawPending && tracer.sampleCount > 0 { break }
         }
         #expect(tracer.sampleCount >= renderer.traceProgress.target, "the view kept drawing until it was traced to the target: \(tracer.sampleCount)")
         #expect(shownWhileRefining.count >= 2, "the count moved on while refining: it showed \(shownWhileRefining.sorted())")

@@ -275,12 +275,18 @@ public enum BambuStudioSlicer {
 
         /// Its exit status once it has quit, stopping it when the task is cancelled or the time is up.
         func wait(timeout: Duration) async throws -> Int32 {
-            let timer = Task { [self] in
-                try await Task.sleep(for: timeout)
+            // Timed on a thread of its own: a task, or work on a global dispatch queue, only begins once one of their
+            // threads is free, and with all of them busy (meshing, the kernel) it began after the slice was done, so the
+            // limit never held.
+            let c = timeout.components
+            let seconds = Double(c.seconds) + Double(c.attoseconds) * 1e-18
+            let finished = DispatchSemaphore(value: 0)
+            Thread { [self] in
+                guard finished.wait(timeout: .now() + seconds) == .timedOut else { return }
                 lock.withLock { didTimeOut = true }
                 stop()
-            }
-            defer { timer.cancel() }
+            }.start()
+            defer { finished.signal() }
             return try await withTaskCancellationHandler {
                 try await withCheckedThrowingContinuation { (done: CheckedContinuation<Int32, Error>) in
                     process.terminationHandler = { done.resume(returning: $0.terminationStatus) }
@@ -291,8 +297,8 @@ public enum BambuStudioSlicer {
                         done.resume(throwing: BambuStudioSlicerError.failed(status: -1, message: error.localizedDescription))
                         return
                     }
-                    // A cancel that came before the program started found nothing to stop.
-                    if Task.isCancelled { stop() }
+                    // A cancel, or the time running out, before the program started found nothing to stop.
+                    if Task.isCancelled || timedOut { stop() }
                 }
             } onCancel: {
                 stop()

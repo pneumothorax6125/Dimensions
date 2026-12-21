@@ -534,6 +534,9 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         animateCamera(to: goal.pose, duration: 0.3)
     }
 
+    /// The time a camera animation goes by, in seconds; tests step it by hand.
+    var cameraClock: () -> TimeInterval = { Date().timeIntervalSinceReferenceDate }
+
     /// Moves the camera smoothly to `goal`. The user taking hold of the view (orbit, pan, zoom, a new view)
     /// ends it where it is; with Reduce Motion on, it jumps.
     func animateCamera(to goal: CameraPose, duration: TimeInterval = 0.5) {
@@ -546,13 +549,13 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             needsDisplay = true
             return
         }
-        let began = Date()
+        let began = cameraClock()
         cameraAnimation = Task { @MainActor [weak self] in
             var last = start
             while !Task.isCancelled {
                 guard let self, let renderer = self.renderer else { return }
                 if renderer.camera.pose != last { break }  // moved by something else in between: let it be
-                let t = Float(min(Date().timeIntervalSince(began) / duration, 1))
+                let t = Float(min((self.cameraClock() - began) / duration, 1))
                 last = start.blended(to: goal, CameraPose.eased(t))
                 renderer.camera.pose = last
                 self.needsDisplay = true
