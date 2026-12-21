@@ -3482,17 +3482,14 @@ final class SketchSession {
             return "Click to change this pattern (counts, spacing, angle) · or delete it"
         }
         var s = manipulating == nil ? (tool == .select && selectionFilter != .all ? "Selecting \(selectionFilter.rawValue.lowercased()) only (change it from the Select menu) · " : "") + tool.hint : "Drag an arrow, the square or the ring to move or turn \(selection.isEmpty ? "the sketch" : "the selection") · or type the values · Esc to stop"
-        if let snap = lastSnap { s = "Snap: \(snap.kind.rawValue)\(snap.kind == .grid ? " \(gridStep.map { formatDimension($0, kind: .length) } ?? "")" : "") · " + s }
+        // The instruction leads, so a narrow bar cuts off the status, not what to do. (What a click snapped to is shown
+        // by the snap marker in the view.)
         if !inputFields.isEmpty, manipulating == nil {
-            s = "Type a value, Tab for the next one, Return to place it · " + s
+            s += " · Type a value, Tab for the next one, Return to place it"
         }
         if let solve {
-            switch solve.status {
-            case .failed: s = "Over-constrained · " + s
-            case .solved:
-                s = (solve.degreesOfFreedom == 0 ? "Fully constrained" : "\(solve.degreesOfFreedom) DOF")
-                    + (diagnosis.redundant.isEmpty ? "" : " · \(diagnosis.redundant.count) redundant") + " · " + s
-            }
+            s += " · " + SketchStatusWords.text(failed: solve.status == .failed, freedom: solve.degreesOfFreedom,
+                                                repeated: diagnosis.redundant.count)
         }
         return s
     }

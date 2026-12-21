@@ -1934,7 +1934,7 @@ struct SketchIcon: View {
                     Image(systemName: "lock.fill").font(.system(size: 7)).foregroundStyle(.red)
                 }
             }
-            .help(failed ? "This sketch has an error" : editing ? "Being edited" : locked ? "Fully constrained" : "Sketch")
+            .help(failed ? "This sketch has an error" : editing ? "Being edited" : locked ? "Fully set" : "Sketch")
     }
 }
 
