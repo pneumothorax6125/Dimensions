@@ -24,9 +24,9 @@ enum NavAction: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// The modifier key held with an input. When several are held, ⇧ wins over ⌃, and ⌃ over ⌥.
+/// The modifier key held with an input. When several are held, ⌘ wins over ⇧, ⇧ over ⌃, and ⌃ over ⌥.
 enum NavModifier: String, CaseIterable, Identifiable {
-    case plain, shift, control, option
+    case plain, shift, control, option, command
     var id: String { rawValue }
     var symbol: String {
         switch self {
@@ -34,12 +34,14 @@ enum NavModifier: String, CaseIterable, Identifiable {
         case .shift: return "⇧"
         case .control: return "⌃"
         case .option: return "⌥"
+        case .command: return "⌘"
         }
     }
 
     #if os(macOS)
     init(_ flags: NSEvent.ModifierFlags) {
-        if flags.contains(.shift) { self = .shift }
+        if flags.contains(.command) { self = .command }
+        else if flags.contains(.shift) { self = .shift }
         else if flags.contains(.control) { self = .control }
         else if flags.contains(.option) { self = .option }
         else { self = .plain }
@@ -53,12 +55,28 @@ struct NavBindings: Codable, Equatable {
     var shift: NavAction
     var control: NavAction
     var option: NavAction
+    /// ⌘ with a mouse button adds to the selection, as ⇧ does, so only the wheel and the trackpad's scroll take it.
+    var command: NavAction
 
-    init(plain: NavAction, shift: NavAction? = nil, control: NavAction? = nil, option: NavAction? = nil) {
+    init(plain: NavAction, shift: NavAction? = nil, control: NavAction? = nil, option: NavAction? = nil,
+         command: NavAction? = nil) {
         self.plain = plain
         self.shift = shift ?? plain
         self.control = control ?? plain
         self.option = option ?? plain
+        self.command = command ?? plain
+    }
+
+    private enum CodingKeys: String, CodingKey { case plain, shift, control, option, command }
+
+    /// Settings saved before ⌘ could be bound have none for it: ⌘ then does what the input does with no key.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        plain = try c.decode(NavAction.self, forKey: .plain)
+        shift = try c.decode(NavAction.self, forKey: .shift)
+        control = try c.decode(NavAction.self, forKey: .control)
+        option = try c.decode(NavAction.self, forKey: .option)
+        command = try c.decodeIfPresent(NavAction.self, forKey: .command) ?? plain
     }
 
     subscript(modifier: NavModifier) -> NavAction {
@@ -68,6 +86,7 @@ struct NavBindings: Codable, Equatable {
             case .shift: return shift
             case .control: return control
             case .option: return option
+            case .command: return command
             }
         }
         set {
@@ -76,6 +95,7 @@ struct NavBindings: Codable, Equatable {
             case .shift: shift = newValue
             case .control: control = newValue
             case .option: option = newValue
+            case .command: command = newValue
             }
         }
     }
@@ -101,7 +121,8 @@ struct ScrollMovement {
     /// How many points a smooth wheel's line is.
     private static let pointsPerLine: Float = 10
 
-    init(_ event: NSEvent) {
+    /// `sideways`: a ⇧-turned wheel stays sideways (for a pan), instead of counting as up and down.
+    init(_ event: NSEvent, sideways: Bool = false) {
         // A smooth wheel (a Logitech MX Master, for one) scrolls in points as a trackpad does, so precise deltas don't tell
         // them apart. Only fingers on a touch surface have a gesture phase, and a momentum phase once they lift.
         let touch = !event.phase.isEmpty || !event.momentumPhase.isEmpty
@@ -110,7 +131,7 @@ struct ScrollMovement {
         dx = Float(event.scrollingDeltaX) * scale
         dy = Float(event.scrollingDeltaY) * scale
         // Held with ⇧, many mice turn the wheel sideways.
-        if input == .wheel, dy == 0 { (dx, dy) = (0, dx) }
+        if input == .wheel, dy == 0, !sideways { (dx, dy) = (0, dx) }
     }
 }
 #endif
@@ -178,7 +199,9 @@ struct NavigationConfig: Codable, Equatable {
             middle: NavBindings(plain: .pan),
             trackpad: trackpadOrbits ? NavBindings(plain: .orbit, shift: .pan, control: .zoom, option: .orbit)
                                      : NavBindings(plain: .pan, shift: .orbit, control: .zoom, option: .pan),
-            wheel: NavBindings(plain: .zoom))
+            // The wheel scrolls the view as it scrolls a page: up and down, sideways with ⇧ (which most mice turn into a
+            // sideways scroll); ⌘ zooms.
+            wheel: NavBindings(plain: .pan, command: .zoom))
         config.invertZoom = invertZoom
         return config
     }
@@ -186,6 +209,7 @@ struct NavigationConfig: Codable, Equatable {
     /// The bindings of a preset, with the default direction and speed.
     static func preset(_ preset: NavigationPreset) -> NavigationConfig {
         var config = dimensions()
+        if preset != .dimensions { config.wheel = NavBindings(plain: .zoom) }  // those apps zoom with the wheel
         switch preset {
         case .dimensions, .custom:
             break

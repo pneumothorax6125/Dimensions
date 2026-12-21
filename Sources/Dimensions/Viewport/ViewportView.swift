@@ -1330,8 +1330,9 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     override func scrollWheel(with event: NSEvent) {
         guard let renderer else { return }
         let config = navigation
-        let scroll = ScrollMovement(event)
-        let action = navAction((scroll.input == .trackpad ? config.trackpad : config.wheel)[NavModifier(event.modifierFlags)])
+        let touch = ScrollMovement(event).input == .trackpad
+        let action = navAction((touch ? config.trackpad : config.wheel)[NavModifier(event.modifierFlags)])
+        let scroll = ScrollMovement(event, sideways: action == .pan)
         config.navigate(&renderer.camera, action, input: scroll.input, dx: scroll.dx, dy: scroll.dy, viewHeight: Float(bounds.height),
                         cursor: ZoomAnchor(point: location(event), viewSize: bounds.size))
         needsDisplay = true
