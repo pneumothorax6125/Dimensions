@@ -16,7 +16,14 @@ struct BedFit: Equatable {
         self.volume = volume
     }
 
-    /// A hair over the bed still counts as fitting (the box of a tessellated part is a little loose).
+    /// What is kept free all round, for a brim and the edge of the bed: the same margin Split cuts its pieces to, so the label and
+    /// Split agree on what fits.
+    static let margin = 3.0
+    /// The volume a part may fill: the build volume less the margin each side.
+    static func usable(_ volume: SIMD3<Double>) -> SIMD3<Double> { simd_max(volume - SIMD3(repeating: 2 * margin), .zero) }
+    private var usable: SIMD3<Double> { Self.usable(volume) }
+
+    /// A hair over still counts as fitting (the box of a tessellated part is a little loose).
     private static let tolerance = 0.01
 
     private static func inside(_ size: SIMD3<Double>, _ volume: SIMD3<Double>) -> Bool {
@@ -26,12 +33,12 @@ struct BedFit: Equatable {
     /// The part's footprint as it goes on the bed: as it stands, or turned when only that fits.
     private var placed: SIMD3<Double> { turned ? SIMD3(size.y, size.x, size.z) : size }
 
-    var fits: Bool { Self.inside(size, volume) || turned }
-    var turned: Bool { !Self.inside(size, volume) && Self.inside(SIMD3(size.y, size.x, size.z), volume) }
-    /// Room left each way (width, depth, height), when it fits.
-    var spare: SIMD3<Double> { simd_max(volume - placed, .zero) }
-    /// How far it runs over each way, as it stands (when it does not fit at all).
-    var over: SIMD3<Double> { simd_max(size - volume, .zero) }
+    var fits: Bool { Self.inside(size, usable) || turned }
+    var turned: Bool { !Self.inside(size, usable) && Self.inside(SIMD3(size.y, size.x, size.z), usable) }
+    /// Room left each way (width, depth, height) inside the margin, when it fits.
+    var spare: SIMD3<Double> { simd_max(usable - placed, .zero) }
+    /// How far it runs over the room inside the margin each way, as it stands (when it does not fit at all).
+    var over: SIMD3<Double> { simd_max(size - usable, .zero) }
 
     func text(printer: String) -> String {
         func mm(_ v: Double) -> String { String(Int(v.rounded(.down))) }

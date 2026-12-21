@@ -187,32 +187,35 @@ struct PrinterBedTests {
     let a1mini = SIMD3<Double>(180, 180, 180)
 
     @Test func aPartWellInsideFitsWithRoomToSpare() {
+        // Room is counted inside the 3 mm kept free all round, the same margin Split cuts pieces to.
         let fit = BedFit(size: SIMD3(100, 60, 40), volume: a1mini)
         #expect(fit.fits && !fit.turned)
-        #expect(fit.spare == SIMD3(80, 120, 140))
-        #expect(fit.text(printer: "A1 mini") == "Fits the A1 mini · 80 × 120 × 140 mm to spare")
+        #expect(fit.spare == SIMD3(74, 114, 134))
+        #expect(fit.text(printer: "A1 mini") == "Fits the A1 mini · 74 × 114 × 134 mm to spare")
     }
 
     @Test func aPartTooWideSaysByHowMuch() {
         let fit = BedFit(size: SIMD3(215, 60, 40), volume: a1mini)
         #expect(!fit.fits)
-        #expect(fit.over == SIMD3(35, 0, 0))
-        #expect(fit.text(printer: "A1 mini") == "Too big for the A1 mini · 35 mm too wide")
+        #expect(fit.over == SIMD3(41, 0, 0))
+        #expect(fit.text(printer: "A1 mini") == "Too big for the A1 mini · 41 mm too wide")
     }
 
     @Test func aPartTooTallAndTooDeepSaysBoth() {
         let fit = BedFit(size: SIMD3(150, 200, 190), volume: SIMD3(256, 180, 180))
         #expect(!fit.fits)
-        #expect(fit.text(printer: "P1S") == "Too big for the P1S · 20 mm too deep, 10 mm too tall")
+        #expect(fit.text(printer: "P1S") == "Too big for the P1S · 26 mm too deep, 16 mm too tall")
     }
 
     @Test func aLongPartThatFitsOnlyTurnedSaysSo() {
         let fit = BedFit(size: SIMD3(100, 240, 20), volume: SIMD3(256, 200, 250))
         #expect(fit.fits && fit.turned)
-        #expect(fit.text(printer: "X1C") == "Fits the X1C turned a quarter · 16 × 100 × 230 mm to spare")
+        #expect(fit.text(printer: "X1C") == "Fits the X1C turned a quarter · 10 × 94 × 224 mm to spare")
     }
 
-    @Test func exactlyTheBedSizeFits() {
-        #expect(BedFit(size: a1mini, volume: a1mini).fits)
+    @Test func aPartUpToTheMarginFitsAndOneOverItDoesNot() {
+        #expect(BedFit(size: SIMD3(174, 174, 174), volume: a1mini).fits)
+        // 178 on a 180 bed leaves no room for a brim, and Split would cut it: the label agrees.
+        #expect(!BedFit(size: SIMD3(178, 100, 50), volume: a1mini).fits)
     }
 }

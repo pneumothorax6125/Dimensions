@@ -141,7 +141,7 @@ enum AIDesignGuide {
         outwards; rounding the bottom edge with a radius works too.
         Orientation: the best face down is a large flat one. Lids print upside down (plate on the bed). Tall thin parts are weak \
         across the layer lines: strength is along the print, not across it.
-        Bed: assume 220 × 220 × 250 mm unless told otherwise; check_design takes a different bed.
+        Bed: use printing.bed from list_documents, the user's own printer; keep 3 mm free all round for a brim. check_design checks against it by default.
         Snap fits and thin hooks bend across layers: make a snap's flexing part print along its length, with 1.5 mm or more of wall.
         Do not model support or the printer: model the part, and say how it should be oriented.
         """)
@@ -245,7 +245,7 @@ enum AIDesignGuide {
             ]
 
             Numbers: pilot_d 2.6 for a self-tapping M3 (2.4–2.7 by printer), clear_d 3.4 for the screw to pass the lid; for a heat-set \
-            insert make pilot_d 4.2 and post_d 8; M2: pilot 1.7, clear 2.4, post_d 5.5. post_d should be about 2.5 × the screw diameter or \
+            insert make pilot_d 4.0 (the app's M3 insert preset) and post_d 8; M2: pilot 1.7, clear 2.4, post_d 5.5. post_d should be about 2.5 × the screw diameter or \
             more, and pilot_depth at least 6 mm (not past the floor: pilot_depth < post_h + wall). Keep posts clear of the rounded corners' \
             curve if corner_r is large: raise post_off. The lid's holes here are plain clearance holes (a screw head sits on top of the lid).
 
@@ -303,7 +303,7 @@ enum AIDesignGuide {
         face id from get_body, shape "plane") turns the body so that face sits on the floor (z = 0) and keeps its position sideways. Run \
         check_design again afterwards: it measures overhangs in the orientation the part is in.
         Laying out the plate: after laying pieces flat, space them with create_move (dx, dy) so that there are at least 5 mm \
-        between them (get_body bounds say how wide each is) and everything fits the bed (220 × 220 by default; check_design tells). Do the layout last, as \
+        between them (get_body bounds say how wide each is) and everything fits the bed (printing.bed from list_documents, less 3 mm all round; check_design tells). Do the layout last, as \
         the final features, so the model underneath stays editable: changing a part's size changes the move's values only if you change them \
         (modify_feature on the Move).
         Telling parts apart: set_body gives each body a name and a colour ("#E8812A"), and can hide a body used only as a tool. It changes \
@@ -363,9 +363,11 @@ enum AIDesignGuide {
         summary: "Hole sizes for screws and inserts when printing.",
         body: """
         Printed hole diameters (mm), clearance for a screw to pass freely / counterbore for the head (diameter × depth):
-        M2: 2.4 / 4.4 × 2 · M2.5: 2.9 / 5.2 × 2.5 · M3: 3.4 / 6.2 × 3 · M4: 4.5 / 8.2 × 4 · M5: 5.5 / 9.8 × 5 · M6: 6.6 / 11.5 × 6 · M8: 9 / 15 × 8.
+        M2: 2.4 / 4.4 × 2 · M2.5: 2.9 / 5.2 × 2.5 · M3: 3.4 / 6.5 × 3.5 · M4: 4.5 / 8 × 4.5 · M5: 5.5 / 9.5 × 5.5 · M6: 6.6 / 11.5 × 6 · M8: 9 / 15 × 8 \
+        (M3–M5 as the app's hole presets).
         Screw into plastic directly (self-tapping): hole 0.3–0.5 mm under the thread diameter, at least 6 mm deep: M3 → 2.6.
-        Heat-set insert (brass): M2 → 3.2, M3 → 4.2, M4 → 5.6 hole diameter, depth the insert's length + 1 mm; wall at least 1.6 mm round it.
+        Heat-set insert (brass): M2 → 3.2, M2.5 → 3.6, M3 → 4.0, M4 → 5.6, M5 → 6.4 hole diameter (the app's hole presets), depth the \
+        insert's length + 1 mm; wall at least 1.6 mm round it.
         Magnets: hole the magnet's diameter + 2 × fit_clearance (the magnet presets do this), 0.2 mm deeper; leave at least 0.4 mm of floor between magnet and \
         the outside, or print a pause so it can be placed.
         A countersunk head: kind "countersink", head_diameter 2 × the screw, head_angle 90.

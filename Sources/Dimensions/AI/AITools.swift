@@ -1828,15 +1828,15 @@ enum AITools {
                 Use it after building anything meant to be printed, and fix what it finds before you say you are done. The checks are \
                 heuristics on flat faces: a finding is a reason to look (get_viewport_image, measure), not a verdict.
 
-                Arguments: document_id (optional, default the front window); bed (optional: [x, y, z] mm, default [220, 220, 250]); \
+                Arguments: document_id (optional, default the front window); bed (optional: [x, y, z] mm, default the user's printer, with 3 mm kept free all round); \
                 min_wall (optional: mm, default 1.2). Read-only. Returns {success, document_id, revision, summary, findings: [{severity \
                 ("error", "warning", "note"), code, message, about (ids), fix}], bed, min_wall}. Fails with INVALID_ARGUMENTS or \
                 DOCUMENT_NOT_FOUND.
                 """,
                 inputSchema: object([
                     "document_id": documentID,
-                    "bed": ["type": "array", "items": ["type": "number"], "minItems": 3, "maxItems": 3, "description": "Printer bed [x, y, z] in mm (default [220, 220, 250])."],
-                    "min_wall": ["type": "number", "description": "Thinnest wall to accept, in mm (default 1.2)."],
+                    "bed": ["type": "array", "items": ["type": "number"], "minItems": 3, "maxItems": 3, "description": "Printer bed [x, y, z] in mm (default: the user's printer, printing.bed in list_documents). 3 mm is kept free all round."],
+                    "min_wall": ["type": "number", "description": "Thinnest wall to accept, in mm (default 1.2). A wall under one 0.42 mm line is a warning, thicker ones below this only a note."],
                 ], []),
                 readOnly: true,
                 handler: { args in

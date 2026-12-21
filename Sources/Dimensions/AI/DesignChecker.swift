@@ -89,6 +89,9 @@ enum DesignChecker {
 
     static func num(_ x: Double) -> String { AIValues.number((x * 100).rounded() / 100) }
 
+    /// The width of one line a 0.4 mm nozzle lays (Bambu Studio's default): a wall thinner than this is not printed at all.
+    static let lineWidth = 0.42
+
     /// An area (mm²) as something everyone has held: a coin, a stamp, a bank card.
     static func sizeWords(_ area: Double) -> String {
         switch area {
@@ -101,7 +104,7 @@ enum DesignChecker {
     }
 
     static func check(bodies: [BodyData], errors: [(feature: String, message: String)], parameterCount: Int, fixedSizes: [String], featureCount: Int,
-                      bed: [Double], minWall: Double, fit: Double = 0.2, names: [String: String] = [:]) -> [DesignFinding] {
+                      bed: [Double], minWall: Double, fit: Double = 0.2, layer: Double = 0.2, names: [String: String] = [:]) -> [DesignFinding] {
         var out: [DesignFinding] = []
         /// A body as the messages name it: its name where one is given (the app's panel), else its id (for an assistant to act on).
         func label(_ id: String) -> String { names[id] ?? id }
@@ -126,15 +129,17 @@ enum DesignChecker {
                                      about: Array(fixedSizes.prefix(6)), fix: "Tie the ones the user may want to change to a parameter."))
         }
 
-        // The bed.
-        let bedSorted = bed.sorted()
+        // The bed, less the margin kept free all round (as the bed label and Split count it).
+        let room = bed.map { max(0, $0 - 2 * BedFit.margin) }
+        let roomSorted = room.sorted()
+        let keep = "keeping \(num(BedFit.margin)) mm free all round"
         for b in bodies where b.min.count == 3 && b.max.count == 3 {
             let size = (0..<3).map { b.max[$0] - b.min[$0] }
-            if zip(size, bed).allSatisfy({ $0 <= $1 + 1e-6 }) { continue }
-            if zip(size.sorted(), bedSorted).allSatisfy({ $0 <= $1 + 1e-6 }) {
-                out.append(DesignFinding(severity: "note", code: "NEEDS_ROTATING", message: "\(label(b.id)) is \(size.map(num).joined(separator: " × ")) mm: it fits a \(bed.map(num).joined(separator: " × ")) mm bed only if turned.", about: [b.id]))
+            if zip(size, room).allSatisfy({ $0 <= $1 + 1e-6 }) { continue }
+            if zip(size.sorted(), roomSorted).allSatisfy({ $0 <= $1 + 1e-6 }) {
+                out.append(DesignFinding(severity: "note", code: "NEEDS_ROTATING", message: "\(label(b.id)) is \(size.map(num).joined(separator: " × ")) mm: it fits a \(bed.map(num).joined(separator: " × ")) mm bed (\(keep)) only if turned.", about: [b.id]))
             } else {
-                out.append(DesignFinding(severity: "warning", code: "TOO_BIG", message: "\(label(b.id)) is \(size.map(num).joined(separator: " × ")) mm: it does not fit a \(bed.map(num).joined(separator: " × ")) mm bed in any orientation.",
+                out.append(DesignFinding(severity: "warning", code: "TOO_BIG", message: "\(label(b.id)) is \(size.map(num).joined(separator: " × ")) mm: it does not fit a \(bed.map(num).joined(separator: " × ")) mm bed (\(keep)) in any orientation.",
                                          about: [b.id], fix: "Split it into parts that fit (a joint or a dovetail between them), make it smaller with a scale, or tell the user the bed size you assumed."))
             }
         }
@@ -187,7 +192,9 @@ enum DesignChecker {
                     guard simd_dot(a.n, c.n) < -0.999 else { continue }
                     let d = simd_dot(c.c - a.c, c.n)  // > 0: c is beyond a on c's outward side: material lies between
                     if d > 0.01, d < minWall, boxesOverlap(a, c, slack: d) { walls.append((d, a, c)) }
-                    if d < -0.01, -d < 0.15, boxesOverlap(a, c, slack: -d) { gaps.append((-d, a, c)) }
+                    // A gap between level faces is a stack of layers: under a layer and a bit it fuses. Standing up, 0.15 mm.
+                    let fuses = abs(a.n.z) > 0.99 ? layer + 0.1 : 0.15
+                    if d < -0.01, -d < fuses, boxesOverlap(a, c, slack: -d) { gaps.append((-d, a, c)) }
                 }
             }
             var wallPairs = walls.map { ($0.0, $0.1.id, $0.2.id) }, gapPairs = gaps.map { ($0.0, $0.1.id, $0.2.id) }
@@ -203,7 +210,12 @@ enum DesignChecker {
                 }
             }
             for (d, a, c) in wallPairs.sorted(by: { $0.0 < $1.0 }).prefix(4) {
-                out.append(DesignFinding(severity: "warning", code: "THIN_WALL", message: "\(label(b.id)) is \(num(d)) mm thick between two faces (less than \(num(minWall)) mm): a 0.4 mm nozzle makes this weak or leaves it out.",
+                // Thinner than one line of a 0.4 mm nozzle, the slicer leaves it out; two or three lines print, only weaker.
+                let dropsOut = d < lineWidth
+                out.append(DesignFinding(severity: dropsOut ? "warning" : "note", code: "THIN_WALL",
+                                         message: dropsOut
+                                            ? "\(label(b.id)) is \(num(d)) mm thick between two faces: thinner than one line of a 0.4 mm nozzle (\(num(lineWidth)) mm), so it is left out of the print."
+                                            : "\(label(b.id)) is \(num(d)) mm thick between two faces (less than \(num(minWall)) mm): it prints, but is weaker than a thicker wall.",
                                          about: [a, c], fix: "Thicken it to \(num(minWall)) mm or more (wall parameter), or accept it if it is decoration."))
             }
             for (d, a, c) in gapPairs.sorted(by: { $0.0 < $1.0 }).prefix(3) {
@@ -293,7 +305,8 @@ extension CADService {
             }
         }
         let findings = DesignChecker.check(bodies: data, errors: errors.map { (feature: $0.0, message: $0.1) }, parameterCount: doc.parameters.count, fixedSizes: fixed,
-                                           featureCount: doc.features.count, bed: bedSize, minWall: wall, fit: Preferences.fitClearanceValue)
+                                           featureCount: doc.features.count, bed: bedSize, minWall: wall, fit: Preferences.fitClearanceValue,
+                                           layer: Preferences.printLayerHeight)
         let errorsN = findings.filter { $0.severity == "error" }.count, warnings = findings.filter { $0.severity == "warning" }.count
         let notes = findings.filter { $0.severity == "note" }.count
         let summary = findings.isEmpty ? "No problems found." : [errorsN > 0 ? "\(errorsN) error\(errorsN == 1 ? "" : "s")" : nil, warnings > 0 ? "\(warnings) warning\(warnings == 1 ? "" : "s")" : nil,
