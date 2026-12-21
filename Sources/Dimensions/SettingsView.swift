@@ -300,6 +300,10 @@ struct SettingsView: View {
                 if let p = Preferences.bambuStudioPrinter {
                     Text("Bambu Studio is set to \(p.name), \(PrinterPreset("", "", "", p.volume.x, p.volume.y, p.volume.z).sizeText). Pick another printer there and Dimensions follows.")
                         .font(.caption)
+                } else if Preferences.bambuFollow.state == .remembered {
+                    let f = Preferences.bambuFollow
+                    Text("Bambu Studio couldn't be read just now, so Dimensions keeps the printer it last said, \(f.name), \(PrinterPreset("", "", "", f.volume.x, f.volume.y, f.volume.z).sizeText).")
+                        .font(.caption)
                 } else {
                     Text("Bambu Studio isn't installed or hasn't picked a printer yet, so Dimensions uses \(PrinterPreset.preset(PrinterPreset.defaultID)!.sizeText) until it does.")
                         .font(.caption)

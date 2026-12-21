@@ -83,11 +83,15 @@ enum Preferences {
     /// The chosen printer's build volume (mm).
     static var printerVolume: SIMD3<Double> {
         let id = printerID
-        if id == bambuStudioPrinterID {  // when Bambu Studio can't say, the list's default
-            return bambuStudioPrinter?.volume ?? PrinterPreset.preset(PrinterPreset.defaultID)!.volume
-        }
+        if id == bambuStudioPrinterID { return bambuFollow.volume }  // when Bambu Studio can't say, the last printer it said
         return PrinterPreset.preset(id)?.volume ?? printerCustomVolume
     }
+
+    /// The printer that "As in Bambu Studio" stands for right now: read, remembered from the last read, or the list's default.
+    static var bambuFollow: BambuPrinterMemory.Follow { BambuPrinterMemory.follow(bambuStudioPrinter) }
+
+    /// Whether the printer is a stand-in that may not be the real one: Bambu Studio is followed and has never been read.
+    static var printerIsFallback: Bool { printerID == bambuStudioPrinterID && bambuFollow.state == .fallback }
 
     /// The gap on each side that makes two printed parts slide together on this printer (mm), found with File ▸ New Fit Test.
     static let fitClearance = "fitClearance"
@@ -102,7 +106,7 @@ enum Preferences {
     /// The chosen printer's name, for messages.
     static var printerTitle: String {
         let id = printerID
-        if id == bambuStudioPrinterID { return bambuStudioPrinter?.name ?? "your printer" }
+        if id == bambuStudioPrinterID { return bambuFollow.name }
         return PrinterPreset.preset(id)?.title ?? "your printer"
     }
 
