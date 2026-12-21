@@ -75,9 +75,11 @@ import Testing
     @Test func pushingNeedsPickedFaces() async throws {
         let model = DocumentModel(document: boxes(1))
         try await settle(model)
+        // Hold and Push wait for a face: the buttons are off and say why.
+        #expect(!model.hasPickedFaces)
         model.pushOnSelectedFaces(amount: 1, unit: .kilograms, direction: .down)
         #expect(model.document.stressTests.isEmpty)
-        #expect(model.stressMessage == "Pick the faces first.")
+        #expect(model.stressMessage == "Click a face of the part first.")
     }
 
     @Test func aNewTestTakesTheNextFreeName() async throws {
@@ -184,7 +186,7 @@ import Testing
     }
 
     @Test func theInfillLineShowsBelowFull() {
-        #expect(StressPanel.infillLine(0.15) == "Assumes a solid part. Printed at 15 % infill it is weaker.")
+        #expect(StressPanel.infillLine(0.15) == "This test treats the part as solid. At 15 % infill the real part is weaker, so aim for Comfortable.")
         #expect(StressPanel.infillLine(1) == nil)
         #expect(StressPanel.infillLine(nil) == nil)
     }
