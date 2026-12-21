@@ -17,7 +17,7 @@ import Testing
 
         model.startSketch()
         view.updateLabels()
-        let label = try #require(view.subviews.compactMap { $0 as? DimensionLabelView }.first { $0.stringValue == "XY" })
+        let label = try #require(view.subviews.compactMap { $0 as? DimensionLabelView }.first { $0.stringValue == "Floor (XY)" })
         label.onHover?(true)
         label.onClick?()
         try #require(model.sketchSession != nil, "the label answers which plane to sketch on")

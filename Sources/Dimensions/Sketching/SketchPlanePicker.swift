@@ -27,16 +27,16 @@ enum OriginPlane: Int, CaseIterable, Sendable {
 
     var label: String {
         switch self {
-        case .xy: return "XY"
-        case .xz: return "XZ"
-        case .yz: return "YZ"
+        case .xy: return "Floor (XY)"
+        case .xz: return "Front (XZ)"
+        case .yz: return "Side (YZ)"
         }
     }
 
     var pickID: PickID { PickID(plane: rawValue) }
 
-    /// Identifier of the plane's viewport label.
-    var labelID: EntityID { "plane:\(label)" }
+    /// Identifier of the plane's viewport label (by its axes, so it stays the same whatever the label says).
+    var labelID: EntityID { "plane:" + ["XY", "XZ", "YZ"][rawValue] }
 
     init?(pick: PickID) {
         guard pick.kind == .plane else { return nil }

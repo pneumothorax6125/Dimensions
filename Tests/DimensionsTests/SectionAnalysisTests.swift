@@ -45,7 +45,7 @@ import simd
         looking(SIMD3(0, 0, -1), model)  // from above
         model.toolClick(.sectionAnalysis, OriginPlane.xy.pickID)
         let cut = try #require(model.section)
-        #expect(cut.source == .origin(.xy) && cut.title == "XY plane" && !cut.flipped)
+        #expect(cut.source == .origin(.xy) && cut.title == "Floor (XY) plane" && !cut.flipped)
         #expect(model.pendingTool == nil && model.sectionOn && model.sectionActive)
         // The plane touches the model's bottom, so it goes up to the middle: what is above is cut away.
         let middle = Double(bounds.min.z + bounds.max.z) / 2
