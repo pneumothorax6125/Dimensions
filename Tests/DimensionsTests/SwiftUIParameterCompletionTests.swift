@@ -47,6 +47,13 @@ extension KeyWindowTests {
 
         private func settle() async { try? await Task.sleep(for: .milliseconds(80)) }
 
+        /// Waits for the field to have the keyboard (it takes it as it appears): a key sent before then was lost when the
+        /// tests alongside held the main actor, and "dep" came out "ep".
+        private func untilFocused(_ window: NSWindow) async {
+            let began = Date()
+            while !(window.firstResponder is NSTextView), Date().timeIntervalSince(began) < 10 { await settle() }
+        }
+
         /// Even when the key monitor doesn't take the Return, the field's own submit completes the word instead
         /// of committing it half typed.
         @Test func aReturnTheMonitorMissedStillCompletesInsteadOfCommitting() async throws {
@@ -74,6 +81,7 @@ extension KeyWindowTests {
             window.contentView = NSHostingView(rootView: Host(model: model, box: box))
             window.makeKeyAndOrderFront(nil)
             await settle()
+            await untilFocused(window)
             return (window, box)
         }
 
@@ -88,6 +96,7 @@ extension KeyWindowTests {
             window.contentView = NSHostingView(rootView: Host(model: model, box: box))
             window.makeKeyAndOrderFront(nil)
             await settle()
+            await untilFocused(window)
             for c in "dep" { key(window, String(c), code: 0); await settle() }
             #expect(box.text == "dep")
             #expect(ParameterCompleter.shared.offered == ["depth"])
@@ -143,6 +152,7 @@ extension KeyWindowTests {
             popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
             await settle()
             let window = try #require(popover.contentViewController?.view.window)
+            await untilFocused(window)
             let field = try #require(window.firstResponder as? NSTextView, "the popover's field has the keyboard")
             for c in "dep" { send(window, String(c), code: 0); await settle() }
             #expect(field.string == "dep")

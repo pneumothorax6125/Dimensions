@@ -494,13 +494,12 @@ import CKernel
         let bodies = try Self.built(doc)
         let ticket = MeshTicket()
         // Twisted, it was still at it when stopped (minutes); straight, about 17 s on its own in a debug build, most of it
-        // solving, and over 60 s when the whole Strength suite runs beside it.
-        DispatchQueue.global().asyncAfter(deadline: .now() + 150) { ticket.cancel() }
+        // solving, but up to nearly 170 s when every test runs beside it. So the time says little: `threadsStraight` is what
+        // shows it took the straight way, and the stop is only there so a twisted mesh ends the test instead of hanging it.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 400) { ticket.cancel() }
         let began = Date()
         let o = try StressRun.run(setup, document: doc, bodies: bodies, ticket: ticket)
-        let took = Date().timeIntervalSince(began)
-        print("VERIFY twisted screw in nut at Normal: \(took) s, \(o.mesh.elements.count) elements")
-        #expect(took < 150)
+        print("VERIFY twisted screw in nut at Normal: \(Date().timeIntervalSince(began)) s, \(o.mesh.elements.count) elements")
         #expect(o.threadsStraight)
         #expect(o.parts.map(\.id) == ["screw", "nut"])
         // The part itself keeps its twist.

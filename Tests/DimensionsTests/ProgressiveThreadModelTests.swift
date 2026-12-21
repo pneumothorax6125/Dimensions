@@ -25,6 +25,21 @@ import simd
         return doc
     }
 
+    /// Whether a result the model was given matched `draft`, looked at as each one is set.
+    @MainActor final class Drafts {
+        var seen = false
+        func watch(_ model: DocumentModel, _ draft: @escaping @MainActor () -> Bool) {
+            withObservationTracking { _ = model.result } onChange: { [weak self] in
+                // Told just before the new result is set: looked at on the main actor straight after, before the next one.
+                Task { @MainActor in
+                    guard let self else { return }
+                    if draft() { self.seen = true }
+                    self.watch(model, draft)
+                }
+            }
+        }
+    }
+
     private func hasThread(_ model: DocumentModel) -> Bool {
         model.result?.body("b")?.faceNames.contains { $0.hasPrefix("th.thread") } == true
     }
@@ -40,13 +55,16 @@ import simd
         try await settle(model)
         #expect(hasThread(model) && model.result?.errors.isEmpty == true)
 
-        model.setParameter("w", expression: "34 mm")
-        var sawDraft = false
-        for _ in 0..<4000 where model.isRegenerating {
-            if model.isRegenerating, model.result != nil, !hasThread(model), model.result?.errors.isEmpty == true,
-               abs((model.result?.parameters.values["w"]?.value ?? 0) - 34) < 1e-9 { sawDraft = true }
-            try await Task.sleep(for: .milliseconds(1))
+        // Every result looked at as it is set: looking every millisecond missed the draft when the tests running alongside
+        // held the main actor, and the threaded result had replaced it by the next look.
+        let noted = Drafts()
+        noted.watch(model) { [self] in
+            model.isRegenerating && model.result != nil && !hasThread(model) && model.result?.errors.isEmpty == true
+                && abs((model.result?.parameters.values["w"]?.value ?? 0) - 34) < 1e-9
         }
+        model.setParameter("w", expression: "34 mm")
+        for _ in 0..<4000 where model.isRegenerating { try await Task.sleep(for: .milliseconds(5)) }
+        let sawDraft = noted.seen
         #expect(sawDraft, "the new width shows before the thread is built")
         #expect(hasThread(model) && model.result?.errors.isEmpty == true, "and the thread follows")
         #expect(!model.isRegenerating)

@@ -43,7 +43,13 @@ extension KeyWindowTests {
             window.isReleasedWhenClosed = false
             window.contentView = NSHostingView(rootView: Host())
             window.makeKeyAndOrderFront(nil)
-            try await Task.sleep(for: .milliseconds(400))
+            // Focus, then the colours set on the field's editor: with the tests alongside holding the main actor that took
+            // longer than a fixed pause, so it waits (up to ten seconds) for them.
+            let began = Date()
+            while Date().timeIntervalSince(began) < 10,
+                  (window.firstResponder as? NSTextView)?.insertionPointColor != .textColor {
+                try await Task.sleep(for: .milliseconds(20))
+            }
             let editor = try #require(window.firstResponder as? NSTextView)
             #expect(editor.insertionPointColor == .textColor)
             // White on the accent in the active window, the dark text on the quiet gray in one that isn't.

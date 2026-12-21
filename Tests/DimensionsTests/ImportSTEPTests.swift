@@ -160,6 +160,21 @@ import Testing
         #expect(small.sizes.map(\.triangles) == [10_000] && small.first == 0)
     }
 
+    /// The titles of an import's progress, each noted once, in order, as they are set.
+    @MainActor final class Titles {
+        var seen: [String] = []
+        func watch(_ model: DocumentModel) {
+            withObservationTracking { _ = model.importProgress } onChange: { [weak self] in
+                // Told just before the new value is set: read on the main actor straight after.
+                Task { @MainActor in
+                    guard let self else { return }
+                    if let t = model.importProgress?.title, self.seen.last != t { self.seen.append(t) }
+                    self.watch(model)
+                }
+            }
+        }
+    }
+
     @Test func reducingAMeshShowsProgressInsteadOfTheStartCard() async throws {
         let model = DocumentModel()
         try await settle(model)
@@ -167,6 +182,10 @@ import Testing
         model.meshReduction = { _, _ in .reduce(to: 4_000) }
         var seen: [String] = []
         var fractions: [Double] = []
+        // Every step's title noted as it is set: looking every few milliseconds missed a short step when the tests running
+        // alongside held the main actor.
+        let titles = Titles()
+        titles.watch(model)
         let importing = Task { await model.importSTEP(from: url) }
         var finished = false
         Task { _ = await importing.value; finished = true }
@@ -178,6 +197,7 @@ import Testing
             if model.isImporting || model.importProgress != nil { #expect(model.document.features.isEmpty) }
             try await Task.sleep(for: .milliseconds(5))
         }
+        seen = titles.seen
         #expect(seen == ["Reducing the mesh…", "Building the solid…"], "\(seen)")
         // (Other tests reduce meshes at the same time and share the kernel's counter, so only the range is checked.)
         #expect(!fractions.isEmpty && fractions.allSatisfy { $0 >= 0 && $0 <= 1 }, "\(fractions.count) readings")

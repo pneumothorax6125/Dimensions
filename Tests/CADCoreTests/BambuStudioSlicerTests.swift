@@ -105,6 +105,22 @@ import Testing
         }
     }
 
+    /// The time limit holds while every task thread is busy (meshing, the kernel, other work that blocks): the timer was a
+    /// task of its own, which only began once a thread came free, by when the slice had finished and the timer was dropped.
+    @Test(.enabled(if: bambuInstalled)) func aSliceIsStoppedOnTimeWhileEveryTaskThreadIsBusy() async throws {
+        let stl = FileManager.default.temporaryDirectory.appendingPathComponent("box-\(UUID().uuidString).stl")
+        try Self.boxSTL(20, 20, 10).write(to: stl)
+        defer { try? FileManager.default.removeItem(at: stl) }
+        let slicing = Task.detached { try await BambuStudioSlicer.slice(stl: stl, timeout: .milliseconds(1)) }
+        // Every task thread blocked for longer than the slice takes, from just after the slice began.
+        let blockers = (0..<ProcessInfo.processInfo.activeProcessorCount * 2).map { _ in
+            Task.detached { usleep(8_000_000) }
+        }
+        let result = await slicing.result
+        for b in blockers { await b.value }
+        #expect(throws: BambuStudioSlicerError.timedOut(seconds: 0.001)) { try result.get() }
+    }
+
     /// The part is put on the middle of the bed before slicing, so Bambu Studio need not arrange (and turn) it.
     @Test func aPartThatFitsIsMovedToTheMiddleOfTheBed() throws {
         let bed = ["0x0", "180x0", "180x180", "0x180"]
