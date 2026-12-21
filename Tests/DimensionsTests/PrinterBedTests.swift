@@ -55,8 +55,25 @@ import Testing
         #expect(Renderer.bedNear.x == Renderer.bedNear.y && Renderer.bedFar.x == Renderer.bedFar.z, "greys, not colours")
     }
 
-    /// The top of the build volume is a faint white layer, as high above the plate as the printer prints.
-    @Test func theTopIsAFaintWhiteLayer() async throws {
+    /// The top layer can be turned off on its own: the plate and the outline stay, and the choice is kept between launches.
+    @Test func theTopCanBeTurnedOffAlone() async throws {
+        let saved = UserDefaults.standard.object(forKey: Preferences.hideBedTop)
+        defer { UserDefaults.standard.set(saved, forKey: Preferences.hideBedTop) }
+        let model = try await box("20 mm")
+        model.showPrinterBed = true
+        model.showBedTop = false
+        let o = model.sketchOverlay()
+        #expect(o.bedTop.isEmpty)
+        #expect(o.bedPlate.count == 6 && !o.bed.isEmpty, "the plate and its outline stay")
+        #expect(UserDefaults.standard.bool(forKey: Preferences.hideBedTop), "remembered")
+        #expect(!DocumentModel(document: CADDocument()).showBedTop, "a new window keeps it off")
+        model.showBedTop = true
+        #expect(model.sketchOverlay().bedTop.count == 6)
+    }
+
+    /// The top of the build volume is a faint grey layer, as high above the plate as the printer prints: grey so it shows
+    /// against the light background as well as the dark one.
+    @Test func theTopIsAFaintGreyLayer() async throws {
         let model = try await box("20 mm")
         model.showPrinterBed = true
         let o = model.sketchOverlay()
@@ -64,7 +81,7 @@ import Testing
         let plate = try #require(o.bedPlate.first).pz
         #expect(o.bedTop.allSatisfy { abs($0.pz - plate - Float(Preferences.printerVolume.z)) < 0.01 }, "at the printer's height")
         #expect(Set(o.bedTop.map(\.px)) == Set(o.bedPlate.map(\.px)) && Set(o.bedTop.map(\.py)) == Set(o.bedPlate.map(\.py)))
-        #expect(Renderer.bedTopFill == SIMD4(1, 1, 1, 0.1), "white at 10 %")
+        #expect(Renderer.bedTopFill == SIMD4(0.5, 0.5, 0.5, 0.18), "mid grey at 18 %")
     }
 
     /// The plate reacts to the camera: looked at from low down it catches more light than from above, as a real plate does.

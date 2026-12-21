@@ -83,7 +83,7 @@ extension DocumentModel {
             [0, 1, 2, 0, 2, 3].map { corner($0, z) }.map { FaceVertex(px: $0.x, py: $0.y, pz: $0.z, nx: 0, ny: 0, nz: 1, id: 0) }
         }
         o.bedPlate = quad(lo.z)
-        o.bedTop = quad(hi.z)
+        if showBedTop { o.bedTop = quad(hi.z) }
         o.bedTooBig = !fit.fits
     }
 
