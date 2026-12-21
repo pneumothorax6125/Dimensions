@@ -566,7 +566,7 @@ struct StatusBar: View {
             Label(name, systemImage: hovered.isEdge ? "line.diagonal" : "square")
                 .truncationMode(.middle)
         } else {
-            hintText("Click faces or edges to select · double-click an edge for its loop · ⇧-click to add · drag to orbit").foregroundStyle(.secondary)
+            hintText(model.idleHint).foregroundStyle(.secondary)
         }
     }
 }

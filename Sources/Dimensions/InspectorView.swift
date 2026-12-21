@@ -117,8 +117,8 @@ struct InspectorView: View {
             }
             .formStyle(.grouped)
         } else {
-            ContentUnavailableView("No Feature Selected", systemImage: "cursorarrow.click",
-                                   description: Text("Select a feature in the timeline to edit it, or pick a tool in the toolbar to create one."))
+            ContentUnavailableView("Nothing Selected", systemImage: "cursorarrow.click",
+                                   description: Text("Click a step in the timeline to change it, or start with Sketch."))
         }
     }
 }
