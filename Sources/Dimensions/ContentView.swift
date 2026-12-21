@@ -694,7 +694,7 @@ struct InspectorColumn: View {
                                     parametersOpen: model.inspectorOpen, split: split)
             VStack(spacing: 0) {
                 if withAppearance {
-                    SidebarPanel(title: "Appearance", open: $model.showAppearance,
+                    SidebarPanel(title: "Colour & Filament", open: $model.showAppearance,
                                  headerTrailing: PanelTouch.panelToggleRoom, accessory: { EmptyView() }) {
                         AppearancePanel(model: model)
                     }
@@ -1367,7 +1367,7 @@ struct BrowserList: View {
         Button("Scale Body") { model.scale(bodies: [id]) }.disabled(model.isLocked(id))
         Button("Rename Body") { renaming = id }
         Button("Split into Parts") { model.splitIntoParts(bodies: [id]) }.disabled(model.isLocked(id))
-        Button("Appearance…") { model.openAppearance(for: id) }
+        Button("Colour & Filament…") { model.openAppearance(for: id) }
         moveMenu([id])
         Menu("Export Body") {
             Button("STL…") { model.export(bodies: [id], format: .stl) }
@@ -1421,7 +1421,7 @@ struct BrowserList: View {
             let free = list.filter { !model.isLocked($0) }
             Button("Move or Rotate Bodies") { model.move(bodies: free) }.disabled(free.isEmpty)
             Button("Scale Bodies") { model.scale(bodies: free) }.disabled(free.isEmpty)
-            Button("Appearance…") { model.openAppearance(for: free) }.disabled(free.isEmpty)
+            Button("Colour & Filament…") { model.openAppearance(for: free) }.disabled(free.isEmpty)
             Button("Split into Parts") { model.splitIntoParts(bodies: free) }.disabled(free.isEmpty)
             Divider()
             Button("Hide Bodies") { model.setHidden(list, true) }
@@ -2703,7 +2703,7 @@ struct DesignToolbar: View {
     }
 
     private func group(_ title: String, id: String, _ tools: [DesignTool], defaults: [DesignTool]) -> ToolGroupSpec {
-        ToolGroupSpec(title: title, id: id, defaults: defaults.map(\.rawValue), tools: tools.map { tool in
+        ToolGroupSpec(title: title, id: id, defaults: defaults.map(\.id), tools: tools.map { tool in
             // Chamfer and Extrude have three ways each: the button works the way chosen last, and the arrow beside it chooses.
             var modes: [GroupTool] = [], icon = tool.symbol, help = tool.help
             if tool == .chamfer {
@@ -2719,7 +2719,7 @@ struct DesignToolbar: View {
                               active: model.extrudeMode == mode) { model.chooseExtrudeMode(mode) }
                 }
             }
-            return GroupTool(id: tool.rawValue, title: tool.rawValue, icon: icon, help: help, shortcut: Shortcuts.label(.tool(tool)),
+            return GroupTool(id: tool.id, title: tool.rawValue, icon: icon, help: help, shortcut: Shortcuts.label(.tool(tool)),
                              active: model.pendingTool == tool, modes: modes) { model.run(tool) }
         })
     }

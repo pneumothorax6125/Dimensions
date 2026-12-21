@@ -46,7 +46,7 @@ struct StrengthToolbar: View {
              MoldGroup(title: "View") {
                  ToolButton(title: "Bend", icon: "spline", active: model.showStressBend,
                             help: "Show the bend, exaggerated so it can be seen") { model.showStressBend.toggle() }
-                 ToolButton(title: "Filament", icon: "palette", active: model.showInspector && model.showAppearance,
+                 ToolButton(title: "Colour & Filament", icon: "palette", active: model.showInspector && model.showAppearance,
                             help: "The filament each body is printed in: its colour, and how strong and heavy it is") {
                      model.toggleAppearanceColumn()
                  }

@@ -138,7 +138,7 @@ enum ShortcutCommand: Hashable, Identifiable, Sendable {
 
     var id: String {
         switch self {
-        case .tool(let t): return "tool.\(t.rawValue)"
+        case .tool(let t): return "tool.\(t.id)"
         case .sketch(let t): return "sketch.\(t.rawValue)"
         case .view(let v): return "view.\(v.rawValue)"
         case .workspace(let w): return "workspace.\(w.rawValue)"

@@ -36,7 +36,7 @@ import Testing
         let model = try await loaded(.demo())
         #expect(titles(model.contextItems(for: nil)).starts(with: ["New Sketch…", "Add Shape", "Fit All"]))
         let top = try face(model, "plate.end")
-        #expect(titles(model.contextItems(for: top)) == ["Sketch on Face", "Extrude Face", "Insert Image…", "Hole Here", "Thread…", "Fillet Face Edges", "Chamfer Face Edges", "Draft Face", "Measure", "Section Analysis at Face", "Move or Rotate Body", "Scale Body", "Lay Face on Floor", "Split Body…", "Split into Parts", "Combine with Other Bodies…", "Split to Print…", "Make a Mold…", "Edit Plate", "Appearance…", "Hide Body1", "Export Body1"])
+        #expect(titles(model.contextItems(for: top)) == ["Sketch on Face", "Extrude Face", "Insert Image…", "Hole Here", "Thread…", "Fillet Face Edges", "Chamfer Face Edges", "Draft Face", "Measure", "Section Analysis at Face", "Move or Rotate Body", "Scale Body", "Lay Face on Floor", "Cut Body Apart…", "Split into Parts", "Combine with Other Bodies…", "Split to Print…", "Make a Mold…", "Edit Plate", "Colour & Filament…", "Hide Body1", "Export Body1"])
         #expect(titles(model.contextItems(for: PickID(body: 0, edge: 0))).starts(with: ["Fillet", "Chamfer", "Measure"]))
         model.selectedFeature = "base"
         let s = try #require(model.sketchSlots.firstIndex(of: "base")) + 1

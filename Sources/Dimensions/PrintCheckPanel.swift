@@ -146,7 +146,7 @@ struct PrintCheckPanel: View {
     static let advice: [String: String] = [
         "FEATURE_ERROR": "Click it to open that step and fix it, or delete the step.",
         "INVALID_BODY": "Look for features that only touch: make them overlap a little.",
-        "TOO_BIG": "Split it into pieces that fit (Split to Print), or make it smaller.",
+        "TOO_BIG": "Use Split in the Print toolbar to cut it into pieces that fit, or make it smaller.",
         "NEEDS_ROTATING": "Exporting for printing turns it to fit.",
         "OVERHANG": "Turn the part so a big flat face is down, put a 45° chamfer under it, or print with supports.",
         "PRINT_ORIENTATION": "Exporting for printing turns it over for you.",

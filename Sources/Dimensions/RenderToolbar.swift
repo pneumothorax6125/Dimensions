@@ -32,7 +32,7 @@ struct RenderToolbar: View {
                            help: model.renderSpinning ? "Pause the turntable" : "Slowly turn the part around so every side comes into view") {
                     model.renderSpinning.toggle()
                 }
-                ToolButton(title: "Colours", icon: "palette", active: model.showInspector && model.showAppearance,
+                ToolButton(title: "Colour & Filament", icon: "palette", active: model.showInspector && model.showAppearance,
                            help: "Colour and material of the bodies: pick a body, then choose how it looks") {
                     model.toggleAppearanceColumn()
                 }

@@ -165,15 +165,15 @@ struct MoldToolbar: View {
                     }
             })
             sections.append(ToolSection("vents") {
-                    MoldGroup(title: "Gate & Vents") {
-                        ToolButton(title: "Gate", icon: "cone", active: model.moldPicking == .gate,
-                                   help: model.moldPicking == .gate ? "Click on the body where the silicone goes in: the gate is the pour hole (Esc cancels)"
-                                       : "The gate is the hole you pour the silicone in through. Place it by clicking on the body; it starts at the highest point.") { model.toggleMoldPick(.gate) }
+                    MoldGroup(title: "Pour Hole & Vents") {
+                        ToolButton(title: "Pour Hole", icon: "cone", active: model.moldPicking == .gate,
+                                   help: model.moldPicking == .gate ? "Click on the body where the silicone goes in (Esc cancels)"
+                                       : "The hole you pour the silicone in through. Place it by clicking on the body; it starts at the highest point.") { model.toggleMoldPick(.gate) }
                         ToolButton(title: "Vent", icon: "circle-dot", active: model.moldPicking == .vent,
                                    help: model.moldPicking == .vent ? "Click on the body to add a vent; Esc when done"
                                        : "A vent is a small hole that lets air out while you pour. Add one by clicking on the body, at the top of a pocket that air would be trapped in") { model.toggleMoldPick(.vent) }
                         ToolButton(title: "Auto Vents", icon: "waypoints",
-                                   help: "Add a vent at the top of every lobe of the body that the gate does not reach: where air would be trapped") { model.addAutomaticVents() }
+                                   help: "Add a vent at the top of every lobe of the body that the pour hole does not reach: where air would be trapped") { model.addAutomaticVents() }
                             .disabled(!built)
                         ToolButton(title: "Clear Vents", icon: "circle-x", help: "Take away every vent") {
                             model.updateMold(mold.id, "Clear Vents") { $0.vents = [] }
@@ -205,7 +205,7 @@ struct MoldToolbar: View {
                         AxisButton(label: "2", active: model.moldPlasterView == .pour2, help: "The formwork for the second pour: the other tray in the same walls") { model.showMoldPlaster(.pour2) }
                         AxisButton(label: "Mold", active: model.moldPlasterView == .plaster, help: "The plaster mold the two pours make, around the body") { model.showMoldPlaster(.plaster) }
                     }
-                    ToolButton(title: "Open", icon: "expand", active: model.moldOpenAmount > 0,
+                    ToolButton(title: "Pull Apart", icon: "expand", active: model.moldOpenAmount > 0,
                                help: plaster ? "Draw the walls, or the plaster halves, apart" : "Draw the pieces apart to see the cavity") {
                         model.moldOpenAmount = model.moldOpenAmount > 0 ? 0 : 0.7
                         model.sceneRevision += 0  // the offsets are read from the amount on the next update
@@ -404,13 +404,13 @@ private struct MoldInspector: View {
                             Text("Automatic").tag(MoldAxis?.none)
                             ForEach(MoldAxis.allCases.filter { $0 != partingAxis }, id: \.self) { Text("Across \($0.rawValue.uppercased())").tag(MoldAxis?.some($0)) }
                         }
-                        .help("The second plane, through the middle of the body. Automatic picks one that holds the pour direction, so the gate and vents are cut lengthways")
+                        .help("The second plane, through the middle of the body. Automatic picks one that holds the pour direction, so the pour hole and vents are cut lengthways")
                     }
                     Picker("Pour from", selection: Binding(get: { mold.up }, set: { d in model.updateMold(mold.id, "Change Pour Direction") { $0.up = d } })) {
                         ForEach(MoldDirection.allCases, id: \.self) { Text($0.rawValue.uppercased()).tag($0) }
                     }
                     .help(plaster ? "The way up while the slip is poured: the pour hole starts at the body's highest point this way"
-                          : "The way up while the silicone is poured: the gate goes in at the body's highest point this way")
+                          : "The way up while the silicone is poured: the pour hole goes in at the body's highest point this way")
                     size(plaster ? "Plaster" : "Wall", mold.wall, mold, "Change Wall") { $0.wall = $1 }
                 }
                 if plaster {
@@ -423,13 +423,13 @@ private struct MoldInspector: View {
                         size("Fit clearance", mold.keyClearance, mold, "Change Clearance") { $0.keyClearance = $1 }
                     }
                 }
-                Section(plaster ? "Pour hole · where the slip goes in" : "Gate · where you pour") {
-                    size("Diameter", mold.gateDiameter, mold, "Change Gate") { $0.gateDiameter = $1 }
+                Section(plaster ? "Pour hole · where the slip goes in" : "Pour hole · where you pour") {
+                    size("Diameter", mold.gateDiameter, mold, "Change Pour Hole") { $0.gateDiameter = $1 }
                     LabeledContent("Position") {
                         HStack(spacing: DS.Spacing.space3) {
                             Text(mold.gatePoint == nil ? "Highest point" : "Placed by hand").foregroundStyle(.secondary)
                             if mold.gatePoint != nil {
-                                Button("Reset") { model.updateMold(mold.id, "Reset Gate") { $0.gatePoint = nil } }.controlSize(.small)
+                                Button("Reset") { model.updateMold(mold.id, "Reset Pour Hole") { $0.gatePoint = nil } }.controlSize(.small)
                             }
                         }
                     }
@@ -466,7 +466,7 @@ private struct MoldInspector: View {
                             Text("Plaster mold").tag(MoldPlasterView.plaster)
                         }
                     }
-                    LabeledContent("Open") {
+                    LabeledContent("Pull apart") {
                         Slider(value: $model.moldOpenAmount, in: 0...1)
                             .disabled(result?.isBuilt != true)
                     }
@@ -564,7 +564,7 @@ private struct MoldResultRows: View {
             } else {
                 // The cavity holds the body, the gate and the vents: this is the silicone (or resin) to mix, plus a little to spare.
                 LabeledContent("Silicone", value: Self.millilitres(result.cavityVolume))
-                    .help("What the cavity holds: the body, the gate and the vents. Mix a little more than this.")
+                    .help("What the cavity holds: the body, the pour hole and the vents. Mix a little more than this.")
                 LabeledContent("Block", value: String(format: "%.0f × %.0f × %.0f mm", result.blockSize.x, result.blockSize.y, result.blockSize.z))
                 if result.seconds >= 1 { LabeledContent("Built in", value: String(format: "%.1f s", result.seconds)) }  // only a heavy body is worth saying
             }

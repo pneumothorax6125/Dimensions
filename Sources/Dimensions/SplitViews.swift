@@ -156,7 +156,7 @@ struct SplitToolbar: View {
             },
             ToolSection("view") {
                 MoldGroup(title: "View") {
-                    ToolButton(title: "Open", icon: "expand", active: model.splitOpenAmount > 0, help: "Draw the pieces apart") {
+                    ToolButton(title: "Pull Apart", icon: "expand", active: model.splitOpenAmount > 0, help: "Draw the pieces apart") {
                         model.splitOpenAmount = model.splitOpenAmount > 0 ? 0 : 0.7
                         model.sceneRevision += 1
                     }
