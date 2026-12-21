@@ -38,8 +38,8 @@ import CKernel
     @Test func aBoxBodyBendsByTheFormula() throws {
         let (body, held, pushed) = try Self.bar(100, 10, 10)
         let o = try StressRun.run(Self.setup(held, pushed, kg: 1), body: body, filament: "PLA Basic")
-        // PLA Basic: E 2680 MPa, ν 0.36. F L³ / (3 E I) = 1.46418 mm, plus shear F L / (κ G A) = 0.01195 mm.
-        let formula = 1.47613
+        // PLA Basic V3.0: E 2580 MPa, ν 0.36. F L³ / (3 E I) = 1.52093 mm, plus shear F L / (κ G A) = 0.01241 mm.
+        let formula = 1.53334
         let solver = Self.tip(o, atX: 50)
         print("VERIFY PLA cantilever in the app: formula \(formula), solver \(solver)")
         #expect(abs(solver - formula) < 0.03 * formula)
@@ -50,7 +50,7 @@ import CKernel
         let (body, held, pushed) = try Self.bar(80, 20, 1.6)
         let o = try StressRun.run(Self.setup(held, pushed, kg: 0.02), body: body, filament: nil)
         // 0.1962 N on a 1.6 mm plate, 80 long: F L³ / (3 E I), I = 20 · 1.6³ / 12.
-        let formula = 0.1962 * 80 * 80 * 80 / (3 * 2680 * (20 * 1.6 * 1.6 * 1.6 / 12))
+        let formula = 0.1962 * 80 * 80 * 80 / (3 * 2580 * (20 * 1.6 * 1.6 * 1.6 / 12))
         let solver = Self.tip(o, atX: 40)
         print("VERIFY thin plate in the app: formula \(formula), solver \(solver)")
         #expect(abs(solver - formula) < 0.05 * formula)
@@ -58,7 +58,7 @@ import CKernel
 
     /// Fine gave a smaller margin than Normal for the same part: the margin went by the stress at the held face's edges,
     /// which grows as the mesh does. Away from the hold, both agree with the beam: 9.81 N · 100 mm · 5 / 833.33 = 5.89 MPa,
-    /// PLA's 39 MPa over that 6.6×.
+    /// PLA's 35 MPa over that 5.9×.
     @Test func theMarginIsTheSameOnNormalAndFine() throws {
         let (body, held, pushed) = try Self.bar(100, 10, 10)
         var margins: [Double] = []
@@ -69,15 +69,15 @@ import CKernel
             print("VERIFY PLA cantilever margin on \(size): \(o.margin), stress where held \(o.parts[0].heldStress) MPa")
             margins.append(o.margin)
             // The spike at the hold is kept apart, above what the margin goes by.
-            #expect(o.parts[0].heldStress > 39 / o.margin)
+            #expect(o.parts[0].heldStress > 35 / o.margin)
         }
-        let beam = 39 / (9.80665 * 100 * 5 / (10.0 * 1000 / 12))
+        let beam = 35 / (9.80665 * 100 * 5 / (10.0 * 1000 / 12))
         #expect(abs(margins[1] - margins[0]) < 0.10 * margins[0], "\(margins)")
         #expect(margins.allSatisfy { abs($0 - beam) < 0.12 * beam }, "\(margins) against \(beam)")
     }
 
     /// The same for the layers: an upright column pushed sideways pulls its layers apart at the root, 5.89 MPa by the beam,
-    /// PLA's 35 MPa across the layers over that 5.9×.
+    /// PLA's 31 MPa across the layers over that 5.3×.
     @Test func theLayerMarginIsTheSameOnNormalAndFine() throws {
         let body = try KBody.primitive(.box(width: 10, length: 10, height: 100), on: .xy, featureID: "bar")
         let m = try body.tessellate()
@@ -98,7 +98,7 @@ import CKernel
             print("VERIFY PLA column layer margin on \(size): \(o.layerMargin)")
             margins.append(o.layerMargin)
         }
-        let beam = 35 / (9.80665 * 100 * 5 / (10.0 * 1000 / 12))
+        let beam = 31 / (9.80665 * 100 * 5 / (10.0 * 1000 / 12))
         #expect(abs(margins[1] - margins[0]) < 0.10 * margins[0], "\(margins)")
         #expect(margins.allSatisfy { abs($0 - beam) < 0.12 * beam }, "\(margins) against \(beam)")
     }
@@ -152,11 +152,11 @@ import CKernel
         let zone = StressModel(mesh: o.mesh, material: o.material, holds: [Hold(nodes: .points { $0.x < -50 + 1e-9 }, axes: .all)],
                                pushes: []).heldZone()
         let all = 0..<o.mesh.nodes.count
-        #expect(abs(o.margin - 39 / o.result.peak({ o.material.equivalent($0) }, nodes: all, outside: zone).away) < 1e-12)
+        #expect(abs(o.margin - 35 / o.result.peak({ o.material.equivalent($0) }, nodes: all, outside: zone).away) < 1e-12)
         let up = o.parts[0].layersUp
         let demand = o.result.peak({ StressRun.layerDemand($0, up: up) }, nodes: all, outside: zone).away
         #expect(demand > 0)
-        #expect(abs(o.layerMargin - 35 / demand) < 1e-9)
+        #expect(abs(o.layerMargin - 31 / demand) < 1e-9)
         #expect(!o.bendsTooFar)
     }
 
@@ -206,9 +206,9 @@ import CKernel
                                                     amount: 10, unit: .kilograms, direction: .plusX)])
         let o = try StressRun.run(setup, body: body, filament: "PLA Basic")
         let pull = 10 * 9.80665 / (40 * 40)
-        print("VERIFY plate printed on its side: layer margin \(o.layerMargin) against \(35 / pull), up \(o.parts[0].layersUp)")
+        print("VERIFY plate printed on its side: layer margin \(o.layerMargin) against \(31 / pull), up \(o.parts[0].layersUp)")
         #expect(abs(abs(o.parts[0].layersUp.x) - 1) < 1e-12)
-        #expect(abs(o.layerMargin - 35 / pull) < 0.15 * 35 / pull)
+        #expect(abs(o.layerMargin - 31 / pull) < 0.15 * 31 / pull)
         #expect(StressPanel.printWayLine(up: o.parts[0].layersUp).contains("on its side"))
     }
 
@@ -249,7 +249,7 @@ import CKernel
                                                     amount: 10 * 200 / 9.80665, unit: .kilograms, direction: .plusX)])
         setup.size = size
         let o = try StressRun.run(setup, body: body, filament: "PLA Basic", up: SIMD3(0, 0, 1))
-        let peak = 39 / o.margin
+        let peak = 35 / o.margin  // PLA Basic's strength along the layers
         print("VERIFY plate with a hole on \(size): peak \(peak) MPa against 30.3, \(o.mesh.elements.count) elements")
         #expect(abs(peak - 30.3) < 0.06 * 30.3)
     }
