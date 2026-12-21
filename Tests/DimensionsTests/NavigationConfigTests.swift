@@ -18,7 +18,7 @@ import Testing
         let c = NavigationConfig.dimensions()
         #expect(c.left.plain == .orbit && c.right.plain == .pan && c.middle.plain == .pan)
         #expect(c.trackpad.plain == .pan && c.trackpad.shift == .orbit)
-        #expect(c.wheel.plain == .zoom)
+        #expect(c.wheel.plain == .pan && c.wheel.command == .zoom)  // since 2026-12-21; it zoomed before
         #expect(c.matchingPreset == .dimensions)
     }
 
@@ -176,7 +176,18 @@ import Testing
     @Test func modifiersChooseTheBinding() {
         #expect(NavModifier([]) == .plain && NavModifier([.shift]) == .shift && NavModifier([.control]) == .control && NavModifier([.option]) == .option)
         #expect(NavModifier([.shift, .option]) == .shift)
-        #expect(NavModifier([.command]) == .plain)
+        #expect(NavModifier([.command]) == .command && NavModifier([.command, .shift]) == .command)
+    }
+
+    @Test func theWheelScrollsAndZoomsWithCommand() throws {
+        let wheel = NavigationConfig.dimensions().wheel
+        #expect(wheel.plain == .pan && wheel.shift == .pan && wheel.command == .zoom)
+        // The apps whose navigation the other presets copy zoom with the wheel.
+        for p in NavigationPreset.choosable where p != .dimensions { #expect(NavigationConfig.preset(p).wheel.plain == .zoom) }
+        // Settings saved before ⌘ could be bound: ⌘ does what no key does.
+        let old = #"{"plain":"zoom","shift":"pan","control":"zoom","option":"zoom"}"#
+        let decoded = try JSONDecoder().decode(NavBindings.self, from: Data(old.utf8))
+        #expect(decoded.command == .zoom && decoded.shift == .pan)
     }
 
     /// A scroll event as macOS delivers it. `phase` is the gesture phase only a touch surface reports (1 = began).

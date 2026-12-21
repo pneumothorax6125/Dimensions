@@ -170,10 +170,10 @@ struct SettingsView: View {
                 }
             }
             Section("Mouse") {
-                bindingsGrid(note: "The left button only navigates on empty space; on a face, an edge or a handle it selects or drags that. ⌃-click is a right-click on a Mac.") {
-                    bindingsRow("Left button", $navigation.left, unavailable: [.control])
-                    bindingsRow("Right button", $navigation.right)
-                    bindingsRow("Middle button", $navigation.middle)
+                bindingsGrid(note: "The left button only navigates on empty space; on a face, an edge or a handle it selects or drags that. ⌃-click is a right-click on a Mac, and ⌘ with a button adds to the selection.") {
+                    bindingsRow("Left button", $navigation.left, unavailable: [.control, .command])
+                    bindingsRow("Right button", $navigation.right, unavailable: [.command])
+                    bindingsRow("Middle button", $navigation.middle, unavailable: [.command])
                     bindingsRow("Wheel", $navigation.wheel)
                 }
             }
@@ -357,6 +357,7 @@ private extension NavModifier {
         case .shift: return "Shift"
         case .control: return "Control"
         case .option: return "Option"
+        case .command: return "Command"
         }
     }
 }
