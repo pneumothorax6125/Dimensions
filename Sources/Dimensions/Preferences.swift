@@ -103,6 +103,12 @@ enum Preferences {
     /// What a kilogram of filament costs, in the Mac's currency; 0 shows no cost.
     static let filamentPricePerKg = "filamentPricePerKg"
 
+    /// The layer height the part is printed at: Bambu Studio's process when it can be read, else 0.2 mm.
+    static var printLayerHeight: Double {
+        let h = bambuStudioProcess?.layerHeight ?? 0.2
+        return h > 0.04 && h < 1 ? h : 0.2
+    }
+
     /// The chosen printer's name, for messages.
     static var printerTitle: String {
         let id = printerID
