@@ -104,7 +104,8 @@ enum DesignChecker {
     }
 
     static func check(bodies: [BodyData], errors: [(feature: String, message: String)], parameterCount: Int, fixedSizes: [String], featureCount: Int,
-                      bed: [Double], minWall: Double, fit: Double = 0.2, layer: Double = 0.2, names: [String: String] = [:]) -> [DesignFinding] {
+                      bed: [Double], minWall: Double, fit: Double = 0.2, layer: Double = 0.2, turn: Double = 0,
+                      names: [String: String] = [:]) -> [DesignFinding] {
         var out: [DesignFinding] = []
         /// A body as the messages name it: its name where one is given (the app's panel), else its id (for an assistant to act on).
         func label(_ id: String) -> String { names[id] ?? id }
@@ -134,7 +135,9 @@ enum DesignChecker {
         let roomSorted = room.sorted()
         let keep = "keeping \(num(BedFit.margin)) mm free all round"
         for b in bodies where b.min.count == 3 && b.max.count == 3 {
-            let size = (0..<3).map { b.max[$0] - b.min[$0] }
+            // Turned on the bed (Print ▸ Turn on bed), the body takes the box round its turned corners.
+            let turned = BedFit.footprint(of: SIMD3(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]), turnedBy: turn)
+            let size = [turned.x, turned.y, turned.z]
             if zip(size, room).allSatisfy({ $0 <= $1 + 1e-6 }) { continue }
             if zip(size.sorted(), roomSorted).allSatisfy({ $0 <= $1 + 1e-6 }) {
                 out.append(DesignFinding(severity: "note", code: "NEEDS_ROTATING", message: "\(label(b.id)) is \(size.map(num).joined(separator: " × ")) mm: it fits a \(bed.map(num).joined(separator: " × ")) mm bed (\(keep)) only if turned.", about: [b.id]))

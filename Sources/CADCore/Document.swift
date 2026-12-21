@@ -1141,12 +1141,15 @@ public struct CADDocument: Codable, Hashable, Sendable {
     public var variants: [DesignVariant] = []
     /// The part's strength tests, each on one body with its held faces and weights. Not features: they change nothing that is built.
     public var stressTests: [StressSetup] = []
+    /// Print ▸ Turn on bed: how far the part is turned about the vertical on the printer's bed (degrees, anticlockwise seen from
+    /// above). Print placement only, like a slicer's: the model is not changed, and nothing is rebuilt.
+    public var printTurn: Double = 0
 
     public init(parameters: [Parameter] = [], features: [Feature] = []) {
         self.parameters = parameters; self.features = features
     }
 
-    private enum CodingKeys: String, CodingKey { case version, parameters, features, rollback, hidden, locked, bodyNames, bodyColors, bodyMaterials, bodyFilaments, bodyRoughness, bodyOpacity, faceAppearance, folders, folderOf, browserOrder, parameterFolders, parameterFolderOf, molds, printSplits, variants, stressTests, thumbnail }
+    private enum CodingKeys: String, CodingKey { case version, parameters, features, rollback, hidden, locked, bodyNames, bodyColors, bodyMaterials, bodyFilaments, bodyRoughness, bodyOpacity, faceAppearance, folders, folderOf, browserOrder, parameterFolders, parameterFolderOf, molds, printSplits, variants, stressTests, printTurn, thumbnail }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -1172,6 +1175,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         printSplits = try c.decodeIfPresent([PrintSplit].self, forKey: .printSplits) ?? []
         variants = try c.decodeIfPresent([DesignVariant].self, forKey: .variants) ?? []
         stressTests = try c.decodeIfPresent([StressSetup].self, forKey: .stressTests) ?? []
+        printTurn = try c.decodeIfPresent(Double.self, forKey: .printTurn) ?? 0
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1198,6 +1202,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         if !printSplits.isEmpty { try c.encode(printSplits, forKey: .printSplits) }
         if !variants.isEmpty { try c.encode(variants, forKey: .variants) }
         if !stressTests.isEmpty { try c.encode(stressTests, forKey: .stressTests) }
+        if printTurn != 0 { try c.encode(printTurn, forKey: .printTurn) }
         // A picture of the part for Finder's Quick Look; given when saving, never part of the design itself.
         if let png = encoder.userInfo[.cadThumbnail] as? Data { try c.encode(png, forKey: .thumbnail) }
     }
@@ -1222,6 +1227,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         d.molds = []  // a mold is worked out from the finished model, after it: changing one rebuilds no feature
         d.printSplits = []  // and so is a split
         d.stressTests = []  // strength tests are run on the finished body, too
+        d.printTurn = 0  // where it sits on the bed is only for printing
         d.variants = []  // a version only matters once applied, as parameter values
         for i in d.features.indices {
             d.features[i].name = ""

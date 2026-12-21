@@ -11,9 +11,27 @@ struct BedFit: Equatable {
     let size: SIMD3<Double>
     let volume: SIMD3<Double>
 
-    init(size: SIMD3<Double>, volume: SIMD3<Double>) {
+    /// Print ▸ Turn on bed: how far the part is turned about the vertical (degrees).
+    let turn: Double
+
+    init(size: SIMD3<Double>, volume: SIMD3<Double>, turn: Double = 0) {
         self.size = size
         self.volume = volume
+        self.turn = turn
+    }
+
+    /// The box a part of `size` (its box as modelled) takes on the bed turned by `degrees` about the vertical: the box round its
+    /// turned corners. The height stays.
+    static func footprint(of size: SIMD3<Double>, turnedBy degrees: Double) -> SIMD3<Double> {
+        let a = degrees * .pi / 180
+        let c = abs(cos(a)), s = abs(sin(a))
+        return SIMD3(size.x * c + size.y * s, size.x * s + size.y * c, size.z)
+    }
+
+    /// Fit diagonally: the smallest turn (to half a degree, 0 to 90) at which the part fits, 0 when it fits as it is; nil when no
+    /// turn makes it fit (too tall, or too long even corner to corner).
+    static func fittingTurn(size: SIMD3<Double>, volume: SIMD3<Double>) -> Double? {
+        stride(from: 0.0, through: 90, by: 0.5).first { BedFit(size: size, volume: volume, turn: $0).fits }
     }
 
     /// What is kept free all round, for a brim and the edge of the bed: the same margin Split cuts its pieces to, so the label and
@@ -30,21 +48,24 @@ struct BedFit: Equatable {
         size.x <= volume.x + tolerance && size.y <= volume.y + tolerance && size.z <= volume.z + tolerance
     }
 
-    /// The part's footprint as it goes on the bed: as it stands, or turned when only that fits.
-    private var placed: SIMD3<Double> { turned ? SIMD3(size.y, size.x, size.z) : size }
+    /// The part's box on the bed at its turn.
+    private var base: SIMD3<Double> { turn == 0 ? size : Self.footprint(of: size, turnedBy: turn) }
+    /// The part's footprint as it goes on the bed: as it stands, or turned a further quarter when only that fits.
+    private var placed: SIMD3<Double> { turned ? SIMD3(base.y, base.x, base.z) : base }
 
-    var fits: Bool { Self.inside(size, usable) || turned }
-    var turned: Bool { !Self.inside(size, usable) && Self.inside(SIMD3(size.y, size.x, size.z), usable) }
+    var fits: Bool { Self.inside(base, usable) || turned }
+    var turned: Bool { !Self.inside(base, usable) && Self.inside(SIMD3(base.y, base.x, base.z), usable) }
     /// Room left each way (width, depth, height) inside the margin, when it fits.
     var spare: SIMD3<Double> { simd_max(usable - placed, .zero) }
     /// How far it runs over the room inside the margin each way, as it stands (when it does not fit at all).
-    var over: SIMD3<Double> { simd_max(size - usable, .zero) }
+    var over: SIMD3<Double> { simd_max(base - usable, .zero) }
 
     func text(printer: String) -> String {
         func mm(_ v: Double) -> String { String(Int(v.rounded(.down))) }
         if fits {
             let s = spare
-            return "Fits the \(printer)\(turned ? " turned a quarter" : "") · \(mm(s.x)) × \(mm(s.y)) × \(mm(s.z)) mm to spare"
+            let at = turn == 0 ? "" : " at \(AIValues.number((turn * 10).rounded() / 10))°"
+            return "Fits the \(printer)\(at)\(turned ? " turned a quarter" : "") · \(mm(s.x)) × \(mm(s.y)) × \(mm(s.z)) mm to spare"
         }
         let o = over
         let parts = [(o.x, "wide"), (o.y, "deep"), (o.z, "tall")].filter { $0.0 > Self.tolerance }
@@ -57,22 +78,62 @@ struct BedFit: Equatable {
 extension DocumentModel {
     /// Where the bed goes round the part: the part's box centred on it, standing on it (as the export for printing lays it), the
     /// bed turned a quarter when only that fits. Nil with nothing to show.
-    private var bedPlacement: (fit: BedFit, lo: SIMD3<Float>, hi: SIMD3<Float>)? {
-        guard printerBedShown, let b = sceneBounds else { return nil }
+    /// The shown bodies' box as modelled.
+    var sceneSize: SIMD3<Double>? {
+        guard let b = sceneBounds else { return nil }
         let size = b.max - b.min
-        let fit = BedFit(size: SIMD3(Double(size.x), Double(size.y), Double(size.z)), volume: Preferences.printerVolume)
+        return SIMD3(Double(size.x), Double(size.y), Double(size.z))
+    }
+
+    /// Where the bed goes round the part, before it is turned: `lo`/`hi` as for an unturned part; the bed is then turned by
+    /// −printTurn about `middle` (the part stays as modelled in the view, so the bed turns the other way round it).
+    private var bedPlacement: (fit: BedFit, lo: SIMD3<Float>, hi: SIMD3<Float>, middle: SIMD2<Float>)? {
+        guard printerBedShown, let b = sceneBounds, let size = sceneSize else { return nil }
+        let fit = BedFit(size: size, volume: Preferences.printerVolume, turn: document.printTurn)
         let v = SIMD3<Float>(Float(fit.volume.x), Float(fit.volume.y), Float(fit.volume.z))
         let footprint = fit.turned ? SIMD2(v.y, v.x) : SIMD2(v.x, v.y)
         let middle = SIMD2((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2)
         let lo = SIMD3(middle.x - footprint.x / 2, middle.y - footprint.y / 2, b.min.z)
-        return (fit, lo, SIMD3(lo.x + footprint.x, lo.y + footprint.y, b.min.z + v.z))
+        return (fit, lo, SIMD3(lo.x + footprint.x, lo.y + footprint.y, b.min.z + v.z), middle)
+    }
+
+    /// A point of the unturned bed, turned by −printTurn about `middle`.
+    private func bedPoint(_ p: SIMD3<Float>, about middle: SIMD2<Float>) -> SIMD3<Float> {
+        let a = Float(-document.printTurn * .pi / 180)
+        let d = SIMD2(p.x, p.y) - middle
+        let r = SIMD2(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a)) + middle
+        return SIMD3(r.x, r.y, p.z)
+    }
+
+    /// Print ▸ Turn on bed: turns the part about the vertical on the bed, as one undo step. Print placement only: no timeline
+    /// step, nothing rebuilt; the bed drawing, the print check and the export for printing follow it. Kept to −180…180°.
+    func setPrintTurn(_ degrees: Double) {
+        var d = degrees.truncatingRemainder(dividingBy: 360)
+        if d > 180 { d -= 360 } else if d <= -180 { d += 360 }
+        if abs(d) < 1e-9 { d = 0 }
+        mutate("Turn on Bed") { $0.printTurn = d }
+        overlayRevision += 1
+    }
+
+    /// Fit diagonally: turns the part to the smallest angle at which it fits the printer. The angle, or nil when no turn makes it
+    /// fit (then the part is left as it was).
+    @discardableResult func fitDiagonally() -> Double? {
+        guard let size = sceneSize, let angle = BedFit.fittingTurn(size: size, volume: Preferences.printerVolume) else { return nil }
+        setPrintTurn(angle)
+        return angle
+    }
+
+    /// What Fit diagonally says: the turn it chose, that none was needed, or that no turn makes it fit.
+    static func fitDiagonallyNote(_ angle: Double?) -> String {
+        guard let angle else { return "No turn makes it fit this printer. Use Split to cut it into pieces that fit." }
+        return angle == 0 ? "It fits as it is: no turn needed." : "Turned \(AIValues.number(angle))°: now it fits."
     }
 
     /// The bed's outline under the part and the build volume's twelve edges, for the viewport.
     func addBedOverlay(to o: inout SketchOverlay) {
-        guard let (fit, lo, hi) = bedPlacement else { return }
+        guard let (fit, lo, hi, middle) = bedPlacement else { return }
         func corner(_ i: Int, _ z: Float) -> SIMD3<Float> {
-            SIMD3(i == 0 || i == 3 ? lo.x : hi.x, i < 2 ? lo.y : hi.y, z)
+            bedPoint(SIMD3(i == 0 || i == 3 ? lo.x : hi.x, i < 2 ? lo.y : hi.y, z), about: middle)
         }
         func line(_ a: SIMD3<Float>, _ b: SIMD3<Float>) {
             o.bed.append(SegmentInstance(ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, id: 0))
@@ -89,11 +150,12 @@ extension DocumentModel {
 
     /// Whether the part fits and the room left, at the bed's front edge.
     func bedLabels() -> [DimensionLabel] {
-        guard let (fit, lo, hi) = bedPlacement else { return [] }
-        var label = DimensionLabel(id: "printer-bed", world: SIMD3((lo.x + hi.x) / 2, lo.y, lo.z),
+        guard let (fit, lo, hi, middle) = bedPlacement else { return [] }
+        var label = DimensionLabel(id: "printer-bed", world: bedPoint(SIMD3((lo.x + hi.x) / 2, lo.y, lo.z), about: middle),
                                    text: fit.text(printer: Preferences.printerTitle), editing: false)
         label.passesClicks = true
-        label.outward = SIMD3(0, -1, 0)
+        let a = Float(-document.printTurn * .pi / 180)
+        label.outward = SIMD3(sin(a), -cos(a), 0)
         return [label]
     }
 }
