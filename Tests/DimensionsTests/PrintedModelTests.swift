@@ -98,6 +98,22 @@ import simd
         #expect(model.beads(for: [earlier])[0] == nil)
     }
 
+    /// A request dropped (the Render view left) after its pause ran out but before the run got the main actor back to go on:
+    /// the pause then ends as if nothing happened, and the dropped run sliced anyway. With the tests alongside holding the
+    /// main actor that is what sliced the new presets twice in `goingBackToTheRenderViewDoesNotSliceAgain`.
+    @Test func aRequestDroppedAsItsPauseEndsIsNotSliced() async throws {
+        let calls = Calls()
+        let model = PrintedModel(slicer: Self.fakeSlicer(calls), presets: { Self.presets }, debounce: .milliseconds(10))
+        let body = Self.body("a", SIMD3(-20, 5, 3), SIMD3(-10, 15, 3.4))
+        model.request([body], revision: 1, active: true)
+        await Task.yield()  // the run starts its pause
+        usleep(100_000)     // and the main actor is held while the pause runs out
+        model.request([body], revision: 1, active: false)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await calls.started == 0, "the dropped request was sliced")
+        #expect(model.status == .idle)
+    }
+
     @Test func goingBackToTheRenderViewDoesNotSliceAgain() async throws {
         let calls = Calls()
         let presetsBox = PresetsBox(Self.presets)
