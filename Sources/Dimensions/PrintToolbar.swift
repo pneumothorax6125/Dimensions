@@ -18,8 +18,8 @@ struct PrintToolbar: View {
     var sections: [ToolSection] {
         [ToolSection("printer", systemBackground: true) { MoldGroup(title: "Printer") { AppPrinterMenu(model: model) } },
          ToolSection("filament") {
-             MoldGroup(title: "Filament") {
-                 ToolButton(title: "Filament", icon: "palette", active: model.showInspector && model.showAppearance,
+             MoldGroup(title: "Colour & Filament") {
+                 ToolButton(title: "Colour & Filament", icon: "palette", active: model.showInspector && model.showAppearance,
                             help: "The filament each body is printed in: its colour, and how strong and heavy it is") { model.toggleAppearanceColumn() }
              }
          },

@@ -79,7 +79,7 @@ extension DocumentModel {
             .action("Move or Rotate Body", symbol: "arrow.up.and.down.and.arrow.left.and.right") { self.selection = [pick]; self.run(.move) },
             .action("Scale Body", symbol: DesignTool.scale.symbol) { self.selection = [pick]; self.run(.scale) },
             .action("Lay Face on Floor", symbol: DesignTool.layOnFloor.symbol, enabled: flat) { self.selection = [pick]; self.run(.layOnFloor) },
-            .action("Split Body…", symbol: DesignTool.split.symbol) { self.selection = [pick]; self.run(.split) },
+            .action("Cut Body Apart…", symbol: DesignTool.split.symbol) { self.selection = [pick]; self.run(.split) },
             .action("Split into Parts", symbol: DesignTool.split.symbol) { self.splitIntoParts(bodies: [ref.body]) },
             .action("Combine with Other Bodies…", symbol: "square.on.square.intersection.dashed") {
                 self.selection = [pick]
@@ -157,7 +157,7 @@ extension DocumentModel {
         var items: [ContextItem] = [.separator]
         if let feature { items.append(.action("Edit \(featureName(feature))", symbol: "pencil") { self.editFeature(feature) }) }
         let bodyName = bodies.first { $0.id == body }?.name ?? "Body"
-        items.append(.action("Appearance…", symbol: "paintpalette") { self.openAppearance(for: body) })
+        items.append(.action("Colour & Filament…", symbol: "paintpalette") { self.openAppearance(for: body) })
         items.append(.action("Hide \(bodyName)", symbol: "eye.slash") { self.setHidden([body], true) })
         items.append(.submenu("Export \(bodyName)", [
             .action("STL…") { self.export(bodies: [body], format: .stl) },

@@ -40,8 +40,8 @@ extension Workspace {
         case .strength: "Tests · Hold · Push · Run · Filament"
         case .print: "Printer · Filament · Check · Preview · Lay on Floor · Split · Bambu Studio"
         case .split: "Printer · Cuts · Connectors · Fit · Export"
-        case .mold: "Parting · Gate and vents · Keys · Export"
-        case .render: "Floor · Light · Materials · Export image"
+        case .mold: "Parting · Pour hole and vents · Keys · Export"
+        case .render: "Floor · Light · Colour & Filament · Export image"
         }
     }
 

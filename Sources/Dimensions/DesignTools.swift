@@ -13,12 +13,13 @@ import simd
 enum DesignTool: String, CaseIterable, Identifiable, Sendable {
     case extrude = "Extrude", revolve = "Revolve", sweep = "Sweep", twistSweep = "Twist Sweep", loft = "Loft", rib = "Rib", hole = "Hole"
     case box = "Box", cylinder = "Cylinder", sphere = "Sphere", torus = "Torus", coil = "Coil", pipe = "Pipe"
-    case fillet = "Fillet", chamfer = "Chamfer", thread = "Thread", move = "Move", scale = "Scale", combine = "Combine", split = "Split Body", layOnFloor = "Lay on Floor"
+    case fillet = "Fillet", chamfer = "Chamfer", thread = "Thread", move = "Move", scale = "Scale", combine = "Combine", split = "Cut Body Apart", layOnFloor = "Lay on Floor"
     case plane = "Plane", planeAlongPath = "Plane Along Path", planeAtAngle = "Plane at Angle", mirror = "Mirror", pattern = "Pattern", shell = "Shell", draft = "Draft", canvas = "Canvas"
     case project = "Project"
     case measure = "Measure", sectionAnalysis = "Section Analysis"
 
-    var id: String { rawValue }
+    /// What pinned toolbar buttons and custom keys are saved by: the name a tool had first, so renaming one keeps them.
+    var id: String { self == .split ? "Split Body" : rawValue }
 
     /// Toolbar and menu groups: shapes built from sketches, ready-made primitives, and tools that
     /// change an existing body.

@@ -156,7 +156,7 @@ extension DocumentModel {
         "Extrude": "pad boss push pull cut", "Revolve": "lathe spin", "Sweep": "rail path", "Loft": "blend",
         "Fillet": "round edge", "Chamfer": "bevel edge", "Hole": "drill bore countersink", "Shell": "hollow",
         "Thread": "screw bolt", "Move": "translate rotate turn", "Scale": "resize", "Combine": "join union cut subtract merge",
-        "Split Body": "cut divide", "Lay on Floor": "flat orient print", "Mirror": "reflect symmetry", "Pattern": "array copies",
+        "Cut Body Apart": "split cut divide", "Lay on Floor": "flat orient print", "Mirror": "reflect symmetry", "Pattern": "array copies",
         "Measure": "distance ruler", "Canvas": "image picture reference", "Round Corner": "fillet", "Spline": "curve bezier",
         "Trim": "cut", "Extend": "lengthen", "Dimension": "size constraint", "Gear": "cog teeth",
     ]

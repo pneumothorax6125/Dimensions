@@ -237,7 +237,7 @@ extension DocumentModel {
     /// Small balls at the gate and at each vent, drawn so they can be seen and checked.
     nonisolated private static func markers(of r: MoldResult) -> [(id: String, name: String, mesh: Mesh)] {
         var points: [(String, String, SIMD3<Double>, Double)] = []
-        if let gate = r.gatePoint { points.append(("gate", "Gate", gate, max(2.5, r.gateDiameter * 0.6))) }
+        if let gate = r.gatePoint { points.append(("gate", "Pour hole", gate, max(2.5, r.gateDiameter * 0.6))) }
         for (i, v) in r.ventPoints.enumerated() { points.append(("vent\(i)", "Vent \(i + 1)", v, max(2.5, r.ventDiameter * 1.5))) }
         return points.compactMap { key, name, at, size in
             guard let ball = try? KBody.primitive(.sphere(diameter: size), on: Frame(origin: at, normal: SIMD3(0, 0, 1), xAxis: SIMD3(1, 0, 0)), featureID: "marker"),
@@ -358,7 +358,7 @@ extension DocumentModel {
         case .vent:
             updateMold(id, "Add Vent") { $0.vents.append(MoldPoint(point)) }
         case .gate:
-            updateMold(id, "Move Gate") { $0.gatePoint = MoldPoint(point) }
+            updateMold(id, "Move Pour Hole") { $0.gatePoint = MoldPoint(point) }
             moldPicking = nil
         }
     }
@@ -406,7 +406,7 @@ extension DocumentModel {
         let found = MoldVents.suggest(ghost.mesh, up: mold.up.vector, gate: gate, gateRadius: max(r.gateDiameter, 8) / 2)
         let fresh = found.filter { p in !mold.vents.contains { simd_length($0.vector - p) < 5 } }
         if fresh.isEmpty {
-            moldNote = found.isEmpty ? "No trapped air found: the body has just one top, where the gate is." : "The vents are there already."
+            moldNote = found.isEmpty ? "No trapped air found: the body has just one top, where the pour hole is." : "The vents are there already."
             overlayRevision += 1
             return
         }

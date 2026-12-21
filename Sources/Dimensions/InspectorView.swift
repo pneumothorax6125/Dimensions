@@ -99,7 +99,7 @@ struct InspectorView: View {
                     Text(ListFormatter.localizedString(byJoining: names)).foregroundStyle(.secondary)
                     Button("Move or Rotate") { model.move(bodies: ids) }
                     Button("Scale") { model.scale(bodies: ids) }
-                    Button("Appearance…") { model.openAppearance(for: ids) }
+                    Button("Colour & Filament…") { model.openAppearance(for: ids) }
                     Button("Split into Parts") { model.splitIntoParts(bodies: ids) }
                     Button(ids.allSatisfy(model.isHidden) ? "Show Bodies" : "Hide Bodies") {
                         model.setHidden(ids, !ids.allSatisfy(model.isHidden))
@@ -1313,7 +1313,7 @@ struct SplitInspector: View {
     }
 
     var body: some View {
-        Section("Split Body") {
+        Section("Cut Body Apart") {
             BodiesRow(model: model, ids: split.bodies, title: split.bodies.count == 1 ? "Body" : "Bodies")
             LabeledContent("Split with", value: toolDescription)
             Text("A plane, a flat face or a profile cuts all the way through; a curved face cuts only where it is. A body it doesn't cross stays as it is. "
