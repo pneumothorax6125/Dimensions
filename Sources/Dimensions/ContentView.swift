@@ -785,6 +785,39 @@ struct ParametersList: View {
     @State private var renamingFolder: String?
     @State private var closedFolders: Set<String> = []
     private static let folderTag = "folder:"
+    /// What is typed in the search field; while it holds a word, the list is the matching parameters, without folders.
+    @State private var query = ""
+
+    /// The parameters a search finds: every word typed is in the name, the formula or the note, whatever the case.
+    nonisolated static func matching(_ parameters: [Parameter], query: String) -> [Parameter] {
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return parameters }
+        return parameters.filter { p in
+            let text = "\(p.name) \(p.expression) \(p.comment)"
+            return words.allSatisfy { text.localizedStandardContains($0) }
+        }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: DS.Spacing.space3) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).font(.system(size: 12))
+            TextField("Search parameters", text: $query)
+                .textFieldStyle(.plain)
+                .onExitCommand { query = "" }
+                .accessibilityLabel("Search parameters")
+            if !query.isEmpty {
+                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                    .buttonStyle(.plain)
+                    .help("Clear the search")
+                    .accessibilityLabel("Clear the search")
+            }
+        }
+        .padding(.horizontal, DS.Spacing.space4)
+        .frame(height: 28)
+        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: DS.Radius.menuItem))
+        .padding(.horizontal, DS.Spacing.space4)
+        .padding(.bottom, DS.Spacing.space2)
+    }
 
     private func folderID(_ tag: String) -> String? {
         tag.hasPrefix(Self.folderTag) ? String(tag.dropFirst(Self.folderTag.count)) : nil
@@ -813,13 +846,32 @@ struct ParametersList: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            if !model.document.parameters.isEmpty { searchField }
+            list
+        }
+    }
+
+    private var list: some View {
         List(selection: $selection) {
-            ForEach(model.document.parameterSubfolders(of: nil)) { folder in
-                ParameterFolderNode(model: model, folder: folder, closed: $closedFolders, renaming: $renamingFolder,
-                                    selected: selection, row: row, drop: drop)
-            }
-            ForEach(model.document.parameters.filter { model.document.parameterFolder(of: $0.name) == nil }) { p in
-                row(p).panelRowInsets()
+            if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                ForEach(model.document.parameterSubfolders(of: nil)) { folder in
+                    ParameterFolderNode(model: model, folder: folder, closed: $closedFolders, renaming: $renamingFolder,
+                                        selected: selection, row: row, drop: drop)
+                }
+                ForEach(model.document.parameters.filter { model.document.parameterFolder(of: $0.name) == nil }) { p in
+                    row(p).panelRowInsets()
+                }
+            } else {
+                let found = Self.matching(model.document.parameters, query: query)
+                ForEach(found) { p in row(p).panelRowInsets() }
+                if found.isEmpty {
+                    Text("No parameter matches “\(query)”")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .listRowBackground(Color.clear)
+                        .selectionDisabled()
+                }
             }
         }
         .listStyle(.sidebar)
