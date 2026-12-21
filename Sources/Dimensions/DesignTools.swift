@@ -367,6 +367,10 @@ extension DocumentModel {
             let axis = tool == .revolve ? " (and a line for the axis)" : ""
             return "Click the profiles for \(name)\(axis) · \(profiles) selected · Return to use them"
         }
+        if let id = repicking {
+            let name = document.features.first { $0.id == id }?.name ?? tool.rawValue
+            return "Click the edges or faces for \(name) · \(selectedEdgeCount + selection.filter(\.isFace).count) selected · Return to use them"
+        }
         switch tool {
         case .extrude:
             let n = selection.filter(\.isFace).count
@@ -457,6 +461,7 @@ extension DocumentModel {
     @discardableResult
     func perform(_ tool: DesignTool, confirmed: Bool = false) -> Bool {
         if let id = reselecting { return finishReselect(id, confirmed: confirmed) }
+        if let id = repicking { return finishPickAgain(id, confirmed: confirmed) }
         let profiles = selectedProfiles, curves = selectedCurves
         let waiting = pendingTool == tool && !confirmed
         let noBodies = result?.bodies.isEmpty ?? true

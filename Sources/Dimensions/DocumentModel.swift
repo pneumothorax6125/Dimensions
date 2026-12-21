@@ -187,7 +187,7 @@ final class DocumentModel {
     /// A tool waiting for the user to pick what it needs (a profile, a path, a face...). See DesignTools.swift.
     var pendingTool: DesignTool? {
         didSet {
-            if pendingTool == nil { reselecting = nil; splitBodies = nil }  // cancelling the tool ends a re-pick too
+            if pendingTool == nil { reselecting = nil; repicking = nil; splitBodies = nil }  // cancelling the tool ends a re-pick too
             if pendingTool != .pattern { resetPatternPicks() }
             if pendingTool != oldValue { toolMissed = false }
             if pendingTool != .planeAlongPath { pathPlane = nil; pathPlaneTrack = [] }
@@ -216,6 +216,8 @@ final class DocumentModel {
     @ObservationIgnored var roundNeighbors: [FaceRef: [(face: String, cylinder: KCylinder)]] = [:]
     /// An extrude, revolve or sweep whose profiles are being picked again (its tool waits for picks).
     var reselecting: FeatureID?
+    /// The fillet or chamfer whose edges or faces are being picked again (Pick Again), while its tool waits.
+    var repicking: FeatureID?
     /// The pointer ray of the latest click in the viewport, for placing things where the user clicked.
     @ObservationIgnored var clickRay: (origin: SIMD3<Double>, direction: SIMD3<Double>)?
     /// The ray one point to the right of the click: how big a point is where the click lands.
@@ -1479,12 +1481,7 @@ final class DocumentModel {
     /// False, and nothing made, when the picks do not name an edge or face of a body that is there (the caller says so).
     @discardableResult
     func addEdgeFeature(fillet: Bool) -> Bool {
-        let edges: [EdgeRef] = selection.compactMap { pick in
-            guard pick.isEdge, pick.body < meshes.count else { return nil }
-            let m = meshes[pick.body]
-            guard pick.element < m.mesh.edgeNames.count else { return nil }
-            return EdgeRef(body: m.id, edge: m.mesh.edgeNames[pick.element])
-        }
+        let edges = pickedEdgeRefs()
         let faces = selection.compactMap { faceRef($0) }
         guard !edges.isEmpty || !faces.isEmpty else { return false }
         let base = fillet ? "Fillet" : "Chamfer"
@@ -1620,7 +1617,7 @@ final class DocumentModel {
         let reason = r.errors[id].map { error -> String in
             let parts = error.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
             let text = parts.count == 2 && parts[0].lowercased() == (document.features.first { $0.id == id }?.typeName.lowercased() ?? "") ? parts[1] : error
-            return text.prefix(1).uppercased() + text.dropFirst()
+            return FeatureErrorWords.plain(text, canPickAgain: false)
         } ?? "It could not be built."
         cancelNewFeature()
         alert = AlertInfo(title: "\(name) could not be made", message: reason)
@@ -1997,7 +1994,7 @@ final class DocumentModel {
             frame = try Regenerator.sketchFrame(SketchFeature(plane: plane, sketch: Sketch()), result ?? RegenResult())
         } catch {
             alert = AlertInfo(title: "You can't sketch on that face",
-                              message: "Choose a flat face or one of the origin planes. (\(error))")
+                              message: "Choose a flat face or one of the origin planes.")
             return
         }
         isPickingSketchPlane = false
@@ -3822,7 +3819,7 @@ final class DocumentModel {
                 frame = try Regenerator.sketchFrame(SketchFeature(plane: plane, sketch: Sketch()), result ?? RegenResult())
             } catch {
                 alert = AlertInfo(title: "You can't sketch on that face",
-                                  message: "Choose a flat face or one of the origin planes. (\(error))")
+                                  message: "Choose a flat face or one of the origin planes.")
                 return false
             }
             pendingTool = nil

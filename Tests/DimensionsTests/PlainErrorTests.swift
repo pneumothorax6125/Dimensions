@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import CADCore
+import CADKernel
+import Foundation
+import Testing
+@testable import Dimensions
+
+/// A step that can't build says so in words the user can act on, not the kernel's ("edge not found: plate.end|…"),
+/// and a step whose edges are gone offers Pick Again.
+@Suite @MainActor struct PlainErrorTests {
+    private func settle(_ model: DocumentModel) async throws {
+        try await Task.sleep(for: .milliseconds(5))
+        for _ in 0..<2000 where model.isRegenerating || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
+    }
+
+    /// The demo part with its chamfer pointed at an edge an earlier change took away.
+    private func lostEdge() async throws -> DocumentModel {
+        var doc = CADDocument.demo()
+        let i = try #require(doc.features.firstIndex { $0.id == "topedge" })
+        guard case .chamfer(var e) = doc.features[i].kind else { Issue.record("not a chamfer"); throw CancellationError() }
+        e.edges = [EdgeRef(body: "plate", edge: "plate.gone|plate.side.L3")]
+        doc.features[i].kind = .chamfer(e)
+        let model = DocumentModel(document: doc)
+        try await settle(model)
+        return model
+    }
+
+    @Test func aStepWhoseEdgeIsGoneSaysSoPlainlyAndOffersPickAgain() async throws {
+        let model = try await lostEdge()
+        let raw = try #require(model.result?.errors["topedge"])
+        #expect(raw.contains("edge not found"), "the kernel's own words: \(raw)")
+        let text = try #require(model.errorText(of: "topedge"))
+        #expect(!text.contains("not found") && !text.contains("plate.gone"), Comment(rawValue: text))
+        #expect(text == "The edges this step used are gone after an earlier change. Click Pick Again and choose them.")
+        #expect(model.canPickAgain("topedge"))
+    }
+
+    @Test func pickAgainReplacesTheEdgesAndTheStepBuilds() async throws {
+        let model = try await lostEdge()
+        model.pickAgain("topedge")
+        #expect(model.pendingTool == .chamfer && model.repicking == "topedge")
+        #expect(model.toolPrompt?.hasPrefix("Click the edges or faces for Top Chamfer") == true, "\(model.toolPrompt ?? "nil")")
+        let edge = try #require(model.meshes.first { $0.id == "plate" }?.mesh.edgeNames.firstIndex(of: "plate.end|plate.side.L3"))
+        let body = try #require(model.meshes.firstIndex { $0.id == "plate" })
+        model.click(PickID(body: body, edge: edge), additive: false)
+        #expect(model.document.features.count == CADDocument.demo().features.count, "a click doesn't make a new chamfer")
+        model.confirmTool()
+        try await settle(model)
+        guard case .chamfer(let e)? = model.document.features.first(where: { $0.id == "topedge" })?.kind else {
+            Issue.record("the chamfer is gone"); return
+        }
+        #expect(e.edges == [EdgeRef(body: "plate", edge: "plate.end|plate.side.L3")])
+        #expect(model.result?.errors["topedge"] == nil, "\(model.result?.errors["topedge"] ?? "")")
+        #expect(model.pendingTool == nil && model.repicking == nil)
+    }
+
+    @Test func thePlainWords() {
+        #expect(FeatureErrorWords.plain("face not found: Face12", canPickAgain: true)
+                == "The faces this step used are gone after an earlier change. Click Pick Again and choose them.")
+        #expect(FeatureErrorWords.plain("edge not found: E3", canPickAgain: false)
+                == "The edges this step used are gone after an earlier change. Undo that change, or delete this step and make it again.")
+        #expect(FeatureErrorWords.plain("Fillet could not be built: OpenCascade failed inside it. A slightly different size may work", canPickAgain: false)
+                == "This shape couldn't be made at this size. Try a slightly smaller or larger value.")
+        #expect(FeatureErrorWords.plain("kernel: BRep_API: command not done", canPickAgain: false)
+                == "This shape couldn't be made at this size. Try a slightly smaller or larger value.")
+        #expect(FeatureErrorWords.plain("the radius is too big for the edge", canPickAgain: false) == "The radius is too big for the edge")
+    }
+
+    @Test func thePrintCheckNamesABrokenStepPlainlyAndAClickOpensIt() async throws {
+        #expect(PrintCheckPanel.advice["FEATURE_ERROR"] == "Click it to open that step and fix it, or delete the step.")
+        let model = try await lostEdge()
+        let finding = try #require(model.printFindings().first { $0.code == "FEATURE_ERROR" })
+        #expect(!finding.message.contains("not found"), Comment(rawValue: finding.message))
+        model.showFinding(finding)
+        #expect(model.selectedFeature == "topedge")
+    }
+}
