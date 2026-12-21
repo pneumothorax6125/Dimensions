@@ -485,7 +485,7 @@ enum StressRun {
             if push.direction == .intoFace, StressPush.goesAllRound(inward: inward, normals: 2 * area) {
                 throw StressError.goesAllRound
             }
-            let force = push.force(inward: inward)
+            let force = push.force(inward: inward, down: setup.down.vector)
             // A weight on round faces (a hole, a peg) comes through a pin or screw, which presses on one side only.
             let bearing = push.faces.allSatisfy { ref in
                 (try? all.first { $0.body.id == ref.body }?.body.body.faceCylinder(ref.face)) != nil
@@ -538,6 +538,16 @@ enum StressRun {
                                             margin: .infinity, layerMargin: .infinity, carried: nil))
         }
         let elementMaterial = mesh.elements.indices.map { e in (joined.elementStart.lastIndex { $0 <= e }) ?? 0 }
+        if setup.ownWeight {
+            // Each body's own weight, from its own filament, pulling the test's way down.
+            let pull = included.map { id -> SIMD3<Double> in
+                guard let entry = all.first(where: { $0.body.id == id }) else { return .zero }
+                let area = (try? entry.body.body.measure(.body))?.size ?? 0
+                return setup.down.vector * OwnWeight.perVolume(volume: entry.body.body.volume, area: area, filament: entry.filament)
+            }
+            pushes.append(.weight(perVolume: elementMaterial.map { pull[$0] }))
+        }
+        if pushes.isEmpty { throw StressError.noLoad }
         let model = StressModel(mesh: mesh, materials: materials, elementMaterial: elementMaterial,
                                 holds: holds, pushes: pushes, ties: ties)
         return Prepared(model: model, parts: parts, holdOf: holdOf, missing: missing, diagonal: simd_length(hi - lo),

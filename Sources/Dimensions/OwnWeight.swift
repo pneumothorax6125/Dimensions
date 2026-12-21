@@ -1,0 +1,55 @@
+// The part's own weight in a strength test, and directions in plain words: which way down is, and the axes Split and Mold cut along.
+// Copyright © 2026 pneumothorax6125
+// SPDX-License-Identifier: GPL-3.0-or-later
+import CADCore
+import CADKernel
+import Foundation
+import simd
+
+/// What a printed body weighs: its filament's density times the plastic it takes, solid walls and a sparse inside.
+enum OwnWeight {
+    /// The infill and walls the print settings picked in Bambu Studio use (15 % and 2 without them).
+    static var infill: Double { Preferences.bambuStudioProcess?.infill ?? FilamentEstimate.infill }
+    static var walls: Int { Preferences.bambuStudioProcess?.wallLoops ?? FilamentEstimate.walls }
+
+    /// N per mm³ of the part's outside (its whole volume): the plastic's density times the share of it that is printed
+    /// (FilamentEstimate.printedVolume), times g. 1 g/cm³ is 1e-6 kg per mm³.
+    static func perVolume(volume: Double, area: Double, filament: String?) -> Double {
+        guard volume > 0 else { return 0 }
+        let share = FilamentEstimate.printedVolume(volume: volume, area: area, infill: infill, walls: walls) / volume
+        return FilamentEstimate.density(line: filament) * 1e-6 * share * StressPush.gravity
+    }
+}
+
+extension MoldAxis {
+    /// The way pieces follow one another along this axis, as the front view shows it: "left to right".
+    var piecesWords: String {
+        switch self {
+        case .x: "left to right"
+        case .y: "front to back"
+        case .z: "bottom to top"
+        }
+    }
+    /// The two halves a cut square to this axis makes: "left and right halves".
+    var halvesWords: String {
+        switch self {
+        case .x: "left and right halves"
+        case .y: "front and back halves"
+        case .z: "top and bottom halves"
+        }
+    }
+}
+
+extension StressPanel {
+    /// Which way down is, as the front view shows the part (from −Y: +X to the right, +Z up).
+    static func title(of down: StressSetup.Down) -> String {
+        switch down {
+        case .minusZ: "Down, as drawn"
+        case .plusZ: "Up, as drawn (used upside down)"
+        case .minusY: "Toward the front"
+        case .plusY: "Toward the back"
+        case .minusX: "Toward the left"
+        case .plusX: "Toward the right"
+        }
+    }
+}

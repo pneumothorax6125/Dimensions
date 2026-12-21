@@ -24,6 +24,27 @@ public struct StressSetup: Codable, Hashable, Sendable, Identifiable {
     /// The held faces are stuck on with double-sided foam tape (VHB), not screwed or clamped: the result says whether the tape
     /// holds what they carry (TapeCheck). Changes only how the result is judged, not the run.
     public var tape = false
+    /// Which way is down when the part is in use: a key holder drawn lying flat but hung on a wall has its down toward the
+    /// front (−Y). Weights hang this way ("Down" and "Up" pushes, the part's own weight). The layers are still judged by how
+    /// the part sits in the file, as it prints.
+    public var down: Down = .minusZ
+    /// The part's own weight pulls on it too, worked out from its filament's density and the print's infill (OwnWeight).
+    public var ownWeight = false
+
+    /// The six ways down can be, along the part's axes.
+    public enum Down: String, Codable, Hashable, Sendable, CaseIterable {
+        case minusZ, minusY, plusY, minusX, plusX, plusZ
+        public var vector: SIMD3<Double> {
+            switch self {
+            case .minusZ: SIMD3(0, 0, -1)
+            case .plusZ: SIMD3(0, 0, 1)
+            case .minusY: SIMD3(0, -1, 0)
+            case .plusY: SIMD3(0, 1, 0)
+            case .minusX: SIMD3(-1, 0, 0)
+            case .plusX: SIMD3(1, 0, 0)
+            }
+        }
+    }
 
     public init(id: String = UUID().uuidString, name: String = "Test 1", body: FeatureID, held: [FaceRef] = [],
                 pushes: [StressPush] = [], size: MeshSizeChoice = .normal, glueTouching: Bool = true, longTerm: Bool = true) {
@@ -38,7 +59,7 @@ public struct StressSetup: Codable, Hashable, Sendable, Identifiable {
         return seen
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, body, held, pushes, size, glueTouching, longTerm, tape }
+    enum CodingKeys: String, CodingKey { case id, name, body, held, pushes, size, glueTouching, longTerm, tape, down, ownWeight }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -51,6 +72,8 @@ public struct StressSetup: Codable, Hashable, Sendable, Identifiable {
         glueTouching = try c.decodeIfPresent(Bool.self, forKey: .glueTouching) ?? true  // older files: one body, nothing to glue
         longTerm = try c.decodeIfPresent(Bool.self, forKey: .longTerm) ?? true  // older files: most parts hold a weight
         tape = try c.decodeIfPresent(Bool.self, forKey: .tape) ?? false
+        down = try c.decodeIfPresent(Down.self, forKey: .down) ?? .minusZ  // older files: down as drawn
+        ownWeight = try c.decodeIfPresent(Bool.self, forKey: .ownWeight) ?? false
     }
 }
 
@@ -93,13 +116,13 @@ public struct StressPush: Codable, Hashable, Sendable {
 
     public var newtons: Double { unit == .kilograms ? amount * Self.gravity : amount }
 
-    /// The total force, N. "Down" is straight down (−Z) whatever way the faces point, as a weight hangs; "into the face"
-    /// follows `inward`, the faces' average inward normal.
-    public func force(inward: SIMD3<Double>) -> SIMD3<Double> {
+    /// The total force, N. "Down" is the test's down (StressSetup.down, −Z unless it says otherwise) whatever way the faces
+    /// point, as a weight hangs, and "up" the other way; "into the face" follows `inward`, the faces' average inward normal.
+    public func force(inward: SIMD3<Double>, down: SIMD3<Double> = SIMD3(0, 0, -1)) -> SIMD3<Double> {
         let along: SIMD3<Double>
         switch direction {
-        case .down: along = SIMD3(0, 0, -1)
-        case .up: along = SIMD3(0, 0, 1)
+        case .down: along = down
+        case .up: along = -down
         case .intoFace: along = simd_length(inward) > 0 ? simd_normalize(inward) : SIMD3(0, 0, -1)
         case .plusX: along = SIMD3(1, 0, 0)
         case .minusX: along = SIMD3(-1, 0, 0)

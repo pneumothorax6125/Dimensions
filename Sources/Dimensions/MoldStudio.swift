@@ -417,8 +417,9 @@ extension DocumentModel {
     /// The parting planes the mold can be set to besides "across an axis through the middle": the origin planes and the construction
     /// planes that lie square to an axis.
     var moldPartingChoices: [(title: String, parting: MoldParting)] {
-        var out: [(String, MoldParting)] = [("Across X, through the middle", .middle(.x)), ("Across Y, through the middle", .middle(.y)),
-                                            ("Across Z, through the middle", .middle(.z)),
+        var out: [(String, MoldParting)] = MoldAxis.allCases.map { axis in
+            ("Into \(axis.halvesWords), through the middle (\(axis.rawValue.uppercased()))", .middle(axis))
+        } + [
                                             ("Origin plane XY", .plane(.xy)), ("Origin plane XZ", .plane(.xz)), ("Origin plane YZ", .plane(.yz))]
         for feature in planeFeatures where result?.planes[feature.id] != nil {
             out.append((feature.name, .plane(.plane(feature.id))))

@@ -68,7 +68,7 @@ private struct CountMenu: View {
         let shown = model.activeSplitResult?.counts[axis.index]
         let byHand = split.cuts != nil
         Menu {
-            Picker("Pieces across \(axis.rawValue.uppercased())", selection: Binding(get: { split.counts[axis.index] }, set: { n in
+            Picker("Pieces \(axis.piecesWords)", selection: Binding(get: { split.counts[axis.index] }, set: { n in
                 model.updateSplit(split.id, "Change Cuts") { $0.counts[axis.index] = n }
             })) {
                 Text("Automatic").tag(0)
@@ -88,7 +88,7 @@ private struct CountMenu: View {
         .ribbonMenuStyle()
         .fixedSize()
         .disabled(byHand)
-        .toolTip(byHand ? "The cuts are placed by hand (see the panel on the right)" : "How many pieces across \(axis.rawValue.uppercased()): Automatic uses the fewest that fit the printer")
+        .toolTip(byHand ? "The cuts are placed by hand (see the panel on the right)" : "How many pieces \(axis.piecesWords): Automatic uses the fewest that fit the printer")
     }
 }
 
@@ -357,7 +357,7 @@ private struct PrintSplitInspector: View {
                         .accessibilityLabel("Cuts")
                     if split.cuts == nil {
                         ForEach(MoldAxis.allCases, id: \.self) { axis in
-                            Picker("Pieces across \(axis.rawValue.uppercased())", selection: Binding(get: { split.counts[axis.index] }, set: { n in
+                            Picker("Pieces \(axis.piecesWords)", selection: Binding(get: { split.counts[axis.index] }, set: { n in
                                 model.updateSplit(split.id, "Change Cuts") { $0.counts[axis.index] = n }
                             })) {
                                 Text("Automatic").tag(0)
@@ -457,7 +457,7 @@ private struct SplitCutRows: View {
             model.updateSplit(split.id, "Add Cut") { $0.cuts?.append(PrintSplitCut(axis: axis, position: PrintSplitBuilder.text(middle))) }
         }
         .controlSize(.small)
-        Text("A cut is a plane across an axis, at a coordinate of the world.").font(.caption).foregroundStyle(.secondary)
+        Text("A cut goes straight across the part. Its place is measured from where the three axes meet.").font(.caption).foregroundStyle(.secondary)
     }
 }
 

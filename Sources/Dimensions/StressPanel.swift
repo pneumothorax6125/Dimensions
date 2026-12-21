@@ -132,6 +132,24 @@ struct StressPanel: View {
                 .font(.callout)
                 .help("On for hooks, shelves, stands and holders: plastic under a weight that stays slowly sags and can give "
                     + "way, so the margin is judged more strictly. Off for a short push, like pressing a button.")
+                Picker("Down when in use", selection: Binding(get: { test.down }, set: { d in
+                    model.mutate("Change Down") { doc in
+                        if let i = doc.stressTests.firstIndex(where: { $0.id == test.id }) { doc.stressTests[i].down = d }
+                    }
+                })) {
+                    ForEach(StressSetup.Down.allCases, id: \.self) { Text(Self.title(of: $0)).tag($0) }
+                }
+                .font(.callout)
+                .help("Which way is down once the part is in use, as the front view shows it. A key holder drawn lying flat "
+                    + "but hung on a wall has its down toward the front. Weights pushing Down hang this way.")
+                Toggle("Count the part's own weight", isOn: Binding(get: { test.ownWeight }, set: { on in
+                    model.mutate(on ? "Count Own Weight" : "Leave Out Own Weight") { doc in
+                        if let i = doc.stressTests.firstIndex(where: { $0.id == test.id }) { doc.stressTests[i].ownWeight = on }
+                    }
+                }))
+                .font(.callout)
+                .help("The part's own weight pulls on it too, from its filament and the print settings' infill. It matters "
+                    + "for a long arm or a big shelf; for most small parts it is tiny next to what they carry.")
                 Toggle("Held on with double-sided tape (VHB)", isOn: Binding(get: { test.tape }, set: { on in
                     model.mutate(on ? "Held by Tape" : "Held Fast") { doc in
                         if let i = doc.stressTests.firstIndex(where: { $0.id == test.id }) { doc.stressTests[i].tape = on }
@@ -170,10 +188,10 @@ struct StressPanel: View {
         case .down: "Down"
         case .up: "Up"
         case .intoFace: "Into the face"
-        case .plusX: "+X"
-        case .minusX: "−X"
-        case .plusY: "+Y"
-        case .minusY: "−Y"
+        case .plusX: "To the right (+X)"
+        case .minusX: "To the left (−X)"
+        case .plusY: "Toward the back (+Y)"
+        case .minusY: "Toward the front (−Y)"
         }
     }
 
@@ -309,7 +327,8 @@ extension StressPanel {
 
     /// What to do next, until the test has both a hold and a weight; nil once it can run.
     static func nextStep(_ test: StressSetup?) -> String? {
-        let held = !(test?.held.isEmpty ?? true), pushed = !(test?.pushes.isEmpty ?? true)
+        // The part's own weight is a weight too: a test can run on it alone.
+        let held = !(test?.held.isEmpty ?? true), pushed = !(test?.pushes.isEmpty ?? true) || test?.ownWeight == true
         switch (held, pushed) {
         case (true, true): return nil
         case (false, false):
