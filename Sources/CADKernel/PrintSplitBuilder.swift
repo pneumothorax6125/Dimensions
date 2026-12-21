@@ -358,7 +358,8 @@ public enum PrintSplitBuilder {
         out.dowels = dowels.enumerated().map { BodyResult(id: setup.dowelID($0.offset + 1), name: "\(setup.name) \(setup.looseName) \($0.offset + 1)", body: $0.element.body) }
 
         let sizes = out.pieces.map(\.size) + dowels.map { $0.body.bounds.map { $0.max - $0.min } ?? .zero }
-        out.plates = pack(sizes.map { turnedDims($0, orientation(of: $0, in: usable, turn: setup.turn)) }, in: usable, gap: 5).plates
+        let ways = layoutOrientations(out.pieces, dowelSizes: Array(sizes.dropFirst(out.pieces.count)), setup: setup, counts: out.counts, in: usable)
+        out.plates = pack(sizes.indices.map { turnedDims(sizes[$0], ways[$0]) }, in: usable, gap: 5).plates
 
         let big = out.pieces.filter { !$0.fits }
         if !big.isEmpty {
@@ -466,10 +467,12 @@ public enum PrintSplitBuilder {
         var placed: [BodyResult] = []
         let parts = result.pieces.map(\.result) + result.dowels
         let sizes = parts.map { part -> SIMD3<Double> in part.body.bounds.map { $0.max - $0.min } ?? .zero }
-        let slots = pack(sizes.map { turnedDims($0, orientation(of: $0, in: u, turn: result.setup.turn)) }, in: u, gap: gap)
+        let ways = layoutOrientations(result.pieces, dowelSizes: Array(sizes.dropFirst(result.pieces.count)), setup: result.setup,
+                                      counts: result.counts, in: u)
+        let slots = pack(sizes.indices.map { turnedDims(sizes[$0], ways[$0]) }, in: u, gap: gap)
         let step = result.printerVolume.x + 30
         for (i, part) in parts.enumerated() {
-            guard let oriented = try? orient(part.body, orientation(of: sizes[i], in: u, turn: result.setup.turn)), let b = oriented.bounds,
+            guard let oriented = try? orient(part.body, ways[i]), let b = oriented.bounds,
                   let moved = try? oriented.translated(SIMD3(Double(slots.plate[i]) * step + slots.at[i].x, slots.at[i].y, 0) - b.min) else { continue }
             placed.append(BodyResult(id: part.id, name: part.name, body: moved))
         }
@@ -496,15 +499,37 @@ public enum PrintSplitBuilder {
     private static let turns: [[(axis: SIMD3<Double>, angle: Double)]] = {
         let q = Double.pi / 2
         let x = SIMD3(1.0, 0, 0), y = SIMD3(0, 1.0, 0), z = SIMD3(0, 0, 1.0)
-        return [[], [(z, q)], [(x, q)], [(y, q)], [(x, q), (z, q)], [(y, q), (z, q)]]
+        // The seventh is the fourth the other way round: +X up instead of down, for a piece stood on its X cut with the pins on top.
+        return [[], [(z, q)], [(x, q)], [(y, q)], [(x, q), (z, q)], [(y, q), (z, q)], [(y, -q)]]
     }()
+
+    /// How each piece (then each loose part) stands for printing. A piece with connectors on an X or a Y cut stands on end when it fits
+    /// that way, its cut faces level: the pins point up and the sockets are upright holes, where lying as modelled they would be a
+    /// sideways pin that sags and a sideways hole whose roof droops. Pieces cut along Z already lie that way; a dovetail slides in its
+    /// own direction, so it is left as it is.
+    static func layoutOrientations(_ pieces: [PrintSplitPiece], dowelSizes: [SIMD3<Double>], setup: PrintSplit, counts: [Int],
+                                   in volume: SIMD3<Double>) -> [Int] {
+        let level = setup.turn && ![.none, .dovetail].contains(setup.connector) && counts.count == 3 && counts[2] == 1
+        func fitsAs(_ size: SIMD3<Double>, _ o: Int) -> Bool {
+            let d = turnedDims(size, o)
+            return d.x <= volume.x + 1e-3 && d.y <= volume.y + 1e-3 && d.z <= volume.z + 1e-3
+        }
+        let forPieces = pieces.map { piece -> Int in
+            if level, piece.connectors > 0 {
+                // +X up (way 6) for an X cut, +Y up (way 2) for a Y cut: the piece behind a cut carries its pins on its +axis side.
+                for (axis, way) in [(0, 6), (1, 2)] where counts[axis] > 1 && fitsAs(piece.size, way) { return way }
+            }
+            return orientation(of: piece.size, in: volume, turn: setup.turn)
+        }
+        return forPieces + dowelSizes.map { orientation(of: $0, in: volume, turn: setup.turn) }
+    }
 
     /// The dimensions of a box of `size` stood in way `o` of the six.
     static func turnedDims(_ size: SIMD3<Double>, _ o: Int) -> SIMD3<Double> {
         switch o {
         case 1: SIMD3(size.y, size.x, size.z)
         case 2: SIMD3(size.x, size.z, size.y)
-        case 3: SIMD3(size.z, size.y, size.x)
+        case 3, 6: SIMD3(size.z, size.y, size.x)
         case 4: SIMD3(size.z, size.x, size.y)
         case 5: SIMD3(size.y, size.z, size.x)
         default: size

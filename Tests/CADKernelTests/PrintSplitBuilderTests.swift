@@ -245,6 +245,24 @@ import simd
         #expect(abs((b.max.x - b.min.x) - 280) < 0.01, "the post is laid down along X: \(b)")
     }
 
+    @Test(arguments: [SIMD3(300.0, 100, 50), SIMD3(100.0, 300, 50)])
+    func piecesCutAlongXOrYStandWithTheirCutFacesLevelAndPinsUp(_ size: SIMD3<Double>) throws {
+        // A 300 mm bar cut in two along X (or Y): printed as modelled, the pin would stick out sideways and the socket would be a sideways
+        // hole with a sagging roof. Each piece stands on end instead: the cut faces lie flat, the pins point up and nothing rests on a pin.
+        let r = build(try box(size.x, size.y, size.z)) { $0.printer = PrinterPreset.customID; $0.customVolume = ["200 mm", "200 mm", "200 mm"]; $0.margin = "0 mm"; $0.choose(.pin) }
+        #expect(r.isBuilt && r.pieces.count == 2 && r.connectorCount > 0, "\(r.error ?? "") \(r.pieces.map(\.size))")
+        let layout = PrintSplitBuilder.printLayout(r)
+        for placed in layout.bodies.prefix(r.pieces.count) {
+            let b = try #require(placed.body.bounds)
+            let d = b.max - b.min
+            #expect(d.z > 149, "\(placed.name) stands on its cut end: \(d)")
+            // The bottom millimetre is a full 100 × 50 face (less any sockets), not the tip of a pin.
+            let slab = try KBody.primitive(.box(width: 400, length: 400, height: 1), on: Frame(origin: SIMD3((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, b.min.z), normal: SIMD3(0, 0, 1), xAxis: SIMD3(1, 0, 0)), featureID: "slab")
+            let foot = try placed.body.boolean(slab, SK_COMMON)
+            #expect(foot.volume > 100 * 50 * 0.8, "\(placed.name) rests on a flat face: \(foot.volume) mm³ in the bottom 1 mm")
+        }
+    }
+
     @Test func theAutomaticCountsAreTheFewestThatFit() {
         #expect(PrintSplitBuilder.automaticCounts(extent: SIMD3(100, 100, 100), usable: SIMD3(250, 250, 250), protrusion: 8, turn: true) == [1, 1, 1])
         #expect(PrintSplitBuilder.automaticCounts(extent: SIMD3(300, 100, 100), usable: SIMD3(250, 250, 250), protrusion: 8, turn: false) == [2, 1, 1])
