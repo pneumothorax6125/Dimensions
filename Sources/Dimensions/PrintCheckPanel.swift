@@ -184,7 +184,8 @@ extension DocumentModel {
         let names = Dictionary(bodies.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
         return DesignChecker.check(bodies: data, errors: errors, parameterCount: document.parameters.count, fixedSizes: [],
                                    featureCount: document.features.count, bed: [volume.x, volume.y, volume.z], minWall: 1.2,
-                                   fit: Preferences.fitClearanceValue, layer: Preferences.printLayerHeight, names: names)
+                                   fit: Preferences.fitClearanceValue, layer: Preferences.printLayerHeight, turn: document.printTurn,
+                                   names: names)
             .filter { PrintCheckPanel.printCodes.contains($0.code) }
     }
 

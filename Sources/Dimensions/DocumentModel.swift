@@ -3898,7 +3898,8 @@ final class DocumentModel {
     func write(_ bodies: [BodyResult], format: ExportFormat, to url: URL, layOut: Bool = false) -> Bool {
         do {
             let source = bodies.map(\.body)
-            let kernel = layOut && format != .step ? try PrintLayout.arranged(source, bed: Preferences.printerVolume) : source
+            let kernel = layOut && format != .step
+                ? try PrintLayout.arranged(source, bed: Preferences.printerVolume, turn: document.printTurn) : source
             switch format {
             case .stl: try KBody.exportSTL(kernel, to: url)
             case .step: try KBody.exportSTEP(kernel, to: url)

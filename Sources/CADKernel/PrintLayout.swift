@@ -121,8 +121,13 @@ public enum PrintLayout {
 
     /// The bodies each laid flat and placed side by side in rows, the group centred on the bed. What does not fit on one bed goes on
     /// further beds beside it (as a slicer's plates sit), each centred the same way.
-    public static func arranged(_ bodies: [KBody], bed: SIMD3<Double>) throws -> [KBody] {
-        let laid = try bodies.map { try laidFlat($0, bed: bed) }
+    /// `turn` (degrees, Print ▸ Turn on bed) turns each body about the vertical once it is laid flat, before they are placed.
+    public static func arranged(_ bodies: [KBody], bed: SIMD3<Double>, turn: Double = 0) throws -> [KBody] {
+        let laid = try bodies.map { body -> KBody in
+            let flat = try laidFlat(body, bed: bed)
+            guard turn != 0, let b = tightBounds(flat) else { return flat }
+            return try flat.rotated(about: (b.min + b.max) / 2, axis: SIMD3(0, 0, 1), angle: turn * .pi / 180)
+        }
         let boxes = laid.map { tightBounds($0) ?? (min: .zero, max: .zero) }
         let dims = boxes.map { $0.max - $0.min }
         let packed = PrintSplitBuilder.pack(dims, in: bed, gap: gap)
