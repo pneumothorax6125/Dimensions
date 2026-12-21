@@ -80,6 +80,8 @@ public struct StressResult: Sendable {
     public var reaction: SIMD3<Double>         // N, the total the holds push back with
     /// N, what each hold (in the model's order) pushes back with: with several bodies, which carries how much.
     public var holdReactions: [SIMD3<Double>]
+    /// N·mm, the turning moment each hold pushes back with, about the origin (for the tape check).
+    public var holdMoments: [SIMD3<Double>] = []
     public var applied: SIMD3<Double>          // N, the total of the loads
     public var maxDisplacement: Double
     public var maxVonMises: Double

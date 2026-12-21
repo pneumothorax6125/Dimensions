@@ -124,21 +124,25 @@ public enum StressSolver {
         for i in 0..<n where held[i] { reaction[i % 3] += inner[i] - f[i] }
         // Each held degree of freedom counts for the first hold that names it.
         var holdReactions = [SIMD3<Double>](repeating: .zero, count: model.holds.count)
+        var holdMoments = [SIMD3<Double>](repeating: .zero, count: model.holds.count)
         var counted = [Bool](repeating: false, count: n)
         for (h, hold) in model.holds.enumerated() {
             for node in nodes(of: hold, mesh) {
+                var r = SIMD3<Double>.zero
                 for a in 0..<3 where hold.axes.contains(a == 0 ? .x : a == 1 ? .y : .z) {
                     let i = Int(node) * 3 + a
                     if counted[i] { continue }
                     counted[i] = true
-                    holdReactions[h][a] += inner[i] - f[i]
+                    r[a] = inner[i] - f[i]
                 }
+                holdReactions[h] += r
+                holdMoments[h] += simd_cross(mesh.nodes[Int(node)], r)
             }
         }
         let nodeStress = zip(stressSum, shared).map { $1 > 0 ? $0 * (1 / $1) : $0 }
         progress?(1)
         return StressResult(displacement: u, nodeStress: nodeStress, gaussVonMises: gauss, reaction: reaction,
-                            holdReactions: holdReactions, applied: applied,
+                            holdReactions: holdReactions, holdMoments: holdMoments, applied: applied,
                             maxDisplacement: u.map(simd_length).max() ?? 0,
                             maxVonMises: nodeStress.map(\.vonMises).max() ?? 0)
     }

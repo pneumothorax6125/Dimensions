@@ -28,6 +28,9 @@ struct StressOutcome: @unchecked Sendable {
         /// N, what its own holds push back with: the share of the load it carries to where it is fixed (nil: not held,
         /// it passes its load on through glue).
         var carried: SIMD3<Double>?
+        /// The load tape on its held faces would carry, shown when the test says they are taped (StressSetup.tape). Nil when
+        /// not held, or the held faces don't lie flat.
+        var tape: TapeCheck.Load?
     }
 
     var result: StressResult
@@ -109,6 +112,13 @@ enum StressRun {
             parts[k].heldStress = worst.held
             parts[k].layerMargin = demand > 1e-12 ? part.material.strength * part.material.layerFactor / demand : .infinity
             parts[k].carried = prepared.holdOf[k].map { result.holdReactions[$0] }
+            // Worked out for every held part, so that ticking the tape choice needs no new run; shown only when it is ticked.
+            if let h = prepared.holdOf[k], case .faces(let held) = model.holds[h].nodes, h < result.holdMoments.count {
+                let wanted = Set(held), nodes = model.mesh.nodes
+                let tris = model.mesh.boundary.filter { wanted.contains($0.face) }.map { t in (0..<3).map { nodes[Int(t.n[$0])] } }
+                parts[k].tape = TapeCheck.load(force: result.holdReactions[h], moment: result.holdMoments[h], about: .zero,
+                                               triangles: tris)
+            }
         }
         return StressOutcome(result: result, mesh: model.mesh, parts: parts,
                              bendsTooFar: result.maxDisplacement > 0.05 * prepared.diagonal

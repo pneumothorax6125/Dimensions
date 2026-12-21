@@ -132,6 +132,14 @@ struct StressPanel: View {
                 .font(.callout)
                 .help("On for hooks, shelves, stands and holders: plastic under a weight that stays slowly sags and can give "
                     + "way, so the margin is judged more strictly. Off for a short push, like pressing a button.")
+                Toggle("Held on with double-sided tape (VHB)", isOn: Binding(get: { test.tape }, set: { on in
+                    model.mutate(on ? "Held by Tape" : "Held Fast") { doc in
+                        if let i = doc.stressTests.firstIndex(where: { $0.id == test.id }) { doc.stressTests[i].tape = on }
+                    }
+                }))
+                .font(.callout)
+                .help("On when the held faces are stuck to the wall or desk with foam tape: the result says whether the tape "
+                    + "holds, using 3M's ratings for VHB tape (much less for a weight that stays on).")
                 Toggle("Glue bodies where they touch", isOn: Binding(get: { test.glueTouching }, set: { on in
                     model.mutate("Glue Touching") { doc in
                         if let i = doc.stressTests.firstIndex(where: { $0.id == test.id }) { doc.stressTests[i].glueTouching = on }
@@ -206,6 +214,16 @@ extension StressPanel {
 
     /// The share of the short-test strength a test is judged against: all of it for a short push, less for a weight left
     /// on (the plastic creeps).
+    /// The tape's lines under the result, one for each held part (named when there are several); whether each holds.
+    static func tapeLines(_ o: StressOutcome, longTerm: Bool) -> [(text: String, ok: Bool)] {
+        let held = o.parts.filter { $0.carried != nil }
+        return held.map { part in
+            let name = held.count > 1 ? "\(part.name): " : ""
+            guard let t = part.tape else { return ("\(name)The tape check needs the held faces to lie flat, facing one way.", true) }
+            return (name + TapeCheck.verdict(t, longTerm: longTerm), t.margin(longTerm: longTerm) >= 1)
+        }
+    }
+
     static func heldFraction(longTerm: Bool, material: PrintMaterial?) -> Double {
         longTerm ? material?.heldFraction ?? 0.3 : 1
     }
@@ -352,6 +370,12 @@ struct StressResultView: View {
                 Text(lines.sentence).font(.callout).fixedSize(horizontal: false, vertical: true)
                 ForEach(lines.notes, id: \.self) { note in
                     Text(note).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
+                if model.activeStressTest?.tape == true {
+                    ForEach(StressPanel.tapeLines(o, longTerm: longTerm), id: \.text) { line in
+                        Text(line.text).font(.caption).foregroundStyle(line.ok ? Color.secondary : .orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 ForEach(o.pulledApart.map { StressPanel.pulledApartLine($0.a, $0.b) }, id: \.self) { line in
                     Text(line).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
