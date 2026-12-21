@@ -68,10 +68,13 @@ extension DocumentModel {
 
     // MARK: holding and pushing
 
+    /// Whether any face is picked: Hold and Push wait for one.
+    var hasPickedFaces: Bool { selection.contains { faceRef($0) != nil } }
+
     /// The picked faces, on any bodies (a test takes in every body its faces are on); nil, with the reason, when none.
     private func pickedFaces() -> (body: FeatureID, faces: [FaceRef])? {
         let refs = selection.compactMap { faceRef($0) }
-        guard let first = refs.first else { stressMessage = "Pick the faces first."; return nil }
+        guard let first = refs.first else { stressMessage = "Click a face of the part first."; return nil }
         stressMessage = nil
         return (first.body, refs)
     }

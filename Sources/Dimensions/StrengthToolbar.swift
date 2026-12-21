@@ -18,14 +18,18 @@ struct StrengthToolbar: View {
         [ToolSection("test", systemBackground: true) { MoldGroup(title: "Test") { StrengthTestMenu(model: model) } },
          ToolSection("setup") {
              MoldGroup(title: "Setup") {
-                 ToolButton(title: "Hold", icon: "lock", help: "Hold the picked faces: where it is screwed, glued or clamped") {
+                 let picked = model.hasPickedFaces
+                 ToolButton(title: "Hold", icon: "lock",
+                            help: picked ? "Hold the picked faces: where it is screwed, glued or clamped" : "Click a face of the part first") {
                      model.holdSelectedFaces()
                  }
+                 .disabled(!picked)
                  ToolButton(title: "Push", icon: "arrow.down.to.line",
-                            help: "Push on the picked faces with the last weight set; change it in the bar over the faces") {
+                            help: picked ? "Push on the picked faces with the last weight set; change it in the bar over the faces" : "Click a face of the part first") {
                      model.pushOnSelectedFaces(amount: model.stressPushAmount, unit: model.stressPushUnit, direction: model.stressPushDirection,
                                                spread: model.stressPushSpread)
                  }
+                 .disabled(!picked)
              }
          },
          ToolSection("run") {
@@ -33,7 +37,8 @@ struct StrengthToolbar: View {
                  if model.stressRunning {
                      ToolButton(title: "Stop", icon: "square", help: "Stop the test") { model.cancelStressTest() }
                  } else {
-                     ToolButton(title: "Run", icon: "play", help: "Work out how the part takes the test") { model.runStressTest() }
+                     ToolButton(title: "Run", icon: "play",
+                                help: model.activeStressTest == nil ? "Add a test first: click a face, then Hold" : "Work out how the part takes the test") { model.runStressTest() }
                          .disabled(model.activeStressTest == nil)
                  }
                  ToolButton(title: "Run All", icon: "refresh-cw", help: "Run every test, and see which is the weakest") {

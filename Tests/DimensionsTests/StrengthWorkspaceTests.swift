@@ -225,10 +225,10 @@ import simd
 
     /// Meshing reports no progress, so the panel says how long it has been going instead of showing a bar that sits still.
     @Test func theProgressLineSaysHowLongItHasBeenGoing() {
-        #expect(StressPanel.progressLine(progress: 0, elapsed: 0.4) == "Meshing… 0 s")
-        #expect(StressPanel.progressLine(progress: 0.1, elapsed: 12.7) == "Meshing… 12 s")
-        #expect(StressPanel.progressLine(progress: 0.5, elapsed: 65) == "Solving… 1 min 05 s")
-        #expect(StressPanel.progressLine(progress: 0.2, elapsed: 3600) == "Solving… 60 min 00 s")
+        #expect(StressPanel.progressLine(progress: 0, elapsed: 0.4) == "Preparing the part… 0 s")
+        #expect(StressPanel.progressLine(progress: 0.1, elapsed: 12.7) == "Preparing the part… 12 s")
+        #expect(StressPanel.progressLine(progress: 0.5, elapsed: 65) == "Working out the forces… 1 min 05 s")
+        #expect(StressPanel.progressLine(progress: 0.2, elapsed: 3600) == "Working out the forces… 60 min 00 s")
     }
 
     /// The panel will not push on a held face, or hold a pushed one, and says why.

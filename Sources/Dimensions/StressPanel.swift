@@ -173,7 +173,7 @@ struct StressPanel: View {
     static func progressLine(progress: Double, elapsed: TimeInterval) -> String {
         let seconds = max(0, Int(elapsed))
         let time = seconds < 60 ? "\(seconds) s" : String(format: "%d min %02d s", seconds / 60, seconds % 60)
-        return (progress < 0.2 ? "Meshing… " : "Solving… ") + time
+        return (progress < 0.2 ? "Preparing the part… " : "Working out the forces… ") + time
     }
 
     /// What went wrong, as the panel says it.
@@ -196,7 +196,7 @@ struct StressPanel: View {
     /// The reminder that the test assumes a solid part, when the slicer settings print it with less infill.
     static func infillLine(_ infill: Double?) -> String? {
         guard let infill, infill < 1 else { return nil }
-        return "Assumes a solid part. Printed at \(Int((infill * 100).rounded())) % infill it is weaker."
+        return "This test treats the part as solid. At \(Int((infill * 100).rounded())) % infill the real part is weaker, so aim for Comfortable."
     }
 }
 
@@ -370,7 +370,7 @@ struct StressResultView: View {
                 }
                 if o.threadsStraight {
                     Text(StressPanel.straightThreadsLine).font(.caption).foregroundStyle(.secondary)
-                        .help("A twisted thread is too much for the mesher; the test runs it straight, the same profile. Only the notch at the thread's root is lost.")
+                        .help("A twisted thread is too fine to test, so it is tested as straight rings.")
                 }
                 legend
                 Toggle(isOn: $model.showStressBend) {
@@ -431,9 +431,9 @@ struct StressResultView: View {
                 .frame(height: 8)
                 .clipShape(.capsule)
             HStack {
-                Text("Barely worked")
+                Text("Hardly loaded")
                 Spacer()
-                Text("At its strength")
+                Text("At its limit")
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
