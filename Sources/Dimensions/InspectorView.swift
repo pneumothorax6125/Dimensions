@@ -171,9 +171,8 @@ struct SketchInspector: View {
                 }
             }
             if let solve = model.result?.sketches[id]?.solve {
-                LabeledContent("Status", value: solve.status == .solved
-                               ? (solve.degreesOfFreedom == 0 ? "Fully constrained" : "\(solve.degreesOfFreedom) degrees of freedom")
-                               : "Over-constrained")
+                LabeledContent("Status", value: SketchStatusWords.text(failed: solve.status != .solved,
+                                                                      freedom: solve.degreesOfFreedom, repeated: 0))
             }
             LabeledContent("Curves", value: "\(sketch.sketch.curves.count)")
             LabeledContent("Constraints", value: "\(sketch.sketch.constraints.count)")

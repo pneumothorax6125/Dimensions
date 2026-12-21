@@ -48,6 +48,6 @@ import Testing
         sketch.dimension(.horizontalDistance(a, b), "40", id: "across")
         let s = session(sketch)
         #expect(s.diagnosis.redundant == ["across"], "\(s.diagnosis)")
-        #expect(s.statusText.contains("1 redundant"), Comment(rawValue: s.statusText))
+        #expect(s.statusText.contains("1 rule repeats another (harmless)"), Comment(rawValue: s.statusText))
     }
 }
