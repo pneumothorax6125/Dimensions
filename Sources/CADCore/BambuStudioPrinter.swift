@@ -13,6 +13,11 @@ public struct BambuStudioPrinter: Equatable, Sendable {
     /// Its build volume: x across, y deep, z high (mm).
     public var volume: SIMD3<Double>
 
+    public init(name: String, volume: SIMD3<Double>) {
+        self.name = name
+        self.volume = volume
+    }
+
     /// Bambu Studio's support folder on this Mac.
     public static var defaultFolder: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("BambuStudio")

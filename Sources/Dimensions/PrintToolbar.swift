@@ -99,7 +99,12 @@ private struct AppPrinterMenu: View {
                 Icon("printer", size: 16, renderedStroke: Icon.toolStroke)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(Preferences.printerTitle).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                    Text("\(Int(v.x)) × \(Int(v.y)) × \(Int(v.z)) mm").font(.system(size: 10)).opacity(0.7).lineLimit(1)
+                    if Preferences.printerIsFallback {
+                        // Bambu Studio couldn't be read: the size is a stand-in, said in orange so it isn't taken for the real printer.
+                        Text("\(Int(v.x)) × \(Int(v.y)) × \(Int(v.z)) mm?").font(.system(size: 10)).foregroundStyle(.orange).lineLimit(1)
+                    } else {
+                        Text("\(Int(v.x)) × \(Int(v.y)) × \(Int(v.z)) mm").font(.system(size: 10)).opacity(0.7).lineLimit(1)
+                    }
                 }
                 Icon("chevron-down", size: 8, weight: .medium).opacity(0.7)
             }

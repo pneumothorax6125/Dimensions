@@ -20,10 +20,17 @@ struct PrintCheckPanel: View {
                 Spacer()
                 HeaderIconButton(systemImage: "xmark", help: "Close the print check") { model.showPrintCheck = false }
             }
-            Text("Against \(Preferences.printerTitle), \(Self.sizeText(Preferences.printerVolume)). Choose the printer in Settings ▸ Printing.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if Preferences.printerIsFallback {
+                Text("Bambu Studio couldn't be read, so this checks against \(Self.sizeText(Preferences.printerVolume)), which may not be your printer. Open Bambu Studio, or choose the printer in Settings ▸ Printing.")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Against \(Preferences.printerTitle), \(Self.sizeText(Preferences.printerVolume)). Choose the printer in Settings ▸ Printing.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let findings {
                 if findings.isEmpty {
                     Label(Self.nothingFound, systemImage: "checkmark.circle.fill")
