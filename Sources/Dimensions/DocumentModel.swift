@@ -2459,7 +2459,9 @@ final class DocumentModel {
             o.moveHandle = [SegmentInstance(ax: f.x, ay: f.y, az: f.z, bx: f.x, by: f.y, bz: f.z, id: id)]
             o.handleInvalid = previewInvalid
         }
-        for (i, id) in sketchSlots.enumerated() where isSketchShown(id) && !rendersWithoutSketchesAndPlanes {
+        // Over the bent part a sketch lies where the part was, a hair off the coloured surface, and flickers in patches.
+        let bent = (stressOverlay()?.bendScale ?? 0) > 0
+        for (i, id) in sketchSlots.enumerated() where isSketchShown(id) && !rendersWithoutSketchesAndPlanes && !bent {
             guard let r = result?.sketches[id] else { continue }
             SketchOverlayBuilder.finished(r, slot: i + 1, parameters: parameterValues, into: &o)
             SketchOverlayBuilder.regions(r, slot: i + 1, into: &o)
