@@ -150,6 +150,31 @@ import Testing
         #expect(model.showStressBend, "a new run shows the bend again")
     }
 
+    /// A sketch left showing lies on the part as it was: drawn over the bent part it sits a hair off the coloured surface
+    /// and flickers in patches. While the bend is drawn, sketches are not; with the bend off they show again.
+    @Test func aShownSketchIsNotDrawnOverTheBentPart() async throws {
+        var square = Sketch()
+        _ = square.addRectangle(-2, -2, 2, 2)
+        var d = CADDocument()
+        d.features = [Feature(id: "a", name: "Box1", .primitive(PrimitiveFeature(kind: .box, plane: .xy))),
+                      Feature(id: "sk", name: "Sketch1", .sketch(SketchFeature(plane: .xy, sketch: square)))]
+        let model = DocumentModel(document: d)
+        try await settle(model)
+        model.setWorkspace(.strength)
+        #expect(!model.sketchOverlay().regionVertices.isEmpty, "the sketch on the bottom face shows before the run")
+        model.click(PickID(body: 0, face: 0), additive: false)
+        model.holdSelectedFaces()
+        model.click(PickID(body: 0, face: 1), additive: false)
+        model.pushOnSelectedFaces(amount: 2, unit: .kilograms, direction: .down)
+        model.runStressTest()
+        await model.stressTask?.value
+        #expect(try #require(model.stressOverlay()).bendScale > 0)
+        let bent = model.sketchOverlay()
+        #expect(bent.regionVertices.isEmpty && bent.inactive.isEmpty, "no sketch over the bent part")
+        model.showStressBend = false
+        #expect(!model.sketchOverlay().regionVertices.isEmpty, "the bend off: the part is where the sketch is")
+    }
+
     /// An upright-printed L-hook: strong in the solid (4×) but only 0.8× across the layers, so it splits at the corner.
     @Test func theLayersDecideTheVerdictWhenTheyAreWeaker() {
         let hook = StressPanel.marginLines(margin: 4, layerMargin: 0.8, bendsTooFar: false)
