@@ -33,9 +33,9 @@ struct InspectorView: View {
                                 .help("Click the edges or faces to use in the view, then press Return")
                         }
                     }
-                    Toggle("Suppressed", isOn: Binding(
+                    Toggle("Turned off", isOn: Binding(
                         get: { feature.suppressed },
-                        set: { v in model.updateFeature(id, v ? "Suppress" : "Unsuppress") { $0.suppressed = v } }))
+                        set: { v in model.updateFeature(id, v ? "Turn Off" : "Turn On") { $0.suppressed = v } }))
                 }
                 switch feature.kind {
                 case .sketch(let s): SketchInspector(model: model, id: id, sketch: s)
@@ -470,7 +470,7 @@ struct ExtrudeInspector: View {
             }
             Picker("Operation", selection: Binding(get: { extrude.operation },
                                                    set: { op in update("Change Operation") { $0.operation = op } })) {
-                ForEach(BodyOperation.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                ForEach(BodyOperation.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             if extrude.operation != .newBody { affectedBodies }
             if extrude.extent.mode != .mirrored {  // a mirrored extrude reaches both ways alike
@@ -521,7 +521,7 @@ struct EdgeInspector: View {
                 }
             }
             if fillet {
-                Toggle("Concave", isOn: Binding(get: { edges.concave }, set: { v in update("Concave Fillet") { $0.concave = v } }))
+                Toggle("Curve inward", isOn: Binding(get: { edges.concave }, set: { v in update("Concave Fillet") { $0.concave = v } }))
                     .help("Curve the other way: a scoop cut into a convex edge, a bead added in an inside corner. The arc is centred on the edge, so it meets the faces at a crease")
             }
             LabeledContent(firstLabel) {
@@ -637,7 +637,7 @@ struct FeatureEdit<T> {
 
     func operation(_ value: BodyOperation, _ set: @escaping (inout T, BodyOperation) -> Void) -> some View {
         Picker("Operation", selection: Binding(get: { value }, set: { op in update("Change Operation") { set(&$0, op) } })) {
-            ForEach(BodyOperation.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            ForEach(BodyOperation.allCases, id: \.self) { Text($0.title).tag($0) }
         }
     }
 }
@@ -1275,7 +1275,7 @@ struct CombineInspector: View {
         Section("Combine") {
             Picker("Operation", selection: Binding(get: { combine.operation },
                                                    set: { op in edit.update("Change Operation") { $0.operation = op } })) {
-                ForEach([BodyOperation.join, .cut, .intersect], id: \.self) { Text($0.rawValue).tag($0) }
+                ForEach([BodyOperation.join, .cut, .intersect], id: \.self) { Text($0.title).tag($0) }
             }
             BodiesRow(model: model, ids: [combine.target], title: "Target")
             BodiesRow(model: model, ids: combine.tools, title: combine.tools.count == 1 ? "Tool" : "Tools")

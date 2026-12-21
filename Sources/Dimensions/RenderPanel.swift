@@ -199,7 +199,7 @@ struct RenderPanel: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
-                .help("The room that shiny bodies reflect, and the colour of the light. A photographed room (a Poly Haven HDRI) lights the part itself with Physical light on")
+                .help("The room that shiny bodies reflect, and the colour of the light. A photographed room (a photo of a real room) lights the part itself with Physical light on")
             }
             if photographedRoom {
                 sliderRow("Intensity", value: $model.renderSettings.environmentIntensity, range: 0.25...2,
@@ -274,7 +274,7 @@ struct RenderPanel: View {
     private var physicalGroup: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.space5) {
             switchRow("Physical light", isOn: $model.renderSettings.physicalLight,
-                      help: "Light worked out as light, shown through a filmic curve: highlights roll off instead of clipping, every body has a finish and reflects the room")
+                      help: "More natural light: bright spots fade softly instead of turning flat white")
             Group {
                 sliderRow("Exposure", value: $model.renderSettings.exposure, range: -2...2, reset: defaults.exposure) {
                     String(format: "%+.1f", $0)
@@ -296,7 +296,7 @@ struct RenderPanel: View {
         VStack(alignment: .leading, spacing: DS.Spacing.space5) {
             header("Corners and contact")
             sliderRow("Occlusion", value: $model.renderSettings.occlusion, range: 0...1, reset: defaults.occlusion, show: percent)
-                .help("Ambient occlusion: corners, gaps and the foot of the part get darker, as they do where light can hardly reach")
+                .help("Corners, gaps and the foot of the part get darker, as they do where light can hardly reach")
             sliderRow("Reach", value: $model.renderSettings.occlusionRadius, range: 0.1...1, reset: defaults.occlusionRadius, show: percent)
                 .disabled(model.renderSettings.occlusion == 0)
                 .opacity(model.renderSettings.occlusion == 0 ? DS.opacityDisabled : 1)

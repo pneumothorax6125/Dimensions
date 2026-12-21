@@ -149,11 +149,8 @@ struct StartPage: View {
             StartAction(title: "Sketch", subtitle: "Draw a shape on a plane, then extrude it.", systemImage: "pencil.and.outline") {
                 model.startSketch()
             }
-            StartAction(title: "Open the demo part", subtitle: "A plate with a hole, fillets and a chamfer.", systemImage: "cube.transparent") {
+            StartAction(title: "Open the demo part", subtitle: "A plate with a hole and rounded and bevelled edges.", systemImage: "cube.transparent") {
                 PartWindows.open { newDocument { CADFile(document: .demo()) } }
-            }
-            StartAction(title: "Watch the video tutorials", subtitle: "Short how-tos on the Dimensions YouTube channel.", systemImage: "play.rectangle") {
-                NSWorkspace.shared.open(URL(string: "https://www.youtube.com/@Dimensions")!)
             }
             Spacer(minLength: 0)
         }

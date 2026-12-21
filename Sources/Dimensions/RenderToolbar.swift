@@ -82,13 +82,13 @@ struct TraceIndicator: View {
 
     private var title: String {
         if status.samples == 0 { return "Live preview" }
-        if status.refining { return "Refining… \(min(99, status.samples * 100 / max(status.target, 1)))%" }
-        return "\(status.samples) samples"
+        if status.refining { return "Sharpening the picture… \(min(99, status.samples * 100 / max(status.target, 1)))%" }
+        return "Finished"
     }
 
     private var help: String {
-        if status.samples == 0 { return "The quick Studio picture while the view moves; ray tracing starts once it is still" }
-        if status.refining { return "Ray tracing: \(status.samples) of \(status.target) samples per pixel so far" }
-        return "Ray traced with \(status.samples) samples per pixel; the GPU is resting"
+        if status.samples == 0 { return "A quick picture while the view moves; the sharp one starts once it is still" }
+        if status.refining { return "The picture gets sharper the longer the view stays still" }
+        return "The picture is as sharp as it gets; move the view to start again"
     }
 }

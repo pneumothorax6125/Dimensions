@@ -1,6 +1,7 @@
 // How the workspaces are shown to the person: a glyph, a colour, what each is for. Shared by the Mac's ribbon and the iPad's workspace menu.
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
+import CADCore
 import SwiftUI
 
 // MARK: Workspaces, as the switcher shows them
@@ -40,8 +41,8 @@ extension Workspace {
         case .strength: "Tests · Hold · Push · Run · Filament"
         case .print: "Printer · Filament · Check · Preview · Lay on Floor · Split · Bambu Studio"
         case .split: "Printer · Cuts · Connectors · Fit · Export"
-        case .mold: "Parting · Pour hole and vents · Keys · Export"
-        case .render: "Floor · Light · Colour & Filament · Export image"
+        case .mold: "Type · Parting · Pour hole and vents · Keys · Check · View · Export"
+        case .render: "Turntable · Colour & Filament · Options · Export image"
         }
     }
 
@@ -73,7 +74,23 @@ struct RibbonDivider: View {
 }
 
 
+extension BodyOperation {
+    /// The name on screen. Files keep the raw value, so "Intersect" still opens.
+    var title: String {
+        switch self {
+        case .intersect: "Keep Overlap"
+        default: rawValue
+        }
+    }
+}
+
 extension Workspace {
+    /// Still being tried out: the switcher says so.
+    var isExperimental: Bool { self == .mold }
+
+    /// The switcher's tooltip: what it is for, what is in it, and whether it is still experimental.
+    var switcherHelp: String { summary + (isExperimental ? " · Experimental" : "") + "\n" + contents }
+
     /// The same glyph as an SF Symbol, for the iPad's menu (the Mac draws `symbol` with its own icon set).
     var systemImage: String {
         switch self {

@@ -494,13 +494,12 @@ struct StatusBar: View {
                 } else if model.workspace == .print {
                     Text(PrintToolbar.statusText(model)).foregroundStyle(.secondary)
                         .help("The shown bodies' estimated weight, with \(PrintCheckPanel.settingsText). A slicer's number can differ by a fifth.")
-                } else if let r = model.result {
+                } else if model.result != nil {
                     if let grams = model.filamentGrams() {
                         Text("about \(PrintCheckPanel.gramsText(grams)) of \(model.filamentLabel)")
                             .foregroundStyle(.secondary)
                             .help("The shown bodies' estimated weight, with \(PrintCheckPanel.settingsText). A slicer's number can differ by a fifth.")
                     }
-                    Text(String(format: "rebuilt in %.0f ms", r.duration * 1000)).foregroundStyle(.secondary)
                 }
             }
             .lineLimit(1)

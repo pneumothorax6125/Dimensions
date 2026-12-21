@@ -53,10 +53,10 @@ struct FeatureHUD: View {
         HStack(spacing: DS.Spacing.space3) {
             if let op = model.operation(of: id) {
                 SegmentedPicker(selection: Binding(get: { op }, set: { model.setOperation($0, of: id) }), options: Array(BodyOperation.allCases), compact: true) { o in
-                    o == .newBody ? "New" : o.rawValue
+                    o.title
                 }
                 .fixedSize()
-                .help("Join adds to the body, Cut removes from it, New makes a separate body, Intersect keeps the overlap")
+                .help("Join adds to the body, Cut removes from it, New Body makes a separate body, Keep Overlap keeps only where they overlap")
             }
             if model.isMoveFeature(id) {
                 SegmentedPicker(selection: Binding(get: { model.isRotating(id) }, set: { model.setRotating($0, of: id) }), options: [false, true], compact: true) { $0 ? "Rotate" : "Move" }
