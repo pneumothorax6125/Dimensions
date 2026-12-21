@@ -41,3 +41,40 @@ import Testing
         #expect(!findings(pair(0.2, axis: 0, wall: false)).contains { $0.code == "NARROW_GAP" }, "0.2 mm standing up is a sliding gap")
     }
 }
+
+/// A part that stands on a small base, or is tall and thin, comes off the bed or wobbles while printing: the check says so.
+@Suite struct FootprintCheckTests {
+    /// A block `w` × `d` × `h` standing on the bed, with its bottom face and its top.
+    private func block(_ w: Double, _ d: Double, _ h: Double) -> DesignChecker.BodyData {
+        func face(_ name: String, z: Double, nz: Double) -> FaceInfo {
+            FaceInfo(id: "face:b/\(name)", shape: "plane", area: w * d, facing: nz < 0 ? "-z" : "+z", direction: [0, 0, nz],
+                     center: [0, 0, z], radius: nil, boundsMin: [-w / 2, -d / 2, z], boundsMax: [w / 2, d / 2, z])
+        }
+        return DesignChecker.BodyData(id: "b", valid: true, min: [-w / 2, -d / 2, 0], max: [w / 2, d / 2, h],
+                                      faces: [face("bottom", z: 0, nz: -1), face("top", z: h, nz: 1)])
+    }
+
+    private func finding(_ body: DesignChecker.BodyData) -> DesignFinding? {
+        DesignChecker.check(bodies: [body], errors: [], parameterCount: 1, fixedSizes: [], featureCount: 1, bed: [180, 180, 180],
+                            minWall: 1.2).first { $0.code == "SMALL_FOOTPRINT" }
+    }
+
+    @Test func aTallThinPostIsAWarning() {
+        let f = finding(block(8, 8, 60))  // 60 mm on an 8 mm base: 7.5 to 1
+        #expect(f?.severity == "warning", "\(f?.message ?? "none")")
+    }
+
+    @Test func aSmallBaseUnderATallerPartIsAWarning() {
+        #expect(finding(block(9, 9, 30)) != nil, "81 mm² under 30 mm")
+    }
+
+    @Test func aSquatBlockAndASmallFlatPieceAreFine() {
+        #expect(finding(block(40, 40, 60)) == nil)
+        #expect(finding(block(6, 6, 3)) == nil, "a small flat piece stays put")
+    }
+
+    @Test func thePrintCheckShowsIt() {
+        #expect(PrintCheckPanel.printCodes.contains("SMALL_FOOTPRINT"))
+        #expect(PrintCheckPanel.advice["SMALL_FOOTPRINT"] != nil)
+    }
+}

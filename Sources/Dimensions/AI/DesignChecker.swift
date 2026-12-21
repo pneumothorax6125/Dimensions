@@ -150,6 +150,24 @@ enum DesignChecker {
                                      fix: "Fine for a model; for printing, lay it on its flattest face (create_move with dz)."))
         }
 
+        // What it stands on: under about 1 cm² of first layer, or taller than six times its narrowest base, a part comes loose or wobbles.
+        for b in bodies where b.min.count == 3 && b.max.count == 3 && !b.faces.isEmpty {
+            let height = b.max[2] - b.min[2]
+            let base = flats(b).filter { $0.n.z < -0.999 && abs($0.c.z - b.min[2]) < 0.2 }
+            guard height > 10, !base.isEmpty else { continue }
+            let area = base.reduce(0) { $0 + $1.area }
+            let lo = base.map(\.lo).reduce(SIMD3(repeating: .infinity)) { simd_min($0, $1) }
+            let hi = base.map(\.hi).reduce(SIMD3(repeating: -.infinity)) { simd_max($0, $1) }
+            let narrow = min(hi.x - lo.x, hi.y - lo.y)
+            let tall = narrow > 0 && height > 6 * narrow
+            guard area < 100 || tall else { continue }
+            let why = tall ? "it is \(num(height)) mm tall on a base \(num(narrow)) mm across (more than 6 to 1)"
+                           : "it stands on only \(num(area)) mm² (\(sizeWords(area))) and is \(num(height)) mm tall"
+            out.append(DesignFinding(severity: "warning", code: "SMALL_FOOTPRINT",
+                                     message: "\(label(b.id)) may come off the bed or wobble while printing: \(why).", about: [b.id],
+                                     fix: "Lay it on a bigger face, widen its foot, or print it with a brim (Bambu Studio: Others › Brim)."))
+        }
+
         // Overhangs, in the orientation as modelled and turned upside down: the better one is named.
         for b in bodies where b.min.count == 3 {
             let list = flats(b)
