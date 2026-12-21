@@ -114,8 +114,7 @@ enum Preferences {
     static var navigationConfig: NavigationConfig {
         get {
             let defaults = UserDefaults.standard
-            if let data = defaults.string(forKey: navigation)?.data(using: .utf8),
-               let config = try? JSONDecoder().decode(NavigationConfig.self, from: data) {
+            if let text = defaults.string(forKey: navigation), let config = NavigationConfig.loaded(fromJSON: text) {
                 return config
             }
             return .dimensions(trackpadOrbits: defaults.string(forKey: trackpadScroll) == "orbit",

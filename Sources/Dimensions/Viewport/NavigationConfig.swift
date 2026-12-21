@@ -206,6 +206,14 @@ struct NavigationConfig: Codable, Equatable {
         return config
     }
 
+    /// Settings as saved. Saved before ⌘ could be bound (2026-12-21), a wheel still as Dimensions set it then (zoom with
+    /// every key) takes the new one, which scrolls; a wheel set by hand stays.
+    static func loaded(fromJSON text: String) -> NavigationConfig? {
+        guard var config = try? JSONDecoder().decode(NavigationConfig.self, from: Data(text.utf8)) else { return nil }
+        if !text.contains("\"command\""), config.wheel == NavBindings(plain: .zoom) { config.wheel = dimensions().wheel }
+        return config
+    }
+
     /// The bindings of a preset, with the default direction and speed.
     static func preset(_ preset: NavigationPreset) -> NavigationConfig {
         var config = dimensions()

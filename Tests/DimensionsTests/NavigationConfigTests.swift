@@ -179,6 +179,31 @@ import Testing
         #expect(NavModifier([.command]) == .command && NavModifier([.command, .shift]) == .command)
     }
 
+    @Test func savedSettingsWithTheOldWheelTakeTheNewOne() throws {
+        // Saved before ⌘ could be bound, with the wheel as Dimensions set it then (zoom with every key): it now scrolls,
+        // and the other choices stay.
+        /// The settings as they were saved before ⌘ existed: no ⌘ in any binding.
+        func savedBefore(_ config: NavigationConfig) throws -> String {
+            var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(config)) as? [String: Any])
+            for (key, value) in object { if var b = value as? [String: Any] { b["command"] = nil; object[key] = b } }
+            return String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+        }
+        var saved = NavigationConfig.dimensions()
+        saved.wheel = NavBindings(plain: .zoom)
+        saved.invertPanVertical = true
+        let json = try savedBefore(saved)
+        #expect(!json.contains("command"))
+        let loaded = try #require(NavigationConfig.loaded(fromJSON: json))
+        #expect(loaded.wheel == NavigationConfig.dimensions().wheel)
+        #expect(loaded.invertPanVertical)
+        // A wheel the user set by hand stays, and so does the old one once ⌘ was saved (picked again after the change).
+        saved.wheel = NavBindings(plain: .zoom, shift: .orbit)
+        #expect(NavigationConfig.loaded(fromJSON: try savedBefore(saved))?.wheel == saved.wheel)
+        saved.wheel = NavBindings(plain: .zoom)
+        #expect(NavigationConfig.loaded(fromJSON: String(decoding: try JSONEncoder().encode(saved), as: UTF8.self))?.wheel
+                == NavBindings(plain: .zoom))
+    }
+
     @Test func theWheelScrollsAndZoomsWithCommand() throws {
         let wheel = NavigationConfig.dimensions().wheel
         #expect(wheel.plain == .pan && wheel.shift == .pan && wheel.command == .zoom)
