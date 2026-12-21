@@ -158,6 +158,7 @@ struct PrintCheckPanel: View {
         "THIN_WALL": "Make it thicker, or leave it if it is only decoration.",
         "NARROW_GAP": "Open it to 0.2 mm or more, or close it if it is not meant to be a gap.",
         "CLEARANCE": "About 0.2 mm on each side slides; 0.1 mm or less fuses.",
+        "SMALL_FOOTPRINT": "Lay it on a bigger face, widen its foot, or turn on a brim in Bambu Studio.",
     ]
 
     /// The checks about printing: the ones about parameters are for an assistant building the part, and a part off the bed is set down
@@ -166,7 +167,7 @@ struct PrintCheckPanel: View {
     static let nothingFound = "Nothing found on flat and round faces. Curved undersides (domes, rounded bottom edges) are not checked."
 
     static let printCodes: Set<String> = ["FEATURE_ERROR", "INVALID_BODY", "TOO_BIG", "NEEDS_ROTATING", "OVERHANG", "SHORT_BRIDGES",
-                                          "PRINT_ORIENTATION", "THIN_WALL", "NARROW_GAP", "CLEARANCE"]
+                                          "PRINT_ORIENTATION", "THIN_WALL", "NARROW_GAP", "CLEARANCE", "SMALL_FOOTPRINT"]
 }
 
 private extension DesignFinding {
