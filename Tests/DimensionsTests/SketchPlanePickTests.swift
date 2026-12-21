@@ -13,7 +13,7 @@ import Testing
 
         model.startSketch()
         #expect(model.isPickingSketchPlane)
-        #expect(model.cursorPrompt == "Select a plane or planar face")
+        #expect(model.cursorPrompt == "Click the floor, front or side plane, or a flat face, to draw on")
         #expect(model.sketchSession == nil && model.document.features.isEmpty)
 
         // Empty space, an edge or a sketch curve is not an answer.

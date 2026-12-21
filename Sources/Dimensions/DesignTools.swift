@@ -396,7 +396,7 @@ extension DocumentModel {
             return "Click a plane or flat face to place the \(tool.rawValue.lowercased())"
         case .move: return "Click the bodies or sketches to move or rotate"
         case .scale: return "Click the bodies or sketches to scale"
-        case .plane: return "Click an origin plane, a construction plane or a flat face to start the new plane from"
+        case .plane: return "Click the floor, front or side plane, a construction plane or a flat face to start the new plane from"
         case .planeAtAngle: return anglePlanePrompt
         case .planeAlongPath: return pathPlane?.path == nil ? "Click a sketch curve for the plane to follow" : "Drag the dot along the path, or type the position · Return to make the plane"
         case .canvas: return "Click a plane or flat face to place the image on, then choose the image"
@@ -865,7 +865,7 @@ extension DocumentModel {
             // A curved face: positions are in its tangent plane, and the hole lands on the surface under them.
             plane = .face(ref); frame = f; target = ref.body
         } else {
-            if pick.isFace { alert = AlertInfo(title: "That face isn't flat", message: "Pick a flat face or one of the origin planes.") }
+            if pick.isFace { alert = AlertInfo(title: "That face isn't flat", message: "Pick a flat face, or the floor, front or side plane.") }
             return false
         }
         if tool == .plane {

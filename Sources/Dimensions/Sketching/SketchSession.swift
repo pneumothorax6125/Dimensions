@@ -85,7 +85,7 @@ enum SketchTool: String, CaseIterable, Identifiable {
     /// The name under the icon in the toolbar.
     var shortTitle: String {
         switch self {
-        case .fillet: return "Corner"
+        case .fillet: return "Round Corner"
         case .circle2Point: return "Circle"
         case .centerRectangle: return "Rectangle"
         case .arc3Point: return "Arc"
@@ -96,13 +96,13 @@ enum SketchTool: String, CaseIterable, Identifiable {
     /// The name in the toolbar's lists, menus and the command palette.
     var menuTitle: String {
         switch self {
-        case .rectangle: return "2-Point Rectangle"
-        case .roundedRectangle: return "2-Point Rounded Rectangle"
-        case .circle: return "Center Diameter Circle"
-        case .arc: return "Center Point Arc"
-        case .polygon: return "Inscribed Polygon"
-        case .slot: return "Center to Center Slot"
-        case .bezier: return "Fit Point Spline"
+        case .rectangle: return "Rectangle by corners"
+        case .roundedRectangle: return "Rounded rectangle by corners"
+        case .circle: return "Circle from centre"
+        case .arc: return "Arc from centre"
+        case .polygon: return "Polygon (corners on a circle)"
+        case .slot: return "Slot"
+        case .bezier: return "Smooth curve through points"
         case .projectEdge: return "Project"
         default: return rawValue
         }

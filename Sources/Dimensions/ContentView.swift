@@ -532,7 +532,7 @@ struct StatusBar: View {
             hintText(session.statusText)
                 .foregroundStyle(session.message != nil || session.solve?.status == .failed ? Color.red : Color.secondary)
         } else if model.isPickingSketchPlane {
-            hintText("Select a plane or planar face to sketch on · Esc to cancel")
+            hintText(DocumentModel.sketchPlanePrompt + " · Esc to cancel")
         } else if let tool = model.pendingTool, let prompt = model.toolPrompt {
             Text(verbatim: Hint.toolText("\(tool.rawValue): \(prompt) · Esc to cancel"))
         } else if model.holeMoveStart != nil || model.hovered == .moveHandle {
@@ -2624,7 +2624,7 @@ struct SketchToolbar: View {
     private var constrainChoices: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.space1) {
             if !session.hasConstraintSelection {
-                Text("Select sketch entities first").font(.caption).foregroundStyle(.secondary)
+                Text("Select lines or points first").font(.caption).foregroundStyle(.secondary)
                     .padding(.bottom, DS.Spacing.space2)
             }
             ForEach(ConstraintTool.allCases, id: \.self) { c in
@@ -2668,7 +2668,7 @@ struct DesignToolbar: View {
                       active: true) { model.cancelSketchPlanePick() }
         } else {
             GroupTool(id: "Sketch", title: "Sketch", icon: "pen-tool",
-                      help: "Create a sketch: then click an origin plane or a flat face in the viewport",
+                      help: "Draw a sketch: then click the floor, front or side plane, or a flat face",
                       shortcut: Shortcuts.label(.newSketch)) { model.startSketch() }
         }
     }

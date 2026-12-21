@@ -1978,7 +1978,9 @@ final class DocumentModel {
     /// Instruction shown next to the cursor while the app waits for a pick.
     /// Where the cursor is in the viewport (window coordinates) while that prompt is showing.
     var cursorPromptAt: CGPoint?
-    var cursorPrompt: String? { isPickingSketchPlane ? "Select a plane or planar face" : toolPrompt }
+    var cursorPrompt: String? { isPickingSketchPlane ? Self.sketchPlanePrompt : toolPrompt }
+    /// The one way the app asks for somewhere to draw, next to the cursor and in the hint line.
+    static let sketchPlanePrompt = "Click the floor, front or side plane, or a flat face, to draw on"
 
     /// The Render view shows the part alone: finished sketches and the construction planes are left out of it. They come
     /// back while a tool waits for something to be picked (a profile to extrude, a plane to sketch on), which needs them.
@@ -1994,7 +1996,7 @@ final class DocumentModel {
             frame = try Regenerator.sketchFrame(SketchFeature(plane: plane, sketch: Sketch()), result ?? RegenResult())
         } catch {
             alert = AlertInfo(title: "You can't sketch on that face",
-                              message: "Choose a flat face or one of the origin planes.")
+                              message: "Choose a flat face, or the floor, front or side plane.")
             return
         }
         isPickingSketchPlane = false
@@ -3821,7 +3823,7 @@ final class DocumentModel {
                 frame = try Regenerator.sketchFrame(SketchFeature(plane: plane, sketch: Sketch()), result ?? RegenResult())
             } catch {
                 alert = AlertInfo(title: "You can't sketch on that face",
-                                  message: "Choose a flat face or one of the origin planes.")
+                                  message: "Choose a flat face, or the floor, front or side plane.")
                 return false
             }
             pendingTool = nil

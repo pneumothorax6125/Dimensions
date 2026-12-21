@@ -51,7 +51,7 @@ struct WorkspaceFab: View {
             }
         }
         let sketch = Item(id: "Sketch", title: "Sketch", icon: "pen-tool",
-                          help: Self.withKey("Create a sketch: then click an origin plane or a flat face in the viewport", .newSketch),
+                          help: Self.withKey("Draw a sketch: then click the floor, front or side plane, or a flat face", .newSketch),
                           current: sketching) {
             if model.workspace != .design { model.setWorkspace(.design) }
             if model.sketchSession == nil { model.startSketch() }

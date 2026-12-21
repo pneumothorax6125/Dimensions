@@ -187,6 +187,7 @@ struct SketchInspector: View {
                     ForEach(ConstraintTool.allCases, id: \.self) { c in
                         Button(c.rawValue) { model.sketchCommand { $0.apply(c) } }
                             .disabled(!session.canApply(c))
+                            .help(c.help)
                     }
                 }
             }

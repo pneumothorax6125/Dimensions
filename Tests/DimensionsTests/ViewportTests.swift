@@ -83,6 +83,6 @@ import Testing
         #expect(far.px == 25 && far.py == 25 && far.pz == 0)
         let yz = o.planeVertices[10]
         #expect(yz.px == 0 && yz.py == 25 && yz.pz == 25)
-        #expect(SketchOverlayBuilder.originPlaneLabels(size: 25).map(\.text) == ["XY", "XZ", "YZ"])
+        #expect(SketchOverlayBuilder.originPlaneLabels(size: 25).map(\.text) == ["Floor (XY)", "Front (XZ)", "Side (YZ)"])
     }
 }
