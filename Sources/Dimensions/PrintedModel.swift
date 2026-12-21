@@ -186,7 +186,7 @@ final class PrintedBeads: Sendable {
     /// Why a body could not be given beads, past what Bambu Studio itself says.
     enum Failure: Error, LocalizedError {
         case nothingSliced
-        var errorDescription: String? { "Bambu Studio laid no beads for the part." }
+        var errorDescription: String? { "Bambu Studio made no print path for this part." }
     }
 
     /// Slices one body and builds its beads, away from the main thread: the mesh is written as an STL into a folder of its

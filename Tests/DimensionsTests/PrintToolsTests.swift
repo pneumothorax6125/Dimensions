@@ -118,6 +118,16 @@ import Testing
         #expect(!text.contains("a nut gets +3 %"))
     }
 
+    @Test func checkMessagesAreInPlainWords() async throws {
+        let model = try await cup()
+        let body = try #require(model.bodies.first)
+        let turn = try #require(model.printFindings().first { $0.code == "PRINT_ORIENTATION" })
+        #expect(turn.message == "\(body.name) prints better upside down: then nothing hangs in the air.")
+        #expect(DesignChecker.sizeWords(400) == "a coin" && DesignChecker.sizeWords(900) == "a stamp" && DesignChecker.sizeWords(4000) == "a bank card")
+        #expect(PrintCheckPanel.printerLine(title: "Bambu Lab A1 mini", volume: SIMD3(180, 180, 180))
+                == "Checked against Bambu Lab A1 mini, 180 × 180 × 180 mm. Change the printer with Printer at the left of the toolbar.")
+    }
+
     /// Nothing found no longer reads as if every face had been checked.
     @Test func nothingFoundSaysWhatIsNotChecked() {
         #expect(PrintCheckPanel.nothingFound.contains("not checked"))

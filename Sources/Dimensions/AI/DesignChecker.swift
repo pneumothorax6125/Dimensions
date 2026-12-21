@@ -89,6 +89,17 @@ enum DesignChecker {
 
     static func num(_ x: Double) -> String { AIValues.number((x * 100).rounded() / 100) }
 
+    /// An area (mm²) as something everyone has held: a coin, a stamp, a bank card.
+    static func sizeWords(_ area: Double) -> String {
+        switch area {
+        case ..<150: "a fingernail"
+        case ..<600: "a coin"
+        case ..<1500: "a stamp"
+        case ..<6000: "a bank card"
+        default: "a postcard or more"
+        }
+    }
+
     static func check(bodies: [BodyData], errors: [(feature: String, message: String)], parameterCount: Int, fixedSizes: [String], featureCount: Int,
                       bed: [Double], minWall: Double, fit: Double = 0.2, names: [String: String] = [:]) -> [DesignFinding] {
         var out: [DesignFinding] = []
@@ -100,7 +111,7 @@ enum DesignChecker {
                                      fix: "Fix or remove it before anything else."))
         }
         for b in bodies where !b.valid {
-            out.append(DesignFinding(severity: "error", code: "INVALID_BODY", message: "\(label(b.id)) is not a valid solid, so it may not slice or export correctly.", about: [b.id],
+            out.append(DesignFinding(severity: "error", code: "INVALID_BODY", message: "\(label(b.id)) has a flaw in its shape (often two pieces only touching). It may not print or export. Make the pieces overlap a little.", about: [b.id],
                                      fix: "Look for features that only touch (make them overlap by 0.4 mm or more) or sliver faces from a fillet that is almost as big as its faces."))
         }
 
@@ -155,11 +166,13 @@ enum DesignChecker {
                 let bridge = worst.allSatisfy { f in abs(f.n.z) > 0.99 && min(f.hi.x - f.lo.x, f.hi.y - f.lo.y) <= 5 }
                 out.append(DesignFinding(
                     severity: bridge ? "note" : "warning", code: bridge ? "SHORT_BRIDGES" : "OVERHANG",
-                    message: "\(label(b.id)) printed \(flipped ? "upside down" : "as modelled") has \(num(best.total)) mm² of downward-facing flat faces that are not on the bed" + (flipped ? " (as modelled it would have \(num(up.total)) mm²)" : "") + (bridge ? "; they are short enough to bridge." : "; they need support or a 45° chamfer."),
+                    message: bridge
+                        ? "\(label(b.id)) has short flat spans in the air (about the size of \(sizeWords(best.total)), \(num(best.total)) mm²)\(flipped ? " printed upside down" : ""). They are short enough to bridge."
+                        : "\(label(b.id)) has flat areas hanging in the air (about the size of \(sizeWords(best.total)), \(num(best.total)) mm²)\(flipped ? ", even printed upside down, its better way up" : ""). They will sag without supports. Turn the part, or add a 45° slope under them.",
                     about: [b.id] + worst.map(\.id),
                     fix: bridge ? nil : "Make the underside a 45° chamfer (create_chamfer), turn the part so a large flat face is down, or tell the user to print with supports."))
             } else if down.total < up.total * 0.5, up.total > 2 {
-                out.append(DesignFinding(severity: "note", code: "PRINT_ORIENTATION", message: "\(label(b.id)) should be printed upside down: \(num(up.total)) mm² of overhang as modelled, none turned over.", about: [b.id]))
+                out.append(DesignFinding(severity: "note", code: "PRINT_ORIENTATION", message: "\(label(b.id)) prints better upside down: then nothing hangs in the air.", about: [b.id]))
             }
         }
 

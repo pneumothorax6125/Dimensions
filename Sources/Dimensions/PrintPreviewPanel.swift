@@ -10,13 +10,13 @@ struct PrintPreviewPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.space5) {
             HStack {
-                Text("3D Print Preview").font(.headline)
+                Text("Layers").font(.headline)
                 Spacer()
                 HeaderIconButton(systemImage: "xmark", help: "Close these options (the preview stays on)") { model.showPrintOptions = false }
             }
             option("Layer height", values: DocumentModel.printLayerHeights, selection: $model.printLayer)
             option("Nozzle", values: DocumentModel.printNozzles, selection: $model.printNozzle)
-            Text("A look at how the bodies would print, not a slice. Turn it off in the View menu.")
+            Text("A quick drawing of the layers, not Bambu Studio's real slicing. Click Layers again to hide it.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

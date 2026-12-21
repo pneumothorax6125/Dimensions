@@ -21,12 +21,12 @@ struct PrintCheckPanel: View {
                 HeaderIconButton(systemImage: "xmark", help: "Close the print check") { model.showPrintCheck = false }
             }
             if Preferences.printerIsFallback {
-                Text("Bambu Studio couldn't be read, so this checks against \(Self.sizeText(Preferences.printerVolume)), which may not be your printer. Open Bambu Studio, or choose the printer in Settings ▸ Printing.")
+                Text("Bambu Studio couldn't be read, so this checks against \(Self.sizeText(Preferences.printerVolume)), which may not be your printer. Open Bambu Studio, or pick the printer with Printer at the left of the toolbar.")
                     .font(.caption)
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("Against \(Preferences.printerTitle), \(Self.sizeText(Preferences.printerVolume)). Choose the printer in Settings ▸ Printing.")
+                Text(Self.printerLine(title: Preferences.printerTitle, volume: Preferences.printerVolume))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -136,6 +136,11 @@ struct PrintCheckPanel: View {
         case "warning": return .orange
         default: return .secondary
         }
+    }
+
+    /// The line under the title: what the part is checked against, and where that is changed.
+    static func printerLine(title: String, volume: SIMD3<Double>) -> String {
+        "Checked against \(title), \(sizeText(volume)). Change the printer with Printer at the left of the toolbar."
     }
 
     static func sizeText(_ v: SIMD3<Double>) -> String {
