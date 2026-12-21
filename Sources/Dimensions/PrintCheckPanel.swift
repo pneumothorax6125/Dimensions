@@ -137,7 +137,7 @@ struct PrintCheckPanel: View {
 
     /// What to do about each kind of finding, in the app's words (the checker's own advice names an assistant's tools).
     static let advice: [String: String] = [
-        "FEATURE_ERROR": "Fix or remove that feature first.",
+        "FEATURE_ERROR": "Click it to open that step and fix it, or delete the step.",
         "INVALID_BODY": "Look for features that only touch: make them overlap a little.",
         "TOO_BIG": "Split it into pieces that fit (Split to Print), or make it smaller.",
         "NEEDS_ROTATING": "Exporting for printing turns it to fit.",
@@ -167,7 +167,7 @@ extension DocumentModel {
     func printFindings() -> [DesignFinding] {
         let volume = Preferences.printerVolume
         let data = DesignChecker.bodyData(of: self, shownOnly: true)
-        let errors = document.features.compactMap { f in result?.errors[f.id].map { (feature: f.name, message: $0) } }
+        let errors = document.features.compactMap { f in errorText(of: f.id).map { (feature: f.name, message: $0) } }
         let names = Dictionary(bodies.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
         return DesignChecker.check(bodies: data, errors: errors, parameterCount: document.parameters.count, fixedSizes: [],
                                    featureCount: document.features.count, bed: [volume.x, volume.y, volume.z], minWall: 1.2,
@@ -231,6 +231,13 @@ extension DocumentModel {
     /// Selects what a finding is about, so it shows in the viewport. Left alone while a tool or a sketch is busy.
     func showFinding(_ finding: DesignFinding) {
         guard pendingTool == nil, sketchSession == nil else { return }
+        // A step that doesn't build is named, not a face: open it in the inspector.
+        if finding.code == "FEATURE_ERROR", let name = finding.about.first,
+           let step = document.features.first(where: { $0.name == name }) {
+            selection = []
+            selectedFeature = step.id
+            return
+        }
         let picks = picks(for: finding)
         guard !picks.isEmpty else { return }
         selectedFeature = nil

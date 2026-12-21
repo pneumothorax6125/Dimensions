@@ -24,10 +24,14 @@ struct InspectorView: View {
                     if feature.createsBody, let made = model.bodies.first(where: { $0.id == id }) {
                         BodySizeRows(shape: made.body)
                     }
-                    if let error = model.result?.errors[feature.id] {
+                    if let error = model.errorText(of: feature.id) {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(.red)
                             .textSelection(.enabled)
+                        if model.canPickAgain(feature.id) {
+                            Button("Pick Again") { model.pickAgain(feature.id) }
+                                .help("Click the edges or faces to use in the view, then press Return")
+                        }
                     }
                     Toggle("Suppressed", isOn: Binding(
                         get: { feature.suppressed },

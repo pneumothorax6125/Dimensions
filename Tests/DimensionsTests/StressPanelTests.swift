@@ -180,7 +180,7 @@ import Testing
         #expect(StressPanel.message(for: StressError.noLoad) == "Nothing pushes on it yet. Click where the weight goes, then Push.")
         #expect(StressPanel.message(for: StressError.tooDetailed(estimated: 400_000)) == "Too detailed for this size. Try Coarse.")
         #expect(StressPanel.message(for: StressError.unsupportedMaterial("TPU 95A")) == "TPU 95A is too soft to simulate this way.")
-        #expect(StressPanel.message(for: StressError.meshFailed("x")) == "Couldn't fill this shape with elements: x")
+        #expect(StressPanel.message(for: StressError.meshFailed("x")) == "Couldn't fill this shape with elements. Try Coarse, or take out very small details.")
     }
 
     @Test func theInfillLineShowsBelowFull() {
