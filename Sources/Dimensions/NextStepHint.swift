@@ -14,7 +14,7 @@ extension DocumentModel {
             let sketch = Shortcuts.label(.newSketch).map { " (\($0))" } ?? ""
             return "Start with Sketch\(sketch): draw a shape, then extrude it into a solid · or right-click for a ready-made Box"
         }
-        return "Click faces or edges to select · double-click an edge for its loop · ⇧-click to add · drag to orbit"
+        return "Click faces or edges to select · double-click an edge to pick the whole outline · ⇧-click to add · drag to orbit"
     }
 
     /// The last step of the part, when it is a showing sketch with at least one closed shape and nothing made from it yet:

@@ -60,8 +60,8 @@ private struct TimelineItemMenu: View {
         if model.profileSource(f.id) != nil {
             Button("Reselect Profiles…") { model.reselectProfiles(f.id) }
         }
-        Button(f.suppressed ? "Unsuppress" : "Suppress") {
-            model.updateFeature(f.id, f.suppressed ? "Unsuppress" : "Suppress") { $0.suppressed.toggle() }
+        Button(f.suppressed ? "Turn On" : "Turn Off") {
+            model.updateFeature(f.id, f.suppressed ? "Turn On" : "Turn Off") { $0.suppressed.toggle() }
         }
         Button("Roll Back to Here") { model.setMarker(index) }
         if model.canRepeat(f.id) {
@@ -200,7 +200,7 @@ struct TimelineBar: View {
             .offset(x: dx)
             .zIndex(dx == 0 ? 0 : 1)
             .shadow(color: .black.opacity(dx == 0 ? 0 : 0.25), radius: 4, y: 2)
-            .help(error.map { "\(f.name): \($0)" } ?? "\(f.name)\(f.suppressed ? " (suppressed)" : "") · double-click to edit · drag to reorder")
+            .help(error.map { "\(f.name): \($0)" } ?? "\(f.name)\(f.suppressed ? " (turned off)" : "") · double-click to edit · drag to reorder")
             // The keyboard reaches it too (Tab, with keyboard navigation on): Space selects it, as a click does, and Return edits it.
             .focusable()
             .onKeyPress(.space) { select(f); return .handled }

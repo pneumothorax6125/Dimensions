@@ -45,7 +45,7 @@ struct WorkspaceFab: View {
         var items = Workspace.switchable.map { workspace in
             // Split is entered from Print and belongs to it: while it is open, Print is the one lit.
             Item(id: workspace.rawValue, title: workspace.rawValue, icon: workspace.symbol,
-                 help: Self.withKey(workspace.help, .workspace(workspace)),
+                 help: Self.withKey(workspace.switcherHelp, .workspace(workspace)),
                  current: (model.workspace == workspace || workspace == .print && model.workspace == .split) && !sketching) {
                 model.setWorkspace(workspace)
             }
