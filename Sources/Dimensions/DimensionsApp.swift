@@ -265,6 +265,8 @@ struct DimensionsCommands: Commands {
                 .shortcut(.timeline)
             Button((model?.showPrinterBed ?? false) ? "Hide Printer Bed" : "Show Printer Bed") { model?.showPrinterBed.toggle() }
                 .disabled(model == nil)
+            Button((model?.showBedTop ?? true) ? "Hide Build Volume Top" : "Show Build Volume Top") { model?.showBedTop.toggle() }
+                .disabled(!(model?.printerBedShown ?? false))
             Button((model?.showInspector ?? true) ? "Hide Inspector" : "Show Inspector") { LetterShortcut.perform(model) { model?.showInspector.toggle() } }
                 .shortcut(.inspector)
             Button((model?.uiHidden ?? false) ? "Show UI" : "Hide UI") { model?.toggleUIHidden() }

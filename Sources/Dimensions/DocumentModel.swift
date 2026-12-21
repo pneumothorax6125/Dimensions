@@ -235,6 +235,14 @@ final class DocumentModel {
     var showTimeline = true
     /// The chosen printer's bed and build volume drawn round the part, with whether it fits (see PrinterBed).
     var showPrinterBed = false
+    /// With the bed shown, the faint layer at the top of the build volume (as high as the printer prints). The plate and its
+    /// outline stay when it is off. Kept between launches; on by default.
+    var showBedTop = !UserDefaults.standard.bool(forKey: Preferences.hideBedTop) {
+        didSet {
+            UserDefaults.standard.set(!showBedTop, forKey: Preferences.hideBedTop)
+            overlayRevision += 1
+        }
+    }
     /// The browser (bodies, sketches, timeline, parameters) on the left.
     var showSidebar = true
     /// The browser panel and the parameters panel are each open or folded up to their header.

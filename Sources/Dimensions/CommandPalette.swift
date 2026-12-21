@@ -119,6 +119,9 @@ extension DocumentModel {
         add("Printer Bed", "View", keywords: "show hide fit fits build volume plate printer size too big", detail: state(showPrinterBed)) {
             self.showPrinterBed.toggle()
         }
+        add("Build Volume Top", "View", keywords: "printer bed top layer ceiling height show hide", detail: state(showBedTop)) {
+            self.showBedTop.toggle()
+        }
         add("Inspector", "View", keywords: "properties show hide", shortcut: .inspector, detail: state(showInspector)) { self.showInspector.toggle() }
 
         add("Export…", "File", keywords: "save stl step 3mf print") { self.exportWithDialog() }

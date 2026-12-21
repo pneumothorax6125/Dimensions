@@ -1157,7 +1157,8 @@ final class Renderer {
     static let bedNear = SIMD4<Float>(0.06, 0.06, 0.06, 0.9)
     static let bedFar = SIMD4<Float>(0.24, 0.24, 0.24, 0.9)
     /// The build volume's top: white at 10 %.
-    static let bedTopFill = SIMD4<Float>(1, 1, 1, 0.1)
+    /// A mid grey, so the top shows against the light background as well as the dark one.
+    static let bedTopFill = SIMD4<Float>(0.5, 0.5, 0.5, 0.18)
 
     func setOverlay(_ o: SketchOverlay) {
         var g = GPUOverlay()
@@ -2670,7 +2671,7 @@ final class Renderer {
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: overlay.bedPlateCount)
             enc.setDepthStencilState(depthState)
         }
-        // And the build volume's top: a faint white layer, as high as the printer prints.
+        // And the build volume's top: a faint grey layer, as high as the printer prints (View ▸ Build Volume Top).
         if let top = overlay.bedTop, overlay.bedTopCount > 0 {
             var topParams = DrawParams(color: Self.bedTopFill, hoverColor: Self.bedTopFill, selectColor: Self.bedTopFill,
                                        thickness: 0, depthBias: fillBias, pickable: 0)

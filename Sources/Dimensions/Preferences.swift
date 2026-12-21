@@ -16,6 +16,7 @@ enum Preferences {
     static let showAxes = "showAxes"
     static let showConstraints = "showConstraints"
     static let showShapeCentres = "showShapeCentres"
+    static let hideBedTop = "hideBedTop"  // stored the other way round, so that the build volume's top shows by default
     static let hideOtherSketches = "hideOtherSketches"  // stored the other way round, so that showing them is the default
     static let settingsHeight = "settingsWindowHeight"  // the height the user dragged the Settings window to
     static let snapToGrid = "snapToGrid"
