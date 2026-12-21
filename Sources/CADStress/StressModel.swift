@@ -38,6 +38,8 @@ public enum Push: Sendable {
     case force(faces: [UInt32], total: SIMD3<Double>, bearing: Bool = false)
     case pressure(faces: [UInt32], mpa: Double)
     case stiff(faces: [UInt32], total: SIMD3<Double>, at: SIMD3<Double>, bearing: Bool = false)
+    /// A weight in every element, N per mm³ (the part's own weight), one for each element in order.
+    case weight(perVolume: [SIMD3<Double>])
 }
 
 /// Two faces glued together (tape, glue, a tight screw): each node of `faces` moves with the point it touches on `onto`.

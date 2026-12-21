@@ -12,6 +12,8 @@ struct StrengthMark: Identifiable, Equatable {
         case held
         /// The weight's index in the test, its words ("2 kg") and how it spreads.
         case push(Int, label: String, spread: StressPush.Spread)
+        /// Which way down is in use, when it is not down as drawn or the part's own weight counts: its words.
+        case down(label: String)
     }
 
     var id: String
@@ -62,13 +64,34 @@ extension DocumentModel {
         }
         for (i, push) in test.pushes.enumerated() {
             guard let a = faceAnchor(push.faces) else { continue }
-            let f = push.force(inward: -a.normal)
+            let f = push.force(inward: -a.normal, down: test.down.vector)
             let label = StrengthWeight.words(push.amount, push.unit)
             marks.append(StrengthMark(id: "push-\(i)", kind: .push(i, label: label, spread: push.spread), faces: push.faces,
                                       point: a.point, normal: a.normal,
                                       direction: simd_length(f) > 0 ? simd_normalize(f) : SIMD3(0, 0, -1)))
         }
+        if test.down != .minusZ || test.ownWeight, let top = topOfTest(test) {
+            let words = test.ownWeight ? "Down · own weight" : "Down"
+            marks.append(StrengthMark(id: "down", kind: .down(label: words), faces: [], point: top, normal: -test.down.vector,
+                                      direction: test.down.vector))
+        }
         return marks
+    }
+
+    /// The point of the test's bodies furthest up (against its down), over their middle: where the down arrow sits.
+    private func topOfTest(_ test: StressSetup) -> SIMD3<Double>? {
+        let ids = Set(test.bodies)
+        var lo = SIMD3<Double>(repeating: .infinity), hi = SIMD3<Double>(repeating: -.infinity)
+        for body in meshes where ids.contains(body.id) {
+            let p = body.mesh.positions
+            for i in stride(from: 0, to: p.count - 2, by: 3) {
+                let q = SIMD3(Double(p[i]), Double(p[i + 1]), Double(p[i + 2]))
+                lo = simd_min(lo, q); hi = simd_max(hi, q)
+            }
+        }
+        guard lo.x <= hi.x else { return nil }
+        let middle = (lo + hi) / 2, d = test.down.vector
+        return middle - d * abs(simd_dot(hi - lo, d)) / 2
     }
 
     /// Picks the faces of a mark, so the bar over them shows what they are and can change it.
@@ -316,6 +339,17 @@ struct StrengthMarkView: View {
                 .padding(.horizontal, 8)
                 .frame(height: 22)
                 .background(Self.pushColor, in: .capsule)
+            case .down(let label):
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.down")
+                        .font(.system(size: 12, weight: .heavy))
+                        .rotationEffect(.radians(angle))
+                    Text(label).font(.system(size: 11, weight: .semibold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 8)
+                .frame(height: 22)
+                .background(Color.gray, in: .capsule)
             }
         }
         .buttonStyle(.plain)
@@ -329,6 +363,7 @@ struct StrengthMarkView: View {
         switch mark.kind {
         case .held: "Held here: these faces can't move. Click to pick them"
         case .push(_, let label, let spread): "\(label), \(StrengthWeight.title(of: spread).lowercased()). Click to pick these faces and change it"
+        case .down: "The way down when the part is in use: weights hang this way. Change it under Down when in use in the panel"
         }
     }
 }

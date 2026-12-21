@@ -200,7 +200,7 @@ extension DocumentModel {
     func runStressTest() {
         // Said at once, before any meshing: what is missing, and how to add it.
         guard let test = activeStressTest, !test.held.isEmpty else { stressMessage = StressPanel.message(for: StressError.notHeld); return }
-        guard !test.pushes.isEmpty else { stressMessage = StressPanel.message(for: StressError.noLoad); return }
+        guard !test.pushes.isEmpty || test.ownWeight else { stressMessage = StressPanel.message(for: StressError.noLoad); return }
         runStressTests([test])
     }
 

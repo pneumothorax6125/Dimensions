@@ -391,6 +391,18 @@ public enum StressSolver {
             case .stiff(let faces, _, _, _):
                 // Its force goes on the plate (see solve); the faces only need to be there.
                 guard mesh.boundary.contains(where: { Set(faces).contains($0.face) }) else { throw StressError.noLoad }
+            case .weight(let perVolume):
+                // A steady weight in a 10-node tetrahedron: each corner takes −1/20 of it and each edge midpoint 1/5
+                // (the quadratic shape functions integrated; they sum to 1).
+                for (e, el) in mesh.elements.enumerated() where e < perVolume.count {
+                    let p = (0..<4).map { mesh.nodes[Int(el.n[$0])] }
+                    let volume = abs(simd_dot(p[1] - p[0], simd_cross(p[2] - p[0], p[3] - p[0]))) / 6
+                    let w = perVolume[e] * volume
+                    for (a, node) in el.n.enumerated() {
+                        let share = a < 4 ? -1.0 / 20 : 1.0 / 5
+                        for k in 0..<3 { f[Int(node) * 3 + k] += share * w[k] }
+                    }
+                }
             }
         }
         return f

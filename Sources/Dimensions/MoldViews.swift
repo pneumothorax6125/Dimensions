@@ -137,7 +137,7 @@ struct MoldToolbar: View {
                 MoldGroup(title: "Parting") {
                     ForEach(MoldAxis.allCases, id: \.self) { axis in
                         AxisButton(label: axis.rawValue.uppercased(), active: mold.parting == .middle(axis),
-                                   help: "Part the mold across \(axis.rawValue.uppercased()), through the middle of the body") {
+                                   help: "Part the mold into \(axis.halvesWords), through the middle of the body") {
                             model.updateMold(mold.id, "Change Parting") { $0.parting = .middle(axis); $0.partingOffset = "0 mm" }
                         }
                     }
@@ -402,7 +402,7 @@ private struct MoldInspector: View {
                         let partingAxis: MoldAxis? = result.flatMap { r in MoldAxis.allCases.first { abs(simd_dot(r.partingNormal, $0.vector)) > 0.5 } }
                         Picker("Second cut", selection: Binding(get: { mold.cross }, set: { c in model.updateMold(mold.id, "Change Second Cut") { $0.cross = c } })) {
                             Text("Automatic").tag(MoldAxis?.none)
-                            ForEach(MoldAxis.allCases.filter { $0 != partingAxis }, id: \.self) { Text("Across \($0.rawValue.uppercased())").tag(MoldAxis?.some($0)) }
+                            ForEach(MoldAxis.allCases.filter { $0 != partingAxis }, id: \.self) { Text("Into \($0.halvesWords) (\($0.rawValue.uppercased()))").tag(MoldAxis?.some($0)) }
                         }
                         .help("The second plane, through the middle of the body. Automatic picks one that holds the pour direction, so the pour hole and vents are cut lengthways")
                     }
