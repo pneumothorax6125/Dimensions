@@ -149,6 +149,8 @@ final class PrintedBeads: Sendable {
     private func run(_ bodies: [Wanted]) async {
         // Edits come in bursts (a drag, typing a value): slice only once they stop.
         do { try await Task.sleep(for: debounce) } catch { return }
+        // A run dropped after its pause ran out, but before it had the main actor back, wakes as if nothing happened.
+        if Task.isCancelled { return }
         let presets = presets()
         let presetKey = presets.map { "\($0.machine)|\($0.process)|\($0.filaments.joined(separator: ";"))" } ?? "-"
         if self.presetKey != presetKey {
