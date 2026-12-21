@@ -37,10 +37,11 @@ public struct PrintMaterial: Sendable, Equatable {
     }
 
     // Stiffness and strength from Bambu Lab's Technical Data Sheets (printed specimens, ISO 527); the sheet's version is
-    // noted beside each. The sheets give no Poisson's ratio; those are typical values for the plastic.
-    static let pla = PrintMaterial(name: "PLA", youngsModulus: 2680, poisson: 0.36, strength: 39, layerFactor: 35.0 / 39,
-                                   compressionFactor: 1.5)  // PLA Basic V2.0
-    static let petg = PrintMaterial(name: "PETG", youngsModulus: 1460, poisson: 0.38, strength: 48, layerFactor: 39.0 / 48) // PETG Basic V2.0
+    // noted beside each. The sheets give no Poisson's ratio; those are typical values for the plastic. The sheets test solid
+    // bars (PLA's also annealed and dried), so the across-the-layers figure is a best case for a real part.
+    static let pla = PrintMaterial(name: "PLA", youngsModulus: 2580, poisson: 0.36, strength: 35, layerFactor: 31.0 / 35,
+                                   compressionFactor: 1.5)  // PLA Basic V3.0
+    static let petg = PrintMaterial(name: "PETG", youngsModulus: 2780, poisson: 0.38, strength: 51, layerFactor: 35.0 / 51) // PETG Basic V3.0 (reformulated)
     static let petgHF = PrintMaterial(name: "PETG HF", youngsModulus: 1810, poisson: 0.38, strength: 34, layerFactor: 23.0 / 34) // PETG HF V1.0
     static let abs = PrintMaterial(name: "ABS", youngsModulus: 2200, poisson: 0.35, strength: 41, layerFactor: 32.0 / 41)  // ABS V2.0
     static let asa = PrintMaterial(name: "ASA", youngsModulus: 2450, poisson: 0.35, strength: 37, layerFactor: 31.0 / 37)  // ASA V3.0

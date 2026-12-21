@@ -14,12 +14,20 @@ import Testing
 
     @Test func petgHFIsNotPETGBasic() {
         #expect(PrintMaterial.forFilament(line: "PETG HF")?.strength == 34)
-        #expect(PrintMaterial.forFilament(line: "PETG Basic")?.strength == 48)
+        #expect(PrintMaterial.forFilament(line: "PETG Basic")?.strength == 51)
+    }
+
+    /// Bambu's current data sheets (PLA Basic and PETG Basic V3.0; PETG was reformulated and is about twice as stiff).
+    @Test func plaAndPETGFollowTheV3Sheets() {
+        let pla = PrintMaterial.forFilament(line: "PLA Basic")!, petg = PrintMaterial.forFilament(line: "PETG Basic")!
+        #expect(pla.youngsModulus == 2580 && pla.strength == 35)
+        #expect(petg.youngsModulus == 2780 && petg.strength == 51)
+        #expect(abs(petg.strength * petg.layerFactor - 35) < 1e-9, "PETG's Z tensile strength")
     }
 
     @Test func acrossTheLayersIsWeaker() {
         let pla = PrintMaterial.forFilament(line: "PLA Basic")!
-        #expect(abs(pla.strength * pla.layerFactor - 35) < 1e-9, "Bambu's Z tensile strength")
+        #expect(abs(pla.strength * pla.layerFactor - 31) < 1e-9, "Bambu's Z tensile strength")
     }
 
     @Test func tpuIsTooSoft() {
@@ -29,6 +37,6 @@ import Testing
     @Test func anUnknownFilamentIsTakenForPLA() {
         let m = PrintMaterial.forFilament(line: "Unknown Stuff")
         #expect(m?.name == "PLA (assumed)")
-        #expect(m?.strength == 39)
+        #expect(m?.strength == 35)
     }
 }

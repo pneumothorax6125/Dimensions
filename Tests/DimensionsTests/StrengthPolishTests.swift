@@ -189,10 +189,10 @@ import Testing
     /// The colours count the pull across the layers against the weaker strength there, so the spot that splits shows red.
     @Test func theColoursShowWhereTheLayersSplit() {
         let pla = try! #require(PrintMaterial.forFilament(line: "PLA Basic"))
-        let pull = StressTensor(xx: 0, yy: 0, zz: 35, xy: 0, yz: 0, zx: 0)  // PLA holds 35 MPa across the layers
+        let pull = StressTensor(xx: 0, yy: 0, zz: 31, xy: 0, yz: 0, zx: 0)  // PLA holds 31 MPa across the layers
         #expect(abs(StressView.work(pull, pla) - 1) < 1e-9, "at its strength across the layers")
-        let squeeze = StressTensor(xx: 0, yy: 0, zz: -35, xy: 0, yz: 0, zx: 0)
-        // Squeezed, only the solid counts, and PLA is half as strong again squeezed (35 / 1.5 against 39).
-        #expect(abs(StressView.work(squeeze, pla) - 35.0 / 1.5 / 39) < 1e-9, "pressing layers together doesn't split them")
+        let squeeze = StressTensor(xx: 0, yy: 0, zz: -31, xy: 0, yz: 0, zx: 0)
+        // Squeezed, only the solid counts, and PLA is half as strong again squeezed (31 / 1.5 against 35).
+        #expect(abs(StressView.work(squeeze, pla) - 31.0 / 1.5 / 35) < 1e-9, "pressing layers together doesn't split them")
     }
 }
