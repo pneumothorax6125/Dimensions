@@ -1,0 +1,164 @@
+// A printed part is not solid: walls and top and bottom layers of full plastic round a sparse infill. This says how thick that
+// skin is and how stiff the inside, and works out for each element of the mesh how much of it is skin and where in it.
+//
+// The skin is under a millimetre and an element several, so the mesh is not made fine enough to follow it. Instead each
+// element's stiffness is added up over what is really at each spot of it: a quadratic element's strain runs straight across it,
+// so all that counts is the stiffness's zeroth to second moments (∫ s λi λj, see Tet10Element.stiffness). A hollow beam one
+// element deep then bends as the beam formula says.
+// Copyright © 2026 pneumothorax6125
+// SPDX-License-Identifier: GPL-3.0-or-later
+import CADCore
+import Dispatch
+import simd
+
+/// The skin and inside of a print.
+public struct PrintFill: Sendable, Equatable {
+    /// mm of solid plastic from an upright side in (walls × line width).
+    public var walls: Double
+    /// mm of solid plastic under a top face and over a bottom face (layers × layer height).
+    public var top: Double, bottom: Double
+    /// How full the inside is, 0 to 1.
+    public var infill: Double
+    /// How many walls, for the panel's words.
+    public var wallLoops: Int
+
+    public init(wallLoops: Int, lineWidth: Double, top: Double, bottom: Double, infill: Double) {
+        self.wallLoops = wallLoops
+        walls = Double(wallLoops) * lineWidth
+        self.top = top; self.bottom = bottom
+        self.infill = min(max(infill, 0), 1)
+    }
+
+    /// Printed full: nothing to work out.
+    public var isSolid: Bool { infill >= 0.995 }
+
+    /// The infill's stiffness and strength as a share of the solid plastic's: infill².
+    ///
+    /// A DESIGN VALUE, NOT MEASURED. Gibson and Ashby's cellular solids lie between density² (a foam whose cell walls bend)
+    /// and about a third of the density (a truss whose bars only stretch); printed infill sits in between, by pattern and
+    /// direction. The square is on the careful side for stiffness: it leaves the walls to carry the load. Strength is cut by
+    /// the same share, so a spot of infill gives way at the same strain as the walls, and the stress the solver reports is
+    /// everywhere the plastic's own, to set against the filament's strength. Not modelled: a wall buckling between the
+    /// infill's lines, and a point load pressing a thin top through.
+    public var core: Double { isSolid ? 1 : max(infill * infill, 1e-4) }
+
+    /// How deep the skin is, mm, square to a face with this normal, printed with `up` up.
+    func skin(_ normal: SIMD3<Double>, up: SIMD3<Double>) -> Double {
+        let rise = simd_dot(normal, up)
+        return max(walls * max(0, 1 - rise * rise).squareRoot(), (rise > 0 ? top : bottom) * abs(rise))
+    }
+
+    /// ∫ λi λj over a tetrahedron, per volume.
+    static let solidMoments = simd_double4x4(rows: (0..<4).map { i in SIMD4((0..<4).map { $0 == i ? 0.1 : 0.05 }) })
+
+    /// For each element of a body's mesh that isn't all skin: ∫ s λi λj over it, per volume, with s the stiffness at a spot as a
+    /// share of solid plastic's and λ the volume coordinates. `up`: the way the print is built up.
+    public func moments(_ mesh: TetMesh, up: SIMD3<Double>) -> [Int: simd_double4x4] {
+        guard !isSolid, !mesh.elements.isEmpty else { return [:] }
+        let up = simd_normalize(up)
+        struct Skin { var a, b, c, lo, hi: SIMD3<Double>; var depth: Double }
+        let deepest = max(walls, top, bottom)
+        var edges = 0.0
+        let skins = mesh.boundary.compactMap { t -> Skin? in
+            let (a, b, c) = (mesh.nodes[Int(t.n[0])], mesh.nodes[Int(t.n[1])], mesh.nodes[Int(t.n[2])])
+            let n = simd_cross(b - a, c - a)
+            edges += simd_distance(a, b)
+            guard simd_length(n) > 0 else { return nil }
+            let depth = skin(simd_normalize(n), up: up)
+            return Skin(a: a, b: b, c: c, lo: simd_min(a, simd_min(b, c)) - depth, hi: simd_max(a, simd_max(b, c)) + depth, depth: depth)
+        }
+        // The skin's triangles in a grid of cells, to look only at those near an element.
+        let cell = max(2 * deepest, edges / Double(max(mesh.boundary.count, 1)), 1e-3)
+        @Sendable func key(_ p: SIMD3<Double>) -> SIMD3<Int32> { SIMD3<Int32>((p / cell).rounded(.down)) }
+        var grid: [SIMD3<Int32>: [Int32]] = [:]
+        for (i, s) in skins.enumerated() {
+            let lo = key(s.lo), hi = key(s.hi)
+            for x in lo.x...hi.x { for y in lo.y...hi.y { for z in lo.z...hi.z { grid[SIMD3(x, y, z), default: []].append(Int32(i)) } } }
+        }
+        let near = grid
+        let core = self.core, thinnest = max([walls, top, bottom].filter { $0 > 0 }.min() ?? deepest, 1e-3)
+        let samples = (0...Self.finest).map(Self.lattice)
+        // What a sample's own little tetrahedron adds to the moments round its middle.
+        let spread = Self.solidMoments - simd_double4x4(rows: [SIMD4<Double>](repeating: SIMD4(repeating: 1.0 / 16), count: 4))
+
+        var out = [simd_double4x4?](repeating: nil, count: mesh.elements.count)
+        out.withUnsafeMutableBufferPointer { buffer in
+            nonisolated(unsafe) let made = buffer
+            let chunk = 256
+            DispatchQueue.concurrentPerform(iterations: (mesh.elements.count + chunk - 1) / chunk) { block in
+                for e in block * chunk..<min((block + 1) * chunk, mesh.elements.count) {
+                    let p = (0..<4).map { mesh.nodes[Int(mesh.elements[e].n[$0])] }
+                    let lo = simd_min(simd_min(p[0], p[1]), simd_min(p[2], p[3])), hi = simd_max(simd_max(p[0], p[1]), simd_max(p[2], p[3]))
+                    var close: [Skin] = [], seen = Set<Int32>()
+                    let from = key(lo), to = key(hi)
+                    for x in from.x...to.x { for y in from.y...to.y { for z in from.z...to.z {
+                        for i in near[SIMD3(x, y, z)] ?? [] where seen.insert(i).inserted {
+                            let s = skins[Int(i)]
+                            if simd_reduce_min(simd_min(s.hi, hi) - simd_max(s.lo, lo)) >= 0 { close.append(s) }
+                        }
+                    } } }
+                    if close.isEmpty { made[e] = Self.solidMoments * core; continue }
+                    let n = min(max(Int((4 * simd_reduce_max(hi - lo) / thinnest).rounded(.up)), 4), Self.finest)
+                    let points = samples[n]
+                    var sum = simd_double4x4(), inside = 0
+                    for l in points {
+                        let q: SIMD3<Double> = l.x * p[0] + l.y * p[1] + l.z * p[2] + l.w * p[3]
+                        guard close.contains(where: { FaceFinder.distance(q, $0.a, $0.b, $0.c) <= $0.depth }) else { continue }
+                        inside += 1
+                        sum += simd_double4x4(columns: (l * l.x, l * l.y, l * l.z, l * l.w))
+                    }
+                    if inside == points.count { continue }  // all skin: solid
+                    let skinPart = (sum + spread * (Double(inside) / Double(n * n))) * (1 / Double(points.count))
+                    made[e] = Self.solidMoments * core + skinPart * (1 - core)
+                }
+            }
+        }
+        var moments: [Int: simd_double4x4] = [:]
+        for (e, m) in out.enumerated() { if let m { moments[e] = m } }
+        return moments
+    }
+
+    /// The most steps along an element's edge it is looked at in.
+    static let finest = 20
+
+    /// Evenly spread spots in a tetrahedron, `n` steps along each edge, in volume coordinates.
+    static func lattice(_ n: Int) -> [SIMD4<Double>] {
+        guard n > 0 else { return [] }
+        var out: [SIMD4<Double>] = []
+        for i in 0..<n { for j in 0..<(n - i) { for k in 0..<(n - i - j) {
+            out.append((SIMD4(Double(i), Double(j), Double(k), Double(n - 1 - i - j - k)) + 0.25) / Double(n))
+        } } }
+        return out
+    }
+}
+
+extension Tet10Element {
+    /// The stiffness of an element whose plastic is thinner in some spots than others: `moments` is ∫ s λi λj per volume (see
+    /// PrintFill). The strain runs straight between the corners (the edges' middles are true middles), B = Σ λi Bi, so
+    /// K = V Σij Mij Biᵀ D Bj, exactly.
+    static func stiffness(_ x: [SIMD3<Double>], _ m: PrintMaterial, moments: simd_double4x4) -> [Double] {
+        let d = dMatrix(m)
+        var b: [[Double]] = [], db: [[Double]] = [], volume = 0.0
+        for i in 0..<4 {
+            let (grad, detJ) = gradients(x, at: nodeCoordinates[i])
+            volume = abs(detJ) / 6
+            let bi = bMatrix(grad)
+            var dbi = [Double](repeating: 0, count: 180)
+            for r in 0..<6 { for t in 0..<6 where d[r * 6 + t] != 0 { for c in 0..<30 { dbi[r * 30 + c] += d[r * 6 + t] * bi[t * 30 + c] } } }
+            b.append(bi); db.append(dbi)
+        }
+        var k = [Double](repeating: 0, count: 900)
+        var mixed = [Double](repeating: 0, count: 180)
+        for i in 0..<4 {
+            for c in 0..<180 { mixed[c] = volume * (0..<4).reduce(0) { $0 + moments[$1][i] * db[$1][c] } }
+            for t in 0..<6 {
+                for r in 0..<30 {
+                    let br = b[i][t * 30 + r]
+                    if br == 0 { continue }
+                    for c in 0..<30 { k[r * 30 + c] += br * mixed[t * 30 + c] }
+                }
+            }
+        }
+        return k
+    }
+}

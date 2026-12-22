@@ -31,10 +31,16 @@ public struct BambuStudioProcess: Equatable, Sendable {
     public var wallLoops: Int
     /// How full the inside is printed (0 to 1, "sparse_infill_density"); nil when no profile in the chain says.
     public var infill: Double?
+    /// How much solid plastic closes the top and the bottom (mm): the layers, or the least thickness asked for when that is more.
+    /// Nil when no profile in the chain says.
+    public var topShell: Double?
+    public var bottomShell: Double?
 
     public init(name: String, layerHeight: Double, lineWidth: Double, topPattern: TopPattern = .monotonic,
-                seam: Seam = .aligned, wallLoops: Int = 2, infill: Double? = nil) {
+                seam: Seam = .aligned, wallLoops: Int = 2, infill: Double? = nil, topShell: Double? = nil, bottomShell: Double? = nil) {
         self.infill = infill
+        self.topShell = topShell
+        self.bottomShell = bottomShell
         self.name = name
         self.layerHeight = layerHeight
         self.lineWidth = lineWidth
@@ -67,10 +73,16 @@ public struct BambuStudioProcess: Equatable, Sendable {
         guard let layer = millimetres("layer_height"), layer < 2 else { return nil }
         let width = millimetres("outer_wall_line_width") ?? millimetres("line_width") ?? 0.42
         let walls = value("wall_loops").flatMap { Int($0) }.flatMap { $0 > 0 && $0 < 100 ? $0 : nil } ?? 2
+        // Whole layers, as the slicer prints them; none at all when the layers are set to 0, whatever the thickness.
+        func shell(_ side: String) -> Double? {
+            guard let layers = value("\(side)_shell_layers").flatMap({ Int($0) }), layers >= 0, layers < 1000 else { return nil }
+            let least = value("\(side)_shell_thickness").flatMap { Double($0) } ?? 0
+            return layers == 0 ? 0 : Double(max(layers, Int((least / layer - 1e-6).rounded(.up)))) * layer
+        }
         return BambuStudioProcess(name: name, layerHeight: layer, lineWidth: width,
                                   topPattern: value("top_surface_pattern").flatMap(TopPattern.init(rawValue:)) ?? .monotonic,
                                   seam: value("seam_position").flatMap(Seam.init(rawValue:)) ?? .aligned, wallLoops: walls,
-                                  infill: value("sparse_infill_density").flatMap(share))
+                                  infill: value("sparse_infill_density").flatMap(share), topShell: shell("top"), bottomShell: shell("bottom"))
     }
 
     /// "20%" (or "20") as 0.2; nil for anything else or out of 0...100.

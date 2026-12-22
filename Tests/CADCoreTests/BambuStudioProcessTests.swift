@@ -48,6 +48,17 @@ import Testing
         #expect(p.infill == 0.2)
     }
 
+    /// The top and bottom layers' depth, for the strength test: the layers, or the least thickness where that is more.
+    @Test func readsTheTopAndBottomLayers() throws {
+        var profiles = standard
+        profiles["fdm_process_common"]?["bottom_shell_layers"] = "3"
+        let plain = try #require(BambuStudioProcess.read(from: try folder(process: "0.20mm Standard @BBL A1M", profiles: profiles)))
+        #expect(abs((plain.topShell ?? 0) - 1) < 1e-9 && abs((plain.bottomShell ?? 0) - 0.6) < 1e-9)
+        profiles["fdm_process_common"]?["bottom_shell_thickness"] = "0.8"
+        let thick = try #require(BambuStudioProcess.read(from: try folder(process: "0.20mm Standard @BBL A1M", profiles: profiles)))
+        #expect(abs((thick.bottomShell ?? 0) - 0.8) < 1e-9)
+    }
+
     @Test func aProcessTheUserSavedWinsWhereItSaysSomething() throws {
         let root = try folder(process: "My fine", profiles: standard, user: [
             "My fine": ["name": "My fine", "inherits": "0.20mm Standard @BBL A1M", "layer_height": "0.12",

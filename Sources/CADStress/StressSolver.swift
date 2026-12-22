@@ -42,7 +42,7 @@ public enum StressSolver {
         for (e, element) in mesh.elements.enumerated() {
             if e % 2000 == 0 { progress?(0.5 * Double(e) / Double(mesh.elements.count)); try checkCancellation() }
             let x = element.n.map { mesh.nodes[Int($0)] }
-            let k = Tet10Element.stiffness(x, model.material(of: e))
+            let k = model.stiffness(of: e, x)
             for r in 0..<30 {
                 let gr = free[Int(element.n[r / 3]) * 3 + r % 3]
                 if gr < 0 { continue }
@@ -101,7 +101,7 @@ public enum StressSolver {
             let x = element.n.map { mesh.nodes[Int($0)] }
             let ue = element.n.map { u[Int($0)] }
             if element.n.contains(where: { held[Int($0) * 3] || held[Int($0) * 3 + 1] || held[Int($0) * 3 + 2] }) {
-                let k = Tet10Element.stiffness(x, material)
+                let k = model.stiffness(of: e, x)
                 let flat = ue.flatMap { [$0.x, $0.y, $0.z] }
                 for r in 0..<30 {
                     var s = 0.0

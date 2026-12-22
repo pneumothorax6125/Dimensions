@@ -60,6 +60,9 @@ public struct StressModel: Sendable {
     public var holds: [Hold]
     public var pushes: [Push]
     public var ties: [Tie]
+    /// Elements that are not all solid plastic: how full they are and where (PrintFill.moments), by element. The stress of the
+    /// result stays the plastic's own.
+    public var fill: [Int: simd_double4x4] = [:]
     public var material: PrintMaterial { materials[0] }
 
     public init(mesh: TetMesh, material: PrintMaterial, holds: [Hold], pushes: [Push]) {
@@ -73,6 +76,12 @@ public struct StressModel: Sendable {
 
     /// The material of element `e`.
     public func material(of e: Int) -> PrintMaterial { materials[elementMaterial.isEmpty ? 0 : elementMaterial[e]] }
+
+    /// The stiffness of element `e`, whose nodes are at `x`.
+    func stiffness(of e: Int, _ x: [SIMD3<Double>]) -> [Double] {
+        if let moments = fill[e] { return Tet10Element.stiffness(x, material(of: e), moments: moments) }
+        return Tet10Element.stiffness(x, material(of: e))
+    }
 }
 
 public struct StressResult: Sendable {
