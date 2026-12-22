@@ -101,6 +101,7 @@ import simd
         model.editMotion("Motion") { $0.parameter = "ButtonPressed"; $0.to = "Travel"; $0.steps = 8 }
         model.runMotionCheck()
         await model.motion.task?.value
+        model.stopMotionPlay()
         #expect(model.motion.message == nil && !model.motion.running && model.motion.step == 8)
         func top() -> Float {
             let p = model.visibleMeshes.first { $0.id == "button" }!.mesh.positions

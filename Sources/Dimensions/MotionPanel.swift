@@ -170,7 +170,21 @@ struct MotionPanel: View {
 
     private func scrub(_ o: MotionOutcome) -> some View {
         let last = o.steps.count - 1, at = min(model.motion.step ?? 0, last)
+        let presses = max(model.document.motion.track.cycles, 1)
         return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: DS.Spacing.space2) {
+                if model.motion.playing != nil {
+                    Button("Stop", systemImage: "stop.fill") { model.stopMotionPlay() }
+                    Text("Press \(model.motion.press) of \(presses)").font(.callout).monospacedDigit()
+                } else {
+                    Button("Play", systemImage: "play.fill") { model.playMotion() }
+                        .help("Watch the part go in and back out, once for every press")
+                    Stepper("\(presses) press\(presses == 1 ? "" : "es")", value: Binding(get: { presses }, set: { n in
+                        model.mutate("Presses") { $0.motion.track.cycles = n }
+                    }), in: 1...10)
+                    .font(.callout)
+                }
+            }
             Slider(value: Binding(get: { Double(at) }, set: { model.showMotionStep(Int($0.rounded())) }), in: 0...Double(max(last, 1)), step: 1) {
                 Text("Position")
             }

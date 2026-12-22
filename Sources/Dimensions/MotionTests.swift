@@ -14,6 +14,12 @@ import simd
     var track: TrackOutcome?
     /// The step of the outcome the view shows; nil: the part as it is.
     var step: Int?
+    /// The presses being played, and which of them it is at.
+    var playing: MotionPlay?
+    var press = 1
+    /// The bodies as the animation draws them now, between two steps.
+    @ObservationIgnored var frame: [BodyMesh]?
+    @ObservationIgnored var player: Task<Void, Never>?
     var running = false
     var progress = 0.0
     var message: String?
@@ -91,7 +97,8 @@ extension DocumentModel {
     /// Shows the part as it stands at a step of the result, or (nil) as it is.
     func showMotionStep(_ k: Int?) {
         let k = k.flatMap { motion.outcome?.steps.indices.contains($0) == true ? $0 : nil }
-        guard motion.step != k else { return }
+        guard motion.step != k || motion.playing != nil || motion.frame != nil else { return }
+        endMotionPlay()
         motion.step = k
         sceneRevision += 1
         overlayRevision += 1
@@ -220,8 +227,8 @@ extension DocumentModel {
                 case .success(let o):
                     state.outcome = o
                     state.ranOn = origin
-                    // Straight to where the worst clash is deepest, or the start of the way.
-                    self.showMotionStep(o.hits.first?.worst ?? 0)
+                    // Ending where the worst clash is deepest, or at the start of the way.
+                    self.showMotionResult(endingAt: o.hits.first?.worst ?? 0)
                 case .failure(let error):
                     if !(error is CancellationError) { state.message = MotionCheck.message(for: error) }
                 }
@@ -248,6 +255,7 @@ extension DocumentModel {
             motion.track = o
             motion.trackNote = TrackCheck.onlyJust(walls, o, pinDiameter: setup.pinDiameter, travel: setup.travel, cycles: setup.cycles)
             motion.trackRanOn = motionOrigin
+            if motion.outcome != nil { showMotionResult(endingAt: motion.step ?? 0) }  // see it pressed as often as was asked
         } catch let e as TrackGrooveError { motion.trackMessage = e.message
         } catch { motion.trackMessage = MotionCheck.message(for: error) }
         overlayRevision += 1
