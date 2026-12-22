@@ -1367,7 +1367,7 @@ struct BrowserList: View {
         Button("Rename Body") { renaming = id }
         Button("Split into Parts") { model.splitIntoParts(bodies: [id]) }.disabled(model.isLocked(id))
         Button("Colour & Filament…") { model.openAppearance(for: id) }
-        Button(model.isReference(id) ? "Part of the Print" : "For Reference Only") { model.setReference([id], !model.isReference(id)) }
+        Toggle("For Reference Only", isOn: Binding(get: { model.isReference(id) }, set: { model.setReference([id], $0) }))
             .help("For a body that stands for a real thing (a pencil, a cable): it counts when looking for clashes, but is never exported or printed")
         moveMenu([id])
         Menu("Export Body") {

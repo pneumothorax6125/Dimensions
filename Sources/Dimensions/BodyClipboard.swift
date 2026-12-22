@@ -44,6 +44,8 @@ struct CopiedBody: Codable {
     var roughness: Double?
     /// How see-through it was (absent: solid).
     var opacity: Double?
+    /// It stands for a real thing and is never printed (absent: part of the print).
+    var reference: Bool?
     /// The body as a STEP file.
     var step: Data
 }
@@ -72,7 +74,8 @@ extension DocumentModel {
         guard !wanted.isEmpty else { return false }
         do {
             let copied = try wanted.map { b in
-                CopiedBody(name: b.name, color: document.bodyColors[b.id], material: document.bodyMaterials[b.id], roughness: document.bodyRoughness[b.id], opacity: document.bodyOpacity[b.id], step: try Self.stepData(of: b.body))
+                CopiedBody(name: b.name, color: document.bodyColors[b.id], material: document.bodyMaterials[b.id], roughness: document.bodyRoughness[b.id], opacity: document.bodyOpacity[b.id],
+                           reference: isReference(b.id) ? true : nil, step: try Self.stepData(of: b.body))
             }
             pasteboard.setBodiesData(try JSONEncoder().encode(copied))
             return true
@@ -109,6 +112,7 @@ extension DocumentModel {
                 if let material = body.material { doc.bodyMaterials[id] = material }
                 if let roughness = body.roughness { doc.bodyRoughness[id] = roughness }
                 if let opacity = body.opacity { doc.bodyOpacity[id] = opacity }
+                if body.reference == true { doc.referenceBodies.insert(id) }
             }
         }
         guard let last = pasted.last?.id, document.index(of: last) != nil else { return false }  // editing was locked

@@ -229,7 +229,7 @@ struct SetBodyOperation: AIOperation {
             said.append(visible ? "shown" : "hidden")
         }
         if let reference {
-            if reference { doc.referenceBodies.insert(body) } else { doc.referenceBodies.remove(body) }
+            doc.setReference([body], reference, among: context.built.bodies.map(\.id))
             said.append(reference ? "for reference only (never exported)" : "part of the print")
         }
         return OperationOutcome(message: "\(body):\(said.joined(separator: ", ")). This only changes how it is drawn and what it is called; the shape is the same.")

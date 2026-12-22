@@ -110,4 +110,10 @@ public enum StressError: Error, Equatable, Sendable {
     /// "Into the face" on faces that go all the way round (a whole hole, a shaft, a ball): their inward directions cancel
     /// out, so there is no one way to push.
     case goesAllRound
+    /// Standing on a desk, the load is past the outline of its feet.
+    case tipsOver
+    /// Standing on a desk, with so little of the feet pressing that what they do could not be settled.
+    case barelyStands
+    /// Standing on a desk, the load pulls up harder than it presses down.
+    case liftsOff
 }

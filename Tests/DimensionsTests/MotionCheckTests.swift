@@ -44,7 +44,7 @@ import simd
         #expect(run.first == 6 && run.last == 8 && run.worst == 8 && abs(run.depth - 3) < 1e-6)
         let at = try #require(o.steps[8].clashes.first).at
         #expect(simd_distance(at, SIMD3(0, 0, 16.5)) < 1e-6, "\(at)")
-        #expect(MotionCheck.line(run, o) == "Button hits Pencil (reference) from 6 mm on, 3 mm deep")
+        #expect(MotionCheck.line(run, o) == "Button hits Pencil (reference) from 6 mm on, overlapping by up to 3 mm")
         #expect(MotionCheck.verdict(o) == MotionCheck.line(run, o))
         let gap = try #require(o.closest.first)
         #expect(abs(gap.gap.distance - 2) < 1e-6)
@@ -53,7 +53,7 @@ import simd
 
     @Test func aClearWaySaysSo() throws {
         let o = try MotionCheck.run(button(), parameter: "ButtonPressed", from: "0", to: "4", steps: 4, pairs: [])
-        #expect(!o.clashes && MotionCheck.verdict(o) == "No clashes from 0 to 4 mm")
+        #expect(!o.clashes && MotionCheck.verdict(o) == "No clashes from 0 to 4 mm, checked every 1 mm")
     }
 
     /// A hidden body is a leftover and is not bumped into, but a hidden reference is.
@@ -73,7 +73,7 @@ import simd
         doc.referenceBodies = ["pencil"]
         doc.bodyNames["pencil"] = "Pencil (reference)"
         let o = try MotionCheck.run(doc, parameter: "ButtonPressed", from: "0", to: "8", steps: 8, pairs: [])
-        #expect(MotionCheck.verdict(o) == "Button hits Pencil (reference) from 6 mm on, 3 mm deep")
+        #expect(MotionCheck.verdict(o) == "Button hits Pencil (reference) from 6 mm on, overlapping by up to 3 mm")
     }
 
     @Test func whatCannotBeCheckedIsSaidPlainly() throws {
@@ -135,7 +135,7 @@ import simd
         #expect(o.strokes[1].end == .locks && abs(o.strokes[1].at - 10.6) < 0.4, "\(o.strokes[1])")
         #expect(o.strokes[3].end == .released, "the second press lets it go")
         #expect(o.strokes[5].end == .locks, "and the third locks again")
-        #expect(TrackCheck.verdict(o).hasPrefix("Press 1 locks at 10.") && TrackCheck.verdict(o).hasSuffix("press 2 releases to 0 mm"))
+        #expect(TrackCheck.verdict(o).hasPrefix("Works as a latch: press 1 locks at 10.") && TrackCheck.verdict(o).hasSuffix("press 2 lets go"))
     }
 
     /// One wall too steep for the pin: it jams, and the check says where and why.

@@ -14,12 +14,13 @@ public enum StressSolver {
             try Task.checkCancellation()
             if stop?() == true { throw CancellationError() }
         }
+        if let down = model.desk { return try solveStanding(model, down: down, progress: progress, stop: stop) }
         let mesh = model.mesh
         let n = mesh.nodes.count * 3
         guard !model.holds.isEmpty else { throw StressError.notHeld }
         guard !model.pushes.isEmpty else { throw StressError.noLoad }
         let held = heldDegrees(model)
-        let (links, extra) = self.links(model)
+        let (links, extra, tieLinks) = self.links(model)
         let total = n + extra
         var f = try nodalForces(model)
         f += [Double](repeating: 0, count: extra)
@@ -126,6 +127,7 @@ public enum StressSolver {
         var holdReactions = [SIMD3<Double>](repeating: .zero, count: model.holds.count)
         var holdMoments = [SIMD3<Double>](repeating: .zero, count: model.holds.count)
         var counted = [Bool](repeating: false, count: n)
+        var nodeReactions: [UInt32: SIMD3<Double>] = [:]
         for (h, hold) in model.holds.enumerated() {
             for node in nodes(of: hold, mesh) {
                 var r = SIMD3<Double>.zero
@@ -137,22 +139,37 @@ public enum StressSolver {
                 }
                 holdReactions[h] += r
                 holdMoments[h] += simd_cross(mesh.nodes[Int(node)], r)
+                nodeReactions[node, default: .zero] += r
             }
+        }
+        // What each joint pulls its nodes with: the springs' own force. (The stress there is no measure of it: with infill it is
+        // the plastic's own, and only a part of the face is plastic.)
+        let tieForces = tieLinks.map { range in
+            var forces: [UInt32: SIMD3<Double>] = [:]
+            for link in links[range] {
+                let stretch = link.reduce(0) { $0 + $1.c * all[$1.dof] }, dof = link[0].dof
+                forces[UInt32(dof / 3), default: .zero][dof % 3] -= penalty * stretch
+            }
+            return forces
         }
         let nodeStress = zip(stressSum, shared).map { $1 > 0 ? $0 * (1 / $1) : $0 }
         progress?(1)
-        return StressResult(displacement: u, nodeStress: nodeStress, gaussVonMises: gauss, reaction: reaction,
-                            holdReactions: holdReactions, holdMoments: holdMoments, applied: applied,
-                            maxDisplacement: u.map(simd_length).max() ?? 0,
-                            maxVonMises: nodeStress.map(\.vonMises).max() ?? 0)
+        var result = StressResult(displacement: u, nodeStress: nodeStress, gaussVonMises: gauss, reaction: reaction,
+                                  holdReactions: holdReactions, holdMoments: holdMoments, applied: applied,
+                                  maxDisplacement: u.map(simd_length).max() ?? 0,
+                                  maxVonMises: nodeStress.map(\.vonMises).max() ?? 0)
+        result.nodeReactions = nodeReactions
+        result.tieForces = tieForces
+        return result
     }
 
     /// A constraint Σ c·u = 0 over degrees of freedom: node × 3 + axis, or past the nodes, a stiff push's plate.
     public typealias Link = [(dof: Int, c: Double)]
 
     /// The links the ties and the stiff pushes make, and how many degrees of freedom the plates add (6 each: how far the
-    /// plate moves, then how far it turns, about the push's point).
-    static func links(_ model: StressModel) -> (links: [Link], extra: Int) {
+    /// plate moves, then how far it turns, about the push's point). `ties`: which of the links each tie made; the first
+    /// degree of freedom of each is the tied node's.
+    static func links(_ model: StressModel) -> (links: [Link], extra: Int, ties: [Range<Int>]) {
         let mesh = model.mesh
         var links: [Link] = []
         var plate = mesh.nodes.count * 3
@@ -174,8 +191,13 @@ public enum StressSolver {
             }
             plate += 6
         }
-        for tie in model.ties { links += tieLinks(mesh, tie) }
-        return (links, plate - mesh.nodes.count * 3)
+        var ranges: [Range<Int>] = []
+        for tie in model.ties {
+            let from = links.count
+            links += tieLinks(mesh, tie)
+            ranges.append(from..<links.count)
+        }
+        return (links, plate - mesh.nodes.count * 3, ranges)
     }
 
     /// Each node of the tie's faces moves with the point under it on `onto` (that 6-node triangle's quadratic shape there);

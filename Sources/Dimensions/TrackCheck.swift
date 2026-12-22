@@ -65,6 +65,8 @@ struct TrackOutcome: Sendable, Equatable {
         case locks
         /// A release that came all the way back.
         case released
+        /// A press that met the far end of the groove before the travel was done.
+        case grooveEnd
         /// Stuck where it should have gone on, and why.
         case jam(Reason)
     }
@@ -186,7 +188,12 @@ enum TrackCheck {
                 let at = p.x - start.x
                 let end: TrackOutcome.End
                 if press {
-                    end = travel - at <= near ? .travelEnd : .jam(stopped ?? .tooNarrow)
+                    // Where it is tells, not the wall's angle: a round end steers the pin until, close before the end, it is too steep.
+                    if case .tooSteep? = stopped, p.x + r >= u1 - max(near, 0.055 * (v1 - v0)), travel - at > near {
+                        end = .grooveEnd
+                    } else {
+                        end = travel - at <= near ? .travelEnd : .jam(stopped ?? .tooNarrow)
+                    }
                 } else if at <= near {
                     end = .released
                 } else if case .tooSteep(let degrees)? = stopped, degrees < 80 {
@@ -201,6 +208,36 @@ enum TrackCheck {
             }
         }
         return TrackOutcome(strokes: strokes, steepest: steepest, travel: travel)
+    }
+
+    /// A latch: it catches at one press and lets go at a later one, without jamming.
+    static func works(_ o: TrackOutcome) -> Bool {
+        guard !o.jammed, let lock = o.strokes.firstIndex(where: { $0.end == .locks }) else { return false }
+        return o.strokes[lock...].contains { $0.end == .released }
+    }
+
+    /// How far off a groove prints (mm across it), and how much of a press may go missing.
+    static let printsOff = 0.15, pressShort = 0.2
+
+    /// For a latch that works as drawn: whether it still does printed a little tighter or looser, or not pressed quite home;
+    /// what goes wrong when it doesn't.
+    static func onlyJust(_ g: TrackGroove, _ o: TrackOutcome, pinDiameter: Double, travel: Double, cycles: Int,
+                         stopsAt: Double = stopsAt) -> String? {
+        guard works(o) else { return nil }
+        let off = MotionCheck.number(printsOff)
+        for (pin, way, what) in [(pinDiameter + printsOff, travel, "with the groove \(off) mm tighter, as prints often come out"),
+                                 (pinDiameter - printsOff, travel, "with the groove \(off) mm wider, as prints may come out"),
+                                 (pinDiameter, travel - pressShort, "pressed \(MotionCheck.number(pressShort)) mm less far")] {
+            guard pin > 0.05, way > 0.05 else { continue }
+            guard let other = try? run(g, pinDiameter: pin, travel: way, cycles: max(cycles, 3), stopsAt: stopsAt) else {
+                return "But only just: \(what), the pin no longer fits."
+            }
+            if !works(other) {
+                let why = verdict(other)
+                return "But only just: \(what), it fails. \(why)."
+            }
+        }
+        return nil
     }
 
     // MARK: in words
@@ -221,19 +258,29 @@ enum TrackCheck {
         case .travelEnd: "\(name) goes all the way, to \(mm(s.at))"
         case .locks: "\(name) locks at \(mm(s.at))"
         case .released: "\(name) comes back to 0 mm"
+        case .grooveEnd: "\(name) reaches the end of the groove at \(mm(s.at))"
         case .jam(let r): "\(name) jams at \(mm(s.at)): \(why(r))"
         }
     }
 
-    /// The one line that matters: "Press 1 locks at 10.9 mm, press 2 releases to 0 mm".
+    /// The one line that matters: "Works as a latch: press 1 locks at 10.9 mm, press 2 lets go".
     static func verdict(_ o: TrackOutcome) -> String {
         if let jam = o.strokes.first(where: { if case .jam = $0.end { true } else { false } }) { return line(jam) }
-        let ends = o.strokes.filter { !$0.press }.map { s in
-            s.end == .locks ? "press \(s.number) locks at \(mm(s.at))" : "press \(s.number) releases to 0 mm"
+        let releases = o.strokes.filter { !$0.press }
+        // The groove shorter than the press: the pin takes the push there, and may snap.
+        let short = o.strokes.first { $0.end == .grooveEnd }.map {
+            "The pin reaches the end of the groove at \(mm($0.at)), before the press of \(mm(o.travel)) is done. "
+        } ?? ""
+        guard let lock = releases.first(where: { $0.end == .locks }) else {
+            return short + "It never catches: every release comes all the way back"
         }
-        // Two tell the story of a latch; the rest repeat it.
-        let words = ends.prefix(2).joined(separator: ", ")
-        return words.prefix(1).uppercased() + words.dropFirst()
+        if let free = releases.first(where: { $0.end == .released && $0.number > lock.number }) {
+            return short + "Works as a latch: press \(lock.number) locks at \(mm(lock.at)), press \(free.number) lets go"
+        }
+        if lock.number == releases.count {
+            return short + "Press \(lock.number) locks at \(mm(lock.at)). Whether it lets go again needs at least \(lock.number + 1) presses"
+        }
+        return short + "Locks at \(mm(lock.at)) but never lets go, not in \(releases.count) presses"
     }
 
     /// Said when the pin got over a wall that a rough print may hold it on.
