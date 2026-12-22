@@ -220,6 +220,7 @@ import simd
         model.editMotion("Motion") { $0.parameter = "ButtonPressed"; $0.to = "30"; $0.steps = 30 }
         model.runMotionCheck()
         await model.motion.task?.value
+        model.stopMotionPlay()
         let o = try #require(model.motion.outcome, "\(model.motion.message ?? "")")
         #expect(o.hits.count == 1 && MotionCheck.headline(o) == "2 bodies clash" && model.motion.step == o.hits[0].worst)
         #expect(o.steps[o.hits[0].worst].value == 15, "level with it")

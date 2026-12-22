@@ -810,6 +810,7 @@ final class DocumentModel {
         if workspace == .mold { return moldShownMeshes }  // the Mold workspace shows its own scene: the body ghosted in its halves
         if workspace == .split { return splitShownMeshes }  // and the Split workspace its own: the pieces
         #if os(macOS)
+        if motionOpen, let frame = motion.frame { return frame }  // the presses being played
         if let step = shownMotionStep { return motionShownMeshes(step) }  // Test ▸ Motion: the part as it stands at the step shown
         #endif
         return meshes.filter { !document.hidden.contains($0.id) }
