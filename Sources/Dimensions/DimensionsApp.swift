@@ -226,8 +226,11 @@ struct DimensionsCommands: Commands {
             Toggle("Check for Printing", isOn: Binding(get: { model?.showPrintCheck ?? false },
                                                        set: { model?.showPrintCheck = $0 }))
                 .disabled(model == nil)
-            Toggle("Strength", isOn: Binding(get: { model?.workspace == .strength },
-                                             set: { on in on ? model?.openStrength() : model?.setWorkspace(.design) }))
+            Toggle("Strength", isOn: Binding(get: { model?.strengthOpen ?? false },
+                                             set: { on in on ? model?.openTest(.strength) : model?.setWorkspace(.design) }))
+                .disabled(model == nil)
+            Toggle("Motion", isOn: Binding(get: { model?.motionOpen ?? false },
+                                           set: { on in on ? model?.openTest(.motion) : model?.setWorkspace(.design) }))
                 .disabled(model == nil)
             Toggle("Render", isOn: Binding(get: { model?.renderView ?? false },
                                            set: { model?.setRenderView($0) }))

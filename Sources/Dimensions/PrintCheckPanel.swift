@@ -196,7 +196,7 @@ extension DocumentModel {
         let process = infill == nil || walls == nil ? Preferences.bambuStudioProcess : nil
         let infill = infill ?? process?.infill ?? FilamentEstimate.infill
         let walls = walls ?? process?.wallLoops ?? FilamentEstimate.walls
-        let shown = bodies.filter { !isHidden($0.id) }
+        let shown = ownBodies.filter { !isHidden($0.id) }
         guard !shown.isEmpty else { return nil }
         return shown.reduce(0) { total, b in
             let (volume, area) = bodyVolumeAndArea(b)
@@ -212,7 +212,7 @@ extension DocumentModel {
 
     /// What the shown bodies are printed in: the one filament line they share, "PLA" when none was given, or "filament" for a mix.
     var filamentLabel: String {
-        let lines = Set(bodies.filter { !isHidden($0.id) }.map { filamentLine(of: $0.id) ?? "PLA" })
+        let lines = Set(ownBodies.filter { !isHidden($0.id) }.map { filamentLine(of: $0.id) ?? "PLA" })
         return lines.count == 1 ? lines.first! : "filament"
     }
 

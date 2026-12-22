@@ -78,6 +78,8 @@ struct BodyInfo: Encodable, Equatable {
     var faceCount: Int
     var edgeCount: Int
     var isValid: Bool
+    /// true: it stands for a real thing (a pencil in its stand) and is never exported; left out for the part's own bodies.
+    var reference: Bool? = nil
 }
 
 struct DimensionInfo: Encodable, Equatable {

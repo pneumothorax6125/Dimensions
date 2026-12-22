@@ -51,9 +51,9 @@ private final class FormatTarget: NSObject {
 extension DocumentModel {
     /// File ▸ Export…: asks for a format and for one part or one part per body, then for where to write.
     func exportWithDialog() {
-        let all = bodies
+        let all = ownBodies
         guard !all.isEmpty else {
-            alert = AlertInfo(title: "There's nothing to export", message: "Create a body first, for example by extruding a sketch.")
+            alert = onlyReferences(nil) ?? AlertInfo(title: "There's nothing to export", message: "Create a body first, for example by extruding a sketch.")
             return
         }
         guard let choice = exportChoice(all.count) else { return }
@@ -75,8 +75,8 @@ extension DocumentModel {
     }
 
     /// What goes to the printer: the shown bodies, as the print check and the gram estimate count them. A hidden one (a
-    /// reference, a helper, the original of a split) stays off the plate.
-    var printBodies: [BodyResult] { bodies.filter { !isHidden($0.id) } }
+    /// helper, the original of a split) stays off the plate, and so does a reference.
+    var printBodies: [BodyResult] { ownBodies.filter { !isHidden($0.id) } }
 
     /// File ▸ Open in Bambu Studio: the shown bodies laid out for printing in a 3MF file, opened in Bambu Studio to slice.
     func openInBambuStudio() {
@@ -84,7 +84,7 @@ extension DocumentModel {
         guard !all.isEmpty else {
             alert = bodies.isEmpty
                 ? AlertInfo(title: "There's nothing to print", message: "Create a body first, for example by extruding a sketch.")
-                : AlertInfo(title: "Every body is hidden", message: "Show the bodies you want to print, then try again.")
+                : onlyReferences(nil) ?? AlertInfo(title: "Every body is hidden", message: "Show the bodies you want to print, then try again.")
             return
         }
         guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.bambuStudioID) else {

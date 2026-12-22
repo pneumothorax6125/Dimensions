@@ -395,9 +395,9 @@ enum AIOperationParser {
                                           name: try a.string("name"), id: try a.string("id"))
 
         case "set_body":
-            try a.rejectUnknown(["document_id", "body", "name", "color", "visible", "expected_revision"], in: tool)
+            try a.rejectUnknown(["document_id", "body", "name", "color", "visible", "reference", "expected_revision"], in: tool)
             return SetBodyOperation(body: try a.requiredString("body", hint: "A body id from get_document."), newName: try a.string("name"),
-                                    color: try a.string("color"), visible: try a.bool("visible"))
+                                    color: try a.string("color"), visible: try a.bool("visible"), reference: try a.bool("reference"))
 
         case "set_version":
             try a.rejectUnknown(["document_id", "action", "name", "expected_revision"], in: tool)

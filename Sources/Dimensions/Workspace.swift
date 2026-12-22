@@ -15,7 +15,7 @@ enum Workspace: String, CaseIterable, Identifiable, Sendable {
     // In the order of the work: the floating button lists them so (see `switchable`).
     case start = "Start"
     case design = "Design"
-    case strength = "Strength"
+    case test = "Test"
     case print = "Print"
     case render = "Render"
     case mold = "Mold"
@@ -23,13 +23,13 @@ enum Workspace: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
-    /// The workspaces there are. The iPad has its own start screen, so no Start there, and neither Strength nor Print (their
+    /// The workspaces there are. The iPad has its own start screen, so no Start there, and neither Test nor Print (their
     /// checks are the Mac's, like Check for Printing).
     static var available: [Workspace] {
         #if os(macOS)
         allCases
         #else
-        allCases.filter { $0 != .start && $0 != .strength && $0 != .print }
+        allCases.filter { $0 != .start && $0 != .test && $0 != .print }
         #endif
     }
 
@@ -37,7 +37,7 @@ enum Workspace: String, CaseIterable, Identifiable, Sendable {
     static var switchable: [Workspace] { available.filter { $0 != .start && $0 != .split } }
 
     /// Workspaces about the finished part rather than its making: the timeline is put away while one is open.
-    var hidesTimeline: Bool { self == .split || self == .print || self == .strength }
+    var hidesTimeline: Bool { self == .split || self == .print || self == .test }
 
     /// Whether the workspace has a row of tool islands under the toolbar. Start is a page of its own.
     var hasTools: Bool { self != .start }
@@ -46,13 +46,21 @@ enum Workspace: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .start: "The start page: new and recent parts, and the ways to begin"
         case .design: "Model the part: sketches, features and the timeline"
-        case .strength: "Test whether the part holds up: hold some faces, push on others, and see where it is under the most strain"
+        case .test: "Test the part before you print it: whether it holds a weight, and whether its moving pieces run without hitting anything"
         case .print: "Get the part ready to print: the bed, its weight, the print check and the hand-off to Bambu Studio"
         case .split: "Cut a part that is too big for the bed into pieces, with connectors (from Print)"
         case .mold: "Make a printable mold of a body, to cast copies of it"
         case .render: "Show the part on a floor with a light you set, for presentation"
         }
     }
+}
+
+/// The two sides of the Test workspace.
+enum TestMode: String, CaseIterable, Sendable {
+    /// Whether the part holds a weight (StrengthTests.swift).
+    case strength = "Strength"
+    /// Whether its moving pieces run free (MotionTests.swift).
+    case motion = "Motion"
 }
 
 extension DocumentModel {
@@ -82,7 +90,7 @@ extension DocumentModel {
         if renderView, next != .render { applyRenderView(false) }
         if next == .render { applyRenderView(true) }
         workspace = next
-        // The timeline goes on the way into Split, Print or Strength, and comes back (if it was open) on the way out of them.
+        // The timeline goes on the way into Split, Print or Test, and comes back (if it was open) on the way out of them.
         if next.hidesTimeline && !previous.hidesTimeline {
             timelineHiddenByWorkspace = showTimeline
             showTimeline = false
@@ -102,18 +110,27 @@ extension DocumentModel {
         }
         if next == .print || previous == .print { overlayRevision += 1 }  // the bed comes or goes
         #if os(macOS)
-        // Back in Strength after a change: the tests that had run are run again, so the colours and margins are the part's.
-        if next == .strength, !stressRunning {
-            let stale = document.stressTests.filter { stressStale($0.id) }
-            if !stale.isEmpty { runStressTests(stale) }
-        }
+        if next == .test, testMode == .strength { rerunStaleStressTests() }
+        // A step of the move check is drawn in place of the part: only there.
+        if motion.step != nil, next == .test || previous == .test { sceneRevision += 1; overlayRevision += 1 }
         #endif
         if next == .mold || previous == .mold { moldWorkspaceChanged(entering: next == .mold) }
         if next == .split || previous == .split { splitWorkspaceChanged(entering: next == .split) }
     }
 
-    /// View ▸ Strength and the command palette's Strength: the stress test's workspace.
-    func openStrength() { setWorkspace(.strength) }
+    #if os(macOS)
+    /// Back in Strength after a change: the tests that had run are run again, so the colours and margins are the part's.
+    func rerunStaleStressTests() {
+        guard !stressRunning else { return }
+        let stale = document.stressTests.filter { stressStale($0.id) }
+        if !stale.isEmpty { runStressTests(stale) }
+    }
+
+    /// View ▸ Strength, View ▸ Motion and the command palette's: the Test workspace on that side.
+    func openTest(_ mode: TestMode) {
+        if workspace == .test { setTestMode(mode) } else { testMode = mode; setWorkspace(.test) }
+    }
+    #endif
 
     /// Split's Done: back to Print, where it was entered from.
     func leaveSplit() { setWorkspace(.print) }

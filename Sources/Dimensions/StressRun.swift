@@ -59,6 +59,11 @@ struct StressOutcome: @unchecked Sendable {
     /// Touching joints that are pulled apart: the glue holds them, but a part resting on another lets go unless it is glued
     /// or screwed there. The two bodies' names and the pull across the joint (N). A thread in its bore isn't counted.
     var pulledApart: [(a: String, b: String, newtons: Double)] = []
+    /// The walls and infill it was tested with; nil: as solid plastic.
+    var fill: PrintFill?
+    /// The faces it was fixed at and pushed on, and whether it was taken to stand on the desk (see DeskHold).
+    var held: Set<FaceRef> = [], pushed: Set<FaceRef> = []
+    var onDesk = false
 
     /// The part (body) node `k` belongs to.
     func part(ofNode k: Int) -> Part? { parts.first { $0.nodes.contains(k) } }
@@ -68,27 +73,33 @@ enum StressRun {
     /// `bodies`: every body of the document, with its filament; the test takes in those it needs. `threads`: the features that
     /// cut or grow threads (Twist Sweeps); a thread and the bore it screws into are glued across their clearance.
     /// `straightThreads`: the bodies were built with those threads untwisted (see `straightThreads(_:)`), and the result says so.
+    /// `fill`: the print's walls and infill; nil tests solid plastic.
     static func run(_ setup: StressSetup, bodies: [(body: BodyResult, filament: String?)], threads: Set<FeatureID> = [],
                     straightThreads: Bool = false, layersUp: [FeatureID: SIMD3<Double>] = [:], bed: SIMD3<Double>? = nil,
-                    ticket: MeshTicket? = nil, progress: ((Double) -> Void)? = nil) throws -> StressOutcome {
+                    fill: PrintFill? = nil, ticket: MeshTicket? = nil, progress: ((Double) -> Void)? = nil) throws -> StressOutcome {
         // Two passes but on Coarse: the second meshes finer round where the first found the most stress (an inner corner,
         // a hole, a hook's bend), which a mesh fine only at the holds and loads cuts short.
         let passes = setup.size == .coarse ? 1.0 : 2.0
         func step(_ pass: Double) -> (Double) -> Void { { p in progress?((pass + p) / passes) } }
-        var prepared = try prepare(setup, bodies: bodies, threads: threads, ticket: ticket, progress: { step(0)(0.2 * $0) })
+        let printer = bed ?? Preferences.printerVolume
+        // The layers as each body will print: as the export lays it, unless the test says otherwise. Worked out once a body.
+        var knownUps = layersUp
+        func up(_ id: FeatureID) -> SIMD3<Double> {
+            if let known = knownUps[id] { return known }
+            let up = bodies.first { $0.body.id == id }.map { Self.layersUp(of: $0.body.body, bed: printer) } ?? SIMD3(0, 0, 1)
+            knownUps[id] = up
+            return up
+        }
+        var prepared = try prepare(setup, bodies: bodies, threads: threads, fill: fill, up: up, ticket: ticket,
+                                   progress: { step(0)(0.2 * $0) })
         var result = try StressSolver.solve(prepared.model, progress: { step(0)(0.2 + 0.8 * $0) },
                                             stop: { ticket?.isCancelled == true })
-        let printer = bed ?? Preferences.printerVolume
-        // The layers as each body will print: as the export lays it, unless the test says otherwise.
-        let ups = prepared.parts.map { part in
-            layersUp[part.id] ?? bodies.first { $0.body.id == part.id }.map { Self.layersUp(of: $0.body.body, bed: printer) }
-                ?? SIMD3(0, 0, 1)
-        }
+        let ups = prepared.parts.map { up($0.id) }
         if passes > 1 {
             let hot = hotSpots(result, prepared, ups: ups)
             if !hot.isEmpty {
                 do {
-                    let finer = try prepare(setup, bodies: bodies, threads: threads, finerAt: hot, ticket: ticket,
+                    let finer = try prepare(setup, bodies: bodies, threads: threads, finerAt: hot, fill: fill, up: up, ticket: ticket,
                                             progress: { step(1)(0.2 * $0) })
                     result = try StressSolver.solve(finer.model, progress: { step(1)(0.2 + 0.8 * $0) },
                                                     stop: { ticket?.isCancelled == true })
@@ -124,14 +135,15 @@ enum StressRun {
                              bendsTooFar: result.maxDisplacement > 0.05 * prepared.diagonal
                                 || parts.contains { bendsTooFar($0, result, model.mesh) },
                              missingFaces: prepared.missing, diagonal: prepared.diagonal, glued: model.ties.count,
-                             threadsStraight: straightThreads, pulledApart: pulledApart(result, prepared))
+                             threadsStraight: straightThreads, pulledApart: pulledApart(result, prepared), fill: fill,
+                             held: Set(setup.held), pushed: Set(setup.pushes.flatMap(\.faces)))
     }
 
     /// The test on the part as `document` draws it, `bodies` being what it built (with their filaments): any twisted thread
     /// is untwisted first, on a rebuilt copy of the document (the part itself is not touched), and threads are glued into
     /// their bores.
     static func run(_ setup: StressSetup, document: CADDocument, bodies: [(body: BodyResult, filament: String?)],
-                    ticket: MeshTicket? = nil, progress: ((Double) -> Void)? = nil) throws -> StressOutcome {
+                    fill: PrintFill? = nil, ticket: MeshTicket? = nil, progress: ((Double) -> Void)? = nil) throws -> StressOutcome {
         var tested = bodies, straight = false
         if let copy = straightThreads(document) {
             let rebuilt = Regenerator.regenerate(copy).bodies
@@ -140,8 +152,8 @@ enum StressRun {
             straight = true
         }
         if ticket?.isCancelled == true { throw CancellationError() }
-        return try run(setup, bodies: tested, threads: threadFeatures(document), straightThreads: straight, ticket: ticket,
-                       progress: progress)
+        return try run(setup, bodies: tested, threads: threadFeatures(document), straightThreads: straight, fill: fill,
+                       ticket: ticket, progress: progress)
     }
 
     /// MPa, how hard the print layers (normal `up`) are worked: the pull across them and the slide along them together,
@@ -262,7 +274,10 @@ enum StressRun {
     }
 
     static func surface(of body: KBody, deflection: Double? = nil) throws -> Surface {
-        let tess = try deflection.map { try body.tessellate(linearDeflection: $0, angularDeflection: 0.2) } ?? body.tessellate()
+        surface(from: try deflection.map { try body.tessellate(linearDeflection: $0, angularDeflection: 0.2) } ?? body.tessellate())
+    }
+
+    static func surface(from tess: Mesh) -> Surface {
         let positions = stride(from: 0, to: tess.positions.count, by: 3).map {
             SIMD3(Double(tess.positions[$0]), Double(tess.positions[$0 + 1]), Double(tess.positions[$0 + 2]))
         }
@@ -380,9 +395,10 @@ enum StressRun {
     /// size and finer near the faces that are held, pushed or glued (where parts break); the held faces fixed, each weight
     /// on its faces, and touching faces tied.
     /// `finerAt`: points, by body, round which its mesh is made a sixth of its size (see `hotSpots`).
+    /// `fill`: the print's walls and infill (nil: solid), each body built up the way `up` says.
     static func prepare(_ setup: StressSetup, bodies all: [(body: BodyResult, filament: String?)], threads: Set<FeatureID> = [],
                         finerAt: [FeatureID: [SIMD3<Double>]] = [:],
-                        ticket: MeshTicket? = nil, progress: ((Double) -> Void)? = nil) throws -> Prepared {
+                        fill: PrintFill? = nil, up: (FeatureID) -> SIMD3<Double> = { _ in SIMD3(0, 0, 1) }, ticket: MeshTicket? = nil, progress: ((Double) -> Void)? = nil) throws -> Prepared {
         let named = setup.bodies
         guard !named.isEmpty else { throw setup.held.isEmpty ? StressError.notHeld : StressError.noLoad }
         let known = all.filter { b in named.contains(b.body.id) || setup.glueTouching }
@@ -548,8 +564,15 @@ enum StressRun {
             pushes.append(.weight(perVolume: elementMaterial.map { pull[$0] }))
         }
         if pushes.isEmpty { throw StressError.noLoad }
-        let model = StressModel(mesh: mesh, materials: materials, elementMaterial: elementMaterial,
+        var model = StressModel(mesh: mesh, materials: materials, elementMaterial: elementMaterial,
                                 holds: holds, pushes: pushes, ties: ties)
+        if let fill, !fill.isSolid {
+            // Body by body: two that touch are printed apart, each with its own walls.
+            for (k, id) in included.enumerated() {
+                if ticket?.isCancelled == true { throw CancellationError() }
+                for (e, m) in fill.moments(meshes[k], up: up(id)) { model.fill[joined.elementStart[k] + e] = m }
+            }
+        }
         return Prepared(model: model, parts: parts, holdOf: holdOf, missing: missing, diagonal: simd_length(hi - lo),
                         resting: resting)
     }

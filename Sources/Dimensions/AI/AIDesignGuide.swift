@@ -308,6 +308,9 @@ enum AIDesignGuide {
         (modify_feature on the Move).
         Telling parts apart: set_body gives each body a name and a colour ("#E8812A"), and can hide a body used only as a tool. It changes \
         how the part looks and what it is called, nothing else, and it undoes in one step.
+        Moving parts: give the movement a parameter (button_pressed), use it in a create_move or a size, and run check_motion over its range: \
+        it finds what bumps into what, and from where on. Model the real thing the part holds (a pencil, a plug) as a body too and mark it \
+        with set_body reference: true, so that it is checked but never exported. For a pin in a groove (a push-push latch) run check_track.
         To look at one piece alone use get_viewport_image with only: ["lid"]; to see how two pieces fit together open them with its section \
         option, or show a hidden tool body by naming it in only.
         Exporting for the printer: export_file with format "stl" (or "step") and bodies: the ones that should be printed together; one file per \

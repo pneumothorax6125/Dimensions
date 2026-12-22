@@ -24,8 +24,10 @@ import simd
                                                                                    length: "10 mm", height: "10 mm")))]
         d.bodyFilaments = ["bar": "PLA Basic"]
         let model = DocumentModel(document: d)
+        // Solid, whatever is picked in Bambu Studio on this Mac.
+        model.printSettings = { BambuStudioProcess(name: "Solid", layerHeight: 0.2, lineWidth: 0.42, infill: 1) }
         try await settle(model)
-        model.setWorkspace(.strength)
+        model.setWorkspace(.test)
         let mesh = try #require(model.meshes.first).mesh
         let xs = stride(from: 0, to: mesh.positions.count, by: 3).map { mesh.positions[$0] }
         func face(atX x: Float) -> Int {
@@ -54,7 +56,7 @@ import simd
         d.bodyFilaments = ["a": "PLA Basic", "b": "PLA Basic"]
         let model = DocumentModel(document: d)
         try await settle(model)
-        model.setWorkspace(.strength)
+        model.setWorkspace(.test)
         let meshes = model.meshes
         return (model, { body, z in
             let m = meshes[body].mesh
@@ -151,7 +153,7 @@ import simd
         let o = try #require(model.stressOutcome, "\(model.stressMessage ?? "")")
         #expect(o.parts.map(\.id) == ["a", "b"])
         let shares = o.parts.compactMap { $0.carried?.z }
-        #expect(shares.count == 2 && abs(shares[0] - shares[1]) < 0.02 * 19.62, "the weight sits in the middle: half each")
+        #expect(shares.count == 2 && abs(shares[0] - shares[1]) < 0.02 * 19.62, "the weight sits in the middle: half each, not \(shares)")
         #expect(model.stressOverlay()?.bodyIndices == [0, 1])
     }
 
@@ -169,8 +171,10 @@ import simd
         #expect(model.stressOverlay() != nil)
         model.setWorkspace(.design)
         #expect(model.stressOverlay() == nil)
-        model.setWorkspace(.strength)
+        model.setWorkspace(.test)
         #expect(model.stressOverlay() != nil)
+        model.setTestMode(.motion)
+        #expect(model.stressOverlay() == nil, "the Motion side shows the part itself")
     }
 
     @Test func comingBackAfterAChangeRunsAgain() async throws {
@@ -180,7 +184,7 @@ import simd
         model.setWorkspace(.design)
         try await lengthen(model)
         #expect(model.stressStale)
-        model.setWorkspace(.strength)
+        model.setWorkspace(.test)
         #expect(model.stressRunning, "tested again on the way in")
         await model.stressTask?.value
         #expect(!model.stressStale)
@@ -192,13 +196,13 @@ import simd
         model.setWorkspace(.print)
         await model.stressTask?.value
         #expect(model.stressOutcome != nil)
-        model.setWorkspace(.strength)
+        model.setWorkspace(.test)
         #expect(model.stressOverlay() != nil)
     }
 
     @Test func theStatusSaysTheMargin() async throws {
         let empty = DocumentModel(document: CADDocument())
-        #expect(StrengthToolbar.statusText(empty) == "Hold a face and push on another to start")
+        #expect(StrengthToolbar.statusText(empty) == "Click where the weight goes and Push to start")
         let model = try await bar()
         #expect(StrengthToolbar.statusText(model) == "Test 1: not run yet")
         model.runStressTest()
@@ -211,11 +215,39 @@ import simd
         #expect(pushed.hasSuffix("×, Comfortable"), "\(pushed)")
     }
 
-    @Test func theMenuItemGoesToStrength() async throws {
+    @Test func theMenuItemsGoToTheirSideOfTest() async throws {
         let model = try await bar()
         model.setWorkspace(.design)
-        model.openStrength()
-        #expect(model.workspace == .strength)
+        model.openTest(.motion)
+        #expect(model.workspace == .test && model.motionOpen && !model.strengthOpen)
+        model.openTest(.strength)
+        #expect(model.workspace == .test && model.strengthOpen && !model.motionOpen)
+    }
+
+    /// Fixed faces are tinted pale blue and pushed ones pale orange, on the Strength side only.
+    @Test func fixedAndPushedFacesAreTinted() async throws {
+        let model = try await bar()
+        let tints = try #require(model.strengthTints(for: model.visibleMeshes))
+        #expect(tints.count == 1 && tints[0].count == 2)
+        let colors = tints[0].values.compactMap(\.color)
+        #expect(colors.contains { $0.z > $0.x } && colors.contains { $0.x > $0.z })
+        model.setTestMode(.motion)
+        #expect(model.strengthTints(for: model.visibleMeshes) == nil)
+    }
+
+    /// The infill counts: the same bar printed nearly hollow bends more, and changing the print settings makes the result old.
+    @Test func thePrintSettingsCount() async throws {
+        let model = try await bar()
+        model.runStressTest()
+        await model.stressTask?.value
+        let solid = try #require(model.stressOutcome).result.maxDisplacement
+        model.printSettings = { BambuStudioProcess(name: "Light", layerHeight: 0.2, lineWidth: 0.42, wallLoops: 2, infill: 0.1) }
+        #expect(model.stressStale)
+        model.runStressTest()
+        await model.stressTask?.value
+        let light = try #require(model.stressOutcome)
+        #expect(light.result.maxDisplacement > 1.2 * solid, "\(light.result.maxDisplacement) against \(solid)")
+        #expect(light.fill?.infill == 0.1 && !model.stressStale)
     }
 
     @Test func theStrengthToolsAreAllThere() async throws {
@@ -244,11 +276,11 @@ import simd
         pick(held)
         model.pushOnSelectedFaces(amount: 1, unit: .kilograms, direction: .down)
         #expect(model.activeStressTest?.pushes.count == 1)
-        #expect(model.stressMessage == "That face is held. Push on a face that is free to move.")
+        #expect(model.stressMessage == "That face is fixed. Push on a face that is free to move.")
         pick(pushed)
         model.holdSelectedFaces()
         #expect(model.activeStressTest?.held.count == 1)
-        #expect(model.stressMessage == "That face has a weight on it. Hold a different face.")
+        #expect(model.stressMessage == "That face has a weight on it. Fix a different face.")
     }
 
     /// Stop ends the mesh, so the next run starts at once instead of waiting behind it (Netgen meshes one part at a time).

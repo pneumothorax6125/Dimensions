@@ -210,7 +210,7 @@ struct DocumentWindow: View {
     private func sections(_ layout: ToolbarLayout) -> [ToolSection] {
         switch model.workspace {
         case .split: SplitToolbar(model: model).sections
-        case .strength: StrengthToolbar(model: model).sections
+        case .test: model.testMode == .motion ? MotionToolbar(model: model).sections : StrengthToolbar(model: model).sections
         case .print: PrintToolbar(model: model).sections
         case .mold: MoldToolbar(model: model).sections
         case .render: RenderToolbar(model: model).sections
@@ -486,10 +486,10 @@ struct StatusBar: View {
                     if model.splitBuilding { ProgressView().controlSize(.small) }
                 } else if model.workspace == .mold {
                     if model.moldBuilding { ProgressView().controlSize(.small) }
-                } else if model.workspace == .strength {
+                } else if model.workspace == .test {
                     #if os(macOS)
-                    if model.stressRunning { ProgressView().controlSize(.small) }
-                    Text(StrengthToolbar.statusText(model)).foregroundStyle(.secondary)
+                    if model.stressRunning || model.motion.running { ProgressView().controlSize(.small) }
+                    Text(model.testMode == .motion ? MotionToolbar.statusText(model) : StrengthToolbar.statusText(model)).foregroundStyle(.secondary)
                     #endif
                 } else if model.workspace == .print {
                     Text(PrintToolbar.statusText(model)).foregroundStyle(.secondary)
@@ -1367,6 +1367,8 @@ struct BrowserList: View {
         Button("Rename Body") { renaming = id }
         Button("Split into Parts") { model.splitIntoParts(bodies: [id]) }.disabled(model.isLocked(id))
         Button("Colour & Filament…") { model.openAppearance(for: id) }
+        Button(model.isReference(id) ? "Part of the Print" : "For Reference Only") { model.setReference([id], !model.isReference(id)) }
+            .help("For a body that stands for a real thing (a pencil, a cable): it counts when looking for clashes, but is never exported or printed")
         moveMenu([id])
         Menu("Export Body") {
             Button("STL…") { model.export(bodies: [id], format: .stl) }

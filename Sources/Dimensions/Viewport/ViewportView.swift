@@ -1936,7 +1936,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
                     offset = CGVector(dx: -v.dx / len * 34, dy: -v.dy / len * 34)
                 }
             }
-            let root = StrengthMarkView(mark: mark, angle: angle, pick: { [weak model] in model?.selectFaces(mark.faces) },
+            let root = StrengthMarkView(mark: mark, angle: angle, pick: { [weak model] in model?.pickMark(mark) },
                                         peek: { [weak model] inside in
                                             model?.peekStrengthFaces(inside ? mark.faces : nil, ifShowing: inside ? nil : mark.faces)
                                         })

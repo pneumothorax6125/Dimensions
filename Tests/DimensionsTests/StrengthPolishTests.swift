@@ -21,7 +21,7 @@ import Testing
         d.features = [Feature(id: "a", name: "Box1", .primitive(PrimitiveFeature(kind: .box, plane: .xy)))]
         let model = DocumentModel(document: d)
         try await settle(model)
-        model.setWorkspace(.strength)
+        model.setWorkspace(.test)
         return model
     }
 
@@ -78,31 +78,36 @@ import Testing
         let held = FaceRef(body: "a", face: "f0"), top = FaceRef(body: "a", face: "f1")
         let push = StressPush(faces: [top], amount: 2, unit: .kilograms, direction: .down)
         let first = try! #require(StressPanel.nextStep(nil))
-        #expect(first.contains("Hold"))
-        let pushedOnly = try! #require(StressPanel.nextStep(StressSetup(body: "a", pushes: [push])))
-        #expect(pushedOnly.contains("where the part is fixed") && pushedOnly.contains("Hold"))
-        #expect(pushedOnly.contains("push the part away"), "says why")
+        #expect(first.contains("Push") && first.contains("Fixed here") && first.contains("desk"))
+        let pushedOnly = StressSetup(body: "a", pushes: [push])
+        #expect(StressPanel.nextStep(pushedOnly, onDesk: true) == StressPanel.onDeskLine, "it can run: standing on the desk")
+        let ball = try! #require(StressPanel.nextStep(pushedOnly, onDesk: false))
+        #expect(ball.contains("no flat bottom") && ball.contains("Fixed here"), "says why it can't")
         let heldOnly = try! #require(StressPanel.nextStep(StressSetup(body: "a", held: [held])))
         #expect(heldOnly.contains("Push"))
         #expect(StressPanel.nextStep(StressSetup(body: "a", held: [held], pushes: [push])) == nil, "ready to run")
     }
 
-    /// Run with a weight and nothing held refuses at once, in the same words, without meshing first.
-    @Test func runWithNothingHeldSaysWhy() async throws {
-        let model = try await box()
-        model.click(PickID(body: 0, face: 1), additive: false)
+    /// Run with a weight on a ball, which nothing holds and no flat bottom stands on, refuses at once, in the same words,
+    /// without meshing first.
+    @Test func runWithNothingFixedAndNoFlatBottomSaysWhy() async throws {
+        var d = CADDocument()
+        d.features = [Feature(id: "a", name: "Ball", .primitive(PrimitiveFeature(kind: .sphere, plane: .xy)))]
+        let model = DocumentModel(document: d)
+        try await settle(model)
+        model.setWorkspace(.test)
+        model.click(PickID(body: 0, face: 0), additive: false)
         model.pushOnSelectedFaces(amount: 1, unit: .kilograms, direction: .down)
         model.runStressTest()
         #expect(!model.stressRunning, "nothing to mesh before it can run")
-        #expect(model.stressMessage == StressPanel.message(for: StressError.notHeld))
-        #expect(model.stressMessage?.contains("where the part is fixed") == true)
+        #expect(model.stressMessage == StressPanel.noFlatBottom)
     }
 
     /// The bar's hint says what the picked face may be for, while nothing is held yet.
     @Test func theBarSaysWhatToDoNext() {
         let face = FaceRef(body: "a", face: "f1")
         let push = StressPush(faces: [FaceRef(body: "a", face: "f2")], amount: 2, unit: .kilograms, direction: .down)
-        #expect(StrengthFaceBar.hint([face], test: StressSetup(body: "a", pushes: [push])).contains("Hold"))
+        #expect(StrengthFaceBar.hint([face], test: StressSetup(body: "a", pushes: [push])).contains("Fixed here"))
         #expect(StrengthFaceBar.hint([face], test: StressSetup(body: "a", held: [FaceRef(body: "a", face: "f0")], pushes: [push]))
             == "1 face · ⇧-click to add more")
     }
@@ -160,7 +165,7 @@ import Testing
                       Feature(id: "sk", name: "Sketch1", .sketch(SketchFeature(plane: .xy, sketch: square)))]
         let model = DocumentModel(document: d)
         try await settle(model)
-        model.setWorkspace(.strength)
+        model.setWorkspace(.test)
         #expect(!model.sketchOverlay().regionVertices.isEmpty, "the sketch on the bottom face shows before the run")
         model.click(PickID(body: 0, face: 0), additive: false)
         model.holdSelectedFaces()

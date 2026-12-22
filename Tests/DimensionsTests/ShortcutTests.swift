@@ -43,15 +43,22 @@ import Testing
         #expect(ShortcutCommand.all.allSatisfy { c in c.defaultChord.map { Shortcuts.problem($0, for: c) == nil } ?? true }, "a default is not allowed")
     }
 
-    /// ⌘1 to ⌘6 go down the workspace button's column: Design, Sketch, Strength, Print, Render, Mold. Split, entered from Print,
+    /// ⌘1 to ⌘6 go down the workspace button's column: Design, Sketch, Test, Print, Render, Mold. Split, entered from Print,
     /// has none. The camera views have ⌥⌘1 to ⌥⌘4.
     @Test func commandNumbersSwitchWorkspacesInTheButtonsOrder() {
-        let order: [ShortcutCommand] = [.workspace(.design), .newSketch, .workspace(.strength), .workspace(.print),
+        let order: [ShortcutCommand] = [.workspace(.design), .newSketch, .workspace(.test), .workspace(.print),
                                         .workspace(.render), .workspace(.mold)]
         #expect(order.map { $0.defaultChord?.label } == ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5", "⌘6"])
         #expect(ShortcutCommand.workspace(.split).defaultChord == nil)
         #expect(order.allSatisfy(ShortcutCommand.all.contains), "listed in Settings ▸ Shortcuts")
         #expect(StandardView.allCases.map { ShortcutCommand.view($0).defaultChord?.label } == ["⌥⌘1", "⌥⌘2", "⌥⌘3", "⌥⌘4"])
+    }
+
+    /// Test was called Strength: a key given to it then still works.
+    @Test func aKeyGivenToStrengthNowOpensTest() {
+        let (_, defaults) = makeStore()
+        defaults.set(["workspace.Strength": KeyChord("j", [.command, .option]).stored], forKey: Shortcuts.defaultsKey)
+        #expect(Shortcuts.chord(.workspace(.test), defaults: defaults)?.label == "⌥⌘J")
     }
 
     @Test func menuCommandsWithoutAStandardKeyCanBeGivenOne() {
