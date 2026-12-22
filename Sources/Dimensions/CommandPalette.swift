@@ -131,8 +131,12 @@ extension DocumentModel {
             self.showPrintCheck.toggle()
         }
         add("Strength", "View", keywords: "stress test load weight force break bend simulate fea heat map margin",
-            detail: state(workspace == .strength)) {
-            self.openStrength()
+            detail: state(strengthOpen)) {
+            self.openTest(.strength)
+        }
+        add("Motion", "View", keywords: "test move clash collision interference gap clearance latch cam track pin groove moving",
+            detail: state(motionOpen)) {
+            self.openTest(.motion)
         }
 #endif
         add("Export Image…", "File", keywords: "save picture render screenshot png jpeg transparent") { self.exportImageWithDialog() }

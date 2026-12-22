@@ -1,4 +1,4 @@
-// The Strength workspace's tools: the tests on the part, holding and pushing, running them, and how the result is shown.
+// The Test workspace's tools on its Strength side: the tests on the part, fixing and pushing, running them, and how the result is shown.
 // The panel beside the view (StressPanel) holds the weight, the detail and the result.
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -19,8 +19,8 @@ struct StrengthToolbar: View {
          ToolSection("setup") {
              MoldGroup(title: "Setup") {
                  let picked = model.hasPickedFaces
-                 ToolButton(title: "Hold", icon: "lock",
-                            help: picked ? "Hold the picked faces: where it is screwed, glued or clamped" : "Click a face of the part first") {
+                 ToolButton(title: "Fixed here", icon: "lock",
+                            help: picked ? "The part is fixed at the picked faces: on the desk, screwed, glued or taped" : "Click a face of the part first") {
                      model.holdSelectedFaces()
                  }
                  .disabled(!picked)
@@ -38,7 +38,7 @@ struct StrengthToolbar: View {
                      ToolButton(title: "Stop", icon: "square", help: "Stop the test") { model.cancelStressTest() }
                  } else {
                      ToolButton(title: "Run", icon: "play",
-                                help: model.activeStressTest == nil ? "Add a test first: click a face, then Hold" : "Work out how the part takes the test") { model.runStressTest() }
+                                help: model.activeStressTest == nil ? "Add a test first: click where the weight goes, then Push" : "Work out how the part takes the test") { model.runStressTest() }
                          .disabled(model.activeStressTest == nil)
                  }
                  ToolButton(title: "Run All", icon: "refresh-cw", help: "Run every test, and see which is the weakest") {
@@ -61,7 +61,7 @@ struct StrengthToolbar: View {
 
     /// The status bar's words in Strength: the test worked on and how it stands.
     static func statusText(_ model: DocumentModel) -> String {
-        guard let test = model.activeStressTest else { return "Hold a face and push on another to start" }
+        guard let test = model.activeStressTest else { return "Click where the weight goes and Push to start" }
         guard let o = model.stressOutcome else { return "\(test.name): not run yet" }
         if model.stressStale { return "\(test.name): the part changed, run again" }
         let verdict = StressPanel.marginLines(margin: o.margin, layerMargin: o.layerMargin, bendsTooFar: o.bendsTooFar,
@@ -107,7 +107,7 @@ private struct StrengthTestMenu: View {
         }
         .ribbonMenuStyle()
         .fixedSize()
-        .toolTip("The test worked on: each holds and pushes the part its own way")
+        .toolTip("The test worked on: each fixes and pushes the part its own way")
         .alert("Rename Test", isPresented: $renaming) {
             TextField("Name", text: $newName)
             Button("Rename") { if let id = active?.id { model.renameStressTest(id, to: newName) } }

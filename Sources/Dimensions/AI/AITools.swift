@@ -1364,10 +1364,12 @@ enum AITools {
                 description: """
                 Changes how a body looks and what it is called, without changing its shape: a name (shown in the browser and kept in exports), \
                 a colour, shown or hidden. Use it to tell the pieces of a multi-part print apart (base orange, lid yellow) and to hide a body \
-                that is only there as a tool for a cut. Does not rebuild anything.
+                that is only there as a tool for a cut. reference: true marks a body that stands for a real thing (the pencil in a stand, a \
+                cable, a wall): check_motion looks for clashes with it, but it is never exported or printed. Does not rebuild anything.
 
                 Arguments: document_id; body (required: a body id from get_document); name (optional; "" goes back to the default name); color \
-                (optional: "#RRGGBB", or "default"); visible (optional: true or false); at least one of name, color, visible; expected_revision.
+                (optional: "#RRGGBB", or "default"); visible (optional: true or false); reference (optional: true or false); at least one of \
+                name, color, visible, reference; expected_revision.
 
                 Changes the document (one undo step). Returns {success, document_id, revision, message, bodies}. Fails with FEATURE_NOT_FOUND, \
                 INVALID_ARGUMENTS, INVALID_VALUE, USER_BUSY or STALE_REVISION.
@@ -1378,6 +1380,7 @@ enum AITools {
                     "name": ["type": "string", "description": "A new name (\"\" for the default)."],
                     "color": ["type": "string", "description": "#RRGGBB, or \"default\"."],
                     "visible": ["type": "boolean", "description": "Show or hide the body."],
+                    "reference": ["type": "boolean", "description": "true: it stands for a real thing and is never exported; false: part of the print."],
                     "expected_revision": expectedRevision,
                 ], ["document_id", "body"]),
                 readOnly: false, destructive: false, idempotent: false,
@@ -1854,6 +1857,89 @@ enum AITools {
                         wall = n
                     } else { wall = nil }
                     return try JSONValue(encoding: try await service.checkDesign(documentID: try a.string("document_id"), bed: bed, minWall: wall))
+                }),
+
+            MCPTool(
+                name: "check_motion", title: "Check a moving part for clashes",
+                description: """
+                Moves the part through a range of one parameter and finds what bumps into what: at every step it rebuilds a copy (the user's part \
+                is not touched), and reports each pair of bodies that overlap, from which value on, how deep and where, and the closest gap of the \
+                pairs you ask about. Use it on anything that slides, presses, turns or opens, before you say it works: give the design a parameter \
+                for the movement ("button_pressed", used in a create_move or a size), model the moving pieces as separate bodies, and mark bodies \
+                that stand for real things (the pencil, the cable) with set_body reference: true. Parts that only touch do not count as a clash.
+
+                Arguments: document_id (optional, default the front window); parameter (required: a parameter's name); from, to (required: numbers \
+                in mm or degrees, or expressions such as "plug_travel"); steps (optional: 1 to 200, default 20; more steps find the start of a \
+                clash more exactly); pairs (optional: [[body, body], …] whose closest gap to report). Read-only. Returns {success, document_id, \
+                revision, clear, verdict, clashes: [{a, b, from, to, deepest_at, depth, at, message}], gaps: [{a, b, distance, value, message}], \
+                steps, not_built}. Fails with DOCUMENT_NOT_FOUND, FEATURE_NOT_FOUND or INVALID_ARGUMENTS.
+                """,
+                inputSchema: object([
+                    "document_id": documentID,
+                    "parameter": ["type": "string", "description": "The parameter that moves the part, from list_parameters."],
+                    "from": ["type": ["number", "string"], "description": "Where it starts: mm or degrees, or an expression."],
+                    "to": ["type": ["number", "string"], "description": "Where it ends: mm or degrees, or an expression."],
+                    "steps": ["type": "integer", "minimum": 1, "maximum": 200, "description": "How many steps the range is cut into (default 20)."],
+                    "pairs": ["type": "array", "items": ["type": "array", "items": ["type": "string"], "minItems": 2, "maxItems": 2],
+                              "description": "Pairs of body ids whose closest gap to report."],
+                ], ["parameter", "from", "to"]),
+                readOnly: true,
+                handler: { args in
+                    let a = AIArguments(args)
+                    try a.rejectUnknown(["document_id", "parameter", "from", "to", "steps", "pairs"], in: "check_motion")
+                    func end(_ key: String) throws -> String {
+                        if let n = args[key]?.number { return AIValues.number(n) }
+                        return try a.requiredString(key, hint: "A number of mm or degrees, or an expression.")
+                    }
+                    let pairs = try (try a.array("pairs") ?? []).map { item -> (String, String) in
+                        guard let two = item.array, two.count == 2, let x = two[0].string, let y = two[1].string, x != y else {
+                            throw AIError(.invalidArguments, "Each of pairs must be two different body ids.", reason: "For example [[\"button\", \"case\"]].")
+                        }
+                        return (x, y)
+                    }
+                    return try JSONValue(encoding: try await service.checkMotion(
+                        documentID: try a.string("document_id"), parameter: try a.requiredString("parameter", hint: "A parameter's name, from list_parameters."),
+                        from: try end("from"), to: try end("to"), steps: try a.integer("steps") ?? 20, pairs: pairs))
+                }),
+
+            MCPTool(
+                name: "check_track", title: "Check a pin running through a groove",
+                description: """
+                For push-push latches, cams and slots: pushes a round pin through a groove and lets it back, several times, and says where each \
+                press and release ends: "Press 1 locks at 10.9 mm, press 2 releases to 0 mm", or where it jams and why (a wall too steep for the \
+                pin to slide along, or a gap narrower than the pin). The pin is driven along one direction and is free to slide sideways, as a \
+                springy arm lets it. Use it before printing any latch: a wall a few degrees too steep looks right and still jams.
+
+                Arguments: document_id (optional, default the front window); groove (required: the id of the groove's flat floor face from \
+                get_body, "face:body/name", or of a sketch of its outline; islands inside it count as walls); pin_diameter (required, mm); \
+                direction (required: the way the pin goes through the groove when pressed, "+x", "-x", "+y", "-y", "+z" or "-z"; if the groove \
+                moves and the pin stands still, the other way round); travel (required: how far a press goes, mm); cycles (optional: 1 to 10, \
+                default 2); steepest_wall (optional: the steepest wall the pin slides along, degrees off its way, default 63; a rough print may \
+                stick from 50). Read-only. Returns {success, document_id, revision, jammed, locks, verdict, strokes: [{kind, number, at, result, \
+                point, message}], steepest_wall_passed, warning}. Fails with DOCUMENT_NOT_FOUND, FEATURE_NOT_FOUND or INVALID_ARGUMENTS.
+                """,
+                inputSchema: object([
+                    "document_id": documentID,
+                    "groove": ["type": "string", "description": "The groove's flat floor (\"face:body/name\") or a sketch id."],
+                    "pin_diameter": ["type": "number", "description": "How thick the pin is, mm."],
+                    "direction": ["type": "string", "enum": ["+x", "-x", "+y", "-y", "+z", "-z"], "description": "The way the pin goes when pressed."],
+                    "travel": ["type": "number", "description": "How far a press goes, mm."],
+                    "cycles": ["type": "integer", "minimum": 1, "maximum": 10, "description": "How many times it is pressed and let go (default 2)."],
+                    "steepest_wall": ["type": "number", "description": "The steepest wall the pin slides along, degrees off its way (default 63)."],
+                ], ["groove", "pin_diameter", "direction", "travel"]),
+                readOnly: true,
+                handler: { args in
+                    let a = AIArguments(args)
+                    try a.rejectUnknown(["document_id", "groove", "pin_diameter", "direction", "travel", "cycles", "steepest_wall"], in: "check_track")
+                    func number(_ key: String) throws -> Double {
+                        guard let n = args[key]?.number else { throw AIError(.invalidArguments, "\(key) must be a number.") }
+                        return n
+                    }
+                    return try JSONValue(encoding: try await service.checkTrack(
+                        documentID: try a.string("document_id"), groove: try a.requiredString("groove", hint: "A face id from get_body, or a sketch id."),
+                        pinDiameter: try number("pin_diameter"), direction: try a.requiredString("direction", hint: "For example \"-x\"."),
+                        travel: try number("travel"), cycles: try a.integer("cycles") ?? 2,
+                        steepestWall: args["steepest_wall"] == nil ? TrackCheck.stopsAt : try number("steepest_wall")))
                 }),
 
             MCPTool(

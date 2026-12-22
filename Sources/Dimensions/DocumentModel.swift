@@ -320,6 +320,16 @@ final class DocumentModel {
     var stressPushSpread: StressPush.Spread?
     /// Where the faces of a mark or the Strength bar sit, as of a scene revision.
     @ObservationIgnored var strengthAnchorCache: [[FaceRef]: (revision: Int, anchor: (point: SIMD3<Double>, normal: SIMD3<Double>))] = [:]
+    /// The faces the last asked test's part stands on (see deskFaces), as of a scene revision.
+    @ObservationIgnored var deskFacesCache: (revision: Int, test: StressSetup, references: Set<FeatureID>, faces: [FaceRef])?
+    /// The print settings the strength test goes by: Bambu Studio's.
+    @ObservationIgnored var printSettings: () -> BambuStudioProcess? = { Preferences.bambuStudioProcess }
+    /// Which side of the Test workspace is open: how strong the part is, or how it moves.
+    var testMode = TestMode.strength
+    #if os(macOS)
+    /// The Motion side's state (MotionTests.swift). Not saved: only its setup is, in the document.
+    let motion = MotionState()
+    #endif
     @ObservationIgnored var stressTask: Task<Void, Never>?
     /// The tests the running task works through, so deleting one of them stops it.
     @ObservationIgnored var stressRunningIDs: Set<String> = []
@@ -799,6 +809,9 @@ final class DocumentModel {
     var visibleMeshes: [BodyMesh] {
         if workspace == .mold { return moldShownMeshes }  // the Mold workspace shows its own scene: the body ghosted in its halves
         if workspace == .split { return splitShownMeshes }  // and the Split workspace its own: the pieces
+        #if os(macOS)
+        if let step = shownMotionStep { return motionShownMeshes(step) }  // Test ▸ Motion: the part as it stands at the step shown
+        #endif
         return meshes.filter { !document.hidden.contains($0.id) }
     }
 
@@ -1270,6 +1283,9 @@ final class DocumentModel {
     /// face's index in its mesh. Colour, material and roughness are settled here, the body's own filling in what the face lacks.
     func faceLooks(for visible: [BodyMesh]) -> [[Int: Renderer.FaceLook]] {
         if workspace == .mold, moldCheckView { return moldCheckLooks(for: visible) }
+        #if os(macOS)
+        if let tints = strengthTints(for: visible) { return tints }
+        #endif
         let previewing = faceColorPreview != nil || faceRoughnessPreview != nil
         guard !document.faceAppearance.isEmpty || previewing else { return [] }
         return visible.map { m in
@@ -3866,9 +3882,9 @@ final class DocumentModel {
     /// Exports the bodies, or just the ones with these ids, to an STL, 3MF or STEP file the user picks. `name` is the
     /// file name offered when the ids are a group (a folder) rather than one body.
     func export(bodies ids: [FeatureID]? = nil, name: String? = nil, format: ExportFormat, layOut: Bool = false) {
-        let wanted = result?.bodies.filter { ids?.contains($0.id) ?? true } ?? []
+        let wanted = bodiesToExport(ids)
         guard !wanted.isEmpty else {
-            alert = name.map { AlertInfo(title: "There's nothing to export", message: "\($0) has no bodies in it.") }
+            alert = onlyReferences(ids) ?? name.map { AlertInfo(title: "There's nothing to export", message: "\($0) has no bodies in it.") }
                 ?? AlertInfo(title: "There's nothing to export", message: "Create a body first, for example by extruding a sketch.")
             return
         }

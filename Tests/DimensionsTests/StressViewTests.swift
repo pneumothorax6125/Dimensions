@@ -36,7 +36,8 @@ import Testing
         model.click(PickID(body: 0, face: face(atX: xs.max()!)), additive: false)
         model.pushOnSelectedFaces(amount: 20, unit: .kilograms, direction: .down)
         model.selection = []
-        model.setWorkspace(.strength)
+        model.printSettings = { BambuStudioProcess(name: "Solid", layerHeight: 0.2, lineWidth: 0.42, infill: 1) }
+        model.setWorkspace(.test)
         model.runStressTest()
         await model.stressTask?.value
         try #require(model.stressOutcome != nil, "\(model.stressMessage ?? "")")

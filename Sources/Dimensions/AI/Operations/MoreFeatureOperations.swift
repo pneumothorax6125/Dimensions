@@ -197,14 +197,16 @@ struct SetBodyOperation: AIOperation {
     /// "#RRGGBB", or "default" to go back to the standard colour.
     let color: String?
     let visible: Bool?
+    /// Stands for a real thing: counts for clashes, never exported.
+    var reference: Bool? = nil
     var toolName: String { "set_body" }
     var label: String { "Change \(body)" }
     var activity: String { "Changing how \(body) looks" }
 
     func apply(to doc: inout CADDocument, context: OperationContext) throws -> OperationOutcome {
         _ = try AIChecks.body(body, field: "body", context)
-        guard newName != nil || color != nil || visible != nil else {
-            throw AIError(.invalidArguments, "Nothing to change: send a name, a color and/or visible.", reason: "For example {\"body\": \"lid\", \"color\": \"#E9C53A\"}.")
+        guard newName != nil || color != nil || visible != nil || reference != nil else {
+            throw AIError(.invalidArguments, "Nothing to change: send a name, a color, visible and/or reference.", reason: "For example {\"body\": \"lid\", \"color\": \"#E9C53A\"}.")
         }
         var said: [String] = []
         if let newName {
@@ -226,7 +228,11 @@ struct SetBodyOperation: AIOperation {
             if visible { doc.hidden.remove(body) } else { doc.hidden.insert(body) }
             said.append(visible ? "shown" : "hidden")
         }
-        return OperationOutcome(message: "\(body): \(said.joined(separator: ", ")). This only changes how it is drawn and what it is called; the shape is the same.")
+        if let reference {
+            if reference { doc.referenceBodies.insert(body) } else { doc.referenceBodies.remove(body) }
+            said.append(reference ? "for reference only (never exported)" : "part of the print")
+        }
+        return OperationOutcome(message: "\(body):\(said.joined(separator: ", ")). This only changes how it is drawn and what it is called; the shape is the same.")
     }
 }
 

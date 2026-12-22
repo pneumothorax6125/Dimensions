@@ -287,9 +287,10 @@ enum DesignChecker {
 }
 
 extension DesignChecker {
-    /// What the checks read of the part's bodies (all of them, or only the shown ones): sizes and faces.
+    /// What the checks read of the part's bodies (all of them, or only the shown ones; never a reference, which isn't printed):
+    /// sizes and faces.
     @MainActor static func bodyData(of model: DocumentModel, shownOnly: Bool = false) -> [BodyData] {
-        model.bodies.filter { !shownOnly || !model.isHidden($0.id) }.map { b in
+        model.ownBodies.filter { !shownOnly || !model.isHidden($0.id) }.map { b in
             // The tight box (what the Measure tool shows), not the quick padded one.
             let bounds = (try? b.body.measure(.body))?.bounds ?? b.body.bounds
             let rounds = b.body.faceNames.prefix(300).compactMap { name -> Round? in

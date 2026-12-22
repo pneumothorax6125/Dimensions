@@ -68,7 +68,13 @@ extension DocumentModel {
 
     // MARK: holding and pushing
 
-    /// Whether any face is picked: Hold and Push wait for one.
+    /// The Test workspace is open on its Strength side.
+    var strengthOpen: Bool { workspace == .test && testMode == .strength }
+
+    /// The walls and infill the part prints with, as set in Bambu Studio (usual values for what it can't say).
+    var printFill: PrintFill { PrintFill(printSettings()) }
+
+    /// Whether any face is picked: Fixed here and Push wait for one.
     var hasPickedFaces: Bool { selection.contains { faceRef($0) != nil } }
 
     /// The picked faces, on any bodies (a test takes in every body its faces are on); nil, with the reason, when none.
@@ -81,7 +87,7 @@ extension DocumentModel {
 
     /// The picked faces, as the bar over the view offers them: nil when nothing but faces is picked, or not in Strength.
     var strengthPickedFaces: [FaceRef]? {
-        guard workspace == .strength, !selection.isEmpty else { return nil }
+        guard strengthOpen, !selection.isEmpty else { return nil }
         let refs = selection.compactMap { faceRef($0) }
         return refs.count == selection.count ? refs : nil
     }
@@ -107,10 +113,10 @@ extension DocumentModel {
         guard let (body, faces) = pickedFaces() else { return }
         // A face is held or pushed, never both: a weight on a held face goes straight into the hold.
         if let test = activeStressTest, test.pushes.contains(where: { !Set($0.faces).isDisjoint(with: faces) }) {
-            stressMessage = "That face has a weight on it. Hold a different face."
+            stressMessage = "That face has a weight on it. Fix a different face."
             return
         }
-        editActiveStressTest("Hold Faces", body: body) { test in
+        editActiveStressTest("Fix Faces", body: body) { test in
             for f in faces where !test.held.contains(f) { test.held.append(f) }
         }
         selection = []
@@ -121,7 +127,7 @@ extension DocumentModel {
                              spread: StressPush.Spread? = nil) {
         guard let (body, faces) = pickedFaces() else { return }
         if let test = activeStressTest, !Set(test.held).isDisjoint(with: faces) {
-            stressMessage = "That face is held. Push on a face that is free to move."
+            stressMessage = "That face is fixed. Push on a face that is free to move."
             return
         }
         let spread = spread ?? (Set(faces.map(\.body)).count > 1 ? .stiff : .even)
@@ -168,10 +174,11 @@ extension DocumentModel {
 
     // MARK: results
 
-    /// A test's result no longer matches the part: its body was rebuilt or the test changed since the run. Whether the
-    /// weight stays on doesn't count: it changes how the result is judged, not the result.
+    /// A test's result no longer matches the part: its body was rebuilt, or the test or the print's walls and infill changed
+    /// since the run. Whether the weight stays on doesn't count: it changes how the result is judged, not the result.
     func stressStale(_ id: String) -> Bool {
-        guard stressOutcomes[id] != nil, let ran = stressRanOn[id] else { return false }
+        guard let outcome = stressOutcomes[id], let ran = stressRanOn[id] else { return false }
+        if outcome.fill != printFill { return true }
         guard var test = document.stressTests.first(where: { $0.id == id }) else { return true }
         test.longTerm = ran.setup.longTerm
         let now = Dictionary(bodies.map { ($0.id, ObjectIdentifier($0.body)) }, uniquingKeysWith: { a, _ in a })
@@ -199,8 +206,12 @@ extension DocumentModel {
     /// Runs the active test off the main thread; the panel shows its progress and can stop it.
     func runStressTest() {
         // Said at once, before any meshing: what is missing, and how to add it.
-        guard let test = activeStressTest, !test.held.isEmpty else { stressMessage = StressPanel.message(for: StressError.notHeld); return }
-        guard !test.pushes.isEmpty || test.ownWeight else { stressMessage = StressPanel.message(for: StressError.noLoad); return }
+        guard let test = activeStressTest else { stressMessage = StressPanel.nextStep(nil); return }
+        guard !test.pushes.isEmpty || test.ownWeight else {
+            stressMessage = test.held.isEmpty ? StressPanel.nextStep(nil) : StressPanel.message(for: StressError.noLoad)
+            return
+        }
+        guard !asRun(test).held.isEmpty else { stressMessage = StressPanel.message(for: StressError.notHeld); return }
         runStressTests([test])
     }
 
@@ -210,10 +221,18 @@ extension DocumentModel {
     /// Runs `tests` in order; each result is kept as it comes. One that fails says why (with its name when there are several).
     func runStressTests(_ tests: [StressSetup]) {
         struct Job: @unchecked Sendable {
-            let test: StressSetup; let document: CADDocument; let bodies: [(body: BodyResult, filament: String?)]
+            /// The test as set up, and as it runs (standing on the desk when nothing is fixed).
+            let test: StressSetup; let run: StressSetup
+            let document: CADDocument; let bodies: [(body: BodyResult, filament: String?)]
         }
         let all = bodies.map { (body: $0, filament: filamentLine(of: $0.id)) }
-        let jobs = tests.filter { !$0.bodies.isEmpty }.map { Job(test: $0, document: document, bodies: all) }
+        let fill = printFill
+        let jobs = tests.map { test in
+            let run = asRun(test), named = Set(run.bodies)
+            // A reference body (the pencil in its stand) is not part of the print: it carries nothing unless the test names it.
+            return Job(test: test, run: run, document: document,
+                       bodies: all.filter { !document.referenceBodies.contains($0.body.id) || named.contains($0.body.id) })
+        }.filter { !$0.run.bodies.isEmpty }
         guard !jobs.isEmpty else { stressMessage = StressPanel.message(for: StressError.notHeld); return }
         stressTask?.cancel()
         stressGeneration += 1
@@ -232,11 +251,11 @@ extension DocumentModel {
                     let ticket = MeshTicket()
                     // On a thread of its own: meshing (and waiting for Netgen's turn) blocks for seconds, and must not take
                     // one of the few shared task threads everything else runs on. The ticket stops it.
-                    let outcome = try await withTaskCancellationHandler {
+                    var outcome = try await withTaskCancellationHandler {
                         try await withCheckedThrowingContinuation { (done: CheckedContinuation<StressOutcome, Error>) in
                             let work = Thread {
                                 done.resume(with: Result {
-                                    try StressRun.run(job.test, document: job.document, bodies: job.bodies, ticket: ticket) { p in
+                                    try StressRun.run(job.run, document: job.document, bodies: job.bodies, fill: fill, ticket: ticket) { p in
                                         Task { @MainActor in
                                             guard let self, self.stressGeneration == generation else { return }
                                             self.stressProgress = (Double(k) + p) / count
@@ -251,7 +270,8 @@ extension DocumentModel {
                         ticket.cancel()
                     }
                     try Task.checkCancellation()
-                    await MainActor.run {
+                    outcome.onDesk = job.test.held.isEmpty
+                    await MainActor.run { [outcome] in
                         guard let self, self.stressGeneration == generation, self.stressRunningIDs.contains(job.test.id) else { return }
                         self.stressRun += 1
                         self.stressOutcomes[job.test.id] = outcome

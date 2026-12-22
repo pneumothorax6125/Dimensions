@@ -19,11 +19,11 @@ import Testing
     }
 
     @Test func everyWorkspaceIsOffered() {
-        #expect(Workspace.available == [.start, .design, .strength, .print, .render, .mold, .split])
+        #expect(Workspace.available == [.start, .design, .test, .print, .render, .mold, .split])
     }
 
     @Test func theFanListsTheWorkspacesInTheOrderOfTheWork() {
-        #expect(Workspace.switchable == [.design, .strength, .print, .render, .mold])
+        #expect(Workspace.switchable == [.design, .test, .print, .render, .mold])
     }
 
     private func part() -> DocumentModel {
@@ -49,7 +49,7 @@ import Testing
         #expect(!model.showTimeline)
         model.setWorkspace(.split)
         #expect(!model.showTimeline)
-        model.setWorkspace(.strength)
+        model.setWorkspace(.test)
         #expect(!model.showTimeline)
         model.setWorkspace(.design)
         #expect(model.showTimeline)
@@ -62,7 +62,7 @@ import Testing
     }
 
     @Test func everyWorkspaceButStartHasToolRows() {
-        #expect(Workspace.allCases.filter(\.hasTools) == [.design, .strength, .print, .render, .mold, .split])
+        #expect(Workspace.allCases.filter(\.hasTools) == [.design, .test, .print, .render, .mold, .split])
     }
 
     @Test func switchingFinishesTheSketchBeingEdited() {

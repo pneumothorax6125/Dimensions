@@ -168,33 +168,36 @@ import Testing
     @Test func anErrorBecomesItsMessage() async throws {
         let model = DocumentModel(document: boxes(1))
         try await settle(model)
-        model.click(PickID(body: 0, face: 1), additive: false)
-        model.pushOnSelectedFaces(amount: 1, unit: .kilograms, direction: .down)
+        model.click(PickID(body: 0, face: 0), additive: false)
+        model.holdSelectedFaces()
         model.runStressTest()
         await model.stressTask?.value
-        #expect(model.stressMessage == StressPanel.message(for: StressError.notHeld))
-        #expect(model.stressMessage?.hasPrefix("Nothing is held yet.") == true)
+        #expect(model.stressMessage == StressPanel.message(for: StressError.noLoad))
         #expect(model.stressOutcome == nil)
     }
 
     @Test func eachErrorHasAPlainMessage() {
-        #expect(StressPanel.message(for: StressError.unstable) == "The part can still move. Hold another face.")
+        #expect(StressPanel.message(for: StressError.unstable) == "The part can still move. Fix another face.")
+        #expect(StressPanel.message(for: StressError.pushOnHeld) == "A face is both fixed and pushed. Push on a face that is free to move.")
         #expect(StressPanel.message(for: StressError.noLoad) == "Nothing pushes on it yet. Click where the weight goes, then Push.")
         #expect(StressPanel.message(for: StressError.tooDetailed(estimated: 400_000)) == "Too detailed for this size. Try Coarse.")
         #expect(StressPanel.message(for: StressError.unsupportedMaterial("TPU 95A")) == "TPU 95A is too soft to simulate this way.")
         #expect(StressPanel.message(for: StressError.meshFailed("x")) == "Couldn't fill this shape with elements. Try Coarse, or take out very small details.")
     }
 
-    @Test func theInfillLineShowsBelowFull() {
-        #expect(StressPanel.infillLine(0.15) == "This test treats the part as solid. At 15 % infill the real part is weaker, so aim for Comfortable.")
-        #expect(StressPanel.infillLine(1) == nil)
-        #expect(StressPanel.infillLine(nil) == nil)
+    @Test func theInfillLineSaysWhatWasTested() {
+        func fill(_ infill: Double, walls: Int = 2) -> PrintFill { PrintFill(wallLoops: walls, lineWidth: 0.42, top: 1, bottom: 0.6, infill: infill) }
+        #expect(StressPanel.infillLine(fill(0.15)) == "Tested as printed: 2 walls, 15 % infill. More walls make it stronger than more infill.")
+        #expect(StressPanel.infillLine(fill(0.15, walls: 1)).contains("1 wall,"))
+        #expect(StressPanel.infillLine(fill(1)) == "Tested as printed: solid (100 % infill).")
+        // Bambu Studio not there: the usual settings.
+        #expect(PrintFill(nil) == PrintFill(wallLoops: 2, lineWidth: 0.42, top: 1, bottom: 0.6, infill: 0.15))
     }
 
     /// The spike at the hold is left out of the margin, but said when it stands well above the rest.
     @Test func theHeldSpotIsSaidWhenItReadsHigher() {
         #expect(StressPanel.heldLine(heldStress: 9.3, awayStress: 5.9)
-                == "Right where it is held the stress reads higher, about 9 MPa. That reading is rough (a real clamp gives a little), so the margin goes by the rest of the part.")
+                == "Right where it is fixed the stress reads higher, about 9 MPa. That reading is rough (a real clamp gives a little), so the margin goes by the rest of the part.")
         #expect(StressPanel.heldLine(heldStress: 6.2, awayStress: 5.9) == nil)
         #expect(StressPanel.heldLine(heldStress: 0, awayStress: 5.9) == nil)
     }

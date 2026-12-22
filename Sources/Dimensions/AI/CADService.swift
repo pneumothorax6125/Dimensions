@@ -145,7 +145,8 @@ final class CADService {
             return BodyInfo(id: b.id, name: b.name, visible: !model.isHidden(b.id), volume: b.body.volume,
                             boundsMin: bounds.map { [$0.min.x, $0.min.y, $0.min.z] } ?? [],
                             boundsMax: bounds.map { [$0.max.x, $0.max.y, $0.max.z] } ?? [],
-                            faceCount: b.body.faceNames.count, edgeCount: b.body.edgeNames.count, isValid: b.body.isValid)
+                            faceCount: b.body.faceNames.count, edgeCount: b.body.edgeNames.count, isValid: b.body.isValid,
+                            reference: model.isReference(b.id) ? true : nil)
         }
     }
 

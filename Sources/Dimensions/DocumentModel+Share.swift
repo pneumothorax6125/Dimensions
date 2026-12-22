@@ -67,9 +67,9 @@ extension DocumentModel {
     /// Exports the bodies, or just the ones with these ids, as an STL, 3MF or STEP file and offers it. `name` is the file
     /// name used when the ids are a group (a folder) rather than one body.
     func export(bodies ids: [FeatureID]? = nil, name: String? = nil, format: ExportFormat) {
-        let wanted = result?.bodies.filter { ids?.contains($0.id) ?? true } ?? []
+        let wanted = bodiesToExport(ids)
         guard !wanted.isEmpty else {
-            alert = name.map { AlertInfo(title: "There's nothing to export", message: "\($0) has no bodies in it.") }
+            alert = onlyReferences(ids) ?? name.map { AlertInfo(title: "There's nothing to export", message: "\($0) has no bodies in it.") }
                 ?? AlertInfo(title: "There's nothing to export", message: "Create a body first, for example by extruding a sketch.")
             return
         }

@@ -44,7 +44,11 @@ extension CADService {
         guard !all.isEmpty else {
             throw AIError(.invalidArguments, "The part has no bodies to export.", reason: "Make a body first, for example by extruding a sketch.")
         }
-        var chosen = all
+        var chosen = model.ownBodies
+        if chosen.isEmpty || bodyIDs?.contains(where: model.isReference) == true {
+            throw AIError(.invalidArguments, "A reference body (\(all.filter { model.isReference($0.id) }.map(\.id).joined(separator: ", "))) is never exported.",
+                          reason: "It stands for a real thing. If it should be printed after all, set_body with reference: false first.")
+        }
         if let bodyIDs {
             guard !bodyIDs.isEmpty else { throw AIError(.invalidArguments, "bodies is empty.", reason: "Leave it out to export every body.") }
             for id in bodyIDs where !all.contains(where: { $0.id == id }) {

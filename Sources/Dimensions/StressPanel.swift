@@ -1,4 +1,4 @@
-// Stress Test (View menu): hold some faces of a body, push on others with a weight, and see how hard the part is worked,
+// Test ▸ Strength (View menu): fix some faces of a body, push on others with a weight, and see how hard the part is worked,
 // how it bends and how much margin it has in its filament. The engine is CADStress (Netgen's mesh, an Accelerate solve).
 // Mac only, like Check for Printing.
 // Copyright © 2026 pneumothorax6125
@@ -15,7 +15,7 @@ struct StressPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.space4) {
-            Text("Strength").font(.headline)
+            TestModeSwitch(model: model)
             if !model.document.stressTests.isEmpty { testList }
             setup
             Divider()
@@ -101,11 +101,12 @@ struct StressPanel: View {
                 })
     }
 
-    /// How to set a test up (in the view), what it holds and pushes so far, and whether touching bodies are glued.
+    /// How to set a test up (in the view), what it fixes and pushes so far, and whether touching bodies are joined.
     private var setup: some View {
         let test = model.activeStressTest
+        let desk = test.map { model.deskFaces(for: $0) } ?? []
         return VStack(alignment: .leading, spacing: DS.Spacing.space2) {
-            if let step = Self.nextStep(test) {
+            if let step = Self.nextStep(test, onDesk: !desk.isEmpty) {
                 Label {
                     Text(step).fixedSize(horizontal: false, vertical: true)
                 } icon: { Image(systemName: "cursorarrow.click") }
@@ -114,7 +115,9 @@ struct StressPanel: View {
             if let test {
                 if !test.held.isEmpty {
                     row(icon: "lock.fill", color: StrengthMarkView.heldColor,
-                        text: test.held.count == 1 ? "1 face held" : "\(test.held.count) faces held", faces: test.held)
+                        text: test.held.count == 1 ? "1 face fixed" : "\(test.held.count) faces fixed", faces: test.held)
+                } else if !desk.isEmpty {
+                    row(icon: "lock.fill", color: StrengthMarkView.heldColor, text: "Stands on the desk", faces: desk)
                 }
                 ForEach(Array(test.pushes.enumerated()), id: \.offset) { _, push in
                     row(icon: StrengthWeight.icon(of: push.direction), color: StrengthMarkView.pushColor,
@@ -156,10 +159,10 @@ struct StressPanel: View {
                     }
                 }))
                 .font(.callout)
-                .help("On when the held faces are stuck to the wall or desk with foam tape: the result says whether the tape "
+                .help("On when the fixed faces are stuck to the wall or desk with foam tape: the result says whether the tape "
                     + "holds, using 3M's ratings for VHB tape (much less for a weight that stays on).")
-                Toggle("Glue bodies where they touch", isOn: Binding(get: { test.glueTouching }, set: { on in
-                    model.mutate("Glue Touching") { doc in
+                Toggle("Join bodies where they touch", isOn: Binding(get: { test.glueTouching }, set: { on in
+                    model.mutate(on ? "Join Touching Bodies" : "Keep Bodies Apart") { doc in
                         if let i = doc.stressTests.firstIndex(where: { $0.id == test.id }) { doc.stressTests[i].glueTouching = on }
                     }
                 }))
@@ -205,24 +208,24 @@ struct StressPanel: View {
     /// What went wrong, as the panel says it.
     static func message(for error: Error) -> String {
         switch error as? StressError {
-        case .notHeld: "Nothing is held yet. Click where the part is fixed (\(fixedPlaces)), then Hold. "
-            + "Without a hold, the weight would just push the part away."
-        case .unstable: "The part can still move. Hold another face."
+        case .notHeld: noFlatBottom
+        case .unstable: "The part can still move. Fix another face."
         case .noLoad: "Nothing pushes on it yet. Click where the weight goes, then Push."
-        case .pushOnHeld: "A face is both held and pushed. Push on a face that is free to move."
+        case .pushOnHeld: "A face is both fixed and pushed. Push on a face that is free to move."
         case .tooDetailed: "Too detailed for this size. Try Coarse."
         case .unsupportedMaterial(let name): "\(name) is too soft to simulate this way."
-        case .looseBody(let name): "\(name) is not held, and not glued to anything held. Hold one of its faces."
+        case .looseBody(let name): "\(name) is not fixed, and not joined to anything fixed. Fix one of its faces."
         case .meshFailed: "Couldn't fill this shape with elements. Try Coarse, or take out very small details."
         case .goesAllRound: "This face goes all the way round — pick a direction."
         case nil: error.localizedDescription
         }
     }
 
-    /// The reminder that the test assumes a solid part, when the slicer settings print it with less infill.
-    static func infillLine(_ infill: Double?) -> String? {
-        guard let infill, infill < 1 else { return nil }
-        return "This test treats the part as solid. At \(Int((infill * 100).rounded())) % infill the real part is weaker, so aim for Comfortable."
+    /// What the part was taken to be inside: the walls and infill it prints with.
+    static func infillLine(_ fill: PrintFill) -> String {
+        if fill.isSolid { return "Tested as printed: solid (100 % infill)." }
+        return "Tested as printed: \(fill.wallLoops) wall\(fill.wallLoops == 1 ? "" : "s"), "
+            + "\(Int((fill.infill * 100).rounded())) % infill. More walls make it stronger than more infill."
     }
 }
 
@@ -237,7 +240,7 @@ extension StressPanel {
         let held = o.parts.filter { $0.carried != nil }
         return held.map { part in
             let name = held.count > 1 ? "\(part.name): " : ""
-            guard let t = part.tape else { return ("\(name)The tape check needs the held faces to lie flat, facing one way.", true) }
+            guard let t = part.tape else { return ("\(name)The tape check needs the fixed faces to lie flat, facing one way.", true) }
             return (name + TapeCheck.verdict(t, longTerm: longTerm), t.margin(longTerm: longTerm) >= 1)
         }
     }
@@ -294,7 +297,7 @@ extension StressPanel {
         return worst >= 3 ? .green : worst >= 1.5 ? .orange : .red
     }
 
-    /// Said for a touching joint the load pulls apart: the test glued it, which a part only resting there isn't.
+    /// Said for a touching joint the load pulls apart: the test joined it, which a part only resting there isn't.
     static func pulledApartLine(_ a: String, _ b: String) -> String {
         "The joint between \(a) and \(b) is pulled apart: it only holds if glued or screwed."
     }
@@ -325,18 +328,25 @@ extension StressPanel {
     /// Where the part is fixed, in words a first-timer knows.
     static let fixedPlaces = "the face on the desk, the wall, the tape"
 
-    /// What to do next, until the test has both a hold and a weight; nil once it can run.
-    static func nextStep(_ test: StressSetup?) -> String? {
+    /// Said when nothing is fixed and there is nothing to stand the part on.
+    static let noFlatBottom = "Nothing is fixed yet, and the part has no flat bottom to stand on. "
+        + "Click where it is fixed (\(fixedPlaces)), then Fixed here."
+
+    /// Said under a result (and before the run) when nothing was fixed.
+    static let onDeskLine = "Nothing is fixed, so the part is taken to stand on the desk. "
+        + "If it is held somewhere else, click there, then Fixed here."
+
+    /// What to do next, until the test has a weight and something that keeps the part in place: a fixed face, or (`onDesk`)
+    /// its own flat bottom on the desk. Nil when there is nothing left to say.
+    static func nextStep(_ test: StressSetup?, onDesk: Bool = false) -> String? {
         // The part's own weight is a weight too: a test can run on it alone.
         let held = !(test?.held.isEmpty ?? true), pushed = !(test?.pushes.isEmpty ?? true) || test?.ownWeight == true
         switch (held, pushed) {
         case (true, true): return nil
         case (false, false):
-            return "First click where the part is fixed (\(fixedPlaces)), then Hold in the bar over it. "
-                + "Then click where the weight goes and Push. ⇧-click picks more faces, on any body."
-        case (false, true):
-            return "Next: click where the part is fixed (\(fixedPlaces)), then Hold. "
-                + "Without a hold, the weight would just push the part away."
+            return "Click where the weight goes, then Push in the bar over it. The part is taken to stand on the desk; "
+                + "if it is fixed somewhere else (the wall, the tape), click there, then Fixed here. ⇧-click picks more faces, on any body."
+        case (false, true): return onDesk ? onDeskLine : noFlatBottom
         case (true, false):
             return "Next: click where the weight goes, then Push and say how heavy."
         }
@@ -360,7 +370,7 @@ extension StressPanel {
     /// mesh gets finer, so the margin leaves it out, but the user should know it is there.
     static func heldLine(heldStress: Double, awayStress: Double) -> String? {
         guard heldStress > 1.15 * awayStress else { return nil }
-        return "Right where it is held the stress reads higher, about \(StrengthWeight.number(heldStress, digits: 0...0)) MPa. "
+        return "Right where it is fixed the stress reads higher, about \(StrengthWeight.number(heldStress, digits: 0...0)) MPa. "
             + "That reading is rough (a real clamp gives a little), so the margin goes by the rest of the part."
     }
 
@@ -425,12 +435,13 @@ struct StressResultView: View {
                 .help("Draw the part as it bends under the load, blown up so the bend can be seen")
                 Text(StressPanel.bendLine(maxBend: o.result.maxDisplacement))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                if let line = StressPanel.infillLine(Preferences.bambuStudioProcess?.infill) {
-                    Text(line).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if let fill = o.fill {
+                    Text(StressPanel.infillLine(fill)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .help("Walls, top and bottom layers and infill as set in Bambu Studio's print settings")
                 }
             }
         } else if model.stressOutcome != nil {
-            Text("The part changed. Run again.").font(.callout).foregroundStyle(.secondary)
+            Text("The part, the test or the print settings changed. Run again.").font(.callout).foregroundStyle(.secondary)
         }
     }
 
@@ -456,7 +467,7 @@ struct StressResultView: View {
                     + "margin \(StressPanel.times(part.margin * f))×, across the layers \(StressPanel.times(part.layerMargin * f))×")
             }
             if o.glued > 0 {
-                Text(o.glued == 1 ? "Glued where 2 faces touch." : "Glued at \(o.glued) touching faces.")
+                Text(o.glued == 1 ? "Joined where 2 faces touch." : "Joined at \(o.glued) touching faces.")
                     .font(.caption2).foregroundStyle(.secondary)
             }
         }

@@ -87,6 +87,8 @@ struct InspectorView: View {
                     }
                     Button("Split into Parts") { model.splitIntoParts(bodies: [body]) }
                     Button(model.isHidden(body) ? "Show Body" : "Hide Body") { model.setHidden([body], !model.isHidden(body)) }
+                    Toggle("For reference only", isOn: Binding(get: { model.isReference(body) }, set: { model.setReference([body], $0) }))
+                        .help("For a body that stands for a real thing (a pencil, a cable): it counts when looking for clashes, but is never exported or printed")
                 }
             }
             .formStyle(.grouped)
