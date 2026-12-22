@@ -18,6 +18,10 @@ import simd
     var progress = 0.0
     var message: String?
     var trackMessage: String?
+    /// The latch works as drawn, but not printed a little off, and what goes wrong then.
+    var trackNote: String?
+    /// The two bodies of the clash last clicked: while either is picked, the others are drawn faint.
+    var focus: MotionSetup.Pair?
     /// What the outcomes were worked out for: the bodies as built then, the parameters and the setup.
     @ObservationIgnored var ranOn: Origin?
     @ObservationIgnored var trackRanOn: Origin?
@@ -40,13 +44,15 @@ extension DocumentModel {
 
     private var motionOrigin: MotionState.Origin {
         .init(bodies: Dictionary(bodies.map { ($0.id, ObjectIdentifier($0.body)) }, uniquingKeysWith: { a, _ in a }),
-              parameters: document.parameters, references: document.referenceBodies, setup: document.motion)
+              parameters: document.parameters, references: referenceIDs, setup: document.motion)
     }
 
     /// The move check's result no longer matches the part or what was asked.
     var motionStale: Bool {
         guard motion.outcome != nil, var ran = motion.ranOn else { return false }
         ran.setup.track = document.motion.track  // the other check's setup changes nothing here
+        // A body left out because it was hidden is shown now. (Hiding one to look inside changes nothing.)
+        if motion.outcome?.skipped.contains(where: { !document.hidden.contains($0) }) == true { return true }
         return ran != motionOrigin
     }
 
@@ -70,6 +76,7 @@ extension DocumentModel {
 
     func editMotion(_ action: String, _ change: @escaping (inout MotionSetup) -> Void) {
         mutate(action) { change(&$0.motion) }
+        motion.message = nil
         showMotionStep(nil)
     }
 
@@ -93,15 +100,74 @@ extension DocumentModel {
     /// The bodies at the shown step, numbered as the part's own are, so a click finds the same body.
     func motionShownMeshes(_ step: MotionOutcome.Step) -> [BodyMesh] {
         step.meshes.compactMap { m in
-            guard !document.hidden.contains(m.id), let index = meshes.firstIndex(where: { $0.id == m.id }) else { return nil }
+            // A hidden reference is checked too: drawn while its clash is looked at.
+            let looked = motion.focus.map { $0.a == m.id || $0.b == m.id } ?? false
+            guard looked || !document.hidden.contains(m.id), let index = meshes.firstIndex(where: { $0.id == m.id }) else { return nil }
             return BodyMesh(index: index, id: m.id, name: m.name, mesh: m.mesh)
         }
     }
 
-    /// A clash clicked in the list or in the view: its two bodies are picked, and the view goes to where it is deepest.
+    /// A clash clicked in the list or in the view: its two bodies are picked and the others drawn faint, and the view goes to
+    /// where it is deepest.
     func selectClash(_ pair: MotionSetup.Pair, step: Int? = nil) {
         if let step { showMotionStep(step) }
+        motion.focus = pair
         selectBodies([pair.a, pair.b], replacing: [])
+        sceneRevision += 1
+        overlayRevision += 1
+    }
+
+    /// How faint the bodies that have no part in the clash being looked at are drawn; nil: as they are.
+    func motionGhostOpacity(of id: FeatureID) -> Double? {
+        guard motionOpen, shownMotionStep != nil, let pair = motion.focus, id != pair.a, id != pair.b,
+              selection.contains(where: { pick in meshes[safe: pick.body].map { $0.id == pair.a || $0.id == pair.b } ?? false }) else { return nil }
+        return 0.2
+    }
+
+    // MARK: choosing the parameter
+
+    /// The parameters that only Moves follow, straight or through other parameters: they make a piece travel. (One that also
+    /// sizes something is a size, wherever else it is used.)
+    var movingParameters: [Parameter] {
+        func used(by kinds: [Feature.Kind]) -> Set<String> {
+            let texts = kinds.flatMap(\.expressions)
+            var names = Set(document.parameters.map(\.name).filter { name in texts.contains { Expressions.uses($0, name) } })
+            var grew = true
+            while grew {
+                let more = document.parameters.filter { q in
+                    !names.contains(q.name) && document.parameters.contains { names.contains($0.name) && Expressions.uses($0.expression, q.name) }
+                }
+                grew = !more.isEmpty
+                names.formUnion(more.map(\.name))
+            }
+            return names
+        }
+        func moves(_ k: Feature.Kind) -> Bool { if case .move = k { true } else { false } }
+        let kinds = document.features.map(\.kind), sizes = used(by: kinds.filter { !moves($0) })
+        let names = used(by: kinds.filter(moves)).subtracting(sizes)
+        return document.parameters.filter { names.contains($0.name) }
+    }
+
+    /// What the chosen parameter is now, and the note on it: "Now 0 mm. How far the button is pressed."
+    func motionParameterLine(_ name: String) -> String? {
+        guard let p = document.parameters.first(where: { $0.name == name }) else { return nil }
+        let now = (try? ParameterEvaluator.evaluate(document.parameters).value(of: p.name, kind: p.unit)).map { "Now \(MotionCheck.words($0, p.unit))." }
+        let line = [now, p.comment.nonEmpty].compactMap { $0 }.joined(separator: " ")
+        return line.nonEmpty
+    }
+
+    /// A length typed as a number ("1.3", "1,3 mm") or an expression with parameters, mm; nil when it is none, or not above 0.
+    func lengthTyped(_ text: String) -> Double? {
+        let values = ParameterEvaluator.evaluate(document.parameters)
+        let v = (try? values.value(of: text, kind: .length)) ?? (try? values.value(of: text.replacingOccurrences(of: ",", with: "."), kind: .length))
+        return v.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+    }
+
+    /// Shows the bodies a check left out because they are hidden, and checks again.
+    func showSkippedAndCheck() {
+        guard let skipped = motion.outcome?.skipped, !skipped.isEmpty else { return }
+        setHidden(skipped, false)
+        runMotionCheck()
     }
 
     /// The marks in the view on the Motion side: how deep the shown step's clashes are, and where the pin jams.
@@ -118,7 +184,7 @@ extension DocumentModel {
                 switch s.end {
                 case .jam: marks.append(StrengthMark(id: "track-\(marks.count)", kind: .clash(label: "Jams", pair: nil), faces: [], point: s.point, normal: SIMD3(0, 0, 1)))
                 case .locks: marks.append(StrengthMark(id: "track-\(marks.count)", kind: .locks, faces: [], point: s.point, normal: SIMD3(0, 0, 1)))
-                case .travelEnd, .released: continue
+                case .travelEnd, .released, .grooveEnd: continue
                 }
                 told.append(s.point)
             }
@@ -134,15 +200,16 @@ extension DocumentModel {
         guard !setup.parameter.isEmpty else { motion.message = MotionCheck.message(for: MotionCheck.Failure.noParameter("")); return }
         motion.task?.cancel()
         motion.generation += 1
-        let generation = motion.generation, doc = document, origin = motionOrigin, state = motion
+        let generation = motion.generation, doc = document, origin = motionOrigin, state = motion, room = Preferences.fitClearanceValue
         showMotionStep(nil)
         motion.running = true
         motion.progress = 0
+        motion.focus = nil
         motion.message = nil
         motion.task = Task.detached(priority: .userInitiated) { [weak self] in
             let result = Result {
                 try MotionCheck.run(doc, parameter: setup.parameter, from: setup.from, to: setup.to, steps: setup.steps, pairs: setup.pairs,
-                                    stop: { Task.isCancelled }, progress: { p in
+                                    room: room, stop: { Task.isCancelled }, progress: { p in
                     Task { @MainActor in if state.generation == generation { state.progress = p } }
                 })
             }
@@ -153,8 +220,8 @@ extension DocumentModel {
                 case .success(let o):
                     state.outcome = o
                     state.ranOn = origin
-                    // Straight to the worst of the first clash, or the start of the way.
-                    self.showMotionStep(o.runs.first?.worst ?? 0)
+                    // Straight to where the worst clash is deepest, or the start of the way.
+                    self.showMotionStep(o.hits.first?.worst ?? 0)
                 case .failure(let error):
                     if !(error is CancellationError) { state.message = MotionCheck.message(for: error) }
                 }
@@ -171,12 +238,15 @@ extension DocumentModel {
     /// Runs the track check with the document's setup. It takes a blink, so it runs where it is asked.
     func runTrackCheck() {
         motion.trackMessage = nil
+        motion.trackNote = nil
         motion.track = nil
         let setup = document.motion.track
         do {
             guard let result, let groove = setup.groove else { throw TrackGrooveError(message: "Pick the groove first: click its flat floor (or its sketch), then Use Picked.") }
-            motion.track = try TrackCheck.run(try Self.trackGroove(groove, direction: setup.direction.vector, in: result),
-                                              pinDiameter: setup.pinDiameter, travel: setup.travel, cycles: setup.cycles)
+            let walls = try Self.trackGroove(groove, direction: setup.direction.vector, in: result)
+            let o = try TrackCheck.run(walls, pinDiameter: setup.pinDiameter, travel: setup.travel, cycles: setup.cycles)
+            motion.track = o
+            motion.trackNote = TrackCheck.onlyJust(walls, o, pinDiameter: setup.pinDiameter, travel: setup.travel, cycles: setup.cycles)
             motion.trackRanOn = motionOrigin
         } catch let e as TrackGrooveError { motion.trackMessage = e.message
         } catch { motion.trackMessage = MotionCheck.message(for: error) }
@@ -241,7 +311,10 @@ extension DocumentModel {
 
     // MARK: reference bodies
 
-    func isReference(_ id: FeatureID) -> Bool { document.referenceBodies.contains(id) }
+    func isReference(_ id: FeatureID) -> Bool { document.isReference(id) }
+
+    /// Every body there is that stands for a real thing.
+    var referenceIDs: Set<FeatureID> { document.referenceBodies.isEmpty ? [] : Set(bodies.map(\.id).filter(isReference)) }
 
     /// The bodies that are part of the print: all but the references.
     var ownBodies: [BodyResult] { bodies.filter { !isReference($0.id) } }
@@ -256,12 +329,11 @@ extension DocumentModel {
         let asked = bodies.filter { ids?.contains($0.id) ?? true }
         guard !asked.isEmpty, asked.allSatisfy({ isReference($0.id) }) else { return nil }
         return AlertInfo(title: "There's nothing to export",
-                         message: "\(ListFormatter.localizedString(byJoining: asked.map(\.name))) is there for reference only. Right-click it and choose Part of the Print to export it.")
+                         message: "\(ListFormatter.localizedString(byJoining: asked.map(\.name))) is there for reference only. Right-click it and untick For Reference Only to export it.")
     }
 
     func setReference(_ ids: [FeatureID], _ on: Bool) {
-        mutate(on ? "Mark as Reference" : "Part of the Print") { doc in
-            if on { doc.referenceBodies.formUnion(ids) } else { doc.referenceBodies.subtract(ids) }
-        }
+        let all = bodies.map(\.id)
+        mutate(on ? "Mark as Reference" : "Part of the Print") { $0.setReference(ids, on, among: all) }
     }
 }

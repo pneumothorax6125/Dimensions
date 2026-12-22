@@ -80,7 +80,8 @@ extension CADService {
             throw AIError(.invalidArguments, "The export failed: \(error).", reason: "Check that the bodies are valid with get_body.")
         }
         let size = (try? fm.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
-        return ExportResult(documentId: docID, message: "Exported \(chosen.count) bod\(chosen.count == 1 ? "y" : "ies") to \(url.path).",
+        let note = model.standsAnotherWay(chosen, format: kind).map { " " + $0 } ?? ""
+        return ExportResult(documentId: docID, message: "Exported \(chosen.count) bod\(chosen.count == 1 ? "y" : "ies") to \(url.path)." + note,
                             path: url.path, format: format, bytes: size, bodies: chosen.map(\.id))
     }
 }

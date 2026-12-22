@@ -77,9 +77,6 @@ public struct PrintFill: Sendable, Equatable {
         }
         let near = grid
         let core = self.core, thinnest = max([walls, top, bottom].filter { $0 > 0 }.min() ?? deepest, 1e-3)
-        let samples = (0...Self.finest).map(Self.lattice)
-        // What a sample's own little tetrahedron adds to the moments round its middle.
-        let spread = Self.solidMoments - simd_double4x4(rows: [SIMD4<Double>](repeating: SIMD4(repeating: 1.0 / 16), count: 4))
 
         var out = [simd_double4x4?](repeating: nil, count: mesh.elements.count)
         out.withUnsafeMutableBufferPointer { buffer in
@@ -98,17 +95,46 @@ public struct PrintFill: Sendable, Equatable {
                         }
                     } } }
                     if close.isEmpty { made[e] = Self.solidMoments * core; continue }
-                    let n = min(max(Int((4 * simd_reduce_max(hi - lo) / thinnest).rounded(.up)), 4), Self.finest)
-                    let points = samples[n]
-                    var sum = simd_double4x4(), inside = 0
-                    for l in points {
-                        let q: SIMD3<Double> = l.x * p[0] + l.y * p[1] + l.z * p[2] + l.w * p[3]
-                        guard close.contains(where: { FaceFinder.distance(q, $0.a, $0.b, $0.c) <= $0.depth }) else { continue }
-                        inside += 1
-                        sum += simd_double4x4(columns: (l * l.x, l * l.y, l * l.z, l * l.w))
+                    var skinPart = simd_double4x4(), inside = 0.0
+                    let place = simd_double4x3(p[0], p[1], p[2], p[3])
+                    /// Adds the skin in a piece of the element (its corners in volume coordinates, `share` of the volume): whole
+                    /// where it is all skin, not at all where it is all inside, else cut in eight, and at the smallest by
+                    /// how much of it is skin. So the work goes where the edge runs, however big the element is.
+                    func add(_ l: simd_double4x4, _ skins: [Skin], _ share: Double, _ level: Int) {
+                        let sum = l[0] + l[1] + l[2] + l[3], q = place * (sum / 4), at = place * l
+                        let reach = max(simd_distance(at[0], q), simd_distance(at[1], q), simd_distance(at[2], q), simd_distance(at[3], q))
+                        var depth = Double.infinity, here: [Skin] = []  // how far outside the skin the middle is
+                        for s in skins {
+                            let d = FaceFinder.distance(q, s.a, s.b, s.c) - s.depth
+                            depth = min(depth, d)
+                            if d < reach { here.append(s) }
+                        }
+                        if depth >= reach { return }
+                        guard depth <= -reach || reach < 0.7 * thinnest || level == Self.deepest else {
+                            let a = (l[0] + l[1]) / 2, b = (l[0] + l[2]) / 2, c = (l[0] + l[3]) / 2
+                            let d = (l[1] + l[2]) / 2, e = (l[1] + l[3]) / 2, f = (l[2] + l[3]) / 2
+                            func piece(_ i: SIMD4<Double>, _ j: SIMD4<Double>, _ k: SIMD4<Double>, _ m: SIMD4<Double>) {
+                                add(simd_double4x4(i, j, k, m), here, share / 8, level + 1)
+                            }
+                            piece(l[0], a, b, c); piece(a, l[1], d, e); piece(b, d, l[2], f); piece(c, e, f, l[3])
+                            piece(a, b, c, e); piece(a, b, d, e); piece(b, c, e, f); piece(b, d, e, f)
+                            return
+                        }
+                        var skin = 1.0
+                        if depth > -reach {
+                            // Four spots of it, each in some skin or in none: two skins that meet in the middle leave no gap.
+                            skin = 0.25 * Double((0..<4).filter { k in
+                                let s = (at[k] + q) / 2
+                                return here.contains { FaceFinder.distance(s, $0.a, $0.b, $0.c) <= $0.depth + 1e-9 }
+                            }.count)
+                        }
+                        let part = share * skin
+                        inside += part
+                        // Σ v vᵀ over the corners and their sum: ∫ λi λj over the piece, by its volume.
+                        skinPart += (l * l.transpose + simd_double4x4(sum * sum.x, sum * sum.y, sum * sum.z, sum * sum.w)) * (0.05 * part)
                     }
-                    if inside == points.count { continue }  // all skin: solid
-                    let skinPart = (sum + spread * (Double(inside) / Double(n * n))) * (1 / Double(points.count))
+                    add(matrix_identity_double4x4, close, 1, 0)
+                    if inside > 0.999 { continue }  // all skin: solid
                     made[e] = Self.solidMoments * core + skinPart * (1 - core)
                 }
             }
@@ -118,18 +144,8 @@ public struct PrintFill: Sendable, Equatable {
         return moments
     }
 
-    /// The most steps along an element's edge it is looked at in.
-    static let finest = 20
-
-    /// Evenly spread spots in a tetrahedron, `n` steps along each edge, in volume coordinates.
-    static func lattice(_ n: Int) -> [SIMD4<Double>] {
-        guard n > 0 else { return [] }
-        var out: [SIMD4<Double>] = []
-        for i in 0..<n { for j in 0..<(n - i) { for k in 0..<(n - i - j) {
-            out.append((SIMD4(Double(i), Double(j), Double(k), Double(n - 1 - i - j - k)) + 0.25) / Double(n))
-        } } }
-        return out
-    }
+    /// How many times over an element is cut in eight at most.
+    static let deepest = 8
 }
 
 extension Tet10Element {

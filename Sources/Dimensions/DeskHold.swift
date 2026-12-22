@@ -60,11 +60,11 @@ extension DocumentModel {
     /// is no weight yet, or the part has no flat bottom.
     func deskFaces(for test: StressSetup) -> [FaceRef] {
         guard test.held.isEmpty, !test.pushes.isEmpty || test.ownWeight else { return [] }
-        if let hit = deskFacesCache, hit.revision == sceneRevision, hit.test == test, hit.references == document.referenceBodies { return hit.faces }
+        if let hit = deskFacesCache, hit.revision == sceneRevision, hit.test == test, hit.references == referenceIDs { return hit.faces }
         let standing = bodiesStandingWith(test)
         let faces = DeskHold.faces(meshes.filter { standing.contains($0.id) }.map { ($0.id, $0.mesh) }, down: test.down.vector,
                                    leaving: Set(test.pushes.flatMap(\.faces)))
-        deskFacesCache = (sceneRevision, test, document.referenceBodies, faces)
+        deskFacesCache = (sceneRevision, test, referenceIDs, faces)
         return faces
     }
 
@@ -81,7 +81,7 @@ extension DocumentModel {
     private func bodiesStandingWith(_ test: StressSetup) -> Set<FeatureID> {
         var included = test.bodies.isEmpty ? [test.body] : test.bodies
         guard test.glueTouching else { return Set(included) }
-        let surfaces = Dictionary(meshes.filter { !document.referenceBodies.contains($0.id) || included.contains($0.id) }
+        let surfaces = Dictionary(meshes.filter { !isReference($0.id) || included.contains($0.id) }
             .map { ($0.id, StressRun.surface(from: $0.mesh)) }, uniquingKeysWith: { a, _ in a })
         var k = 0
         while k < included.count {

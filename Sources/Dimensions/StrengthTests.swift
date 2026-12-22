@@ -226,12 +226,12 @@ extension DocumentModel {
             let document: CADDocument; let bodies: [(body: BodyResult, filament: String?)]
         }
         let all = bodies.map { (body: $0, filament: filamentLine(of: $0.id)) }
-        let fill = printFill
+        let fill = printFill, fillKnown = printSettings() != nil
         let jobs = tests.map { test in
             let run = asRun(test), named = Set(run.bodies)
             // A reference body (the pencil in its stand) is not part of the print: it carries nothing unless the test names it.
             return Job(test: test, run: run, document: document,
-                       bodies: all.filter { !document.referenceBodies.contains($0.body.id) || named.contains($0.body.id) })
+                       bodies: all.filter { !isReference($0.body.id) || named.contains($0.body.id) })
         }.filter { !$0.run.bodies.isEmpty }
         guard !jobs.isEmpty else { stressMessage = StressPanel.message(for: StressError.notHeld); return }
         stressTask?.cancel()
@@ -255,7 +255,8 @@ extension DocumentModel {
                         try await withCheckedThrowingContinuation { (done: CheckedContinuation<StressOutcome, Error>) in
                             let work = Thread {
                                 done.resume(with: Result {
-                                    try StressRun.run(job.run, document: job.document, bodies: job.bodies, fill: fill, ticket: ticket) { p in
+                                    try StressRun.run(job.run, document: job.document, bodies: job.bodies, fill: fill,
+                                                      onDesk: job.test.held.isEmpty, ticket: ticket) { p in
                                         Task { @MainActor in
                                             guard let self, self.stressGeneration == generation else { return }
                                             self.stressProgress = (Double(k) + p) / count
@@ -271,6 +272,7 @@ extension DocumentModel {
                     }
                     try Task.checkCancellation()
                     outcome.onDesk = job.test.held.isEmpty
+                    outcome.fillKnown = fillKnown
                     await MainActor.run { [outcome] in
                         guard let self, self.stressGeneration == generation, self.stressRunningIDs.contains(job.test.id) else { return }
                         self.stressRun += 1

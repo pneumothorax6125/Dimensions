@@ -109,7 +109,9 @@ struct StressPanel: View {
             if let step = Self.nextStep(test, onDesk: !desk.isEmpty) {
                 Label {
                     Text(step).fixedSize(horizontal: false, vertical: true)
-                } icon: { Image(systemName: "cursorarrow.click") }
+                } icon: {
+                    Image(systemName: desk.isEmpty ? "cursorarrow.click" : "info.circle").foregroundStyle(.secondary)
+                }
                 .font(.callout)
             }
             if let test {
@@ -217,15 +219,22 @@ struct StressPanel: View {
         case .looseBody(let name): "\(name) is not fixed, and not joined to anything fixed. Fix one of its faces."
         case .meshFailed: "Couldn't fill this shape with elements. Try Coarse, or take out very small details."
         case .goesAllRound: "This face goes all the way round — pick a direction."
+        case .tipsOver: "It would tip over: the load is past the edge of what it stands on. Give it a wider foot, move the weight "
+            + "over the foot, or if it is stuck or screwed down, click there, then Fixed here."
+        case .barelyStands: "It hardly stands: so little of it would press on the desk that the test can't be trusted. Give it a wider foot, "
+            + "move the weight inward, or if it is stuck or screwed down, click there, then Fixed here."
+        case .liftsOff: "It would lift off the desk: this pulls up harder than the part weighs. Click where it is held down, then Fixed here."
         case nil: error.localizedDescription
         }
     }
 
-    /// What the part was taken to be inside: the walls and infill it prints with.
-    static func infillLine(_ fill: PrintFill) -> String {
-        if fill.isSolid { return "Tested as printed: solid (100 % infill)." }
-        return "Tested as printed: \(fill.wallLoops) wall\(fill.wallLoops == 1 ? "" : "s"), "
-            + "\(Int((fill.infill * 100).rounded())) % infill. More walls make it stronger than more infill."
+    /// What the part was taken to be inside, and where that came from: Bambu Studio's print settings (`known`), or the usual
+    /// ones when those can't be read.
+    static func infillLine(_ fill: PrintFill, known: Bool = true) -> String {
+        let source = known ? "Tested with Bambu Studio's print settings: " : "Bambu Studio's print settings couldn't be read, so tested with usual ones: "
+        if fill.isSolid { return source + "solid (100 % infill)." }
+        return source + "\(fill.wallLoops) wall\(fill.wallLoops == 1 ? "" : "s"), \(Int((fill.infill * 100).rounded())) % infill. "
+            + "More walls make it stronger than more infill. Not checked: a sharp point pushing through the thin top."
     }
 }
 
@@ -302,11 +311,12 @@ extension StressPanel {
         "The joint between \(a) and \(b) is pulled apart: it only holds if glued or screwed."
     }
 
-    /// Which way the layers were taken to lie, said plainly: as the part will print, which is how the export lays it on
-    /// the bed.
+    /// Which way the layers were taken to lie, said plainly: on the part's best side, as Open in Bambu Studio and the Export
+    /// dialog's Lay Out for Printing turn it. Turned another way in the slicer, the layers' margin is not this one.
     static func printWayLine(up: SIMD3<Double>) -> String {
-        let way = up.z > 0.5 ? "standing as modelled" : up.z < -0.5 ? "upside down" : "on its side"
-        return "The layers are checked with the part printed \(way), as the export lays it on the bed."
+        if up.z > 0.5 { return "The layers are checked with the part printed standing as modelled. Turned another way, this margin doesn't hold." }
+        return "The layers are checked with the part printed \(up.z < -0.5 ? "upside down" : "on its side"), its best side to print on. "
+            + "Open in Bambu Studio turns it that way; turned another way, this margin doesn't hold."
     }
 
     /// Below this a bend can't be seen or felt on a printed part (a layer is 0.2 mm).
@@ -326,15 +336,23 @@ extension StressPanel {
     }
 
     /// Where the part is fixed, in words a first-timer knows.
-    static let fixedPlaces = "the face on the desk, the wall, the tape"
+    static let fixedPlaces = "the wall, the tape, a screw"
+
+    /// Said when a part on the desk stands so near to tipping that a nudge does it.
+    static func onlyJustStandsLine(_ o: StressOutcome) -> String? {
+        o.deskRoom.map {
+            "It only just stands: the weight is \($0 < 0.1 ? "right at" : "\(MotionCheck.number($0)) mm from") the edge of what it stands on, "
+                + "so a nudge could tip it over. Give it a wider foot, or move the weight inward."
+        }
+    }
 
     /// Said when nothing is fixed and there is nothing to stand the part on.
     static let noFlatBottom = "Nothing is fixed yet, and the part has no flat bottom to stand on. "
         + "Click where it is fixed (\(fixedPlaces)), then Fixed here."
 
     /// Said under a result (and before the run) when nothing was fixed.
-    static let onDeskLine = "Nothing is fixed, so the part is taken to stand on the desk. "
-        + "If it is held somewhere else, click there, then Fixed here."
+    static let onDeskLine = "Nothing is fixed, so the part just stands on the desk (the test assumes it doesn't slide). "
+        + "If it is stuck or screwed somewhere, click there, then Fixed here."
 
     /// What to do next, until the test has a weight and something that keeps the part in place: a fixed face, or (`onDesk`)
     /// its own flat bottom on the desk. Nil when there is nothing left to say.
@@ -400,6 +418,9 @@ struct StressResultView: View {
                 ForEach(lines.notes, id: \.self) { note in
                     Text(note).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 }
+                if let line = StressPanel.onlyJustStandsLine(o) {
+                    Text(line).font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
                 if model.activeStressTest?.tape == true {
                     ForEach(StressPanel.tapeLines(o, longTerm: longTerm), id: \.text) { line in
                         Text(line.text).font(.caption).foregroundStyle(line.ok ? Color.secondary : .orange)
@@ -436,8 +457,9 @@ struct StressResultView: View {
                 Text(StressPanel.bendLine(maxBend: o.result.maxDisplacement))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if let fill = o.fill {
-                    Text(StressPanel.infillLine(fill)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        .help("Walls, top and bottom layers and infill as set in Bambu Studio's print settings")
+                    Text(StressPanel.infillLine(fill, known: o.fillKnown)).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help("Walls, top and bottom layers and infill. They come from the settings picked in Bambu Studio.")
                 }
             }
         } else if model.stressOutcome != nil {

@@ -187,9 +187,10 @@ import Testing
 
     @Test func theInfillLineSaysWhatWasTested() {
         func fill(_ infill: Double, walls: Int = 2) -> PrintFill { PrintFill(wallLoops: walls, lineWidth: 0.42, top: 1, bottom: 0.6, infill: infill) }
-        #expect(StressPanel.infillLine(fill(0.15)) == "Tested as printed: 2 walls, 15 % infill. More walls make it stronger than more infill.")
+        #expect(StressPanel.infillLine(fill(0.15)).hasPrefix("Tested with Bambu Studio's print settings: 2 walls, 15 % infill. "))
         #expect(StressPanel.infillLine(fill(0.15, walls: 1)).contains("1 wall,"))
-        #expect(StressPanel.infillLine(fill(1)) == "Tested as printed: solid (100 % infill).")
+        #expect(StressPanel.infillLine(fill(1)) == "Tested with Bambu Studio's print settings: solid (100 % infill).")
+        #expect(StressPanel.infillLine(fill(0.15), known: false).contains("couldn't be read"))
         // Bambu Studio not there: the usual settings.
         #expect(PrintFill(nil) == PrintFill(wallLoops: 2, lineWidth: 0.42, top: 1, bottom: 0.6, infill: 0.15))
     }

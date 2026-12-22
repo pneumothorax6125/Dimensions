@@ -1086,6 +1086,7 @@ final class DocumentModel {
     func displayOpacity(of id: FeatureID) -> Double {
         if let p = opacityPreview, p.bodies.contains(id) { return p.opacity }
         if workspace == .mold, let ghost = moldGhostOpacity(of: id) { return ghost }
+        if let ghost = motionGhostOpacity(of: id) { return ghost }
         return document.bodyOpacity[id] ?? document.bodyOpacity[Regenerator.rootBody(id)] ?? 1
     }
 
@@ -3895,6 +3896,7 @@ final class DocumentModel {
         let base = name ?? (ids == nil ? partName
             : (wanted.count == 1 ? bodies.first { $0.id == wanted[0].id }?.name : nil) ?? partName)
         panel.nameFieldStringValue = "\(base).\(ext)"
+        if !layOut, let note = standsAnotherWay(wanted, format: format) { panel.message = note }
         guard panel.runModal() == .OK, let url = panel.url else { return }
         write(wanted, format: format, to: url, layOut: layOut)
     }

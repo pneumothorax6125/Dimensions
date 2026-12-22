@@ -293,7 +293,7 @@ struct StrengthFaceBar: View {
                     .accessibilityLabel("Back")
             } else {
                 Button { model.holdSelectedFaces() } label: { Label("Fixed here", systemImage: "lock.fill") }
-                    .help("Where it stands on the desk, or is screwed, glued or taped on, and cannot move")
+                    .help("Where it is screwed, glued or taped on, and cannot move. (Just standing on the desk needs nothing fixed.)")
                 Button { pushing = true } label: { Label("Push", systemImage: "arrow.down.to.line") }
                     .help("A weight or force on these faces")
                 if model.strengthPickedRole == .mixed { free }
@@ -322,7 +322,7 @@ struct StrengthFaceBar: View {
         let line = bodies > 1 ? "\(count) on \(bodies) bodies · ⇧-click to add more" : "\(count) · ⇧-click to add more"
         let free = test.map { t in faces.allSatisfy { f in !t.held.contains(f) && !t.pushes.contains { $0.faces.contains(f) } } } ?? true
         guard free, test?.held.isEmpty ?? true else { return line }
-        return line + "\nDoes the weight go here? Push. Is it on the desk, wall or tape here? Fixed here."
+        return line + "\nDoes the weight go here? Push. Is it stuck, taped or screwed here? Fixed here."
     }
 }
 

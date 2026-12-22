@@ -20,7 +20,7 @@ struct StrengthToolbar: View {
              MoldGroup(title: "Setup") {
                  let picked = model.hasPickedFaces
                  ToolButton(title: "Fixed here", icon: "lock",
-                            help: picked ? "The part is fixed at the picked faces: on the desk, screwed, glued or taped" : "Click a face of the part first") {
+                            help: picked ? "The part is fixed at the picked faces: screwed, glued or taped. (Just standing on the desk needs nothing fixed.)" : "Click a face of the part first") {
                      model.holdSelectedFaces()
                  }
                  .disabled(!picked)

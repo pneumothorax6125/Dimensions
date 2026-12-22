@@ -63,6 +63,9 @@ public struct StressModel: Sendable {
     /// Elements that are not all solid plastic: how full they are and where (PrintFill.moments), by element. The stress of the
     /// result stays the plastic's own.
     public var fill: [Int: simd_double4x4] = [:]
+    /// Set when the held nodes are feet standing on a desk that way down (one of the axes): it pushes back and never pulls
+    /// (see `StressSolver.solveStanding`). Nil: held fast.
+    public var desk: SIMD3<Double>?
     public var material: PrintMaterial { materials[0] }
 
     public init(mesh: TetMesh, material: PrintMaterial, holds: [Hold], pushes: [Push]) {
@@ -93,6 +96,10 @@ public struct StressResult: Sendable {
     public var holdReactions: [SIMD3<Double>]
     /// N·mm, the turning moment each hold pushes back with, about the origin (for the tape check).
     public var holdMoments: [SIMD3<Double>] = []
+    /// N, what each held node is pushed with.
+    public var nodeReactions: [UInt32: SIMD3<Double>] = [:]
+    /// N, what each tie (in the model's order) pulls each node of its `faces` with.
+    public var tieForces: [[UInt32: SIMD3<Double>]] = []
     public var applied: SIMD3<Double>          // N, the total of the loads
     public var maxDisplacement: Double
     public var maxVonMises: Double

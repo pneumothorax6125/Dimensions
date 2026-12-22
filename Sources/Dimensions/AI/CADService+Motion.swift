@@ -26,12 +26,18 @@ struct MotionCheckResult: Encodable, Equatable {
     var documentId: String
     var revision: Int
     var clear: Bool
+    /// The bodies that moved; none: the parameter moves nothing, and nothing was checked.
+    var moved: [FeatureID]
     var verdict: String
     var clashes: [Clash]
     var gaps: [Gap]
     var steps: Int
     /// Said when features failed to build at some step, so a clash there may be missed.
     var notBuilt: String?
+    /// Hidden bodies, which were left out.
+    var hiddenNotChecked: String?
+    /// Pieces that slide past each other closer than a print allows.
+    var tooTight: String?
 }
 
 struct TrackCheckResult: Encodable, Equatable {
@@ -40,7 +46,7 @@ struct TrackCheckResult: Encodable, Equatable {
         var kind: String
         var number: Int
         var at: Double
-        /// "end_of_travel", "locks", "released" or "jams".
+        /// "end_of_travel", "end_of_groove", "locks", "released" or "jams".
         var result: String
         var point: [Double]
         var message: String
@@ -48,6 +54,8 @@ struct TrackCheckResult: Encodable, Equatable {
     var success = true
     var documentId: String
     var revision: Int
+    /// A latch: it locks at one press and lets go at another, without jamming.
+    var works: Bool
     var jammed: Bool
     var locks: Bool
     var verdict: String
@@ -74,14 +82,14 @@ extension CADService {
         }
         let task = Task.detached(priority: .userInitiated) {
             try MotionCheck.run(doc, parameter: parameter, from: from, to: to, steps: steps, pairs: pairs.map { .init($0.0, $0.1) },
-                                keepMeshes: false, stop: { Task.isCancelled })
+                                keepMeshes: false, room: Preferences.fitClearanceValue, stop: { Task.isCancelled })
         }
         let o: MotionOutcome
         do {
             o = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
         } catch let error as MotionCheck.Failure { throw AIError(.invalidArguments, MotionCheck.message(for: error)) }
         return MotionCheckResult(
-            documentId: id, revision: revision, clear: !o.clashes && !o.problems, verdict: MotionCheck.verdict(o),
+            documentId: id, revision: revision, clear: MotionCheck.isClear(o), moved: o.moved.sorted(), verdict: MotionCheck.verdict(o),
             clashes: o.runs.map { run in
                 let at = o.steps[run.worst].clashes.first { $0.pair == run.pair }?.at ?? .zero
                 return .init(a: run.pair.a, b: run.pair.b, from: Self.round(o.steps[run.first].value), to: Self.round(o.steps[run.last].value),
@@ -92,7 +100,7 @@ extension CADService {
                 .init(a: c.gap.pair.a, b: c.gap.pair.b, distance: Self.round(c.gap.distance), value: Self.round(o.steps[c.step].value),
                       message: MotionCheck.gapLine(c.gap, at: o.steps[c.step].value, o))
             },
-            steps: steps, notBuilt: MotionCheck.problemLine(o))
+            steps: steps, notBuilt: MotionCheck.problemLine(o), hiddenNotChecked: MotionCheck.skippedLine(o), tooTight: MotionCheck.tightLine(o))
     }
 
     func checkTrack(documentID: String?, groove: String, pinDiameter: Double, direction: String, travel: Double, cycles: Int,
@@ -116,21 +124,23 @@ extension CADService {
                           reason: "Use a flat face's id from get_body (\"face:body/name\") or a sketch's id from get_document.")
         }
         let revision = model.documentRevision
-        let o: TrackOutcome
+        let o: TrackOutcome, onlyJust: String?
         do {
-            o = try await Task.detached(priority: .userInitiated) {
-                try TrackCheck.run(try DocumentModel.trackGroove(place, direction: way.vector, in: result), pinDiameter: pinDiameter,
-                                   travel: travel, cycles: cycles, stopsAt: steepestWall)
+            (o, onlyJust) = try await Task.detached(priority: .userInitiated) {
+                let track = try DocumentModel.trackGroove(place, direction: way.vector, in: result)
+                let o = try TrackCheck.run(track, pinDiameter: pinDiameter, travel: travel, cycles: cycles, stopsAt: steepestWall)
+                return (o, TrackCheck.onlyJust(track, o, pinDiameter: pinDiameter, travel: travel, cycles: cycles, stopsAt: steepestWall))
             }.value
         } catch let e as DocumentModel.TrackGrooveError { throw AIError(.invalidArguments, e.message)
         } catch let e as TrackCheck.Failure { throw AIError(.invalidArguments, MotionCheck.message(for: e)) }
         return TrackCheckResult(
-            documentId: id, revision: revision, jammed: o.jammed, locks: o.locks, verdict: TrackCheck.verdict(o),
+            documentId: id, revision: revision, works: TrackCheck.works(o), jammed: o.jammed, locks: o.locks, verdict: TrackCheck.verdict(o),
             strokes: o.strokes.map { s in
-                let ended = switch s.end { case .travelEnd: "end_of_travel"; case .locks: "locks"; case .released: "released"; case .jam: "jams" }
+                let ended = switch s.end { case .travelEnd: "end_of_travel"; case .grooveEnd: "end_of_groove"; case .locks: "locks"; case .released: "released"; case .jam: "jams" }
                 return .init(kind: s.press ? "press" : "release", number: s.number, at: Self.round(s.at), result: ended,
                              point: [s.point.x, s.point.y, s.point.z].map { Self.round($0) }, message: TrackCheck.line(s))
             },
-            steepestWallPassed: Self.round(o.steepest, places: 10), warning: TrackCheck.riskyLine(o))
+            steepestWallPassed: Self.round(o.steepest, places: 10), 
+            warning: [onlyJust, TrackCheck.riskyLine(o)].compactMap { $0 }.joined(separator: " ").nonEmpty)
     }
 }

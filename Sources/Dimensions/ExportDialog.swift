@@ -68,6 +68,7 @@ extension DocumentModel {
             panel.canCreateDirectories = true
             panel.prompt = "Export"
             panel.message = "Choose where to put the \(all.count) \(choice.fileExtension.uppercased()) files, one for each body."
+            if !choice.laysOut, let note = standsAnotherWay(all, format: choice.format) { panel.message += "\n" + note }
             guard panel.runModal() == .OK, let folder = panel.url else { return }
             let written = writeIndividually(all, format: choice.format, into: folder, layOut: choice.laysOut)
             if written.count == all.count { NSWorkspace.shared.activateFileViewerSelecting(written) }

@@ -1871,8 +1871,11 @@ enum AITools {
                 Arguments: document_id (optional, default the front window); parameter (required: a parameter's name); from, to (required: numbers \
                 in mm or degrees, or expressions such as "plug_travel"); steps (optional: 1 to 200, default 20; more steps find the start of a \
                 clash more exactly); pairs (optional: [[body, body], …] whose closest gap to report). Read-only. Returns {success, document_id, \
-                revision, clear, verdict, clashes: [{a, b, from, to, deepest_at, depth, at, message}], gaps: [{a, b, distance, value, message}], \
-                steps, not_built}. Fails with DOCUMENT_NOT_FOUND, FEATURE_NOT_FOUND or INVALID_ARGUMENTS.
+                revision, clear, moved, verdict, clashes: [{a, b, from, to, deepest_at, depth, at, message}], gaps: [{a, b, distance, value, \
+                message}], steps, not_built, hidden_not_checked, too_tight}. clear is false when nothing moved (moved is empty: the parameter is \
+                the wrong one, or its formula moves nothing), when an overlap could not be worked out (not_built), and when pieces slide past \
+                each other with less room than a print needs (too_tight); say so, never call that fine. Hidden bodies are left out unless they are \
+                references, and clear is false then too (hidden_not_checked). Fails with DOCUMENT_NOT_FOUND, FEATURE_NOT_FOUND or INVALID_ARGUMENTS.
                 """,
                 inputSchema: object([
                     "document_id": documentID,
@@ -1906,8 +1909,9 @@ enum AITools {
                 name: "check_track", title: "Check a pin running through a groove",
                 description: """
                 For push-push latches, cams and slots: pushes a round pin through a groove and lets it back, several times, and says where each \
-                press and release ends: "Press 1 locks at 10.9 mm, press 2 releases to 0 mm", or where it jams and why (a wall too steep for the \
-                pin to slide along, or a gap narrower than the pin). The pin is driven along one direction and is free to slide sideways, as a \
+                press and release ends: "Works as a latch: press 1 locks at 10.9 mm, press 2 lets go", that it never catches or never lets go, or \
+                where it jams and why (a wall too steep for the pin to slide along, or a gap narrower than the pin). warning says when it works \
+                only as drawn, not printed 0.15 mm off: change the groove then. The pin is driven along one direction and is free to slide sideways, as a \
                 springy arm lets it. Use it before printing any latch: a wall a few degrees too steep looks right and still jams.
 
                 Arguments: document_id (optional, default the front window); groove (required: the id of the groove's flat floor face from \
@@ -1915,7 +1919,7 @@ enum AITools {
                 direction (required: the way the pin goes through the groove when pressed, "+x", "-x", "+y", "-y", "+z" or "-z"; if the groove \
                 moves and the pin stands still, the other way round); travel (required: how far a press goes, mm); cycles (optional: 1 to 10, \
                 default 2); steepest_wall (optional: the steepest wall the pin slides along, degrees off its way, default 63; a rough print may \
-                stick from 50). Read-only. Returns {success, document_id, revision, jammed, locks, verdict, strokes: [{kind, number, at, result, \
+                stick from 50). Read-only. Returns {success, document_id, revision, works, jammed, locks, verdict, strokes: [{kind, number, at, result, \
                 point, message}], steepest_wall_passed, warning}. Fails with DOCUMENT_NOT_FOUND, FEATURE_NOT_FOUND or INVALID_ARGUMENTS.
                 """,
                 inputSchema: object([
