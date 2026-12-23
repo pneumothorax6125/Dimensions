@@ -54,6 +54,7 @@ extension DocumentModel {
     func deleteStressTest(_ id: String) {
         if stressRunningIDs.contains(id) { cancelStressTest() }
         stressOutcomes[id] = nil
+        stressFailures[id] = nil
         stressRanOn[id] = nil
         stressRunNumbers[id] = nil
         if activeStressTestID == id { activeStressTestID = nil }
@@ -99,9 +100,11 @@ extension DocumentModel {
         mutate(action) { doc in
             if let i = doc.stressTests.firstIndex(where: { $0.id == id }) {
                 change(&doc.stressTests[i])
+                noteFacing(&doc.stressTests[i])
             } else {
                 var test = StressSetup(id: id, name: name, body: body)
                 change(&test)
+                noteFacing(&test)
                 doc.stressTests.append(test)
             }
         }
@@ -181,6 +184,7 @@ extension DocumentModel {
         if outcome.fill != printFill { return true }
         guard var test = document.stressTests.first(where: { $0.id == id }) else { return true }
         test.longTerm = ran.setup.longTerm
+        test.facing = ran.setup.facing  // a note about the part, not a part of the test
         let now = Dictionary(bodies.map { ($0.id, ObjectIdentifier($0.body)) }, uniquingKeysWith: { a, _ in a })
         return ran.bodies.contains { now[$0.key] != $0.value } || test != ran.setup
     }
@@ -193,8 +197,7 @@ extension DocumentModel {
     var weakestStressTest: String? {
         let fresh = document.stressTests.compactMap { t in
             stressOutcomes[t.id].flatMap { o in
-                stressStale(t.id) ? nil
-                    : (t.id, min(o.margin, o.layerMargin) * StressPanel.heldFraction(longTerm: t.longTerm, material: o.material))
+                stressStale(t.id) || stressFailures[t.id] != nil ? nil : (t.id, o.margin(longTerm: t.longTerm))
             }
         }
         guard fresh.count >= 2 else { return nil }
@@ -211,12 +214,17 @@ extension DocumentModel {
             stressMessage = test.held.isEmpty ? StressPanel.nextStep(nil) : StressPanel.message(for: StressError.noLoad)
             return
         }
+        guard stressTurn(test) == nil else { stressMessage = StressPanel.turnedLine; return }
         guard !asRun(test).held.isEmpty else { stressMessage = StressPanel.message(for: StressError.notHeld); return }
         runStressTests([test])
     }
 
     /// Runs every test, one after another, in one task.
-    func runAllStressTests() { runStressTests(document.stressTests) }
+    func runAllStressTests() {
+        let ready = document.stressTests.filter { stressTurn($0) == nil }
+        guard !ready.isEmpty else { stressMessage = StressPanel.turnedLine; return }
+        runStressTests(ready)
+    }
 
     /// Runs `tests` in order; each result is kept as it comes. One that fails says why (with its name when there are several).
     func runStressTests(_ tests: [StressSetup]) {
@@ -242,6 +250,8 @@ extension DocumentModel {
         stressStartedAt = Date()
         stressMessage = nil
         stressRunningIDs = Set(jobs.map(\.test.id))
+        for id in stressRunningIDs { stressFailures[id] = nil }
+        watchStressFacing()
         let count = Double(jobs.count), several = jobs.count > 1
         stressTask = Task.detached(priority: .userInitiated) { [weak self] in
             for (k, job) in jobs.enumerated() {
@@ -295,6 +305,8 @@ extension DocumentModel {
                         guard let self, self.stressGeneration == generation else { return }
                         let why = StressPanel.message(for: error)
                         self.stressMessage = several ? "\(job.test.name): \(why)" : why
+                        self.stressFailures[job.test.id] = why
+                        self.stressOutcomes[job.test.id] = nil  // the last answer was to another question
                     }
                 }
             }

@@ -30,6 +30,16 @@ public struct StressSetup: Codable, Hashable, Sendable, Identifiable {
     public var down: Down = .minusZ
     /// The part's own weight pulls on it too, worked out from its filament's density and the print's infill (OwnWeight).
     public var ownWeight = false
+    /// Which way some flat faces of `body` pointed when the test was set up, so a part turned in the design afterwards is
+    /// noticed: down and sideways mean something else then. Nil in older files.
+    public var facing: [FaceDirection]?
+
+    /// A flat face and the way it points (its outward normal).
+    public struct FaceDirection: Codable, Hashable, Sendable {
+        public var face: String
+        public var normal: SIMD3<Double>
+        public init(face: String, normal: SIMD3<Double>) { self.face = face; self.normal = normal }
+    }
 
     /// The six ways down can be, along the part's axes.
     public enum Down: String, Codable, Hashable, Sendable, CaseIterable {
@@ -59,7 +69,7 @@ public struct StressSetup: Codable, Hashable, Sendable, Identifiable {
         return seen
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, body, held, pushes, size, glueTouching, longTerm, tape, down, ownWeight }
+    enum CodingKeys: String, CodingKey { case id, name, body, held, pushes, size, glueTouching, longTerm, tape, down, ownWeight, facing }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -74,6 +84,7 @@ public struct StressSetup: Codable, Hashable, Sendable, Identifiable {
         tape = try c.decodeIfPresent(Bool.self, forKey: .tape) ?? false
         down = try c.decodeIfPresent(Down.self, forKey: .down) ?? .minusZ  // older files: down as drawn
         ownWeight = try c.decodeIfPresent(Bool.self, forKey: .ownWeight) ?? false
+        facing = try c.decodeIfPresent([FaceDirection].self, forKey: .facing)
     }
 }
 

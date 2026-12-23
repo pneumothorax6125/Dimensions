@@ -84,6 +84,8 @@ struct StressPanel: View {
 
     /// One test's standing, in a word or two.
     static func verdict(of id: String, _ model: DocumentModel) -> String {
+        if let test = model.document.stressTests.first(where: { $0.id == id }), model.stressTurn(test) != nil { return "The part was turned" }
+        if model.stressFailures[id] != nil { return "Couldn't be tested" }
         guard let o = model.stressOutcomes[id] else { return "Not run yet" }
         if model.stressStale(id) { return "Changed, run again" }
         let longTerm = model.document.stressTests.first { $0.id == id }?.longTerm ?? true
@@ -349,6 +351,9 @@ extension StressPanel {
     /// Said when nothing is fixed and there is nothing to stand the part on.
     static let noFlatBottom = "Nothing is fixed yet, and the part has no flat bottom to stand on. "
         + "Click where it is fixed (\(fixedPlaces)), then Fixed here."
+
+    /// Asked when the part was turned in the design after the test was set up.
+    static let turnedLine = "The part was turned after this test was set up. Say which way is down now."
 
     /// Said under a result (and before the run) when nothing was fixed.
     static let onDeskLine = "Nothing is fixed, so the part just stands on the desk (the test assumes it doesn't slide). "

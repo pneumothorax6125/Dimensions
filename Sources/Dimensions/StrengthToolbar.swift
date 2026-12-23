@@ -62,12 +62,11 @@ struct StrengthToolbar: View {
     /// The status bar's words in Strength: the test worked on and how it stands.
     static func statusText(_ model: DocumentModel) -> String {
         guard let test = model.activeStressTest else { return "Click where the weight goes and Push to start" }
-        guard let o = model.stressOutcome else { return "\(test.name): not run yet" }
-        if model.stressStale { return "\(test.name): the part changed, run again" }
-        let verdict = StressPanel.marginLines(margin: o.margin, layerMargin: o.layerMargin, bendsTooFar: o.bendsTooFar,
-                                              longTerm: test.longTerm, material: o.material).verdict
-        let f = StressPanel.heldFraction(longTerm: test.longTerm, material: o.material)
-        return "\(test.name): safety margin \(StressPanel.times(o.margin * f))×, \(verdict)"
+        let verdict = StressPanel.verdict(of: test.id, model)
+        guard let o = model.stressOutcome, !model.stressStale, model.stressFailures[test.id] == nil else {
+            return "\(test.name): \(verdict.prefix(1).lowercased() + verdict.dropFirst())"
+        }
+        return "\(test.name): \(verdict), safety margin \(StressPanel.times(o.margin(longTerm: test.longTerm)))×"
     }
 }
 
