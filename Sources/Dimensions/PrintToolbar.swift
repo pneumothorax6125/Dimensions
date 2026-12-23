@@ -1,6 +1,5 @@
-// The Print workspace's tools: everything about getting the part printed, in one row. The printer (Settings ▸ Printing's),
-// the filament, the print check, the layers, Lay on Floor, Split for a part too big for the bed, and the hand-off to Bambu Studio.
-// While Print is open the bed is drawn round the part and the print check is open (see setWorkspace).
+// The Print workspace's tools: the printer (Settings ▸ Printing's), the filament, the layers, and Split for a part too big for the bed.
+// The check, the turn on the bed and the export are in the panel at the right (PrintViews.swift).
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
@@ -23,12 +22,6 @@ struct PrintToolbar: View {
                             help: "The filament each body is printed in: its colour, and how strong and heavy it is") { model.toggleAppearanceColumn() }
              }
          },
-         ToolSection("check") {
-             MoldGroup(title: "Check") {
-                 ToolButton(title: "Check", icon: "list-checks", active: model.showPrintCheck,
-                            help: "What is likely to go wrong when printed") { model.showPrintCheck.toggle() }
-             }
-         },
          ToolSection("preview") {
              MoldGroup(title: "Preview") {
                  ToolButton(title: "Layers", icon: "layers", active: model.printPreview,
@@ -36,26 +29,11 @@ struct PrintToolbar: View {
                      .disabled(!model.visualStyle.isShaded)
              }
          },
-         ToolSection("arrange") {
-             MoldGroup(title: "Arrange") {
-                 ToolButton(title: DesignTool.layOnFloor.rawValue, icon: DesignTool.layOnFloor.symbol,
-                            active: model.pendingTool == .layOnFloor, help: DesignTool.layOnFloor.help) { model.run(.layOnFloor) }
-                 TurnOnBedButton(model: model)
-             }
-         },
          ToolSection("split") {
              MoldGroup(title: "Split") {
                  ToolButton(title: "Split", icon: "puzzle", help: "Cut a part that is too big for the bed into pieces") {
                      model.setWorkspace(.split)
                  }
-             }
-         },
-         ToolSection("send") {
-             MoldGroup(title: "Send") {
-                 ToolButton(title: "Bambu Studio", icon: "send", help: "Open the part in Bambu Studio to slice and print") {
-                     model.openInBambuStudio()
-                 }
-                 ToolButton(title: "Export", icon: "download", help: "Save the part as STL, 3MF or STEP") { model.exportWithDialog() }
              }
          }]
     }
@@ -65,48 +43,6 @@ struct PrintToolbar: View {
         guard let grams = model.filamentGrams() else { return "Nothing to print yet" }
         return "About \(PrintCheckPanel.gramsText(grams)) of \(model.filamentLabel)"
             + (PrintCheckPanel.costText(grams).map { ", \($0)" } ?? "")
-    }
-}
-
-/// Arrange ▸ Turn on bed: turns the part about the vertical on the bed, by a slider or a typed angle, and Fit diagonally finds the
-/// turn that fits. Print placement only: the model and its timeline stay as they are.
-private struct TurnOnBedButton: View {
-    @Bindable var model: DocumentModel
-    @State private var open = false
-    @State private var note: String?
-
-    var body: some View {
-        ToolButton(title: "Turn on Bed", icon: "rotate-ccw", active: open || model.document.printTurn != 0,
-                   help: "Turn the part on the printer's bed, to see whether it fits. Only for printing: the design is not changed") {
-            note = nil
-            open.toggle()
-        }
-        .popover(isPresented: $open, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: DS.Spacing.space4) {
-                Text("Turn on Bed").font(.headline)
-                HStack {
-                    Slider(value: Binding(get: { model.document.printTurn }, set: { model.setPrintTurn(($0 * 2).rounded() / 2) }),
-                           in: -180...180)
-                    TextField("Angle", value: Binding(get: { model.document.printTurn }, set: { model.setPrintTurn($0) }),
-                              format: .number.precision(.fractionLength(0...1)))
-                        .frame(width: 56)
-                        .multilineTextAlignment(.trailing)
-                    Text("°")
-                }
-                HStack {
-                    Button("Fit Diagonally") { note = DocumentModel.fitDiagonallyNote(model.fitDiagonally()) }
-                    Button("Reset") { note = nil; model.setPrintTurn(0) }
-                        .disabled(model.document.printTurn == 0)
-                }
-                if let note {
-                    Text(note).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                Text("Only where it sits on the bed: the design is not changed. The check, the layers and the export follow the turn.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(DS.Spacing.space5)
-            .frame(width: 300)
-        }
     }
 }
 

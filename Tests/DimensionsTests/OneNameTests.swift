@@ -1,5 +1,6 @@
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
+import CADCore
 import Testing
 @testable import Dimensions
 
@@ -12,8 +13,14 @@ import Testing
         #expect(ShortcutCommand.tool(.split).id == "tool.Split Body")
     }
 
-    @Test func theTooBigAdvicePointsAtSplitInThePrintToolbar() {
-        #expect(PrintCheckPanel.advice["TOO_BIG"] == "Use Split in the Print toolbar to cut it into pieces that fit, or make it smaller.")
+    /// A part too big for the bed comes with the button that goes to Split.
+    @Test @MainActor func theTooBigFindingOpensSplit() throws {
+        let model = DocumentModel(document: CADDocument())
+        let finding = DesignFinding(severity: "warning", code: "TOO_BIG", message: "Too big")
+        let remedy = try #require(PrintCheckPanel.remedy(finding, model))
+        #expect(remedy.title == "Split It…")
+        remedy.action()
+        #expect(model.workspace == .split)
     }
 
 }

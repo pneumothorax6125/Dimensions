@@ -1,5 +1,5 @@
 // Test ▸ Motion's panel and tools: the parameter that moves the part and its range, Run, what clashes and when, a slider to go
-// back and forth through the steps, and the track check for a pin in a groove. Mac only, like the Strength side.
+// back and forth through the steps. Mac only, like the Strength side.
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
@@ -20,7 +20,6 @@ struct MotionPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.space4) {
-            TestModeSwitch(model: model)
             press
             if !model.motionSetup.parameter.isEmpty {
                 Divider()
@@ -33,13 +32,9 @@ struct MotionPanel: View {
                 result
                 DisclosureGroup("More options") { options.padding(.top, DS.Spacing.space2) }
             }
-            Divider()
-            DisclosureGroup("Push-push latch (pin in a groove)") { TrackSection(model: model).padding(.top, DS.Spacing.space2) }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .onChange(of: model.motionKey, initial: true) { model.prepareMotion() }
-        .padding(DS.Spacing.space6)
-        .frame(width: StressPanel.width)
-        .panelMaterial(in: .rect(cornerRadius: DS.Radius.window))
     }
 
     private func warning(_ text: String) -> some View {
@@ -264,101 +259,6 @@ private struct MotionSlider: View {
                 }
                 .font(.caption)
             }
-        }
-    }
-}
-
-/// The track check: the groove, the pin and what happens to it.
-private struct TrackSection: View {
-    @Bindable var model: DocumentModel
-    /// What was typed that is no length.
-    @State private var notANumber: String?
-
-    var body: some View {
-        let setup = model.document.motion.track
-        VStack(alignment: .leading, spacing: DS.Spacing.space3) {
-            Text("Pushes a pin through a groove and lets it back, to see whether it catches and lets go.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Text(setup.groove.map { "Groove: \(model.grooveName($0))" } ?? "Click the groove's flat floor, or pick its sketch")
-                    .font(.callout).foregroundStyle(setup.groove == nil ? .secondary : .primary).fixedSize(horizontal: false, vertical: true)
-                Spacer()
-                let picked = model.pickedGroove
-                Button("Use Picked") { if let picked { edit("Groove") { $0.groove = picked } } }
-                    .disabled(picked == nil)
-                    .help(picked == nil ? "Click the groove's flat floor, or pick its sketch, first" : "Run the pin in what is picked")
-            }
-            length("Pin thickness", setup.pinDiameter, help: "How thick the pin or wire in the groove is") { v in edit("Pin") { $0.pinDiameter = v } }
-            length("Push distance", setup.travel, help: "How far one press goes") { v in edit("Travel") { $0.travel = v } }
-            if let notANumber {
-                Text("“\(notANumber)” isn't a length above 0, so the old value was kept. Type a number like 1.3, or a parameter's name.").font(.caption).foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Picker("Pin moves",selection: Binding(get: { setup.direction }, set: { d in edit("Pin Direction") { $0.direction = d } })) {
-                ForEach(StressSetup.Down.allCases, id: \.self) { Text(Self.title(of: $0)).tag($0) }
-            }
-            .help("The way the pin goes through the groove when pressed. If the groove moves and the pin stands still, it is the other way round.")
-            Stepper("Pressed \(setup.cycles) time\(setup.cycles == 1 ? "" : "s")",value: Binding(get: { setup.cycles }, set: { n in edit("Presses") { $0.cycles = n } }), in: 1...10)
-            Button("Run Track Check") { model.runTrackCheck() }
-                .disabled(setup.groove == nil)
-                .help(setup.groove == nil ? "Pick the groove first" : "Push the pin through the groove and let it back")
-            if let message = model.motion.trackMessage {
-                Text(message).font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-            }
-            if let o = model.motion.track { result(o) }
-        }
-    }
-
-    @ViewBuilder private func result(_ o: TrackOutcome) -> some View {
-        if model.trackStale {
-            Text("The part or the check changed. Run again.").font(.callout).foregroundStyle(.secondary)
-        } else {
-            let good = TrackCheck.works(o) && model.motion.trackNote == nil && TrackCheck.riskyLine(o) == nil && !o.strokes.contains { $0.end == .grooveEnd }
-            Label(TrackCheck.verdict(o), systemImage: good ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(o.jammed ? .red : good ? .green : .orange)
-                .font(.callout.weight(.semibold))
-                .fixedSize(horizontal: false, vertical: true)
-            if let note = model.motion.trackNote {
-                Text(note).font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-            }
-            if let line = TrackCheck.riskyLine(o) {
-                Text(line).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-            }
-            ForEach(Array(o.strokes.enumerated()), id: \.offset) { _, s in
-                Text(TrackCheck.line(s)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private func edit(_ action: String, _ change: @escaping (inout TrackSetup) -> Void) {
-        model.motion.trackMessage = nil
-        model.mutate(action) { change(&$0.motion.track) }
-    }
-
-    private func length(_ title: String, _ value: Double, help: String, _ use: @escaping (Double) -> Void) -> some View {
-        HStack(spacing: DS.Spacing.space2) {
-            Text(title)
-            Spacer()
-            CommitField(title: title, text: MotionCheck.number(value), unchanged: { notANumber = nil }) { t in
-                let v = model.lengthTyped(t)
-                notANumber = v == nil ? t : nil
-                if let v { use(v) }
-            }
-            .frame(width: 80)
-            Text("mm")
-        }
-        .font(.callout)
-        .help(help + ". A number, or a parameter's name to take its value now.")
-    }
-
-    static func title(of d: StressSetup.Down) -> String {
-        switch d {
-        case .minusZ: "Down"
-        case .plusZ: "Up"
-        case .minusY: "Toward the front"
-        case .plusY: "Toward the back"
-        case .minusX: "Toward the left"
-        case .plusX: "Toward the right"
         }
     }
 }

@@ -109,7 +109,24 @@ extension DocumentModel {
             }
         }
         activeStressTestID = id
+        stressFailures[id] = nil  // that was about the test as it was
         strengthPeek = nil  // the row or mark pointed at may be gone or changed
+    }
+
+    /// Changes a setting of a test.
+    func changeStressTest(_ id: String, _ action: String, _ change: @escaping (inout StressSetup) -> Void) {
+        mutate(action) { doc in
+            if let i = doc.stressTests.firstIndex(where: { $0.id == id }) { change(&doc.stressTests[i]) }
+        }
+        stressFailures[id] = nil  // that was about the test as it was
+    }
+
+    /// What the active test still needs before it can run; nil when it can.
+    var stressTestMissing: String? {
+        guard let test = activeStressTest else { return "Needs a weight first." }
+        if stressTurn(test) != nil { return "Say which way is down first." }
+        if test.pushes.isEmpty && !test.ownWeight { return "Needs a weight first." }
+        return asRun(test).held.isEmpty ? "Needs a fixed face first." : nil
     }
 
     func holdSelectedFaces() {
@@ -146,11 +163,10 @@ extension DocumentModel {
     /// Takes the faces out of the active test: no longer held, no longer pushed.
     func freeSelectedFaces() {
         guard let (_, faces) = pickedFaces(), let test = activeStressTest else { return }
-        mutate("Free Faces") { doc in
-            guard let i = doc.stressTests.firstIndex(where: { $0.id == test.id }) else { return }
-            doc.stressTests[i].held.removeAll { faces.contains($0) }
-            for p in doc.stressTests[i].pushes.indices { doc.stressTests[i].pushes[p].faces.removeAll { faces.contains($0) } }
-            doc.stressTests[i].pushes.removeAll { $0.faces.isEmpty }
+        changeStressTest(test.id, "Free Faces") { t in
+            t.held.removeAll { faces.contains($0) }
+            for p in t.pushes.indices { t.pushes[p].faces.removeAll { faces.contains($0) } }
+            t.pushes.removeAll { $0.faces.isEmpty }
         }
         selection = []
         strengthPeek = nil
@@ -159,10 +175,7 @@ extension DocumentModel {
     /// Changes one weight of the active test (its amount, unit, direction or how it spreads).
     func editStressPush(_ index: Int, _ change: @escaping (inout StressPush) -> Void) {
         guard let test = activeStressTest, test.pushes.indices.contains(index) else { return }
-        mutate("Change Weight") { doc in
-            guard let i = doc.stressTests.firstIndex(where: { $0.id == test.id }), doc.stressTests[i].pushes.indices.contains(index) else { return }
-            change(&doc.stressTests[i].pushes[index])
-        }
+        changeStressTest(test.id, "Change Weight") { if $0.pushes.indices.contains(index) { change(&$0.pushes[index]) } }
     }
 
     /// What the picked faces are in the active test: all held, all in one weight (its index), or a mix / nothing.

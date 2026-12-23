@@ -202,17 +202,16 @@ import simd
 
     @Test func theStatusSaysTheMargin() async throws {
         let empty = DocumentModel(document: CADDocument())
-        #expect(StrengthToolbar.statusText(empty) == "Click where the weight goes and Push to start")
+        #expect(StrengthToolbar.statusText(empty) == "Click where the weight goes, then Push")
         let model = try await bar()
         #expect(StrengthToolbar.statusText(model) == "Test 1: not run yet")
         model.runStressTest()
         await model.stressTask?.value
         let text = StrengthToolbar.statusText(model)
-        #expect(text.hasPrefix("Test 1: safety margin "), "\(text)")
-        #expect(text.hasSuffix("×, Tight"), "the weight left on counts the creep: \(text)")
+        #expect(text.hasPrefix("Test 1: Tight, safety margin ") && text.hasSuffix("×"), "the weight left on counts the creep: \(text)")
         model.mutate("Short Push") { $0.stressTests[0].longTerm = false }
         let pushed = StrengthToolbar.statusText(model)
-        #expect(pushed.hasSuffix("×, Comfortable"), "\(pushed)")
+        #expect(pushed.hasPrefix("Test 1: Comfortable, "), "\(pushed)")
     }
 
     @Test func theMenuItemsGoToTheirSideOfTest() async throws {
@@ -252,7 +251,15 @@ import simd
 
     @Test func theStrengthToolsAreAllThere() async throws {
         let model = try await bar()
-        #expect(StrengthToolbar(model: model).sections.map(\.id) == ["test", "setup", "run", "view"])
+        #expect(StrengthToolbar(model: model).sections.map(\.id) == ["setup", "view"])
+    }
+
+    /// Run is off until the test can be run, and says what is missing.
+    @Test func runSaysWhatIsMissing() async throws {
+        let model = try await bar()
+        #expect(model.stressTestMissing == nil)
+        model.mutate("No Weight") { $0.stressTests[0].pushes = [] }
+        #expect(model.stressTestMissing != nil)
     }
 
     /// Meshing reports no progress, so the panel says how long it has been going instead of showing a bar that sits still.

@@ -180,9 +180,11 @@ import Testing
         #expect(StressPanel.message(for: StressError.unstable) == "The part can still move. Fix another face.")
         #expect(StressPanel.message(for: StressError.pushOnHeld) == "A face is both fixed and pushed. Push on a face that is free to move.")
         #expect(StressPanel.message(for: StressError.noLoad) == "Nothing pushes on it yet. Click where the weight goes, then Push.")
-        #expect(StressPanel.message(for: StressError.tooDetailed(estimated: 400_000)) == "Too detailed for this size. Try Coarse.")
+        #expect(StressPanel.message(for: StressError.tooDetailed(estimated: 400_000))
+            == "Too detailed for this size. Under More options, set Detail to Coarse.")
         #expect(StressPanel.message(for: StressError.unsupportedMaterial("TPU 95A")) == "TPU 95A is too soft to simulate this way.")
-        #expect(StressPanel.message(for: StressError.meshFailed("x")) == "Couldn't fill this shape with elements. Try Coarse, or take out very small details.")
+        #expect(StressPanel.message(for: StressError.meshFailed("x"))
+            == "This shape couldn't be worked out. Under More options, set Detail to Coarse, or take out very small details.")
     }
 
     @Test func theInfillLineSaysWhatWasTested() {
@@ -216,9 +218,10 @@ import Testing
         #expect(hook.sentence == "Safety margin 0.5× with the weight left on (1.8× in a short test)")
         #expect(hook.notes.contains("A weight left on for months makes PLA slowly sag and give way at a fraction of its "
             + "short-test strength, so the margin counts 30 % of it."))
-        #expect(StressPanel.marginColor(margin: 1.8, layerMargin: .infinity, heldFraction: Self.pla.heldFraction) == .red)
-        #expect(!StressPanel.isComfortable(margin: 12, layerMargin: 9, heldFraction: Self.pla.heldFraction))
-        #expect(StressPanel.isComfortable(margin: 12, layerMargin: 11, heldFraction: Self.pla.heldFraction))
+        func left(_ layers: Double) -> String {
+            StressPanel.marginLines(margin: 12, layerMargin: layers, bendsTooFar: false, longTerm: true, material: Self.pla).verdict
+        }
+        #expect(left(9) == "Tight" && left(11) == "Comfortable")
     }
 
     /// A short push (a button, a knock) is judged against the short-test strength, and says so.

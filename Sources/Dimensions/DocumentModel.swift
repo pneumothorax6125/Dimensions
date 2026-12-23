@@ -87,9 +87,12 @@ final class DocumentModel {
         count > KBody.maxSTLTriangles ? .reduce(to: DocumentModel.reducedMeshSizes[1].triangles) : .importAsIs
     }
     #endif
-    /// Asks what the Export dialog asks (given the number of bodies). Replaced in tests.
+    /// Asks what the Export dialog asks (given the number of bodies, and whether they may be laid out for printing or not: in Print
+    /// they always are). Replaced in tests.
     #if os(macOS)
-    @ObservationIgnored var exportChoice: @MainActor (Int) -> ExportChoice? = { DocumentModel.askExportChoice(bodyCount: $0, offersLayout: true) }
+    @ObservationIgnored var exportChoice: @MainActor (Int, Bool) -> ExportChoice? = { DocumentModel.askExportChoice(bodyCount: $0, offersLayout: $1) }
+    /// The files the last export wrote, and the part they are of (see `savedFiles`).
+    var lastExport: (revision: Int, files: [URL])?
     #endif
 
     var selection: [PickID] = []
@@ -289,8 +292,6 @@ final class DocumentModel {
     #endif
     /// The Check for Printing panel is open (View ▸ Check for Printing; on the Mac). Not saved.
     var showPrintCheck = false
-    /// Print opened the print check (it opens it on the way in), so it closes it on the way out.
-    @ObservationIgnored var printCheckOpenedByPrint = false
     #if os(macOS)
     /// The bodies as they print (PrintScene.swift), kept until something about them changes.
     @ObservationIgnored var printSceneCache: PrintScene?
@@ -1351,7 +1352,10 @@ final class DocumentModel {
     /// The Colours / Filament button of Render, Print and Strength: shows the Appearance panel (in the inspector's column) for the
     /// picked bodies, or puts it away. (Design's A key is `toggleAppearance`, which leaves the Inspector open.)
     func toggleAppearanceColumn() {
-        if showInspector && showAppearance {
+        if workspace.hasJobPanel {  // the column holds the job there, which stays under the colours
+            showAppearance = !(showInspector && showAppearance)
+            showInspector = true
+        } else if showInspector && showAppearance {
             showInspector = false
             if inspectorFoldedByColours { inspectorOpen = true; inspectorFoldedByColours = false }
         } else {
@@ -1361,6 +1365,22 @@ final class DocumentModel {
             showInspector = true
         }
     }
+    /// The right column as it was before Test or Print: there it is the job's own panel, open and without the colours to begin with.
+    @ObservationIgnored private var columnBeforeJob: (shown: Bool, colours: Bool)?
+
+    func jobPanelChanged(entering: Bool) {
+        if entering {
+            guard columnBeforeJob == nil, !uiHidden else { return }
+            columnBeforeJob = (showInspector, showAppearance)
+            showInspector = true
+            showAppearance = false
+        } else if let before = columnBeforeJob {
+            columnBeforeJob = nil
+            showInspector = before.shown
+            showAppearance = before.colours
+        }
+    }
+
     /// The Colours button folded the Inspector panel, and puts it back when it closes the column.
     @ObservationIgnored var inspectorFoldedByColours = false
 
@@ -3965,7 +3985,7 @@ final class DocumentModel {
         panel.nameFieldStringValue = "\(base).\(ext)"
         if !layOut, let note = standsAnotherWay(wanted, format: format) { panel.message = note }
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        write(wanted, format: format, to: url, layOut: layOut)
+        if write(wanted, format: format, to: url, layOut: layOut) { lastExport = (documentRevision, [url]) }
     }
     #endif
 
