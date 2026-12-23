@@ -124,6 +124,7 @@ extension DocumentModel {
     #if os(macOS)
     /// Back in Strength after a change: the tests that had run are run again, so the colours and margins are the part's.
     func rerunStaleStressTests() {
+        watchStressFacing()
         guard !stressRunning else { return }
         let stale = document.stressTests.filter { stressStale($0.id) }
         if !stale.isEmpty { runStressTests(stale) }

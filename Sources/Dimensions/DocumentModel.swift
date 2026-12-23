@@ -316,6 +316,11 @@ final class DocumentModel {
     /// The bodies (as built then) and setup each outcome was worked out for; a rebuilt body or a changed setup makes it out
     /// of date.
     @ObservationIgnored var stressRanOn: [String: (bodies: [FeatureID: ObjectIdentifier], setup: StressSetup)] = [:]
+    /// Why a test's last run gave no result, by test id; gone once it is run again.
+    var stressFailures: [String: String] = [:]
+    /// Which way the part lay for tests whose file doesn't say (StressTurn.swift), and whether each part was turned since.
+    @ObservationIgnored var stressFacing: [String: [StressSetup.FaceDirection]] = [:]
+    @ObservationIgnored var stressTurnCache: [String: (revision: Int, before: [StressSetup.FaceDirection], turn: simd_quatd?)] = [:]
     /// The weight the Push bar starts with, and how it is spread (nil: by the faces, see pushOnSelectedFaces).
     var stressPushSpread: StressPush.Spread?
     /// Where the faces of a mark or the Strength bar sit, as of a scene revision.
