@@ -114,8 +114,11 @@ extension DocumentModel {
         // A step of the move check is drawn in place of the part: only there.
         if motion.step != nil || motion.frame != nil, next == .test || previous == .test { sceneRevision += 1; overlayRevision += 1 }
         #endif
-        if next == .mold || previous == .mold { moldWorkspaceChanged(entering: next == .mold) }
-        if next == .split || previous == .split { splitWorkspaceChanged(entering: next == .split) }
+        // The one left first, then the one entered: both set what a click on a body does, and the last word is the new one's.
+        if previous == .mold { moldWorkspaceChanged(entering: false) }
+        if previous == .split { splitWorkspaceChanged(entering: false) }
+        if next == .mold { moldWorkspaceChanged(entering: true) }
+        if next == .split { splitWorkspaceChanged(entering: true) }
     }
 
     #if os(macOS)
