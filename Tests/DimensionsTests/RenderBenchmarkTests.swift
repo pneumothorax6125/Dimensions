@@ -72,7 +72,33 @@ import simd
     }
 
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
-    private static var heat: String { Heat(ProcessInfo.processInfo.thermalState).title }
+    private static var heat: String {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: "Nominal"
+        case .fair: "Fair"
+        case .critical: "Critical"
+        case .serious: "Serious"
+        @unknown default: "Serious"
+        }
+    }
+
+    /// CPU seconds this process has used so far, user and system, all threads.
+    private static func cpuSeconds() -> Double {
+        var usage = rusage()
+        guard getrusage(RUSAGE_SELF, &usage) == 0 else { return 0 }
+        func seconds(_ t: timeval) -> Double { Double(t.tv_sec) + Double(t.tv_usec) / 1_000_000 }
+        return seconds(usage.ru_utime) + seconds(usage.ru_stime)
+    }
+
+    /// The process's memory in bytes, as Activity Monitor shows it; 0 if it cannot be read.
+    private static func footprintBytes() -> UInt64 {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        return result == KERN_SUCCESS ? info.phys_footprint : 0
+    }
 
     @Test func benchmark() async throws {
         let dir = ProcessInfo.processInfo.environment["BENCHMARK_DIR"]!
@@ -135,22 +161,19 @@ import simd
             printLook: printLook, sketches: false, printedBeads: printed ? beads : [], traceSamples: quality == .rayTraced ? 8 : nil)
         renderer.traceExport = nil
         renderer.viewTraceTarget = Self.traceCap
-        let feed = RenderMeterFeed()
-        feed.isOn = true
-        renderer.meterFeed = feed
-        var peak = ProcessLoad.footprintBytes() ?? 0
-        let cpuStart = ProcessLoad.cpuSeconds(), wallStart = Self.now
+        var peak = Self.footprintBytes()
+        let cpuStart = Self.cpuSeconds(), wallStart = Self.now
 
         // Raster frames, each waited for, so its GPU time is its own.
         var times: [Double] = []
         for i in 0..<Self.rasterFrames {
             renderer.camera.yaw += i.isMultiple(of: 2) ? 0.002 : -0.002
-            let before = feed.read { $0.frameCount }
+            let before = renderer.gpuFrames
             view.draw(view.bounds)
             let deadline = Self.now + 3
-            while feed.read({ $0.frameCount }) == before, Self.now < deadline { try await Task.sleep(for: .milliseconds(1)) }
-            times.append(feed.read { $0.lastFrameGPU } * 1000)
-            peak = max(peak, ProcessLoad.footprintBytes() ?? 0)
+            while renderer.gpuFrames == before, Self.now < deadline { try await Task.sleep(for: .milliseconds(1)) }
+            times.append(renderer.lastGPUSeconds * 1000)
+            peak = max(peak, Self.footprintBytes())
         }
 
         var result = Case(quality: quality.title, printedLook: printed, viewSize: "\(Int(size.width))×\(Int(size.height))",
@@ -174,7 +197,7 @@ import simd
                 }
                 if at64 == nil, tracer.sampleCount >= 64 { at64 = Self.now - stopped }
                 if at128 == nil, tracer.sampleCount >= 128 { at128 = Self.now - stopped }
-                peak = max(peak, ProcessLoad.footprintBytes() ?? 0)
+                peak = max(peak, Self.footprintBytes())
                 try await Task.sleep(for: .milliseconds(1))
             }
             let median = Self.percentile(perSample, 0.5)
@@ -185,10 +208,9 @@ import simd
             result.secondsToStop = renderer.traceRedrawPending ? nil : Self.now - stopped
             result.samples = tracer.sampleCount
         }
-        result.cpuPercent = RenderMeter.cpuPercent(cpuSeconds: ProcessLoad.cpuSeconds() - cpuStart, wallSeconds: Self.now - wallStart) ?? 0
+        result.cpuPercent = (Self.cpuSeconds() - cpuStart) / max(Self.now - wallStart, 0.001) * 100
         result.memoryPeakMB = Double(peak) / 1_000_000
         result.thermalEnd = Self.heat
-        feed.isOn = false
         return result
     }
 

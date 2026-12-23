@@ -241,9 +241,6 @@ struct DimensionsCommands: Commands {
             Toggle("Turntable", isOn: Binding(get: { model?.renderSpinning ?? false },
                                               set: { model?.renderSpinning = $0 }))
                 .disabled(model == nil || !(model?.renderView ?? false))
-            Toggle("Load and Heat Meter", isOn: Binding(get: { model?.renderSettings.showMeter ?? false },
-                                                        set: { model?.renderSettings.showMeter = $0 }))
-                .disabled(model == nil || !(model?.renderView ?? false))
             Toggle("Section Analysis", isOn: Binding(get: { model?.sectionActive ?? false },
                                                      set: { model?.setSectionAnalysis($0) }))
                 .disabled(model == nil)

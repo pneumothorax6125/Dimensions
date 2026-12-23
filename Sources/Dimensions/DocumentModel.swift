@@ -444,8 +444,6 @@ final class DocumentModel {
     #endif
     /// How far the Ray Traced quality's picture is refined (the viewport's renderer reports it; the Render toolbar shows it).
     @ObservationIgnored let traceStatus = TraceStatus()
-    /// The Render view's load-and-heat meter (the viewport's renderer reports its GPU work to it while it is shown).
-    @ObservationIgnored let renderMeter = RenderMeter()
     var showRenderOptions = false
     /// Whether Custom was clicked in the Render toolbar since the last preset: it stays marked even while the settings still
     /// match a preset (they are about to be changed in the options it opens).

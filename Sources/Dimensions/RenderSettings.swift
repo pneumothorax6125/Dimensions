@@ -244,9 +244,6 @@ struct RenderSettings: Codable, Equatable {
     var keyLightStrength: Double = 1
     /// How big the softbox is, 0 (small: crisp shadows) to 1 (large: very soft ones).
     var keyLightSoftness: Double = 0.5
-    /// The load-and-heat meter floats over the Render view (RenderMeterHUD). Not part of a quality preset, and not part of the
-    /// picture: switching it never starts a traced picture over.
-    var showMeter = false
     /// Which version of the settings these are, so that settings kept by an older version can be brought up to date as they load
     /// (see `init(from:)`). Always `currentVersion` once loaded.
     var version = RenderSettings.currentVersion
@@ -294,7 +291,6 @@ struct RenderSettings: Codable, Equatable {
         denoise = try c.decodeIfPresent(Bool.self, forKey: .denoise) ?? d.denoise
         keyLightStrength = try c.decodeIfPresent(Double.self, forKey: .keyLightStrength) ?? d.keyLightStrength
         keyLightSoftness = try c.decodeIfPresent(Double.self, forKey: .keyLightSoftness) ?? d.keyLightSoftness
-        showMeter = try c.decodeIfPresent(Bool.self, forKey: .showMeter) ?? d.showMeter
         // The Photo quality is gone (folded into Studio): settings kept at it load as Studio, so they keep a quality the toolbar marks.
         if matches(Self.oldPhoto) { apply(Quality.studio) }
         let saved = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1

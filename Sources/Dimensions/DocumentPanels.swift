@@ -223,19 +223,6 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
             .animation(fade, value: model.renderView)
             .followsPanels(model, panelSlide)
         }
-        // The Render view's load-and-heat meter sits in the bottom left corner, which the Render view leaves free (no status bar).
-        .overlay(alignment: .bottomLeading) {
-            ZStack {
-                if model.renderView, model.renderSettings.showMeter, model.sketchSession == nil {
-                    RenderMeterOverlay(meter: model.renderMeter, rayTraced: model.renderSettings.rayTraced)
-                        .padding(.leading, model.showSidebar ? Panel.sidebarWidth + Panel.margin : Panel.inset)
-                        .padding(.bottom, model.showTimeline ? TimelineBar.height + 2 * Panel.inset : Panel.inset)
-                        .transition(.opacity)
-                }
-            }
-            .animation(fade, value: model.renderView && model.renderSettings.showMeter)
-            .followsPanels(model, panelSlide)
-        }
         // The Measure tool's readout floats at the top right, beside the inspector (on the iPad it keeps clear of the inspector's
         // show/hide button, which floats at the corner while the inspector is closed).
         .overlay(alignment: .topTrailing) {
