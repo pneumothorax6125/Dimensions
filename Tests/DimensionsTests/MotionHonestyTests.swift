@@ -254,7 +254,7 @@ import simd
 
     // MARK: the panel
 
-    /// The menu puts the parameters that move a piece first, also through another parameter; a typed length may name one.
+    /// The menu puts the parameters that move a piece first, also through another parameter.
     @Test func theMenuKnowsWhatMovesThePart() {
         var doc = button()
         doc.parameters = [Parameter("Wall", "2 mm"), Parameter("Pressed", "1 mm", comment: "How far it is pressed."), Parameter("ButtonPressed", "Pressed * 2"),
@@ -264,8 +264,6 @@ import simd
         let model = DocumentModel(document: doc)
         #expect(model.movingParameters.map(\.name) == ["Pressed", "ButtonPressed"])
         #expect(model.motionParameterLine("Pressed") == "Now 1 mm. How far it is pressed.")
-        #expect(model.lengthTyped("1,3") == 1.3 && model.lengthTyped("Wall") == 2 && model.lengthTyped("1.3 mm") == 1.3)
-        #expect(model.lengthTyped("thin") == nil && model.lengthTyped("0") == nil)
     }
 
     /// A clash clicked: the other bodies go faint until something else is picked. Two stretches of one pair are one line.

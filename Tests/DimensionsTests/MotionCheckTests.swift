@@ -181,15 +181,14 @@ import simd
     @Test func theLatchRunsFromItsSketch() async throws {
         let model = DocumentModel(document: latchSketch())
         try await settle(model)
-        model.openTest(.motion)
-        model.runTrackCheck()
-        let o = try #require(model.motion.track, "\(model.motion.trackMessage ?? "")")
+        let setup = model.document.motion.track, result = try #require(model.result), groove = try #require(setup.groove)
+        let walls = try DocumentModel.trackGroove(groove, direction: setup.direction.vector, in: result)
+        let o = try TrackCheck.run(walls, pinDiameter: setup.pinDiameter, travel: setup.travel, cycles: setup.cycles)
         #expect(o.locks && !o.jammed && abs(o.strokes[1].at - 10.6) < 0.4, "\(o.strokes.map(TrackCheck.line))")
-        #expect(model.motionMarks.contains { $0.kind == .locks })
-        #expect(abs(o.strokes[1].point.x + 10.6) < 1, "the mark is on the part: \(o.strokes[1].point)")
-        model.editMotion("Up") { $0.track.direction = .plusZ }
-        model.runTrackCheck()
-        #expect(model.motion.track == nil && model.motion.trackMessage?.contains("along the groove") == true)
+        #expect(abs(o.strokes[1].point.x + 10.6) < 1, "it is caught on the part: \(o.strokes[1].point)")
+        #expect(throws: DocumentModel.TrackGrooveError.self, "into the groove, not along it") {
+            try DocumentModel.trackGroove(groove, direction: SIMD3(0, 0, 1), in: result)
+        }
     }
 
     // MARK: reference bodies and the file

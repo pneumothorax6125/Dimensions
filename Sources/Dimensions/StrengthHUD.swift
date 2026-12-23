@@ -1,6 +1,6 @@
 // Test in the view itself. Strength: a small bar over the picked faces (Fixed here, Push and the weight, or what those faces
 // already are), and a marker on every fixed face and every weight, so the test can be set up and read without the panel.
-// Motion: a marker where bodies clash or the pin jams (its marks come from MotionTests.swift).
+// Motion: a marker where bodies clash (its marks come from MotionTests.swift).
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
@@ -17,10 +17,8 @@ struct StrengthMark: Identifiable, Equatable {
         case push(Int, label: String, spread: StressPush.Spread)
         /// Which way down is in use, when it is not down as drawn or the part's own weight counts: its words.
         case down(label: String)
-        /// Two bodies in the same place (`pair`), or where the pin jams (no pair).
-        case clash(label: String, pair: MotionSetup.Pair?)
-        /// Where a latch's pin is caught.
-        case locks
+        /// Two bodies in the same place.
+        case clash(label: String, pair: MotionSetup.Pair)
     }
 
     var id: String
@@ -112,8 +110,7 @@ extension DocumentModel {
     /// A mark clicked: what it is about is picked, its faces or the two bodies of a clash.
     func pickMark(_ mark: StrengthMark) {
         switch mark.kind {
-        case .clash(_, let pair): if let pair { selectClash(pair) }
-        case .locks: break
+        case .clash(_, let pair): selectClash(pair)
         case .held, .desk, .push, .down: selectFaces(mark.faces)
         }
     }
@@ -349,7 +346,6 @@ struct StrengthMarkView: View {
                     .background(Self.heldColor, in: .circle)
             case .desk: tag("On the desk", icon: "lock.fill", color: Self.heldColor)
             case .clash(let label, _): tag(label, icon: "burst.fill", color: .red)
-            case .locks: tag("Locks", icon: "lock.fill", color: .green)
             case .push(_, let label, let spread):
                 HStack(spacing: 4) {
                     Image(systemName: "arrow.down")
@@ -397,8 +393,7 @@ struct StrengthMarkView: View {
         switch mark.kind {
         case .held: "Fixed here: these faces can't move. Click to pick them"
         case .desk: "Nothing is fixed, so the part is taken to stand on the desk on these faces. Fix other faces if it is held somewhere else"
-        case .clash(_, let pair): pair == nil ? "The pin gets stuck here" : "Two bodies are in the same place here, this deep. Click to pick them"
-        case .locks: "The pin is caught here when it is let go"
+        case .clash: "Two bodies are in the same place here, this deep. Click to pick them"
         case .push(_, let label, let spread): "\(label), \(StrengthWeight.title(of: spread).lowercased()). Click to pick these faces and change it"
         case .down: "The way down when the part is in use: weights hang this way. Change it under Down when in use in the panel"
         }
