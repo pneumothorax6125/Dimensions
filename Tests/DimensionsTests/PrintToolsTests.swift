@@ -121,8 +121,9 @@ import Testing
     @Test func checkMessagesAreInPlainWords() async throws {
         let model = try await cup()
         let body = try #require(model.bodies.first)
-        let turn = try #require(model.printFindings().first { $0.code == "PRINT_ORIENTATION" })
-        #expect(turn.message == "\(body.name) prints better upside down: then nothing hangs in the air.")
+        // The cup is turned over for printing, and checked that way: nothing hangs in the air, and there is nothing to turn.
+        #expect(model.printScene?.way(of: body.id) == .upsideDown)
+        #expect(!model.printFindings().contains { ["PRINT_ORIENTATION", "OVERHANG", "SHORT_BRIDGES"].contains($0.code) })
         #expect(DesignChecker.sizeWords(400) == "a coin" && DesignChecker.sizeWords(900) == "a stamp" && DesignChecker.sizeWords(4000) == "a bank card")
         #expect(PrintCheckPanel.printerLine(title: "Bambu Lab A1 mini", volume: SIMD3(180, 180, 180))
                 == "Checked against Bambu Lab A1 mini, 180 × 180 × 180 mm. Change the printer with Printer at the left of the toolbar.")
@@ -139,7 +140,6 @@ import Testing
         let thin = try #require(findings.first { $0.code == "THIN_WALL" })
         let body = try #require(model.bodies.first)
         #expect(thin.message.hasPrefix(body.name), "named as the browser names it: \(thin.message)")
-        #expect(findings.contains { $0.code == "PRINT_ORIENTATION" }, "it prints better upside down")
         #expect(!findings.contains { $0.code == "NO_PARAMETERS" }, "advice for an assistant is left out")
         model.showFinding(thin)
         #expect(model.selection.count == 2 && model.selection.allSatisfy(\.isFace), "the two faces either side of the wall")

@@ -108,8 +108,10 @@ extension DocumentModel {
             showPrintCheck = false
             printCheckOpenedByPrint = false
         }
-        if next == .print || previous == .print { overlayRevision += 1 }  // the bed comes or goes
+        if next.hidesTimeline { selectedFeature = nil }  // a step can't be seen or changed there, nor its arrows
         #if os(macOS)
+        // The bodies lie on the bed in Print, and go back to where they are drawn after it.
+        if next == .print || previous == .print { sceneRevision += 1; overlayRevision += 1; fitRevision += 1 }
         if next == .test, testMode == .strength { rerunStaleStressTests() }
         // A step of the move check is drawn in place of the part: only there.
         if motion.step != nil || motion.frame != nil, next == .test || previous == .test { sceneRevision += 1; overlayRevision += 1 }
@@ -126,7 +128,8 @@ extension DocumentModel {
     func rerunStaleStressTests() {
         watchStressFacing()
         guard !stressRunning else { return }
-        let stale = document.stressTests.filter { stressStale($0.id) }
+        // A part turned in the design asks what down is first (StressTurn.swift).
+        let stale = document.stressTests.filter { stressStale($0.id) && stressTurn($0) == nil }
         if !stale.isEmpty { runStressTests(stale) }
     }
 

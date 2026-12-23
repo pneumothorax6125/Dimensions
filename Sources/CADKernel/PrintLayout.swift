@@ -101,56 +101,122 @@ public enum PrintLayout {
         }
     }
 
+    /// How a body as modelled is moved to where it prints: turned about the origin, then shifted. The view draws the bodies with it, so
+    /// what is seen in Print is what the file gets.
+    public struct Pose: Sendable, Equatable {
+        public var turn = simd_quatd(ix: 0, iy: 0, iz: 0, r: 1)
+        public var shift = SIMD3<Double>.zero
+
+        public init() {}
+
+        public func point(_ p: SIMD3<Double>) -> SIMD3<Double> { turn.act(p) + shift }
+
+        /// The same, then turned by `angle` (radians) about `axis` through `centre`.
+        func turned(about centre: SIMD3<Double>, axis: SIMD3<Double>, angle: Double) -> Pose {
+            let more = simd_quatd(angle: angle, axis: axis)
+            var out = self
+            out.turn = more * turn
+            out.shift = more.act(shift - centre) + centre
+            return out
+        }
+
+        func shifted(_ d: SIMD3<Double>) -> Pose {
+            var out = self
+            out.shift += d
+            return out
+        }
+    }
+
+    /// A body where it prints, and the move that put it there.
+    public struct Laid: Sendable {
+        public var body: KBody
+        public var pose = Pose()
+
+        public init(_ body: KBody) { self.body = body }
+
+        /// Its tight box's size, mm.
+        public var size: SIMD3<Double> { tightBounds(body).map { $0.max - $0.min } ?? .zero }
+
+        mutating func rotate(about centre: SIMD3<Double>, axis: SIMD3<Double>, angle: Double) throws {
+            body = try body.rotated(about: centre, axis: axis, angle: angle)
+            pose = pose.turned(about: centre, axis: axis, angle: angle)
+        }
+
+        mutating func translate(_ d: SIMD3<Double>) throws {
+            body = try body.translated(d)
+            pose = pose.shifted(d)
+        }
+    }
+
     /// The body turned onto its best side and set down on the bed (its lowest point at z = 0). Where it sits across the bed is kept.
-    public static func laidFlat(_ body: KBody, bed: SIMD3<Double>) throws -> KBody {
-        var out = body
+    public static func laid(_ body: KBody, bed: SIMD3<Double>) throws -> Laid {
+        var out = Laid(body)
         if let b = tightBounds(body), let t = turn(bringingDown: bestDown(of: body, bed: bed)) {
-            out = try out.rotated(about: (b.min + b.max) / 2, axis: t.axis, angle: t.angle)
+            try out.rotate(about: (b.min + b.max) / 2, axis: t.axis, angle: t.angle)
             // A turn by a right angle the other way round than expected would leave the chosen side on top: check, and turn back over.
-            if let c = tightBounds(out) {
-                let chosen = best(sides(flats: flats(of: out), min: c.min, max: c.max, bed: bed))
-                let onBed = sides(flats: flats(of: out), min: c.min, max: c.max, bed: bed)[0]
-                if onBed.overhang.rounded() > chosen.overhang.rounded() {
-                    out = try out.rotated(about: (c.min + c.max) / 2, axis: t.axis, angle: .pi)
+            if let c = tightBounds(out.body) {
+                let ways = sides(flats: flats(of: out.body), min: c.min, max: c.max, bed: bed)
+                if ways[0].overhang.rounded() > best(ways).overhang.rounded() {
+                    try out.rotate(about: (c.min + c.max) / 2, axis: t.axis, angle: .pi)
                 }
             }
         }
-        guard let b = tightBounds(out) else { return out }
-        return try out.translated(SIMD3(0, 0, -b.min.z))
+        if let b = tightBounds(out.body) { try out.translate(SIMD3(0, 0, -b.min.z)) }
+        return out
     }
+
+    public static func laidFlat(_ body: KBody, bed: SIMD3<Double>) throws -> KBody { try laid(body, bed: bed).body }
+
+    /// Bodies placed on the bed: each one where it prints, which plate it is on, and how many plates that takes.
+    public struct Plates: Sendable {
+        public var bodies: [Laid]
+        public var plate: [Int]
+        public var count: Int
+
+        public init(bodies: [Laid] = [], plate: [Int] = [], count: Int = 0) {
+            self.bodies = bodies; self.plate = plate; self.count = count
+        }
+    }
+
+    /// Where the front left corner of a plate is: further plates stand to the right of the first, as in a slicer.
+    public static func corner(ofPlate i: Int, bed: SIMD3<Double>) -> SIMD2<Double> { SIMD2(Double(i) * (bed.x + 2 * gap), 0) }
 
     /// The bodies each laid flat and placed side by side in rows, the group centred on the bed. What does not fit on one bed goes on
     /// further beds beside it (as a slicer's plates sit), each centred the same way.
     /// `turn` (degrees, Print ▸ Turn on bed) turns each body about the vertical once it is laid flat, before they are placed.
     public static func arranged(_ bodies: [KBody], bed: SIMD3<Double>, turn: Double = 0) throws -> [KBody] {
-        let laid = try bodies.map { body -> KBody in
-            let flat = try laidFlat(body, bed: bed)
-            guard turn != 0, let b = tightBounds(flat) else { return flat }
-            return try flat.rotated(about: (b.min + b.max) / 2, axis: SIMD3(0, 0, 1), angle: turn * .pi / 180)
+        try plates(bodies.map { try laid($0, bed: bed) }, bed: bed, turn: turn).bodies.map(\.body)
+    }
+
+    /// The same, for bodies already laid flat.
+    public static func plates(_ flat: [Laid], bed: SIMD3<Double>, turn: Double = 0) throws -> Plates {
+        var bodies = flat
+        for i in bodies.indices {
+            func turnFlat(by angle: Double) throws {
+                guard let b = tightBounds(bodies[i].body) else { return }
+                try bodies[i].rotate(about: (b.min + b.max) / 2, axis: SIMD3(0, 0, 1), angle: angle)
+            }
+            if turn != 0 { try turnFlat(by: turn * .pi / 180) }
+            // Longer than a bed that isn't square, but not than its other side: across it.
+            let size = bodies[i].size
+            if size.x > bed.x || size.y > bed.y, size.y <= bed.x, size.x <= bed.y { try turnFlat(by: .pi / 2) }
         }
-        let boxes = laid.map { tightBounds($0) ?? (min: .zero, max: .zero) }
+        let boxes = bodies.map { tightBounds($0.body) ?? (min: .zero, max: .zero) }
         let dims = boxes.map { $0.max - $0.min }
         let packed = PrintSplitBuilder.pack(dims, in: bed, gap: gap)
-        var out: [KBody] = []
         for plate in 0..<packed.plates {
-            let members = laid.indices.filter { packed.plate[$0] == plate }
+            let members = bodies.indices.filter { packed.plate[$0] == plate }
             guard !members.isEmpty else { continue }
             // The group's extent, to centre it.
             var extent = SIMD2<Double>(0, 0)
             for i in members { extent = simd_max(extent, packed.at[i] + SIMD2(dims[i].x, dims[i].y)) }
-            let start = SIMD2(bed.x, bed.y) / 2 - extent / 2 + SIMD2(Double(plate) * (bed.x + 2 * gap), 0)
+            let start = SIMD2(bed.x, bed.y) / 2 - extent / 2 + corner(ofPlate: plate, bed: bed)
             for i in members {
                 let target = start + packed.at[i]
-                out.append(try laid[i].translated(SIMD3(target.x - boxes[i].min.x, target.y - boxes[i].min.y, 0)))
+                try bodies[i].translate(SIMD3(target.x - boxes[i].min.x, target.y - boxes[i].min.y, 0))
             }
         }
-        // Back in the order given.
-        var ordered = [KBody?](repeating: nil, count: laid.count)
-        var next = 0
-        for plate in 0..<packed.plates {
-            for i in laid.indices where packed.plate[i] == plate { ordered[i] = out[next]; next += 1 }
-        }
-        return ordered.compactMap { $0 }
+        return Plates(bodies: bodies, plate: packed.plate, count: packed.plates)
     }
 
     /// The tight box round the body (what Measure shows), or the quick one if that fails.

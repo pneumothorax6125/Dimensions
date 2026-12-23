@@ -5,6 +5,7 @@
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
+import CADKernel
 import Foundation
 import simd
 
@@ -103,7 +104,14 @@ enum DesignChecker {
         }
     }
 
-    static func check(bodies: [BodyData], errors: [(feature: String, message: String)], parameterCount: Int, fixedSizes: [String], featureCount: Int,
+    /// When `bodies` already lie on their best side for printing: the same bodies where they are in the design, for how they fit
+    /// together, and the room each takes once turned on the bed. No other way up is talked about then.
+    struct LaidOut {
+        var drawn: [BodyData]
+        var sizes: [String: SIMD3<Double>]
+    }
+
+    static func check(bodies: [BodyData], laidOut: LaidOut? = nil, errors: [(feature: String, message: String)], parameterCount: Int, fixedSizes: [String], featureCount: Int,
                       bed: [Double], minWall: Double, fit: Double = 0.2, layer: Double = 0.2, turn: Double = 0,
                       names: [String: String] = [:]) -> [DesignFinding] {
         var out: [DesignFinding] = []
@@ -136,7 +144,7 @@ enum DesignChecker {
         let keep = "keeping \(num(BedFit.margin)) mm free all round"
         for b in bodies where b.min.count == 3 && b.max.count == 3 {
             // Turned on the bed (Print ▸ Turn on bed), the body takes the box round its turned corners.
-            let turned = BedFit.footprint(of: SIMD3(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]), turnedBy: turn)
+            let turned = laidOut?.sizes[b.id] ?? BedFit.footprint(of: SIMD3(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]), turnedBy: turn)
             let size = [turned.x, turned.y, turned.z]
             if zip(size, room).allSatisfy({ $0 <= $1 + 1e-6 }) { continue }
             if zip(size.sorted(), roomSorted).allSatisfy({ $0 <= $1 + 1e-6 }) {
@@ -183,7 +191,7 @@ enum DesignChecker {
                 }
                 return (hanging.reduce(0) { $0 + $1.area }, hanging)
             }
-            let up = area(upsideDown: false), down = area(upsideDown: true)
+            let up = area(upsideDown: false), down = laidOut == nil ? area(upsideDown: true) : up
             let best = down.total < up.total * 0.5 ? down : up
             if best.total > 2 {
                 let flipped = best.faces == down.faces && down.total < up.total * 0.5
@@ -247,6 +255,7 @@ enum DesignChecker {
 
         // The fit between separate bodies: the smallest clearances.
         if bodies.count > 1 {
+            let bodies = laidOut?.drawn ?? bodies
             // (gap, face, face, body, body, round: a shaft in a hole, the gap all round)
             var fits: [(Double, String, String, String, String, Bool)] = []
             let all = bodies.map(flats)
@@ -290,19 +299,22 @@ extension DesignChecker {
     /// What the checks read of the part's bodies (all of them, or only the shown ones; never a reference, which isn't printed):
     /// sizes and faces.
     @MainActor static func bodyData(of model: DocumentModel, shownOnly: Bool = false) -> [BodyData] {
-        model.ownBodies.filter { !shownOnly || !model.isHidden($0.id) }.map { b in
-            // The tight box (what the Measure tool shows), not the quick padded one.
-            let bounds = (try? b.body.measure(.body))?.bounds ?? b.body.bounds
-            let rounds = b.body.faceNames.prefix(300).compactMap { name -> Round? in
-                guard (try? b.body.measure(.face(name)))?.geometry == .cylinder, let c = try? b.body.faceCylinder(name),
-                      simd_length(c.direction) > 0 else { return nil }
-                return Round(id: AIEntityRef.face(FaceRef(body: b.id, face: name)).string, body: b.id, start: c.start,
-                             axis: simd_normalize(c.direction), radius: c.radius, length: c.length, isHole: c.isHole)
-            }
-            return BodyData(id: b.id, valid: b.body.isValid,
-                            min: bounds.map { [$0.min.x, $0.min.y, $0.min.z] } ?? [], max: bounds.map { [$0.max.x, $0.max.y, $0.max.z] } ?? [],
-                            faces: CADService.faceInfos(of: b.body, bodyID: b.id), rounds: rounds)
+        model.ownBodies.filter { !shownOnly || !model.isHidden($0.id) }.map { bodyData(id: $0.id, $0.body) }
+    }
+
+    /// The same of one body, wherever it lies.
+    @MainActor static func bodyData(id: FeatureID, _ body: KBody) -> BodyData {
+        // The tight box (what the Measure tool shows), not the quick padded one.
+        let bounds = (try? body.measure(.body))?.bounds ?? body.bounds
+        let rounds = body.faceNames.prefix(300).compactMap { name -> Round? in
+            guard (try? body.measure(.face(name)))?.geometry == .cylinder, let c = try? body.faceCylinder(name),
+                  simd_length(c.direction) > 0 else { return nil }
+            return Round(id: AIEntityRef.face(FaceRef(body: id, face: name)).string, body: id, start: c.start,
+                         axis: simd_normalize(c.direction), radius: c.radius, length: c.length, isHole: c.isHole)
         }
+        return BodyData(id: id, valid: body.isValid,
+                        min: bounds.map { [$0.min.x, $0.min.y, $0.min.z] } ?? [], max: bounds.map { [$0.max.x, $0.max.y, $0.max.z] } ?? [],
+                        faces: CADService.faceInfos(of: body, bodyID: id), rounds: rounds)
     }
 }
 

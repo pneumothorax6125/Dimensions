@@ -291,6 +291,11 @@ final class DocumentModel {
     var showPrintCheck = false
     /// Print opened the print check (it opens it on the way in), so it closes it on the way out.
     @ObservationIgnored var printCheckOpenedByPrint = false
+    #if os(macOS)
+    /// The bodies as they print (PrintScene.swift), kept until something about them changes.
+    @ObservationIgnored var printSceneCache: PrintScene?
+    @ObservationIgnored var printMeshCache: (key: PrintScene.Key, revision: Int, meshes: [BodyMesh])?
+    #endif
     /// The printer bed is drawn: turned on in the View menu, or always while Print is open.
     var printerBedShown: Bool { showPrinterBed || workspace == .print }
     /// The Strength workspace's state (on the Mac). Not saved: only the tests themselves are, in the document.
@@ -815,6 +820,7 @@ final class DocumentModel {
         if workspace == .mold { return moldShownMeshes }  // the Mold workspace shows its own scene: the body ghosted in its halves
         if workspace == .split { return splitShownMeshes }  // and the Split workspace its own: the pieces
         #if os(macOS)
+        if workspace == .print { return printShownMeshes }  // Print shows the bodies as they lie on the bed
         // A piece pressed in, or the presses being played; not once the part has changed.
         if motionOpen, let frame = motion.frame, motionPositions != nil { return frame }
         if let step = shownMotionStep { return motionShownMeshes(step) }  // Test ▸ Motion: the part as it stands at the step shown
@@ -2068,7 +2074,10 @@ final class DocumentModel {
 
     /// The Render view shows the part alone: finished sketches and the construction planes are left out of it. They come
     /// back while a tool waits for something to be picked (a profile to extrude, a plane to sketch on), which needs them.
-    var rendersWithoutSketchesAndPlanes: Bool { renderView && sketchSession == nil && pendingTool == nil && !showsOriginPlanes }
+    /// Print leaves them out too: they are drawn where the part was made, not where it prints.
+    var rendersWithoutSketchesAndPlanes: Bool {
+        (renderView || workspace == .print) && sketchSession == nil && pendingTool == nil && !showsOriginPlanes
+    }
 
     /// The origin planes are offered while choosing where to sketch or where to put a primitive.
     var showsOriginPlanes: Bool { isPickingSketchPlane || pendingTool?.showsPlanes == true }
