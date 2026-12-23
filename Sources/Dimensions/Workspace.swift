@@ -36,6 +36,9 @@ enum Workspace: String, CaseIterable, Identifiable, Sendable {
     /// The workspaces the floating button offers: Split is entered from Print, as Sketch is from Design.
     static var switchable: [Workspace] { available.filter { $0 != .start && $0 != .split } }
 
+    /// What the Window menu lists: a workspace's key works only from there.
+    static var inWindowMenu: [Workspace] { switchable + [.split] }
+
     /// Workspaces about the finished part rather than its making: the timeline is put away while one is open.
     var hidesTimeline: Bool { self == .split || self == .print || self == .test }
 
