@@ -2768,7 +2768,6 @@ struct ViewportView: NSViewRepresentable {
         view.enableSetNeedsDisplay = true
         renderer.onPick = { [weak view] raw, pixel in view?.pickResult(raw, at: pixel) }
         renderer.traceStatus = model.traceStatus
-        renderer.meterFeed = model.renderMeter.feed
         return view
     }
 

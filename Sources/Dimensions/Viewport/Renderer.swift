@@ -767,8 +767,8 @@ final class Renderer {
     nonisolated(unsafe) private(set) var firstTracedFrameSeconds: Double?
     /// How long the GPU took over the last frame, in seconds (for timing tests).
     nonisolated(unsafe) private(set) var lastGPUSeconds: Double = 0
-    /// Where the load-and-heat meter hears of the GPU's work (set by the view to its document's); it records only while shown.
-    var meterFeed: RenderMeterFeed?
+    /// How many frames the GPU has finished (for timing tests).
+    nonisolated(unsafe) private(set) var gpuFrames = 0
     /// How many samples per pixel the view refines a still picture to (the benchmark asks for fewer, to keep its run short).
     var viewTraceTarget = Renderer.viewTraceSamples
     /// The photographed room the Render view is lit by, baked when the room changes and kept while it stays (nil: a drawn room).
@@ -2965,10 +2965,9 @@ final class Renderer {
                 }
             }
         }
-        let feed = meterFeed
         cmd.addCompletedHandler { [weak self] c in
             self?.lastGPUSeconds = c.gpuEndTime - c.gpuStartTime
-            feed?.frameFinished(gpuSeconds: c.gpuEndTime - c.gpuStartTime, traced: tracing)
+            self?.gpuFrames += 1
         }
         cmd.present(drawable)
         cmd.commit()
@@ -3001,10 +3000,7 @@ extension Renderer {
         guard !scene.isEmpty else { return nil }
         let w = Int(size.width), h = Int(size.height)
         let frame = traceSettings(look, environment: environment, turn: turn, uniforms: uniforms, width: w, height: h)
-        // Showing or hiding the meter changes nothing in the picture, so it must not start the picture over.
-        var keySettings = look
-        keySettings.showMeter = false
-        let key = TraceKey(viewProj: uniforms.viewProj, width: w, height: h, settings: keySettings,
+        let key = TraceKey(viewProj: uniforms.viewProj, width: w, height: h, settings: look,
                            pieces: scene.map { TraceKey.Piece(vertices: ObjectIdentifier($0.vertices), indices: ObjectIdentifier($0.indices),
                                                               start: $0.start, count: $0.count, look: $0.look) },
                            matte: matte, turn: turn, focus: focusPoint, floorHeight: floorHeight, print: renderPrint, seed: frame.seed)
@@ -3046,11 +3042,8 @@ extension Renderer {
             let stoppedAt = traceProgress.changedAt
             nonisolated(unsafe) let me = self
             nonisolated(unsafe) let target = view
-            nonisolated(unsafe) let passTracer = tracer
-            let feed = meterFeed, total = (restart ? 0 : tracer.sampleCount) + n
             guard let pass = tracer.trace(frame, samples: n, fresh: restart, onDone: {
                 if restart { me.firstTracedFrameSeconds = ProcessInfo.processInfo.systemUptime - stoppedAt }
-                feed?.passFinished(gpuSeconds: passTracer.lastPassSeconds, samples: n, total: total)
                 if more { Task { @MainActor in target.needsDisplay = true } }
             }) else { return nil }
             traceProgress = after
