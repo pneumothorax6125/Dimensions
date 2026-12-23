@@ -1640,14 +1640,61 @@ final class DocumentModel {
     /// Takes out a feature that was just created and does not build, and says why. `rebuilt` is the rebuild that
     /// showed it failing (its errors are read for the reason); the rebuild without the feature follows.
     func dropFailedNewFeature(_ id: FeatureID, rebuilt r: RegenResult) {
-        let name = featureName(id)
-        let reason = r.errors[id].map { error -> String in
-            let parts = error.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-            let text = parts.count == 2 && parts[0].lowercased() == (document.features.first { $0.id == id }?.typeName.lowercased() ?? "") ? parts[1] : error
-            return FeatureErrorWords.plain(text, canPickAgain: false)
-        } ?? "It could not be built."
+        let name = featureName(id), reason = plainReason(id, r)
         cancelNewFeature()
         alert = AlertInfo(title: "\(name) could not be made", message: reason)
+    }
+
+    /// Why a feature could not be built, in the app's words.
+    private func plainReason(_ id: FeatureID, _ r: RegenResult) -> String {
+        guard let error = r.errors[id] else { return "It could not be built." }
+        let parts = error.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+        let text = parts.count == 2 && parts[0].lowercased() == (document.features.first { $0.id == id }?.typeName.lowercased() ?? "") ? parts[1] : error
+        return FeatureErrorWords.plain(text, canPickAgain: false)
+    }
+
+    /// A size just set on a step that built before it: kept only if the step builds with it (see `takeBackSize`).
+    struct SizeOnTrial {
+        var feature: FeatureID
+        /// The document without the size, and with it.
+        var before: CADDocument
+        var after: CADDocument
+        var actionName: String
+        /// The size as it was, and as it was set.
+        var was: String
+        var set: String
+    }
+    @ObservationIgnored private var sizeOnTrial: SizeOnTrial?
+
+    /// Sets a size of a step that builds now. If it can't be built with it, the old size comes back and the reason is said: a size
+    /// is set and its field closed before the rebuild knows, so a step that can't be built would otherwise stay in the part.
+    func setSizeOnTrial(_ id: FeatureID, was: String, to size: String, _ actionName: String, _ change: (inout CADDocument) -> Void) {
+        let before = document
+        let built = result.map { $0.errors[id] == nil } ?? false && !(newFeatureUnbuilt && newFeature == id)
+        // On trial before the change, which starts the rebuild that answers.
+        var after = document
+        change(&after)
+        sizeOnTrial = built ? SizeOnTrial(feature: id, before: before, after: after, actionName: actionName, was: was, set: size) : nil
+        mutate(actionName) { $0 = after }
+    }
+
+    /// The size on trial could not be built: back to the one that could. True when it was taken back.
+    private func takeBackSize(_ r: RegenResult) -> Bool {
+        guard let trial = sizeOnTrial else { return false }
+        sizeOnTrial = nil
+        // Changed again meanwhile, or built: nothing to take back.
+        guard document.ignoringPresentation == trial.after.ignoringPresentation, r.errors[trial.feature] != nil else { return false }
+        let name = featureName(trial.feature), reason = plainReason(trial.feature, r)
+        if let undoManager, undoManager.canUndo, undoManager.undoActionName == trial.actionName {
+            undoManager.undo()  // its own step goes: no undo step leads to a part that can't be built
+        } else {
+            document = trial.before
+            documentRevision += 1
+            onDocumentChange?(document)
+            regenerate()
+        }
+        alert = AlertInfo(title: "\(name) can't be \(trial.set)", message: "\(reason) It is back to \(trial.was).")
+        return true
     }
 
     /// The sizes a just-made fillet or chamfer started with, and how many times they have been halved since.
@@ -1760,6 +1807,7 @@ final class DocumentModel {
             overlayRevision += 1
             return
         }
+        if previewFeature == nil, final, takeBackSize(r) { return }  // the last good part stays on screen
         if previewFeature == nil, final, newFeatureUnbuilt, let id = newFeature {
             newFeatureUnbuilt = false
             if r.errors[id] != nil {
@@ -3368,7 +3416,8 @@ final class DocumentModel {
 
     private func commitHandle(_ id: FeatureID, _ label: String, _ expression: String, slot: Int = 0, from old: Double? = nil,
                               to new: Double? = nil) {
-        mutate("Change \(label)") { doc in
+        let was = handle(for: id, slot: slot)?.expression ?? "the size before"
+        setSizeOnTrial(id, was: was, to: expression, "Change \(label)") { doc in
             Self.set(expression: expression, of: id, slot: slot, in: &doc)
             if let new { Self.turnRound(id, from: old, to: new, slot: slot, in: &doc) }
         }
