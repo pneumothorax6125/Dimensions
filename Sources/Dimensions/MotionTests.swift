@@ -1,5 +1,5 @@
-// Test ▸ Motion as the model keeps it: the setup (CADDocument.motion), running the move check and the track check off the main
-// thread, the step shown in the view, and which bodies are references (the pencil in its stand).
+// Test ▸ Motion as the model keeps it: the setup (CADDocument.motion), running the move check off the main thread,
+// the step shown in the view, and which bodies are references (the pencil in its stand).
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
@@ -11,7 +11,6 @@ import simd
 /// What the Motion side found and what of it is shown.
 @MainActor @Observable final class MotionState {
     var outcome: MotionOutcome?
-    var track: TrackOutcome?
     /// The step of the outcome the view shows; nil: the part as it is.
     var step: Int?
     /// The presses being played, and which of them it is at.
@@ -39,14 +38,10 @@ import simd
     var running = false
     var progress = 0.0
     var message: String?
-    var trackMessage: String?
-    /// The latch works as drawn, but not printed a little off, and what goes wrong then.
-    var trackNote: String?
     /// The two bodies of the clash last clicked: while either is picked, the others are drawn faint.
     var focus: MotionSetup.Pair?
     /// What the outcomes were worked out for: the bodies as built then, the parameters and the setup.
     @ObservationIgnored var ranOn: Origin?
-    @ObservationIgnored var trackRanOn: Origin?
     @ObservationIgnored var task: Task<Void, Never>?
     @ObservationIgnored var generation = 0
 
@@ -94,12 +89,6 @@ extension DocumentModel {
         // A body left out because it was hidden is shown now. (Hiding one to look inside changes nothing.)
         if motion.outcome?.skipped.contains(where: { !document.hidden.contains($0) }) == true { return true }
         return ran != motionOrigin
-    }
-
-    var trackStale: Bool {
-        guard motion.track != nil, let ran = motion.trackRanOn else { return false }
-        let now = motionOrigin
-        return ran.bodies != now.bodies || ran.parameters != now.parameters || ran.setup.track != now.setup.track
     }
 
     /// Strength or Motion, from the switch at the top of the Test panel.
@@ -276,13 +265,6 @@ extension DocumentModel {
         return line.nonEmpty
     }
 
-    /// A length typed as a number ("1.3", "1,3 mm") or an expression with parameters, mm; nil when it is none, or not above 0.
-    func lengthTyped(_ text: String) -> Double? {
-        let values = ParameterEvaluator.evaluate(document.parameters)
-        let v = (try? values.value(of: text, kind: .length)) ?? (try? values.value(of: text.replacingOccurrences(of: ",", with: "."), kind: .length))
-        return v.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
-    }
-
     /// Shows the bodies a check left out because they are hidden, and checks again.
     func showSkippedAndCheck() {
         guard let skipped = motion.outcome?.skipped, !skipped.isEmpty else { return }
@@ -290,26 +272,13 @@ extension DocumentModel {
         runMotionCheck()
     }
 
-    /// The marks in the view on the Motion side: how deep the shown step's clashes are, and where the pin jams.
+    /// The marks in the view on the Motion side: how deep the shown step's clashes are.
     var motionMarks: [StrengthMark] {
         guard motionOpen else { return [] }
-        var marks = (shownMotionStep?.clashes ?? []).map { c in
+        return (shownMotionStep?.clashes ?? []).map { c in
             StrengthMark(id: "clash-\(c.pair.a)-\(c.pair.b)", kind: .clash(label: "\(MotionCheck.number(max(c.depth, 0.01))) mm", pair: c.pair),
                          faces: [], point: c.at, normal: SIMD3(0, 0, 1))
         }
-        if let track = motion.track, !trackStale {
-            var told: [SIMD3<Double>] = []  // a second press jams where the first did
-            for s in track.strokes {
-                guard !told.contains(where: { simd_distance($0, s.point) < 0.2 }) else { continue }
-                switch s.end {
-                case .jam: marks.append(StrengthMark(id: "track-\(marks.count)", kind: .clash(label: "Jams", pair: nil), faces: [], point: s.point, normal: SIMD3(0, 0, 1)))
-                case .locks: marks.append(StrengthMark(id: "track-\(marks.count)", kind: .locks, faces: [], point: s.point, normal: SIMD3(0, 0, 1)))
-                case .travelEnd, .released, .grooveEnd: continue
-                }
-                told.append(s.point)
-            }
-        }
-        return marks
     }
 
     // MARK: running
@@ -356,28 +325,9 @@ extension DocumentModel {
         motion.running = false
     }
 
-    /// Runs the track check with the document's setup. It takes a blink, so it runs where it is asked.
-    func runTrackCheck() {
-        motion.trackMessage = nil
-        motion.trackNote = nil
-        motion.track = nil
-        let setup = document.motion.track
-        do {
-            guard let result, let groove = setup.groove else { throw TrackGrooveError(message: "Pick the groove first: click its flat floor (or its sketch), then Use Picked.") }
-            let walls = try Self.trackGroove(groove, direction: setup.direction.vector, in: result)
-            let o = try TrackCheck.run(walls, pinDiameter: setup.pinDiameter, travel: setup.travel, cycles: setup.cycles)
-            motion.track = o
-            motion.trackNote = TrackCheck.onlyJust(walls, o, pinDiameter: setup.pinDiameter, travel: setup.travel, cycles: setup.cycles)
-            motion.trackRanOn = motionOrigin
-            if motionPositions?.moved.isEmpty == false { showMotionResult(endingAt: motion.step ?? 0) }  // see it pressed
-        } catch let e as TrackGrooveError { motion.trackMessage = e.message
-        } catch { motion.trackMessage = MotionCheck.message(for: error) }
-        overlayRevision += 1
-    }
-
     struct TrackGrooveError: Error { var message: String }
 
-    /// The groove's walls, from its flat floor or its sketch.
+    /// The groove's walls, from its flat floor or its sketch: for the assistant's track check, which has no panel in the app.
     nonisolated static func trackGroove(_ groove: TrackSetup.Groove, direction: SIMD3<Double>, in result: RegenResult) throws -> TrackGroove {
         let sideways = TrackGrooveError(message: "The pin's direction must run along the groove, not into it. Pick another direction.")
         switch groove {
@@ -410,24 +360,6 @@ extension DocumentModel {
             guard let made = TrackGroove(mesh, triangles: Array(0..<(mesh.indices.count / 3)), normal: sketch.frame.normal, direction: direction)
             else { throw sideways }
             return made
-        }
-    }
-
-    /// The groove the selection names: one flat face, or a sketch (picked in the browser or by one of its profiles).
-    var pickedGroove: TrackSetup.Groove? {
-        if selection.count == 1, let pick = selection.first {
-            if let ref = faceRef(pick) { return .face(ref) }
-            if pick.kind == .region, let p = profile(of: pick) { return .sketch(p.sketch) }
-            if pick.kind == .sketchCurve, let c = curve(of: pick) { return .sketch(c.sketch) }
-        }
-        if let id = selectedFeature, result?.sketches[id] != nil { return .sketch(id) }
-        return nil
-    }
-
-    func grooveName(_ groove: TrackSetup.Groove) -> String {
-        switch groove {
-        case .face(let ref): "a face of \(bodies.first { $0.id == ref.body }?.name ?? "a body that is gone")"
-        case .sketch(let id): featureName(id)
         }
     }
 
