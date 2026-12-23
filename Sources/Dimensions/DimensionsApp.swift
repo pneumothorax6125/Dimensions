@@ -172,8 +172,8 @@ struct DimensionsCommands: Commands {
             Button("Start") { model?.setWorkspace(.start) }
                 .shortcut(.startPage)
                 .disabled(model == nil)
-            // The workspace button's column, with ⌘1 to ⌘5 (Sketch is in the Sketch menu, with ⌘2).
-            ForEach([Workspace.design, .split, .mold, .render], id: \.self) { workspace in
+            // The workspace button's column, with its keys (Sketch is in the Sketch menu, with ⌘2), then Split.
+            ForEach(Workspace.inWindowMenu, id: \.self) { workspace in
                 Button(workspace.rawValue) { model?.setWorkspace(workspace) }
                     .shortcut(.workspace(workspace))
                     .disabled(model == nil)
