@@ -42,6 +42,9 @@ enum Workspace: String, CaseIterable, Identifiable, Sendable {
     /// Workspaces about the finished part rather than its making: the timeline is put away while one is open.
     var hidesTimeline: Bool { self == .split || self == .print || self == .test }
 
+    /// Workspaces whose right column is the job itself, not the design's inspector: it opens with them.
+    var hasJobPanel: Bool { self == .print || self == .test }
+
     /// Whether the workspace has a row of tool islands under the toolbar. Start is a page of its own.
     var hasTools: Bool { self != .start }
 
@@ -90,6 +93,7 @@ extension DocumentModel {
         // Read before the Render view is switched: turning it on or off moves `workspace` itself, and the workspace
         // being left (Mold, Split) must still be told it was left, or its scene and bounds linger (a floor under a body that floats).
         let previous = workspace
+        if previous.hasJobPanel, !next.hasJobPanel { jobPanelChanged(entering: false) }  // before Render notes what it puts away
         if renderView, next != .render { applyRenderView(false) }
         if next == .render { applyRenderView(true) }
         workspace = next
@@ -103,14 +107,7 @@ extension DocumentModel {
             }
             timelineHiddenByWorkspace = false
         }
-        // Print opens the print check on the way in, and closes it on the way out if it was the one that opened it.
-        if next == .print, !showPrintCheck {
-            showPrintCheck = true
-            printCheckOpenedByPrint = true
-        } else if previous == .print, printCheckOpenedByPrint {
-            showPrintCheck = false
-            printCheckOpenedByPrint = false
-        }
+        if next.hasJobPanel, !previous.hasJobPanel { jobPanelChanged(entering: true) }
         if next.hidesTimeline { selectedFeature = nil }  // a step can't be seen or changed there, nor its arrows
         #if os(macOS)
         // The bodies lie on the bed in Print, and go back to where they are drawn after it.

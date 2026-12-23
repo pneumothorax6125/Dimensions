@@ -49,17 +49,49 @@ import Testing
         let model = DocumentModel(document: twoBoxes())
         try await settle(model)
         var asked: Int?
-        model.exportChoice = { asked = $0; return nil }
+        var offered: Bool?
+        model.exportChoice = { asked = $0; offered = $1; return nil }
         model.exportWithDialog()
-        #expect(asked == 2)
+        #expect(asked == 2 && offered == true)
         #expect(model.alert == nil)
+        #expect(model.savedFiles == nil, "nothing was saved, so nothing says so")
+    }
+
+    /// Print writes what it shows: the hidden body stays out, and there is no asking how it should lie.
+    @Test func inPrintTheExportIsWhatIsShown() async throws {
+        let model = DocumentModel(document: twoBoxes())
+        try await settle(model)
+        model.setHidden([model.bodies[0].id], true)
+        model.setWorkspace(.print)
+        var asked: (Int, Bool)?
+        model.exportChoice = { asked = ($0, $1); return nil }
+        model.exportWithDialog()
+        #expect(asked?.0 == 1 && asked?.1 == false)
+
+        model.setHidden([model.bodies[1].id], true)
+        asked = nil
+        model.exportWithDialog()
+        #expect(asked == nil && model.alert?.title == "Every body is hidden")
+    }
+
+    /// The note that says where the file went is only true while the part is still the one in the file.
+    @Test func theSavedNoteGoesWhenThePartChanges() async throws {
+        let model = DocumentModel(document: twoBoxes())
+        try await settle(model)
+        let file = URL(fileURLWithPath: "/tmp/hook.stl")
+        model.lastExport = (model.documentRevision, [file])
+        #expect(model.savedFiles == [file])
+        #expect(model.savedFilesWords([file]).hasPrefix("Saved hook.stl in "))
+        #expect(model.savedFilesWords([file, file]).hasPrefix("Saved 2 files in "))
+        model.mutate("Change") { $0.features[0].name = "Other" }
+        #expect(model.savedFiles == nil)
     }
 
     @Test func nothingToExportSaysSoWithoutAsking() async throws {
         let model = DocumentModel(document: CADDocument())
         try await settle(model)
         var asked = false
-        model.exportChoice = { _ in asked = true; return nil }
+        model.exportChoice = { _, _ in asked = true; return nil }
         model.exportWithDialog()
         #expect(!asked && model.alert?.title == "There's nothing to export")
     }

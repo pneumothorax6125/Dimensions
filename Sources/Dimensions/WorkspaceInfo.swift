@@ -38,8 +38,8 @@ extension Workspace {
         switch self {
         case .start: "New Part · Open · Tutorial · Recent parts"
         case .design: "Sketch · Create · Shapes · Modify · Construct · Inspect"
-        case .test: "Strength: Fixed here · Push · Run · Filament\nMotion: Move check · Track check"
-        case .print: "Printer · Filament · Check · Preview · Lay on Floor · Split · Bambu Studio"
+        case .test: "Strength: Fixed here · Push · Run · Filament\nMotion: Move check"
+        case .print: "Printer · Filament · Check · Preview · Turn to fit · Split · Export · Bambu Studio"
         case .split: "Printer · Cuts · Connectors · Fit · Export"
         case .mold: "Type · Parting · Pour hole and vents · Keys · Check · View · Export"
         case .render: "Turntable · Colour & Filament · Options · Export image"

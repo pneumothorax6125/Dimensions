@@ -1,4 +1,5 @@
-// The options of the FDM print preview: layer height and nozzle. Opens with the preview (View ▸ FDM 3D Print Preview).
+// The options of the FDM print preview: layer height and nozzle. In Print they are rows of its panel; elsewhere a panel of their own
+// opens with the preview (View ▸ FDM 3D Print Preview).
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
@@ -14,16 +15,25 @@ struct PrintPreviewPanel: View {
                 Spacer()
                 HeaderIconButton(systemImage: "xmark", help: "Close these options (the preview stays on)") { model.showPrintOptions = false }
             }
-            option("Layer height", values: DocumentModel.printLayerHeights, selection: $model.printLayer)
-            option("Nozzle", values: DocumentModel.printNozzles, selection: $model.printNozzle)
-            Text("A quick drawing of the layers, not Bambu Studio's real slicing. Click Layers again to hide it.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            PrintLayerRows(model: model)
         }
         .padding(DS.Spacing.space6)
         .frame(width: Self.width)
         .panelMaterial(in: .rect(cornerRadius: DS.Radius.window))
+    }
+}
+
+/// The choices themselves, and what the drawing is worth.
+struct PrintLayerRows: View {
+    @Bindable var model: DocumentModel
+
+    var body: some View {
+        option("Layer height", values: DocumentModel.printLayerHeights, selection: $model.printLayer)
+        option("Nozzle", values: DocumentModel.printNozzles, selection: $model.printNozzle)
+        Text("A quick drawing of the layers, not Bambu Studio's real slicing.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func option(_ title: String, values: [Double], selection: Binding<Double>) -> some View {

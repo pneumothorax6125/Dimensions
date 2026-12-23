@@ -51,16 +51,20 @@ private final class FormatTarget: NSObject {
 extension DocumentModel {
     /// File ▸ Export…: asks for a format and for one part or one part per body, then for where to write.
     func exportWithDialog() {
-        let all = ownBodies
+        // Print writes what it shows: the shown bodies, the way up they lie on the bed. There is nothing to ask about that.
+        let asShown = workspace == .print
+        let all = asShown ? printBodies : ownBodies
         guard !all.isEmpty else {
-            alert = onlyReferences(nil) ?? AlertInfo(title: "There's nothing to export", message: "Create a body first, for example by extruding a sketch.")
+            alert = onlyReferences(nil) ?? (asShown && !bodies.isEmpty ? Self.everyBodyHidden
+                : AlertInfo(title: "There's nothing to export", message: "Create a body first, for example by extruding a sketch."))
             return
         }
-        guard let choice = exportChoice(all.count) else { return }
+        guard var choice = exportChoice(all.count, !asShown) else { return }
         choice.remember()
+        if asShown { choice.layOut = true }
         switch choice.grouping {
         case .onePart:
-            export(format: choice.format, layOut: choice.laysOut)
+            export(bodies: asShown ? all.map(\.id) : nil, name: asShown ? partName : nil, format: choice.format, layOut: choice.laysOut)
         case .individualParts:
             let panel = NSOpenPanel()
             panel.canChooseFiles = false
@@ -71,8 +75,22 @@ extension DocumentModel {
             if !choice.laysOut, let note = standsAnotherWay(all, format: choice.format) { panel.message += "\n" + note }
             guard panel.runModal() == .OK, let folder = panel.url else { return }
             let written = writeIndividually(all, format: choice.format, into: folder, layOut: choice.laysOut)
-            if written.count == all.count { NSWorkspace.shared.activateFileViewerSelecting(written) }
+            if written.count == all.count { lastExport = (documentRevision, written) }
         }
+    }
+
+    /// The part's name: its file's, without the ending.
+    var partName: String { fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled" }
+
+    static let everyBodyHidden = AlertInfo(title: "Every body is hidden", message: "Show the bodies you want to print, then try again.")
+
+    /// The files the last export wrote, while they are still of the part as it is.
+    var savedFiles: [URL]? { lastExport.flatMap { $0.revision == documentRevision ? $0.files : nil } }
+
+    /// "Saved Hook.stl in Desktop.", or how many files.
+    func savedFilesWords(_ files: [URL]) -> String {
+        let folder = files.first.map { FileManager.default.displayName(atPath: $0.deletingLastPathComponent().path) } ?? ""
+        return "Saved \(files.count == 1 ? files[0].lastPathComponent : "\(files.count) files") in \(folder)."
     }
 
     /// What goes to the printer: the shown bodies, as the print check and the gram estimate count them. A hidden one (a
@@ -85,7 +103,7 @@ extension DocumentModel {
         guard !all.isEmpty else {
             alert = bodies.isEmpty
                 ? AlertInfo(title: "There's nothing to print", message: "Create a body first, for example by extruding a sketch.")
-                : onlyReferences(nil) ?? AlertInfo(title: "Every body is hidden", message: "Show the bodies you want to print, then try again.")
+                : onlyReferences(nil) ?? Self.everyBodyHidden
             return
         }
         guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.bambuStudioID) else {
@@ -95,7 +113,7 @@ extension DocumentModel {
         }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Dimensions Print", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let name = CADService.safeFileName(fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled")
+        let name = CADService.safeFileName(partName)
         let url = folder.appendingPathComponent("\(name).3mf")
         guard write(all, format: .threeMF, to: url, layOut: true) else { return }
         NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in

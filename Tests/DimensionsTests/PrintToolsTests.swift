@@ -126,12 +126,12 @@ import Testing
         #expect(!model.printFindings().contains { ["PRINT_ORIENTATION", "OVERHANG", "SHORT_BRIDGES"].contains($0.code) })
         #expect(DesignChecker.sizeWords(400) == "a coin" && DesignChecker.sizeWords(900) == "a stamp" && DesignChecker.sizeWords(4000) == "a bank card")
         #expect(PrintCheckPanel.printerLine(title: "Bambu Lab A1 mini", volume: SIMD3(180, 180, 180))
-                == "Checked against Bambu Lab A1 mini, 180 × 180 × 180 mm. Change the printer with Printer at the left of the toolbar.")
+                == "Checked for Bambu Lab A1 mini, 180 × 180 × 180 mm.")
     }
 
     /// Nothing found no longer reads as if every face had been checked.
     @Test func nothingFoundSaysWhatIsNotChecked() {
-        #expect(PrintCheckPanel.nothingFound.contains("not checked"))
+        #expect(PrintCheckPanel.notChecked.contains("not checked"))
     }
 
     @Test func theCheckNamesTheBodyAndSelectsTheThinWalls() async throws {

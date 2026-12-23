@@ -480,6 +480,10 @@ struct StatusBar: View {
                 if let step = model.regenProgress {
                     Text("Building \(step.feature) · \(step.done + 1) of \(step.total)").foregroundStyle(.secondary)
                 }
+                #if os(macOS)
+                // Print says it beside the Export button.
+                if model.workspace != .print, let saved = model.savedFiles { Label(model.savedFilesWords(saved), systemImage: "checkmark.circle") }
+                #endif
                 if model.isRegenerating || model.isImporting {
                     ProgressView().controlSize(.small)
                 } else if model.workspace == .split {

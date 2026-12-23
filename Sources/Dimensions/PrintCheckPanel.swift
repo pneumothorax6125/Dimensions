@@ -11,7 +11,6 @@ import SwiftUI
 struct PrintCheckPanel: View {
     @Bindable var model: DocumentModel
     static let width: CGFloat = 300
-    @State private var findings: [DesignFinding]?
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.space4) {
@@ -20,58 +19,14 @@ struct PrintCheckPanel: View {
                 Spacer()
                 HeaderIconButton(systemImage: "xmark", help: "Close the print check") { model.showPrintCheck = false }
             }
-            if Preferences.printerIsFallback {
-                Text("Bambu Studio couldn't be read, so this checks against \(Self.sizeText(Preferences.printerVolume)), which may not be your printer. Open Bambu Studio, or pick the printer with Printer at the left of the toolbar.")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text(Self.printerLine(title: Preferences.printerTitle, volume: Preferences.printerVolume))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let findings {
-                if findings.isEmpty {
-                    Label(Self.nothingFound, systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                        .font(.callout)
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: DS.Spacing.space3) {
-                            ForEach(findings, id: \.rowID) { f in row(f) }
-                        }
-                    }
-                    .frame(maxHeight: 360)
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-            } else {
-                ProgressView().controlSize(.small)
-            }
-            if let grams {
-                Divider()
-                VStack(alignment: .leading, spacing: DS.Spacing.space1) {
-                    Text("About \(Self.gramsText(grams)) of \(model.filamentLabel)" + (Self.costText(grams).map { ", \($0)" } ?? ""))
-                        .font(.callout)
-                    Text("With \(Self.settingsText). A slicer's number can differ by a fifth.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .help("Estimated from the bodies' volume and surface; set a filament price in Settings ▸ Printing to see the cost")
-            }
+            ScrollView { PrintCheckResult(model: model) }
+                .frame(maxHeight: 420)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(DS.Spacing.space6)
         .frame(width: Self.width)
         .panelMaterial(in: .rect(cornerRadius: DS.Radius.window))
-        // Checked again after each change, once the part has rebuilt.
-        .task(id: model.documentRevision) {
-            await model.rebuilt()
-            findings = model.printFindings()
-            grams = model.filamentGrams()
-        }
     }
-
-    @State private var grams: Double?
 
     /// The infill and walls the estimate takes, and where from: "20 % infill and 3 walls, from Bambu Studio".
     static var settingsText: String {
@@ -91,28 +46,6 @@ struct PrintCheckPanel: View {
         return (grams / 1000 * perKilo).formatted(.currency(code: Locale.current.currency?.identifier ?? "USD").precision(.fractionLength(2)))
     }
 
-    private func row(_ f: DesignFinding) -> some View {
-        Button { model.showFinding(f) } label: {
-            HStack(alignment: .firstTextBaseline, spacing: DS.Spacing.space3) {
-                Image(systemName: Self.symbol(f.severity))
-                    .foregroundStyle(Self.color(f.severity))
-                VStack(alignment: .leading, spacing: DS.Spacing.space1) {
-                    Text(f.message).font(.callout)
-                    if let advice = Self.advice[f.code] {
-                        Text(advice).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help("Select what this is about")
-        .accessibilityLabel("\(Self.severityWord(f.severity)): \(f.message)")
-        .accessibilityHint(Self.advice[f.code] ?? "")
-    }
-
     /// The severity as VoiceOver says it.
     static func severityWord(_ severity: String) -> String {
         switch severity {
@@ -122,25 +55,20 @@ struct PrintCheckPanel: View {
         }
     }
 
-    static func symbol(_ severity: String) -> String {
+    static func tone(_ severity: String) -> PanelTone {
         switch severity {
-        case "error": return "xmark.octagon.fill"
-        case "warning": return "exclamationmark.triangle.fill"
-        default: return "info.circle"
+        case "error": return .bad
+        case "warning": return .caution
+        default: return .plain
         }
     }
 
-    static func color(_ severity: String) -> Color {
-        switch severity {
-        case "error": return .red
-        case "warning": return .orange
-        default: return .secondary
-        }
-    }
+    /// What the part is checked against.
+    static func printerLine(title: String, volume: SIMD3<Double>) -> String { "Checked for \(title), \(sizeText(volume))." }
 
-    /// The line under the title: what the part is checked against, and where that is changed.
-    static func printerLine(title: String, volume: SIMD3<Double>) -> String {
-        "Checked against \(title), \(sizeText(volume)). Change the printer with Printer at the left of the toolbar."
+    /// The same when Bambu Studio, which says what the printer is, couldn't be read.
+    static func unknownPrinterLine(volume: SIMD3<Double>) -> String {
+        "Your printer isn't known, so this checks for a bed of \(sizeText(volume)). Choose yours under Printer in Print's toolbar."
     }
 
     static func sizeText(_ v: SIMD3<Double>) -> String {
@@ -149,21 +77,29 @@ struct PrintCheckPanel: View {
 
     /// What to do about each kind of finding, in the app's words (the checker's own advice names an assistant's tools).
     static let advice: [String: String] = [
-        "FEATURE_ERROR": "Click it to open that step and fix it, or delete the step.",
-        "INVALID_BODY": "Look for features that only touch: make them overlap a little.",
-        "TOO_BIG": "Use Split in the Print toolbar to cut it into pieces that fit, or make it smaller.",
-        "NEEDS_ROTATING": "Use Turn on Bed: Reset, or Fit Diagonally.",
-        "OVERHANG": "Turn the part so a big flat face is down, put a 45° chamfer under it, or print with supports.",
+        "FEATURE_ERROR": "Open that step and fix it, or delete it.",
+        "INVALID_BODY": "Look for steps that only touch: make them overlap a little.",
+        "TOO_BIG": "Cut it into pieces that fit, or make it smaller.",
+        "NEEDS_ROTATING": "It fits when it is turned on the bed.",
+        "OVERHANG": "Put a 45° chamfer under it, or print with supports.",
         "THIN_WALL": "Make it thicker, or leave it if it is only decoration.",
         "NARROW_GAP": "Open it to 0.2 mm or more, or close it if it is not meant to be a gap.",
         "CLEARANCE": "About 0.2 mm on each side slides; 0.1 mm or less fuses.",
-        "SMALL_FOOTPRINT": "Lay it on a bigger face, widen its foot, or turn on a brim in Bambu Studio.",
+        "SMALL_FOOTPRINT": "Widen its foot, or turn on a brim in Bambu Studio.",
     ]
 
-    /// The checks about printing: the ones about parameters are for an assistant building the part, and a part off the bed is set down
-    /// on it when exported for printing.
-    /// Said when the check finds nothing: what it looked at, and what it can't yet.
-    static let nothingFound = "Nothing found on flat and round faces. Curved undersides (domes, rounded bottom edges) are not checked."
+    /// The button that does what the advice says, for the ones the app can do.
+    @MainActor static func remedy(_ f: DesignFinding, _ model: DocumentModel) -> (title: String, action: () -> Void)? {
+        switch f.code {
+        case "FEATURE_ERROR": ("Open the Step", { model.showFinding(f) })
+        case "TOO_BIG": ("Split It…", { model.setWorkspace(.split) })
+        case "NEEDS_ROTATING": ("Turn to Fit", { model.fitDiagonally() })
+        default: nil
+        }
+    }
+
+    /// Under every result: what the check can't see.
+    static let notChecked = "Curved undersides (domes, rounded bottom edges) are not checked."
 
     /// The check in one line. Never a tick when there was nothing to look at.
     static func verdict(of findings: [DesignFinding], anythingToPrint: Bool) -> (words: String, good: Bool) {
@@ -173,8 +109,67 @@ struct PrintCheckPanel: View {
         return ("Ready to print", true)
     }
 
+    /// The checks about printing: the ones about parameters are for an assistant building the part, and a part off the bed is set down
+    /// on it when exported for printing.
     static let printCodes: Set<String> = ["FEATURE_ERROR", "INVALID_BODY", "TOO_BIG", "NEEDS_ROTATING", "OVERHANG", "SHORT_BRIDGES",
                                           "THIN_WALL", "NARROW_GAP", "CLEARANCE", "SMALL_FOOTPRINT"]
+}
+
+/// The check's answer and what it is about, in Print's panel and in the check opened over the design.
+struct PrintCheckResult: View {
+    let model: DocumentModel
+    @State private var findings: [DesignFinding]?
+    @AppStorage(Preferences.printer) private var printerID = Preferences.defaultPrinterID
+
+    private struct Moment: Equatable { let revision: Int, printer: String }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.space5) {
+            if let findings {
+                let verdict = PrintCheckPanel.verdict(of: findings, anythingToPrint: !model.printBodies.isEmpty)
+                let broken = findings.contains { $0.severity == "error" }
+                PanelVerdict(words: verdict.words, tone: verdict.good ? .good : model.printBodies.isEmpty ? .plain : broken ? .bad : .caution)
+                ForEach(findings, id: \.rowID) { f in row(f) }
+            } else {
+                HStack(spacing: DS.Spacing.space3) {
+                    ProgressView().controlSize(.small)
+                    Text("Checking…").foregroundStyle(.secondary)
+                }
+            }
+            if Preferences.printerIsFallback {
+                PanelMessage(PrintCheckPanel.unknownPrinterLine(volume: Preferences.printerVolume))
+            }
+            Text((Preferences.printerIsFallback ? "" : PrintCheckPanel.printerLine(title: Preferences.printerTitle, volume: Preferences.printerVolume) + " ")
+                + PrintCheckPanel.notChecked)
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // Checked again after each change, once the part has rebuilt.
+        .task(id: Moment(revision: model.documentRevision, printer: printerID)) {
+            await model.rebuilt()
+            findings = model.printFindings()
+        }
+    }
+
+    private func row(_ f: DesignFinding) -> some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.space2) {
+            Button { model.showFinding(f) } label: {
+                PanelMessage(f.message, tone: PrintCheckPanel.tone(f.severity)) {
+                    if let advice = PrintCheckPanel.advice[f.code] {
+                        Text(advice).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help("Show it in the view")
+            .accessibilityLabel("\(PrintCheckPanel.severityWord(f.severity)): \(f.message)")
+            .accessibilityHint(PrintCheckPanel.advice[f.code] ?? "")
+            if let remedy = PrintCheckPanel.remedy(f, model) {
+                Button(remedy.title, action: remedy.action).controlSize(.small).padding(.leading, DS.Spacing.space8)
+            }
+        }
+    }
 }
 
 private extension DesignFinding {
@@ -261,6 +256,7 @@ extension DocumentModel {
         // A step that doesn't build is named, not a face: open it in the inspector.
         if finding.code == "FEATURE_ERROR", let name = finding.about.first,
            let step = document.features.first(where: { $0.name == name }) {
+            if workspace.hidesTimeline { setWorkspace(.design) }  // steps are opened there
             selection = []
             selectedFeature = step.id
             return
