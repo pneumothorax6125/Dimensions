@@ -152,9 +152,8 @@ struct PrintCheckPanel: View {
         "FEATURE_ERROR": "Click it to open that step and fix it, or delete the step.",
         "INVALID_BODY": "Look for features that only touch: make them overlap a little.",
         "TOO_BIG": "Use Split in the Print toolbar to cut it into pieces that fit, or make it smaller.",
-        "NEEDS_ROTATING": "Exporting for printing turns it to fit.",
+        "NEEDS_ROTATING": "Use Turn on Bed: Reset, or Fit Diagonally.",
         "OVERHANG": "Turn the part so a big flat face is down, put a 45° chamfer under it, or print with supports.",
-        "PRINT_ORIENTATION": "Exporting for printing turns it over for you.",
         "THIN_WALL": "Make it thicker, or leave it if it is only decoration.",
         "NARROW_GAP": "Open it to 0.2 mm or more, or close it if it is not meant to be a gap.",
         "CLEARANCE": "About 0.2 mm on each side slides; 0.1 mm or less fuses.",
@@ -166,8 +165,16 @@ struct PrintCheckPanel: View {
     /// Said when the check finds nothing: what it looked at, and what it can't yet.
     static let nothingFound = "Nothing found on flat and round faces. Curved undersides (domes, rounded bottom edges) are not checked."
 
+    /// The check in one line. Never a tick when there was nothing to look at.
+    static func verdict(of findings: [DesignFinding], anythingToPrint: Bool) -> (words: String, good: Bool) {
+        guard anythingToPrint else { return ("Nothing to print yet", false) }
+        let worst = findings.filter { $0.severity != "note" }.count
+        if worst > 0 { return (worst == 1 ? "1 thing to look at" : "\(worst) things to look at", false) }
+        return ("Ready to print", true)
+    }
+
     static let printCodes: Set<String> = ["FEATURE_ERROR", "INVALID_BODY", "TOO_BIG", "NEEDS_ROTATING", "OVERHANG", "SHORT_BRIDGES",
-                                          "PRINT_ORIENTATION", "THIN_WALL", "NARROW_GAP", "CLEARANCE", "SMALL_FOOTPRINT"]
+                                          "THIN_WALL", "NARROW_GAP", "CLEARANCE", "SMALL_FOOTPRINT"]
 }
 
 private extension DesignFinding {
@@ -179,10 +186,16 @@ extension DocumentModel {
     /// The print check of the shown bodies, against the printer chosen in the Settings.
     func printFindings() -> [DesignFinding] {
         let volume = Preferences.printerVolume
-        let data = DesignChecker.bodyData(of: self, shownOnly: true)
+        // Each body is checked the way it is printed; how bodies fit together is judged where they are drawn.
+        let drawn = DesignChecker.bodyData(of: self, shownOnly: true)
+        let scene = printScene
+        let data = scene.map { scene in zip(scene.ids, scene.flat).map { DesignChecker.bodyData(id: $0, $1.body) } } ?? drawn
+        let laidOut = scene.map { scene in
+            DesignChecker.LaidOut(drawn: drawn, sizes: Dictionary(zip(scene.ids, scene.placedSizes), uniquingKeysWith: { a, _ in a }))
+        }
         let errors = document.features.compactMap { f in errorText(of: f.id).map { (feature: f.name, message: $0) } }
         let names = Dictionary(bodies.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
-        return DesignChecker.check(bodies: data, errors: errors, parameterCount: document.parameters.count, fixedSizes: [],
+        return DesignChecker.check(bodies: data, laidOut: laidOut, errors: errors, parameterCount: document.parameters.count, fixedSizes: [],
                                    featureCount: document.features.count, bed: [volume.x, volume.y, volume.z], minWall: 1.2,
                                    fit: Preferences.fitClearanceValue, layer: Preferences.printLayerHeight, turn: document.printTurn,
                                    names: names)

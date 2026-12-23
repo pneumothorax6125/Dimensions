@@ -123,7 +123,7 @@ private struct AppPrinterMenu: View {
         Menu {
             Picker("Printer", selection: Binding(get: { Preferences.printerID }, set: { id in
                 printerID = id
-                model.overlayRevision += 1  // the bed is drawn again at its new size
+                model.printLayoutChanged(fit: true)  // the bed is another size, and the part may lie another way on it
             })) {
                 Section { Text("As in Bambu Studio").tag(Preferences.bambuStudioPrinterID) }
                 ForEach(PrinterPreset.makers, id: \.self) { maker in

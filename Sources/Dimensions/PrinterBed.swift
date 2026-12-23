@@ -2,6 +2,7 @@
 // (centred on the bed, standing on it), and a label that says whether it fits and how much room is left.
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
+import CADKernel
 import Foundation
 import simd
 
@@ -30,8 +31,21 @@ struct BedFit: Equatable {
 
     /// Fit diagonally: the smallest turn (to half a degree, 0 to 90) at which the part fits, 0 when it fits as it is; nil when no
     /// turn makes it fit (too tall, or too long even corner to corner).
-    static func fittingTurn(size: SIMD3<Double>, volume: SIMD3<Double>) -> Double? {
-        stride(from: 0.0, through: 90, by: 0.5).first { BedFit(size: size, volume: volume, turn: $0).fits }
+    static func fittingTurn(size: SIMD3<Double>, volume: SIMD3<Double>) -> Double? { fittingTurn(sizes: [size], volume: volume) }
+
+    /// The same for several bodies that are turned alike: the smallest turn at which each of them fits.
+    static func fittingTurn(sizes: [SIMD3<Double>], volume: SIMD3<Double>) -> Double? {
+        stride(from: 0.0, through: 90, by: 0.5).first { turn in
+            sizes.allSatisfy { BedFit(size: $0, volume: volume, turn: turn).fits }
+        }
+    }
+
+    /// What the bed says about bodies that are each laid on their own: whether every one fits, and how many plates they take.
+    static func text(sizes: [SIMD3<Double>], volume: SIMD3<Double>, plates: Int, printer: String) -> (text: String, fits: Bool) {
+        let fits = sizes.map { BedFit(size: $0, volume: volume) }
+        if let bad = fits.first(where: { !$0.fits }) { return (bad.text(printer: printer), false) }
+        if let only = fits.first, fits.count == 1 { return (only.text(printer: printer), true) }
+        return ("Fits the \(printer)" + (plates > 1 ? " on \(plates) plates" : ""), true)
     }
 
     /// What is kept free all round, for a brim and the edge of the bed: the same margin Split cuts its pieces to, so the label and
@@ -112,13 +126,14 @@ extension DocumentModel {
         if d > 180 { d -= 360 } else if d <= -180 { d += 360 }
         if abs(d) < 1e-9 { d = 0 }
         mutate("Turn on Bed") { $0.printTurn = d }
-        overlayRevision += 1
+        printLayoutChanged()
     }
 
-    /// Fit diagonally: turns the part to the smallest angle at which it fits the printer. The angle, or nil when no turn makes it
-    /// fit (then the part is left as it was).
+    /// Fit diagonally: turns the part to the smallest angle at which every body, on its best side, fits the printer. The angle, or nil
+    /// when no turn makes them fit (then the part is left as it was).
     @discardableResult func fitDiagonally() -> Double? {
-        guard let size = sceneSize, let angle = BedFit.fittingTurn(size: size, volume: Preferences.printerVolume) else { return nil }
+        guard let scene = printScene,
+              let angle = BedFit.fittingTurn(sizes: scene.flat.map(\.size), volume: Preferences.printerVolume) else { return nil }
         setPrintTurn(angle)
         return angle
     }
@@ -131,6 +146,7 @@ extension DocumentModel {
 
     /// The bed's outline under the part and the build volume's twelve edges, for the viewport.
     func addBedOverlay(to o: inout SketchOverlay) {
+        if workspace == .print { return addPrintBeds(to: &o) }
         guard let (fit, lo, hi, middle) = bedPlacement else { return }
         func corner(_ i: Int, _ z: Float) -> SIMD3<Float> {
             bedPoint(SIMD3(i == 0 || i == 3 ? lo.x : hi.x, i < 2 ? lo.y : hi.y, z), about: middle)
@@ -148,8 +164,41 @@ extension DocumentModel {
         o.bedTooBig = !fit.fits
     }
 
+    /// In Print the bodies stand on the bed as they print, turned and placed, so the bed itself lies square: one for each plate.
+    private func addPrintBeds(to o: inout SketchOverlay) {
+        guard let scene = printScene else { return }
+        let v = SIMD3<Float>(scene.key.bed)
+        for plate in 0..<scene.plates.count {
+            let at = PrintLayout.corner(ofPlate: plate, bed: scene.key.bed)
+            func corner(_ i: Int, _ z: Float) -> SIMD3<Float> {
+                SIMD3(Float(at.x) + (i == 0 || i == 3 ? 0 : v.x), Float(at.y) + (i < 2 ? 0 : v.y), z)
+            }
+            for i in 0..<4 {
+                let a = corner(i, 0), b = corner((i + 1) % 4, 0)
+                o.bed.append(SegmentInstance(ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, id: 0))
+            }
+            func quad(_ z: Float) -> [FaceVertex] {
+                [0, 1, 2, 0, 2, 3].map { corner($0, z) }.map { FaceVertex(px: $0.x, py: $0.y, pz: $0.z, nx: 0, ny: 0, nz: 1, id: 0) }
+            }
+            o.bedPlate += quad(0)
+            if showBedTop { o.bedTop += quad(v.z) }
+        }
+        o.bedTooBig = !printFit(scene).fits
+    }
+
+    private func printFit(_ scene: PrintScene) -> (text: String, fits: Bool) {
+        BedFit.text(sizes: scene.placedSizes, volume: scene.key.bed, plates: scene.plates.count, printer: Preferences.printerTitle)
+    }
+
     /// Whether the part fits and the room left, at the bed's front edge.
     func bedLabels() -> [DimensionLabel] {
+        if workspace == .print {
+            guard let scene = printScene else { return [] }
+            var label = DimensionLabel(id: "printer-bed", world: SIMD3(Float(scene.key.bed.x) / 2, 0, 0), text: printFit(scene).text, editing: false)
+            label.passesClicks = true
+            label.outward = SIMD3(0, -1, 0)
+            return [label]
+        }
         guard let (fit, lo, hi, middle) = bedPlacement else { return [] }
         var label = DimensionLabel(id: "printer-bed", world: bedPoint(SIMD3((lo.x + hi.x) / 2, lo.y, lo.z), about: middle),
                                    text: fit.text(printer: Preferences.printerTitle), editing: false)
