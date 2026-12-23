@@ -5261,15 +5261,21 @@ static void accurateVolume(const TopoDS_Shape &shape, GProp_GProps &props) {
   } else BRepGProp::VolumeProperties(shape, props);
 }
 
-double sk_body_volume(SKHandle body) {
+bool sk_body_measure_volume(SKHandle body, double *out) {
   SK_TRY
   Body *b;
   auto keep = lookup(body, b);
-  if (!b) return 0;
+  if (!b) return false;
   GProp_GProps props;
   accurateVolume(b->shape, props);
-  return props.Mass();
-  SK_CATCH(0)
+  *out = props.Mass();
+  return true;
+  SK_CATCH(false)
+}
+
+double sk_body_volume(SKHandle body) {
+  double volume = 0;
+  return sk_body_measure_volume(body, &volume) ? volume : 0;
 }
 
 bool sk_body_is_empty(SKHandle body) {

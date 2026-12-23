@@ -20,7 +20,7 @@ import Testing
         d.motion.parameter = "ButtonPressed"
         d.motion.to = "8"
         d.motion.steps = 5
-        d.motion.track.cycles = presses
+        d.motion.presses = presses
         let model = DocumentModel(document: d)
         try await Task.sleep(for: .milliseconds(5))
         for _ in 0..<1000 where model.isRegenerating || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
@@ -32,6 +32,97 @@ import Testing
         guard let m = model.visibleMeshes.first(where: { $0.id == id })?.mesh else { return nil }
         return stride(from: 2, to: m.positions.count, by: 3).map { Double(m.positions[$0]) }.min()
     }
+
+    // MARK: clicked in the view
+
+    private func click(_ model: DocumentModel, _ id: FeatureID) throws {
+        let body = try #require(model.meshes.firstIndex { $0.id == id })
+        model.click(PickID(body: body, face: 0), additive: false)
+    }
+
+    /// Waits until what moves stands still.
+    private func rest(_ model: DocumentModel) async throws {
+        for _ in 0..<200 where model.motion.rideTask != nil && model.motionPositions == nil { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<200 where model.motion.playing != nil { try await Task.sleep(for: .milliseconds(10)) }
+    }
+
+    /// A click presses the piece in and another lets it out, without any check having been run. What stands still stays.
+    @Test func aClickPressesAndAnotherLetsOut() async throws {
+        let model = try await model(presses: 1)
+        try click(model, "button")
+        try await rest(model)
+        #expect(abs((bottom(model, "button") ?? -1) - 8) < 1e-3, "in")
+        #expect(model.motion.outcome == nil, "nothing was checked")
+        try click(model, "pencil")
+        try await rest(model)
+        #expect(abs((bottom(model, "button") ?? -1) - 8) < 1e-3, "the pencil is no button")
+        try click(model, "button")
+        try await rest(model)
+        #expect(abs(bottom(model, "button") ?? -1) < 1e-3, "out")
+        #expect(model.document.parameters[0].expression == "0 mm", "the part itself is as it was")
+    }
+
+    /// Clicked again on its way in, it turns back from where it is.
+    @Test func aClickHalfwayTurnsItBack() async throws {
+        let model = try await model(presses: 1)
+        model.prepareMotion()
+        try await rest(model)
+        try click(model, "button")
+        try await Task.sleep(for: .milliseconds(150))
+        let at = model.motion.at
+        try click(model, "button")
+        #expect(at > 0 && at < 1 && model.motion.playing?.start == at && model.motion.playing?.end == 0)
+    }
+
+    /// Changed while a piece is in: it is drawn as it is now, not as it was pressed.
+    @Test func aChangedPartIsNotShownAsItWas() async throws {
+        let model = try await model(presses: 1)
+        try click(model, "button")
+        try await rest(model)
+        model.mutate("Lift") { $0.parameters[0].expression = "2 mm" }
+        for _ in 0..<1000 where model.isRegenerating { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(abs((bottom(model, "button") ?? -1) - 2) < 1e-3)
+    }
+
+    /// Fifty presses are all played, without a check, and don't take minutes.
+    @Test func fiftyPressesPlayWithoutACheck() async throws {
+        let model = try await model(presses: 50)
+        model.prepareMotion()
+        try await rest(model)
+        model.playMotion()
+        let play = try #require(model.motion.playing)
+        #expect(play.presses == 50 && play.seconds < 21)
+        #expect(play.press(at: play.seconds) == 50)
+        model.endMotionPlay()
+    }
+
+    // MARK: found by itself
+
+    /// Of a long list, the parameter that presses is found, and how far it goes from its note. Pulling asunder is not a press.
+    @Test func whatMovesIsFoundWithoutAsking() async throws {
+        var d = try await model(presses: 1).document
+        d.motion = MotionSetup()
+        d.bodyNames = ["button": "Button", "pencil": "Pencil"]
+        d.parameters[0].comment = "0 = out. Set to PlugTravel to see it pressed in"
+        d.parameters = [Parameter("Explode", "0 mm"), Parameter("Wall", "2 mm")] + d.parameters + [Parameter("PlugTravel", "8.15 mm")]
+        d.features.append(Feature(id: "apart", name: "Move3", .move(MoveFeature(bodies: ["pencil"], dx: "Explode"))))
+        let model = DocumentModel(document: d)
+        try await Task.sleep(for: .milliseconds(5))
+        for _ in 0..<1000 where model.isRegenerating || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
+        model.openTest(.motion)
+        model.prepareMotion()
+        #expect(model.motionSetup.parameter == "ButtonPressed" && model.motionSetup.to == "PlugTravel")
+        #expect(model.document.motion.parameter.isEmpty, "looking changes no document")
+        try click(model, "button")
+        try await rest(model)
+        #expect(abs((bottom(model, "button") ?? -1) - 8.15) < 1e-3)
+        #expect(model.motionLeadName == "Button" && model.moverTitle("ButtonPressed") == "Button (ButtonPressed)")
+        // 50 typed as the distance is told apart from 50 presses.
+        model.editMotion("Travel") { $0.to = "50" }
+        #expect(model.motionTravelDiffers?.travel == "8.15 mm" && model.motionTravelDiffers?.typed == "50 mm")
+    }
+
+    // MARK: played
 
     /// Ten presses are ten times all the way in and ten times back out.
     @Test func everyPressGoesInAndOut() {

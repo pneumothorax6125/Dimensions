@@ -98,6 +98,11 @@ extension DocumentModel {
         for v in StandardView.allCases { add("\(v.title) View", "View", shortcut: .view(v)) { self.show(v) } }
         add("Fit All", "View", keywords: "zoom", shortcut: .fitAll) { self.fitView() }
         add("Orthographic Projection", "View", keywords: "perspective camera", shortcut: .orthographic, detail: state(orthographic)) { self.orthographic.toggle() }
+        for object in SizeObject.allCases {
+            add("Compare Size With \(object.title)", "View", keywords: "real life scale how big reference coin card battery can", detail: state(showsSizeObject(object))) {
+                self.setSizeObject(object, !self.showsSizeObject(object))
+            }
+        }
         for style in VisualStyle.allCases { add("\(style.title) Style", "View", keywords: "visual wireframe shaded edges") { self.visualStyle = style } }
         if visualStyle.isShaded {
             add("FDM 3D Print Preview", "View", keywords: "layers slicer", detail: state(printPreview)) { self.setPrintPreview(!self.printPreview) }

@@ -810,7 +810,8 @@ final class DocumentModel {
         if workspace == .mold { return moldShownMeshes }  // the Mold workspace shows its own scene: the body ghosted in its halves
         if workspace == .split { return splitShownMeshes }  // and the Split workspace its own: the pieces
         #if os(macOS)
-        if motionOpen, let frame = motion.frame { return frame }  // the presses being played
+        // A piece pressed in, or the presses being played; not once the part has changed.
+        if motionOpen, let frame = motion.frame, motionPositions != nil { return frame }
         if let step = shownMotionStep { return motionShownMeshes(step) }  // Test ▸ Motion: the part as it stands at the step shown
         #endif
         return meshes.filter { !document.hidden.contains($0.id) }
@@ -1864,6 +1865,10 @@ final class DocumentModel {
             selectedFeature = id
             return
         }
+        #if os(macOS)
+        // Test ▸ Motion: a click on a moving piece presses it, or lets it out. (It is picked as well, for a groove or a gap.)
+        if motionOpen,!additive, let pick, pick.kind == .face || pick.kind == .edge, let id = meshes[safe: pick.body]?.id { pressMotion(id) }
+        #endif
         guard let pick, accepts(pick) else {
             if !additive {
                 if let sketch = pickedSketch { dismissedSketchBar = sketch }  // a tap on nothing puts the sketch's bar away

@@ -719,6 +719,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             return .pointingHand
         }
         if planeResizeDrag { return .closedHand }
+        if let h = model.hovered, h.kind == .face || h.kind == .edge, let id = model.meshes[safe: h.body]?.id, model.canPressMotion(id) { return .pointingHand }
         if model.hovered?.kind == .handle || model.hovered?.kind == .planeEdge { return handleDrag || holeMoveDrag || sectionDrag || pathPlaneDrag ? .closedHand : .openHand }
         return .arrow
     }
@@ -747,7 +748,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     }
 
     /// The pixel whose pick result `renderer.hovered` holds.
-    private var pickedPixel: SIMD2<Int>?
+    fileprivate(set) var pickedPixel: SIMD2<Int>?
     /// A click waiting for the pick under the pointer, which the pointer's last move may not have delivered yet.
     private var pendingClick: (pixel: SIMD2<Int>, action: () -> Void)?
 
@@ -923,7 +924,8 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             refreshOverlay()
             return
         }
-        if event.clickCount == 2, model?.sketchSession == nil, let renderer {
+        // (In Test ▸ Motion two quick clicks are a press and a release.)
+        if event.clickCount == 2, model?.sketchSession == nil, model?.motionOpen != true, let renderer {
             let f = renderer.camera.forward
             model?.doubleClick(renderer.hovered == 0 ? nil : PickID(raw: renderer.hovered),
                                viewDirection: SIMD3(Double(f.x), Double(f.y), Double(f.z)), additive: additive)
@@ -1142,7 +1144,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             return
         }
         // A double-click's second release isn't a click: the double-click already did its job.
-        guard !dragged, event.clickCount < 2, let renderer, let model, model.sketchSession == nil else { return }
+        guard !dragged, let renderer, let model, model.sketchSession == nil, event.clickCount < 2 || model.motionOpen else { return }
         let p = location(event)
         if model.choosingWorkspaceBody, model.workspace == .mold || model.workspace == .split {  // the body to work on is clicked in the scene
             let ray = renderer.camera.ray(at: p, viewSize: bounds.size)
@@ -1208,9 +1210,18 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
            ray.direction.z.magnitude > 1e-9, -ray.origin.z / ray.direction.z > 0 {
             pick = OriginPlane.xy.pickID
         }
+        // Test ▸ Motion: the piece that went in may no longer be under the pointer. Clicked at the same spot again, it comes out.
+        if model.motionOpen, !additive, model.motion.pressedIn, let last = lastPress, last.pose == renderer.camera.pose,
+           hypot(p.x - last.at.x, p.y - last.at.y) < 6, let piece = model.motion.piece, model.pressMotion(piece) {
+            refreshOverlay()
+            return
+        }
         model.click(pick, additive: additive, single: single)
+        lastPress = model.motionOpen && model.motion.pressedIn ? (p, renderer.camera.pose) : nil
         refreshOverlay()
     }
+    /// Where a piece was last pressed in, and the view then.
+    private var lastPress: (at: NSPoint, pose: CameraPose)?
 
     override func rightMouseDown(with event: NSEvent) { lastDrag = location(event); downPoint = lastDrag; dragged = false; rollDragRaw = nil }
     /// A right-click without dragging (dragging pans) opens the menu for what's under the cursor.
@@ -2776,8 +2787,10 @@ struct ViewportView: NSViewRepresentable {
             c.sceneRevision = sceneRevision
             c.explodeOffsets = explodeOffsets
             renderer.setScene(model.visibleMeshes, offsets: explodeOffsets)
-            renderer.hovered = 0
+            // (A piece being pressed keeps its light: the bodies are the same, only elsewhere.)
+            if !(model.motionOpen && (model.motion.frame != nil || model.motion.step != nil)) { renderer.hovered = 0 }
             renderer.hoverGroup = []
+            view.pickedPixel = nil  // a click asks again what is under the pointer, which may have moved away
         }
         // Every update: a colour being picked changes nothing else.
         renderer.bodyColors = model.visibleMeshes.map { m in

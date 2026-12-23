@@ -270,6 +270,12 @@ struct DimensionsCommands: Commands {
                 .disabled(model == nil)
             Button((model?.showBedTop ?? true) ? "Hide Build Volume Top" : "Show Build Volume Top") { model?.showBedTop.toggle() }
                 .disabled(!(model?.printerBedShown ?? false))
+            Menu("Compare Size With") {
+                ForEach(SizeObject.allCases) { object in
+                    Toggle(object.title, isOn: Binding(get: { model?.showsSizeObject(object) ?? false }, set: { model?.setSizeObject(object, $0) }))
+                }
+            }
+            .disabled(model == nil)
             Button((model?.showInspector ?? true) ? "Hide Inspector" : "Show Inspector") { LetterShortcut.perform(model) { model?.showInspector.toggle() } }
                 .shortcut(.inspector)
             Button((model?.uiHidden ?? false) ? "Show UI" : "Hide UI") { model?.toggleUIHidden() }
