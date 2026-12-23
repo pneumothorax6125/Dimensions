@@ -428,13 +428,14 @@ enum DrawStyle {
 
 /// How bodies are drawn (View ▸ Visual Style), as in Fusion.
 enum VisualStyle: String, CaseIterable, Identifiable, Sendable {
-    case shaded, shadedWithHiddenEdges, shadedWithVisibleEdges, wireframe, wireframeWithHiddenEdges, wireframeWithVisibleEdges
+    case shadedWithEdgesPointedAt, shaded, shadedWithHiddenEdges, shadedWithVisibleEdges, wireframe, wireframeWithHiddenEdges, wireframeWithVisibleEdges
 
     var id: String { rawValue }
-    static let standard = VisualStyle.shadedWithVisibleEdges
+    static let standard = VisualStyle.shadedWithEdgesPointedAt
 
     var title: String {
         switch self {
+        case .shadedWithEdgesPointedAt: return "Shaded, Edges When Pointed At"
         case .shaded: return "Shaded"
         case .shadedWithHiddenEdges: return "Shaded with Hidden Edges"
         case .shadedWithVisibleEdges: return "Shaded with Visible Edges Only"
@@ -445,7 +446,7 @@ enum VisualStyle: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// Faces are shaded (otherwise the edges are what show).
-    var isShaded: Bool { self == .shaded || self == .shadedWithHiddenEdges || self == .shadedWithVisibleEdges }
+    var isShaded: Bool { self == .shadedWithEdgesPointedAt || self == .shaded || self == .shadedWithHiddenEdges || self == .shadedWithVisibleEdges }
     /// Edges behind faces show too, dashed.
     var showsHiddenEdges: Bool { self == .shadedWithHiddenEdges || self == .wireframeWithHiddenEdges }
 }
@@ -865,6 +866,11 @@ final class Renderer {
     /// Sketching with the slice on: the sketch plane, which everything between it and the camera is cut away at.
     var sketchSlice: (origin: SIMD3<Float>, normal: SIMD3<Float>)?
     var hovered: UInt32 = 0
+    /// The bodies (as pick IDs number them) under the pointer or with something of theirs selected: in the standard style only
+    /// these show their edge lines.
+    var bodiesPointedAt: Set<Int> {
+        Set(([hovered] + selected).map(PickID.init(raw:)).filter { $0.kind == .face || $0.kind == .edge }.map(\.body))
+    }
     /// Other profiles that light up with the hovered one: the rest of a text whose letter is under the cursor.
     var hoverGroup: [UInt32] = []
     /// A tool is picking bodies: hovering and selecting a face lights up its whole body.
@@ -2755,12 +2761,15 @@ final class Renderer {
         // In the Render view without edges, a hovered or selected body shows no outline either: it would hide the very
         // material being judged. (The invisible band above still lets edges be picked.)
         let outlinesHidden = look?.showEdges == false
+        // (While sketching the edges stay: they are what a sketch is lined up with.)
+        let pointedAt = style == .shadedWithEdgesPointedAt && sketchGrid == nil && look == nil ? bodiesPointedAt : nil
         for (i, b) in bodies.enumerated() where !outlinesHidden && !isStressed(i) {
+            let quiet = style == .shaded || pointedAt.map { !$0.contains(b.pickBody) } ?? false
             segments(b.segments, b.segmentCount,
                      DrawParams(color: edgeColor, hoverColor: tints[i].edgeHover, selectColor: tints[i].edgeSelected,
                                 thickness: 0.8 * scale, depthBias: 0.0004, pickable: 1,
                                 selectedThickness: Self.selectedEdgeWidth * scale,
-                                style: (style == .shaded ? DrawStyle.highlightedOnly : 0) | clipStyle))
+                                style: (quiet ? DrawStyle.highlightedOnly : 0) | clipStyle))
         }
         enc.setDepthStencilState(depthState)
         // Sketch overlay, drawn last with increasing depth bias so it sits on top of faces it lies on.

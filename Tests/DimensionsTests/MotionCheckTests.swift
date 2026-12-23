@@ -44,8 +44,9 @@ import simd
         #expect(run.first == 6 && run.last == 8 && run.worst == 8 && abs(run.depth - 3) < 1e-6)
         let at = try #require(o.steps[8].clashes.first).at
         #expect(simd_distance(at, SIMD3(0, 0, 16.5)) < 1e-6, "\(at)")
-        #expect(MotionCheck.line(run, o) == "Button hits Pencil (reference) from 6 mm on, overlapping by up to 3 mm")
+        #expect(MotionCheck.line(run, o) == "Button hits Pencil (reference) after 6 mm and goes 3 mm into it")
         #expect(MotionCheck.verdict(o) == MotionCheck.line(run, o))
+        #expect(MotionCheck.headline(o) == "Button hits Pencil (reference) after 6 mm")
         let gap = try #require(o.closest.first)
         #expect(abs(gap.gap.distance - 2) < 1e-6)
         #expect(doc.parameters[0].expression == "0 mm", "the part itself is not moved")
@@ -53,7 +54,7 @@ import simd
 
     @Test func aClearWaySaysSo() throws {
         let o = try MotionCheck.run(button(), parameter: "ButtonPressed", from: "0", to: "4", steps: 4, pairs: [])
-        #expect(!o.clashes && MotionCheck.verdict(o) == "No clashes from 0 to 4 mm, checked every 1 mm")
+        #expect(!o.clashes && MotionCheck.verdict(o) == "Button moves 4 mm without hitting anything")
     }
 
     /// A hidden body is a leftover and is not bumped into, but a hidden reference is.
@@ -73,7 +74,7 @@ import simd
         doc.referenceBodies = ["pencil"]
         doc.bodyNames["pencil"] = "Pencil (reference)"
         let o = try MotionCheck.run(doc, parameter: "ButtonPressed", from: "0", to: "8", steps: 8, pairs: [])
-        #expect(MotionCheck.verdict(o) == "Button hits Pencil (reference) from 6 mm on, overlapping by up to 3 mm")
+        #expect(MotionCheck.verdict(o) == "Button hits Pencil (reference) after 6 mm and goes 3 mm into it")
     }
 
     @Test func whatCannotBeCheckedIsSaidPlainly() throws {

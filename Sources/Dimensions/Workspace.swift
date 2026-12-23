@@ -112,7 +112,7 @@ extension DocumentModel {
         #if os(macOS)
         if next == .test, testMode == .strength { rerunStaleStressTests() }
         // A step of the move check is drawn in place of the part: only there.
-        if motion.step != nil, next == .test || previous == .test { sceneRevision += 1; overlayRevision += 1 }
+        if motion.step != nil || motion.frame != nil, next == .test || previous == .test { sceneRevision += 1; overlayRevision += 1 }
         #endif
         if next == .mold || previous == .mold { moldWorkspaceChanged(entering: next == .mold) }
         if next == .split || previous == .split { splitWorkspaceChanged(entering: next == .split) }

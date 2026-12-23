@@ -20,6 +20,22 @@ import simd
     /// The bodies as the animation draws them now, between two steps.
     @ObservationIgnored var frame: [BodyMesh]?
     @ObservationIgnored var player: Task<Void, Never>?
+    /// Where in the range the part is drawn, 0 to 1, and whether the last click pressed it in.
+    var at = 0.0
+    var pressedIn = false
+    /// The piece last pressed.
+    @ObservationIgnored var piece: FeatureID?
+    /// The part at every position with nothing checked, for pressing a piece in the view, and what it was made for.
+    var ride: MotionOutcome?
+    @ObservationIgnored var rideMadeFor: Origin?
+    /// What the positions are being worked out for now; nil: they aren't.
+    var preparingFor: Origin?
+    var rideMessage: String?
+    @ObservationIgnored var rideTask: Task<Void, Never>?
+    /// The piece clicked before the positions were there.
+    @ObservationIgnored var pressWhenReady: FeatureID?
+    /// The parameter and the range found for a part that has none picked.
+    var guess: (parameter: String, to: String)?
     var running = false
     var progress = 0.0
     var message: String?
@@ -50,13 +66,31 @@ extension DocumentModel {
 
     private var motionOrigin: MotionState.Origin {
         .init(bodies: Dictionary(bodies.map { ($0.id, ObjectIdentifier($0.body)) }, uniquingKeysWith: { a, _ in a }),
-              parameters: document.parameters, references: referenceIDs, setup: document.motion)
+              parameters: document.parameters, references: referenceIDs, setup: motionSetup)
+    }
+
+    /// What the positions depend on: not on what else is checked, or how often it is pressed.
+    var motionPositionsOrigin: MotionState.Origin {
+        var o = motionOrigin
+        o.references = []
+        o.setup.pairs = []
+        o.setup.track = TrackSetup()
+        o.setup.presses = 0
+        return o
+    }
+
+    /// The setup as it is used: the document's, with what was found for a part that has no parameter picked.
+    var motionSetup: MotionSetup {
+        var s = document.motion
+        if s.parameter.isEmpty, let guess = motion.guess { s.parameter = guess.parameter; s.to = guess.to }
+        return s
     }
 
     /// The move check's result no longer matches the part or what was asked.
     var motionStale: Bool {
         guard motion.outcome != nil, var ran = motion.ranOn else { return false }
         ran.setup.track = document.motion.track  // the other check's setup changes nothing here
+        ran.setup.presses = document.motion.presses    // nor does how often Play presses
         // A body left out because it was hidden is shown now. (Hiding one to look inside changes nothing.)
         if motion.outcome?.skipped.contains(where: { !document.hidden.contains($0) }) == true { return true }
         return ran != motionOrigin
@@ -81,7 +115,8 @@ extension DocumentModel {
     }
 
     func editMotion(_ action: String, _ change: @escaping (inout MotionSetup) -> Void) {
-        mutate(action) { change(&$0.motion) }
+        let used = motionSetup
+        mutate(action) { $0.motion = used; change(&$0.motion) }
         motion.message = nil
         showMotionStep(nil)
     }
@@ -100,6 +135,8 @@ extension DocumentModel {
         guard motion.step != k || motion.playing != nil || motion.frame != nil else { return }
         endMotionPlay()
         motion.step = k
+        motion.at = k.flatMap { motion.outcome?.fraction(of: $0) } ?? 0
+        motion.pressedIn = motion.at > 0.5
         sceneRevision += 1
         overlayRevision += 1
     }
@@ -155,6 +192,82 @@ extension DocumentModel {
         return document.parameters.filter { names.contains($0.name) }
     }
 
+    /// The bodies whose Moves follow this parameter, straight or through others: "Button cap", "Gear".
+    func piecesMoved(by name: String) -> [String] {
+        var names: Set<String> = [name], grew = true
+        while grew {
+            let more = document.parameters.filter { p in !names.contains(p.name) && names.contains { Expressions.uses(p.expression, $0) } }
+            grew = !more.isEmpty
+            names.formUnion(more.map(\.name))
+        }
+        var out: [String] = []
+        for f in document.activeFeatures {
+            guard case .move(let m) = f.kind, f.kind.expressions.contains(where: { text in names.contains { Expressions.uses(text, $0) } }) else { continue }
+            for b in bodies where m.bodies.contains(b.id) && !out.contains(b.name) { out.append(b.name) }
+        }
+        return out
+    }
+
+    /// A parameter in the menu, by what it moves: "Button cap, Gear + 3 more (ButtonPressed)".
+    func moverTitle(_ name: String) -> String {
+        var pieces = piecesMoved(by: name).map(Self.shortName)
+        if name == motionSetup.parameter, let lead = motionLeadName, let i = pieces.firstIndex(of: lead) { pieces.insert(pieces.remove(at: i), at: 0) }
+        guard !pieces.isEmpty else { return name }
+        return pieces.prefix(2).joined(separator: ", ") + (pieces.count > 2 ? " + \(pieces.count - 2) more" : "") + " (\(name))"
+    }
+
+    /// The piece to click, by name.
+    var motionLeadName: String? {
+        guard let o = motionPositions, let id = o.lead else { return nil }
+        return Self.shortName(bodies.first { $0.id == id }?.name ?? o.name(id))
+    }
+
+    /// A name without the note in brackets after it: "Button knob (print face down)" is "Button knob" in a sentence.
+    static func shortName(_ name: String) -> String {
+        guard name.hasSuffix(")"), let open = name.firstIndex(of: "(") else { return name }
+        return name[..<open].trimmingCharacters(in: .whitespaces).nonEmpty ?? name
+    }
+
+    var motionUnitName: String { document.parameters.first { $0.name == motionSetup.parameter }?.unit == .angle ? "°" : "mm" }
+
+    /// When this changes, the positions may have to be worked out again (see `prepareMotion`).
+    struct MotionKey: Equatable { var origin: MotionState.Origin; var open: Bool, busy: Bool }
+    var motionKey: MotionKey { MotionKey(origin: motionPositionsOrigin, open: motionOpen, busy: isRegenerating || result == nil) }
+
+    /// Finds the parameter that moves the part when none is picked: the only one there is, or the one that is called or
+    /// described as a press, a slide or the like. One that pulls the parts asunder for a look is not it.
+    func guessMotion() {
+        guard document.motion.parameter.isEmpty else { motion.guess = nil; return }
+        func says(_ p: Parameter, _ words: [String]) -> Bool { words.contains { p.name.lowercased().contains($0) } }
+        let movers = movingParameters.filter { !says($0, ["explode"]) }
+        let named = movers.first { says($0, ["press", "push", "pull", "slide", "open", "turn", "click", "unplug"]) }
+        let found = named ?? (movers.count == 1 ? movers.first : nil)
+        let guess = found.map { (parameter: $0.name, to: motionTravel(of: $0.name) ?? ($0.unit == .angle ? "90" : "10")) }
+        if motion.guess?.parameter != guess?.parameter || motion.guess?.to != guess?.to { motion.guess = guess }
+    }
+
+    /// The parameter that says how far the piece goes: the one named in its note ("Set to PlugTravel to see it pressed"), or
+    /// the only one called a travel.
+    func motionTravel(of name: String) -> String? {
+        guard let p = document.parameters.first(where: { $0.name == name }) else { return nil }
+        let others = document.parameters.filter { $0.name != name && $0.unit == p.unit && !Expressions.uses($0.expression, name) }
+        let words = Set(p.comment.split { !($0.isLetter || $0.isNumber || $0 == "_") }.map(String.init))
+        if let told = others.first(where: { words.contains($0.name) }) { return told.name }
+        let travels = others.filter { $0.name.lowercased().hasSuffix("travel") && !$0.name.lowercased().contains("over") }
+        return travels.count == 1 ? travels[0].name : nil
+    }
+
+    /// The range typed as a number that is not how far the part says it goes: that parameter, and both distances.
+    var motionTravelDiffers: (parameter: String, travel: String, typed: String)? {
+        let setup = motionSetup
+        guard Double(setup.to.trimmingCharacters(in: .whitespaces)) != nil, let travel = motionTravel(of: setup.parameter),
+              let unit = document.parameters.first(where: { $0.name == setup.parameter })?.unit else { return nil }
+        let values = ParameterEvaluator.evaluate(document.parameters)
+        guard let typed = try? values.value(of: setup.to, kind: unit), let real = try? values.value(of: travel, kind: unit), real != 0,
+              abs(typed - real) > 0.05 * abs(real) else { return nil }
+        return (travel, MotionCheck.words(real, unit), MotionCheck.words(typed, unit))
+    }
+
     /// What the chosen parameter is now, and the note on it: "Now 0 mm. How far the button is pressed."
     func motionParameterLine(_ name: String) -> String? {
         guard let p = document.parameters.first(where: { $0.name == name }) else { return nil }
@@ -203,7 +316,8 @@ extension DocumentModel {
 
     /// Runs the move check with the document's setup.
     func runMotionCheck() {
-        let setup = document.motion
+        guessMotion()
+        let setup = motionSetup
         guard !setup.parameter.isEmpty else { motion.message = MotionCheck.message(for: MotionCheck.Failure.noParameter("")); return }
         motion.task?.cancel()
         motion.generation += 1
@@ -255,7 +369,7 @@ extension DocumentModel {
             motion.track = o
             motion.trackNote = TrackCheck.onlyJust(walls, o, pinDiameter: setup.pinDiameter, travel: setup.travel, cycles: setup.cycles)
             motion.trackRanOn = motionOrigin
-            if motion.outcome != nil { showMotionResult(endingAt: motion.step ?? 0) }  // see it pressed as often as was asked
+            if motionPositions?.moved.isEmpty == false { showMotionResult(endingAt: motion.step ?? 0) }  // see it pressed
         } catch let e as TrackGrooveError { motion.trackMessage = e.message
         } catch { motion.trackMessage = MotionCheck.message(for: error) }
         overlayRevision += 1
