@@ -501,12 +501,21 @@ struct EdgeInspector: View {
     let fillet: Bool
 
     func update(_ name: String, _ change: @escaping (inout EdgeFeature) -> Void) {
-        model.updateFeature(id, name) { f in
-            switch f.kind {
-            case .fillet(var e): change(&e); f.kind = .fillet(e)
-            case .chamfer(var e): change(&e); f.kind = .chamfer(e)
-            default: break
-            }
+        model.updateFeature(id, name) { Self.apply(change, to: &$0) }
+    }
+
+    /// A size that can't be built is not kept (see `setSizeOnTrial`).
+    func setSize(_ name: String, was: String, to size: String, _ change: @escaping (inout EdgeFeature) -> Void) {
+        model.setSizeOnTrial(id, was: was, to: size, name) { doc in
+            if let i = doc.index(of: id) { Self.apply(change, to: &doc.features[i]) }
+        }
+    }
+
+    private static func apply(_ change: (inout EdgeFeature) -> Void, to f: inout Feature) {
+        switch f.kind {
+        case .fillet(var e): change(&e); f.kind = .fillet(e)
+        case .chamfer(var e): change(&e); f.kind = .chamfer(e)
+        default: break
         }
     }
 
@@ -535,7 +544,7 @@ struct EdgeInspector: View {
                         default: break
                         }
                     }
-                }) { v in update(fillet ? "Edit Radius" : "Edit Distance") { $0.size = v } }
+                }) { v in setSize(fillet ? "Edit Radius" : "Edit Distance", was: edges.size, to: v) { $0.size = v } }
             }
             if !fillet, edges.mode != .equalDistance {
                 LabeledContent(edges.mode == .twoDistances ? "Distance 2" : "Angle") {
@@ -543,7 +552,7 @@ struct EdgeInspector: View {
                         model.preview(id) { f in
                             if case .chamfer(var e) = f.kind { e.second = v; f.kind = .chamfer(e) }
                         }
-                    }) { v in update(edges.mode == .twoDistances ? "Edit Distance" : "Edit Angle") { $0.second = v } }
+                    }) { v in setSize(edges.mode == .twoDistances ? "Edit Distance" : "Edit Angle", was: edges.second, to: v) { $0.second = v } }
                 }
                 Toggle(edges.mode == .twoDistances ? "Swap the two faces" : "Measure on the other face", isOn: Binding(get: { edges.flipped }, set: { v in
                     update("Flip Chamfer") { $0.flipped = v }
