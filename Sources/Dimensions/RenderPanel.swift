@@ -161,8 +161,11 @@ struct RenderPanel: View {
                 ColorPicker("Custom floor colour", selection: customFloor, supportsOpacity: false)
                     .labelsHidden()
                     .help("Pick any colour for the floor")
-                Text(model.renderSettings.customFloor.hex).font(.caption.monospaced()).foregroundStyle(.secondary)
-                    .textSelection(.enabled)
+                if model.renderSettings.floor == .custom {
+                    Text(model.renderSettings.customFloor.hex).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .textSelection(.enabled)
+                }
                 Spacer(minLength: 0)
                 if model.renderSettings.floor != .custom {
                     Button("Use") { model.renderSettings.floor = .custom }
@@ -195,7 +198,7 @@ struct RenderPanel: View {
 
     private var lightingGroup: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.space5) {
-            header("Lighting")
+            header("Lighting", detail: model.renderSettings.matchingPreset == nil ? "Custom" : nil)
             PresetPicker(current: model.renderSettings.matchingPreset) { model.renderSettings.apply($0) }
             row("Room") {
                 Picker("Room", selection: $model.renderSettings.environment) {
@@ -214,7 +217,7 @@ struct RenderPanel: View {
             let bearing = photographedRoom ? $model.renderSettings.keyBearing : $model.renderSettings.bearing
             row("Direction") {
                 DirectionDial(bearing: bearing, reset: photographedRoom ? defaults.keyBearing : defaults.bearing)
-                Text(photographedRoom ? "Drag to turn the room" : "Drag to turn").foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                Text("Drag it").foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 0)
                 Text("\(Int(bearing.wrappedValue.rounded()) % 360)°").monospacedDigit().foregroundStyle(.secondary)
                     .frame(width: valueWidth, alignment: .trailing)
@@ -391,8 +394,8 @@ struct RenderPanel: View {
     }
 }
 
-/// The light presets as a segmented control. The selected one is plain to see; "Custom" is where the settings are once
-/// one of the lights has been adjusted, and is not something to click.
+/// The light presets as a segmented control. Once one of the lights has been adjusted none is selected, and the heading over it
+/// says "Custom".
 private struct PresetPicker: View {
     let current: RenderSettings.Preset?
     let choose: (RenderSettings.Preset) -> Void
@@ -400,7 +403,7 @@ private struct PresetPicker: View {
     var body: some View {
         SegmentedRow(items: RenderSettings.Preset.allCases.map { preset in
             SegmentedRow.Item(title: preset.title, selected: current == preset) { choose(preset) }
-        } + [SegmentedRow.Item(title: "Custom", selected: current == nil, action: nil)])
+        })
     }
 }
 

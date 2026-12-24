@@ -370,7 +370,7 @@ private struct MoldInspector: View {
                         let partingAxis: MoldAxis? = result.flatMap { r in MoldAxis.allCases.first { abs(simd_dot(r.partingNormal, $0.vector)) > 0.5 } }
                         Picker("Second cut", selection: Binding(get: { mold.cross }, set: { c in model.updateMold(mold.id, "Change Second Cut") { $0.cross = c } })) {
                             Text("Automatic").tag(MoldAxis?.none)
-                            ForEach(MoldAxis.allCases.filter { $0 != partingAxis }, id: \.self) { Text("Into \($0.halvesWords) (\($0.rawValue.uppercased()))").tag(MoldAxis?.some($0)) }
+                            ForEach(MoldAxis.allCases.filter { $0 != partingAxis }, id: \.self) { Text($0.sidesWords).tag(MoldAxis?.some($0)) }
                         }
                         .help("The second plane, through the middle of the body. Automatic picks one that holds the pour direction, so the pour hole and vents are cut lengthways")
                     }

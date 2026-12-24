@@ -421,7 +421,7 @@ extension DocumentModel {
     /// planes that lie square to an axis.
     var moldPartingChoices: [(title: String, parting: MoldParting)] {
         var out: [(String, MoldParting)] = MoldAxis.allCases.map { axis in
-            ("Into \(axis.halvesWords), through the middle (\(axis.rawValue.uppercased()))", .middle(axis))
+            (axis.sidesWords, .middle(axis))
         } + [
                                             ("Origin plane XY", .plane(.xy)), ("Origin plane XZ", .plane(.xz)), ("Origin plane YZ", .plane(.yz))]
         for feature in planeFeatures where result?.planes[feature.id] != nil {

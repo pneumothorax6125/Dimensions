@@ -66,7 +66,7 @@ extension DocumentModel {
         guard let r = splitResults[split.id] else { return "" }
         if let error = r.error { return error }
         let pieces = "\(r.pieces.count) \(r.pieces.count == 1 ? "piece" : "pieces")"
-        let printer = splitPrinterName(split), state = r.allFit ? "all fit the \(printer)" : "\(r.pieces.filter { !$0.fits }.count) too big for the \(printer)"
+        let printer = splitPrinterName(split), state = r.allFit ? "\(r.pieces.count == 1 ? "fits" : "all fit") the \(printer)" : "\(r.pieces.filter { !$0.fits }.count) too big for the \(printer)"
         return "\(split.name) · \(pieces), \(state)"
     }
 
@@ -99,8 +99,10 @@ extension DocumentModel {
     /// The split's printer by its name, also when the file has only its size.
     func splitPrinterName(_ split: PrintSplit) -> String {
         PrinterPreset.preset(split.printer)?.title
-            ?? (!splitPrinterDiffers(split) && Preferences.printerID == Preferences.bambuStudioPrinterID ? Preferences.printerTitle : "custom printer")
+            ?? (!splitPrinterDiffers(split) && Preferences.printerID == Preferences.bambuStudioPrinterID ? Preferences.printerTitle : Self.customPrinter)
     }
+
+    static let customPrinter = "custom printer"
 
     func useAppPrinter(for id: String) {
         let app = Self.appPrinter

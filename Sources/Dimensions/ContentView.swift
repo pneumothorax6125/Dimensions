@@ -2760,6 +2760,15 @@ struct SectionedToolbar: ToolbarContent {
     var titled = true
 
     var body: some ToolbarContent {
+        // With no tools (Mold before a body is chosen) an empty middle keeps Undo at the right, where it always is.
+        if sections.isEmpty {
+            if #available(macOS 26.0, *) {
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+            }
+        }
         slot(0); gap(1); slot(1); gap(2); slot(2); gap(3); slot(3); gap(4); slot(4); gap(5); slot(5); gap(6); slot(6); gap(7); slot(7)
         gap(8); slot(8); gap(9); slot(9)  // Mold has up to nine groups
     }

@@ -72,7 +72,7 @@ private struct MotionForm: View {
                 }
                 whatMoves(setup)
                 if !setup.parameter.isEmpty {
-                    number("How far it goes in", setup.to) { t in model.editMotion("Travel") { $0.to = t } }
+                    number("Moves by", setup.to) { t in model.editMotion("Travel") { $0.to = t } }
                         .help("The distance of one press. A number, or a parameter like PlugTravel.")
                     if let differs = model.motionTravelDiffers {
                         PanelMessage("Your design moves \(differs.travel) (\(differs.parameter)), not \(differs.typed).") {
@@ -84,7 +84,7 @@ private struct MotionForm: View {
             if !setup.parameter.isEmpty, model.motion.rideMessage == nil {
                 if let o = model.motionPositions {
                     if !o.moved.isEmpty { Section("Try It") { tryIt(setup) } }
-                } else {
+                } else if !model.motion.running {  // the check's own progress is at the bottom
                     Section { HStack { ProgressView().controlSize(.small); Text("Getting the pieces ready to move…").foregroundStyle(.secondary) } }
                 }
             }
@@ -278,8 +278,8 @@ extension MotionCheck {
         if o.moved.isEmpty { return ("Nothing moved", .caution) }
         if o.clashes { return ("It hits", .bad) }
         if !o.compared { return ("Not checked", .caution) }
-        if o.problems || !o.skipped.isEmpty { return ("Partly checked", .caution) }
-        return o.tight.isEmpty ? ("Moves freely", .good) : ("Too close", .caution)
+        if !o.tight.isEmpty { return ("Too close", .caution) }  // what was found comes before what was left out
+        return o.problems || !o.skipped.isEmpty ? ("Partly checked", .caution) : ("Moves freely", .good)
     }
 
     /// What the answer rests on: positions are looked at one by one, and a print is never exactly what was drawn.
@@ -296,7 +296,8 @@ private struct MotionSlider: View {
         if let o = model.motionPositions, let first = o.steps.first, let last = o.steps.last {
             VStack(alignment: .leading, spacing: DS.Spacing.space1) {
                 Slider(value: Binding(get: { model.motion.at }, set: { model.restMotion(at: $0) }), in: 0...1) { Text("How far in") }
-                    minimumValueLabel: { Text("Out").font(.subheadline) } maximumValueLabel: { Text("In").font(.subheadline) }
+                    minimumValueLabel: { Text("Out").font(.subheadline).foregroundStyle(Color.secondary) }
+                    maximumValueLabel: { Text("In").font(.subheadline).foregroundStyle(Color.secondary) }
                     .labelsHidden()
                     .help("Drag to move it by hand")
                 HStack(alignment: .firstTextBaseline) {
