@@ -22,21 +22,38 @@ func shortcutHelp(_ text: String, _ command: ShortcutCommand) -> String {
     Shortcuts.label(command).map { "\(text) (\($0))" } ?? text
 }
 
-/// The tutorial's card, placed where it floats: the bottom middle on the Mac, the bottom left on the iPad (with a margin from the
-/// edge), clear of the side panels and above the status bar and the OK bar.
+/// The tutorial's card, placed where it floats: the bottom middle on the Mac (the right in a small window), the bottom left on the
+/// iPad (with a margin from the edge), above the status bar and the OK bar.
 struct TutorialCardLayer: View {
     @Bindable var model: DocumentModel
     let guide: TutorialGuide
 
-    private var alignment: Alignment { PanelTouch.panelToggleRoom == 0 ? .bottom : .bottomLeading }
-    private var inset: CGFloat { PanelTouch.panelToggleRoom == 0 ? 0 : Panel.inset + 4 }
+    private func leading(width: CGFloat) -> CGFloat {
+        let left = model.showSidebar ? Panel.sidebarWidth + Panel.margin : 0
+        guard PanelTouch.panelToggleRoom == 0 else { return left + Panel.inset + 4 }  // the iPad: at the left
+        return Self.leading(width: width, left: left, right: model.showInspector ? Panel.inspectorWidth + Panel.margin : 0)
+    }
 
     /// The card's height as it lays out, to shrink it when the window is too short to hold it.
     @State private var cardHeight: CGFloat = 0
 
-    private var bottomPadding: CGFloat {
+    var bottomPadding: CGFloat {
+        #if os(macOS)
+        // Above the workspace button as well, which covered the card's own button in a small window.
+        Panel.barInset(timeline: model.showTimeline)
+        #else
         (model.showTimeline ? TimelineBar.height + 2 * Panel.inset : Panel.inset)
             + 2 * (DS.ControlHeight.large + Panel.inset) + Panel.inset
+        #endif
+    }
+
+    /// Where the card's left edge goes in a window this wide, with this much of it under the panels at each side.
+    static func leading(width: CGFloat, left: CGFloat, right: CGFloat) -> CGFloat {
+        let free = width - left - right
+        // In the middle it would lie over what the learner is asked to click, so in a small window it goes to the right edge,
+        // over the Inspector, which few steps need.
+        guard free >= 2 * TutorialCard.width else { return max(0, width - TutorialCard.width - Panel.inset) }
+        return left + (free - TutorialCard.width) / 2
     }
 
     var body: some View {
@@ -48,12 +65,11 @@ struct TutorialCardLayer: View {
             let scale = cardHeight > 0 && room > 0 ? min(1, room / cardHeight) : 1
             Color.clear
                 .allowsHitTesting(false)
-                .overlay(alignment: alignment) {
+                .overlay(alignment: .bottomLeading) {
                     TutorialCard(model: model, guide: guide)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
                         .scaleEffect(scale, anchor: .bottom)
-                        .padding(.leading, (model.showSidebar ? Panel.sidebarWidth + Panel.margin : 0) + inset)
-                        .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : 0)
+                        .padding(.leading, leading(width: geo.size.width))
                         .padding(.bottom, bottomPadding)
                 }
         }

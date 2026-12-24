@@ -1,8 +1,9 @@
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
+import AppKit
 import CADCore
 import CADKernel
-import Foundation
+import SwiftUI
 import Testing
 import simd
 @testable import Dimensions
@@ -626,5 +627,43 @@ import simd
             if let hint = step.hint(model) { #expect(!hint.text.isEmpty) }
             _ = step.spotlight(model)
         }
+    }
+
+    // MARK: in a small window
+
+    /// The workspace button covered the end of the card's "Let's start" in the window's first size.
+    @Test func theCardSitsAboveTheWorkspaceButton() {
+        let model = DocumentModel()
+        for timeline in [true, false] {
+            model.showTimeline = timeline
+            let buttonTop = Panel.bottomInset(timeline: timeline) + Panel.margin + WorkspaceFab.size
+            #expect(TutorialCardLayer(model: model, guide: TutorialGuide()).bottomPadding >= buttonTop, "timeline \(timeline)")
+        }
+    }
+
+    /// "Click the origin, the point in the middle of the grid": in a small window the card lay over that very point.
+    @Test func theCardLeavesTheMiddleOfASmallViewFree() {
+        let left = Panel.sidebarWidth + Panel.margin, right = Panel.inspectorWidth + Panel.margin
+        let small = TutorialCardLayer.leading(width: 1085, left: left, right: right)
+        #expect(small > left + (1085 - left - right) / 2 + 40, "clear of the middle: \(small)")
+        #expect(small + TutorialCard.width <= 1085, "and inside the window")
+        let large = TutorialCardLayer.leading(width: 2050, left: left, right: right)
+        #expect(abs(large + TutorialCard.width / 2 - (left + (2050 - left - right) / 2)) < 1, "in the middle where there is room below")
+    }
+
+    /// A narrow window folds the tools into one menu: "Click Extrude in the toolbar" pointed at nothing there.
+    @Test func theFoldedMenuIsRingedForAToolInIt() throws {
+        let group = ToolGroupSpec(title: "Create", id: "test.create", defaults: ["extrude"],
+                                  tools: [GroupTool(id: "extrude", title: "Extrude", icon: "extrude", help: "", action: {})])
+        func picture(_ spots: Set<String>) throws -> Data {
+            let host = NSHostingView(rootView: ToolsMenu(groups: [group]).padding(20).environment(\.tutorialSpotlight, spots))
+            host.frame = NSRect(origin: .zero, size: host.fittingSize)
+            host.layoutSubtreeIfNeeded()
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            return try #require(bitmap.tiffRepresentation)
+        }
+        #expect(try picture(["Loft"]) == picture([]), "a tool that isn't in it")
+        #expect(try picture(["Extrude"]) != picture([]), "the menu holding Extrude")
     }
 }

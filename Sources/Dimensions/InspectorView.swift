@@ -125,7 +125,8 @@ struct InspectorView: View {
             toolForm(tool)  // picking again for a step that is no longer selected
         } else {
             ContentUnavailableView("Nothing Selected", systemImage: "cursorarrow.click",
-                                   description: Text("Click a step in the timeline to change it, or start with Sketch."))
+                                   description: Text(model.document.features.isEmpty ? "Start with Sketch in the toolbar."
+                                       : "Click a step in the timeline to change it."))
         }
     }
 
