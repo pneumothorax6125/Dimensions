@@ -69,4 +69,32 @@ import Testing
         let model = try await loaded(doc)
         #expect(model.idleHint.hasPrefix("Start with Sketch"), "an open line makes no solid: \(model.idleHint)")
     }
+
+    /// Fillet in an empty part said "Select edges or faces to fillet" and waited for ever.
+    @Test func aToolWithNothingToPickSaysWhatHasToComeFirst() async throws {
+        let model = try await loaded(CADDocument())
+        for tool in [DesignTool.fillet, .chamfer, .hole, .shell, .combine, .mirror, .split, .pattern, .project, .rib, .measure, .layOnFloor] {
+            model.run(tool)
+            #expect(model.toolPrompt == "Make a body first.", "\(tool.rawValue): \(model.toolPrompt ?? "")")
+            model.cancelTool()
+        }
+        for tool in [DesignTool.extrude, .revolve, .sweep, .loft, .pipe, .move, .scale] {
+            model.run(tool)
+            #expect(model.toolPrompt == "Draw a shape with Sketch first.", "\(tool.rawValue): \(model.toolPrompt ?? "")")
+            model.cancelTool()
+        }
+        for tool in [DesignTool.box, .plane] {
+            model.run(tool)
+            #expect(model.toolPrompt?.contains("first") == false, "\(tool.rawValue) has the floor: \(model.toolPrompt ?? "")")
+            model.cancelTool()
+        }
+
+        var doc = CADDocument()
+        doc.features = [Feature(id: "sk", name: "Sketch1", .sketch(SketchFeature(plane: .xy, sketch: square())))]
+        let sketched = try await loaded(doc)
+        sketched.run(.extrude)
+        #expect(sketched.toolPrompt?.hasPrefix("Select a profile") == true, "\(sketched.toolPrompt ?? "")")
+        sketched.run(.fillet)
+        #expect(sketched.toolPrompt == "Make a body first.", "\(sketched.toolPrompt ?? "")")
+    }
 }

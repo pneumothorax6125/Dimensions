@@ -543,11 +543,11 @@ struct StatusBar: View {
         } else if let tool = model.pendingTool, let prompt = model.toolPrompt {
             Text(verbatim: Hint.toolText("\(tool.rawValue): \(prompt) · Esc to cancel"))
         } else if model.holeMoveStart != nil || model.hovered == .moveHandle {
-            Text(model.previewInvalid ? "The hole doesn't fit there — let go to keep it where it was"
+            Text(model.previewInvalid ? "The hole doesn't fit there · let go to keep it where it was"
                                       : "Drag the orange dot to move the hole · it snaps to the face's centre lines")
                 .foregroundStyle(model.previewInvalid ? Color.red : Color.secondary)
         } else if let h = model.dragHandle, model.hovered == nil || model.hovered?.kind == .handle {
-            Text(model.previewInvalid ? "That size doesn't fit — let go to keep the previous size"
+            Text(model.previewInvalid ? "That size doesn't fit · the previous one is kept"
                                       : model.selectedHole != nil
                                         ? "Drag the orange dot to move the hole, or an arrow to change its depth or diameter · Tab moves between the fields"
                                         : model.manipulatedFeature != nil

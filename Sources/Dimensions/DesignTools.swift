@@ -398,9 +398,24 @@ extension DocumentModel {
         overlayRevision += 1
     }
 
+    /// What has to be in the part before this tool has anything to pick; nil when there is something.
+    private func missingFirst(for tool: DesignTool) -> String? {
+        let usesSketches = tool.accepts(.region) || tool.accepts(.sketchCurve)
+        // These work on a body whatever else they take.
+        let worksOnABody = [DesignTool.mirror, .split, .pattern, .project, .rib].contains(tool)
+        if worksOnABody || !usesSketches && !tool.showsPlanes {
+            return meshes.isEmpty ? "Make a body first." : nil
+        }
+        if usesSketches, !tool.showsPlanes, result?.sketches.isEmpty != false, meshes.isEmpty || !tool.accepts(.face) {
+            return "Draw a shape with Sketch first."
+        }
+        return nil
+    }
+
     /// The instruction next to the cursor while a tool waits.
     var toolPrompt: String? {
         guard let tool = pendingTool else { return nil }
+        if let first = missingFirst(for: tool) { return first }
         let profiles = selectedProfiles.count
         if let id = reselecting {
             let name = document.features.first { $0.id == id }?.name ?? tool.rawValue
