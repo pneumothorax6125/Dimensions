@@ -45,6 +45,7 @@ extension DocumentModel {
     private func faceItems(_ pick: PickID, ray: (origin: SIMD3<Double>, direction: SIMD3<Double>)?) -> [ContextItem] {
         guard let ref = faceRef(pick) else { return backgroundItems() }
         let flat = (try? result?.body(ref.body)?.faceFrame(ref.face)) != nil
+        let takesHole = flat || (try? result?.body(ref.body)?.faceTangentFrame(ref.face)) != nil  // a curved one too, as in `place`
         clickRay = ray
         let round = roundFace(pick) != nil
         clickRay = nil
@@ -58,7 +59,7 @@ extension DocumentModel {
                 self.selection = [pick]
                 self.run(.canvas)
             },
-            .action("Hole Here", symbol: DesignTool.hole.symbol, enabled: flat) {
+            .action("Hole Here", symbol: DesignTool.hole.symbol, enabled: takesHole) {
                 self.clickRay = ray
                 self.place(.hole, on: pick)
             },

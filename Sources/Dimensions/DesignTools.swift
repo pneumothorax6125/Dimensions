@@ -454,7 +454,7 @@ extension DocumentModel {
                 : "Select more profiles or a curve to follow, or press Return to loft \(profiles)"
         case .rib: return "Select an open sketch curve for the rib"
         case .pipe: return "Select sketch curves for the pipe's path"
-        case .hole: return holePreset.map { "Click a face where the \($0.title) goes" } ?? "Click a flat face where the hole goes"
+        case .hole: return "Click a face where the \(holePreset?.title ?? "hole") goes"
         case .thread:
             let n = selection.filter(\.isFace).count
             if toolMissed { return "That face isn't round · click the side of a shaft, the wall of a hole, or a face next to one" }

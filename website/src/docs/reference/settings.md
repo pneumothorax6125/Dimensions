@@ -13,7 +13,7 @@ Open **SimplMaker → Settings…** ([[⌘,]]). The panes are along the top.
 |---|---|
 | **Accent color** | **SimplMaker orange**, or the colour set in System Settings. The highlight colour of tools and selections. While you sketch, the system's colour is always used, because the sketch paper is tinted to match it. |
 | **Panel style** | What the panels and the ribbon are made of: **Liquid Glass** (the default, macOS 26 and later) or the system's **System blur**. Older systems only have the blur. |
-| **Panel material** | How frosted they are: **Thin** lets the most of what is behind them through, **Thick** the least. **Regular** to start. |
+| **Panel material** | How frosted they are: **Thin** lets the most of what is behind them through, **Thick** the least. **Regular** to start. **Thick** is offered for **System blur** only: on **Liquid Glass** it would look the same as **Regular**. |
 | **Sketch background** | The drafting-paper tint while you sketch: **Soft blue**, **Soft green**, **Cream** or **None** |
 | **Check for updates automatically** | Looks for new versions in the background |
 | **Share anonymous usage statistics** | On by default. Sends anonymous events to TelemetryDeck (which version and macOS you use, and which features get used) so SimplMaker can be improved. Never your parts, file names or anything personal. Takes full effect the next time SimplMaker starts. See [Privacy](/privacy/). |

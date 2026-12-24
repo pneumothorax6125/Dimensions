@@ -449,7 +449,7 @@ private struct MoldInspector: View {
             }
             .formStyle(.grouped)
             ExportFooter(model: model, title: "Export Mold…", help: "Save the pieces, laid out for printing, as STL, 3MF or STEP",
-                         missing: result == nil || model.moldBuilding ? "Making the mold…" : result?.isBuilt == true ? nil : "The mold can't be made like this yet.") {
+                         missing: model.moldExportMissing) {
                 model.exportMoldHalves()
             }
         } else if model.bodies.isEmpty {

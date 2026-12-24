@@ -319,6 +319,24 @@ import simd
         #expect(!model.makingPicture)
     }
 
+    /// DIM-82: a body picked to colour it was saved in its highlight colour.
+    @Test func aSavedPictureShowsNoSelection() async throws {
+        let model = try await loaded()
+        let (_, renderer, view) = try await render(model, name: "selected-source", settings: .quiet)
+        let before = try #require(await view.exportImage(.png, transparent: false, frames: 1))
+        let plain = try #require(NSBitmapImageRep(data: before))
+        let faces = model.meshes[0].mesh.faceNames.indices.map { PickID(body: 0, face: $0).raw }
+        renderer.selected = faces
+        renderer.hovered = faces[0]
+        let after = try #require(await view.exportImage(.png, transparent: false, frames: 1))
+        let picked = try #require(NSBitmapImageRep(data: after))
+        var a = [Int](repeating: 0, count: 5), b = a
+        plain.getPixel(&a, atX: plain.pixelsWide / 4, y: plain.pixelsHigh / 2)
+        picked.getPixel(&b, atX: plain.pixelsWide / 4, y: plain.pixelsHigh / 2)
+        #expect(zip(a, b).allSatisfy { abs($0 - $1) <= 3 }, "the middle of the box: \(a) without a selection, \(b) with one")
+        #expect(renderer.selected == faces && renderer.hovered == faces[0], "it stays picked in the view")
+    }
+
     /// The Ray Traced progress was cut off by the toolbar, and pushed the tools after it out of a small window.
     @Test func theRayTracedProgressTakesOneButtonsRoom() {
         for samples in [0, 99, 100] {

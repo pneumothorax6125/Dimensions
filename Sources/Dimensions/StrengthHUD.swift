@@ -256,7 +256,7 @@ struct StrengthFaceBar: View {
                 Image(systemName: "scalemass.fill").foregroundStyle(StrengthMarkView.pushColor)
                 StrengthWeightControls(
                     amount: Binding(get: { test.pushes[i].amount }, set: { v in model.editStressPush(i) { $0.amount = max(0, v) } }),
-                    unit: Binding(get: { test.pushes[i].unit }, set: { v in model.editStressPush(i) { $0.unit = v } }),
+                    unit: Binding(get: { test.pushes[i].unit }, set: { v in model.editStressPush(i) { $0.say(in: v) } }),
                     direction: Binding(get: { test.pushes[i].direction }, set: { v in model.editStressPush(i) { $0.direction = v } }),
                     spread: Binding(get: { test.pushes[i].spread }, set: { v in model.editStressPush(i) { $0.spread = v } }))
                 if test.pushes[i].spread == .stiff {
@@ -275,7 +275,8 @@ struct StrengthFaceBar: View {
             }
         case .free, .mixed:
             if pushing {
-                StrengthWeightControls(amount: $model.stressPushAmount, unit: $model.stressPushUnit,
+                StrengthWeightControls(amount: $model.stressPushAmount,
+                                       unit: Binding(get: { model.stressPushUnit }, set: { model.sayNextWeight(in: $0) }),
                                        direction: $model.stressPushDirection, spread: spreadBinding(faces))
                 Button {
                     model.pushOnSelectedFaces(amount: model.stressPushAmount, unit: model.stressPushUnit,

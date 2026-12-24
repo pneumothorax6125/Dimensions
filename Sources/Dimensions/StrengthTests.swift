@@ -113,12 +113,20 @@ extension DocumentModel {
         strengthPeek = nil  // the row or mark pointed at may be gone or changed
     }
 
+    /// The weight about to be put on, said in another unit.
+    func sayNextWeight(in unit: StressPush.Unit) {
+        var push = StressPush(faces: [], amount: stressPushAmount, unit: stressPushUnit, direction: stressPushDirection)
+        push.say(in: unit)
+        (stressPushAmount, stressPushUnit) = (push.amount, push.unit)
+    }
+
     /// Changes a setting of a test.
     func changeStressTest(_ id: String, _ action: String, _ change: @escaping (inout StressSetup) -> Void) {
         mutate(action) { doc in
             if let i = doc.stressTests.firstIndex(where: { $0.id == id }) { change(&doc.stressTests[i]) }
         }
         stressFailures[id] = nil  // that was about the test as it was
+        stressMessage = nil  // and so was this
     }
 
     /// What the active test still needs before it can run; nil when it can.

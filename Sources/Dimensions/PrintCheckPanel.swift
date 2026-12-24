@@ -88,12 +88,18 @@ struct PrintCheckPanel: View {
         "SMALL_FOOTPRINT": "Widen its foot, or turn on a brim in Bambu Studio.",
     ]
 
+    /// The same for a finding about this part.
+    @MainActor static func advice(for f: DesignFinding, _ model: DocumentModel) -> String? {
+        if f.code == "TOO_BIG", model.fittingPrintTurn != nil { return "It fits when it lies diagonally on the bed." }
+        return advice[f.code]
+    }
+
     /// The button that does what the advice says, for the ones the app can do.
     @MainActor static func remedy(_ f: DesignFinding, _ model: DocumentModel) -> (title: String, action: () -> Void)? {
         switch f.code {
         case "FEATURE_ERROR": ("Open the Step", { model.showFinding(f) })
+        case "TOO_BIG" where model.fittingPrintTurn != nil, "NEEDS_ROTATING": ("Turn to Fit", { model.fitDiagonally() })
         case "TOO_BIG": ("Split It…", { model.setWorkspace(.split) })
-        case "NEEDS_ROTATING": ("Turn to Fit", { model.fitDiagonally() })
         case "OVERHANG", "THIN_WALL", "NARROW_GAP": ("Show in Design", { model.showInDesign(f) })
         default: nil
         }
@@ -156,7 +162,7 @@ struct PrintCheckResult: View {
         VStack(alignment: .leading, spacing: DS.Spacing.space2) {
             Button { model.showFinding(f) } label: {
                 PanelMessage(f.message, tone: PrintCheckPanel.tone(f.severity)) {
-                    if let advice = PrintCheckPanel.advice[f.code] {
+                    if let advice = PrintCheckPanel.advice(for: f, model) {
                         Text(advice).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -165,7 +171,7 @@ struct PrintCheckResult: View {
             .buttonStyle(.plain)
             .help("Show it in the view")
             .accessibilityLabel("\(PrintCheckPanel.severityWord(f.severity)): \(f.message)")
-            .accessibilityHint(PrintCheckPanel.advice[f.code] ?? "")
+            .accessibilityHint(PrintCheckPanel.advice(for: f, model) ?? "")
             if let remedy = PrintCheckPanel.remedy(f, model) {
                 Button(remedy.title, action: remedy.action).controlSize(.small).padding(.leading, DS.Spacing.space8)
             }

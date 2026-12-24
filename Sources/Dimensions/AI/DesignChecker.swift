@@ -150,7 +150,7 @@ enum DesignChecker {
             if zip(size.sorted(), roomSorted).allSatisfy({ $0 <= $1 + 1e-6 }) {
                 out.append(DesignFinding(severity: "note", code: "NEEDS_ROTATING", message: "\(label(b.id)) is \(size.map(num).joined(separator: " × ")) mm: it fits a \(bed.map(num).joined(separator: " × ")) mm bed (\(keep)) only if turned.", about: [b.id]))
             } else {
-                out.append(DesignFinding(severity: "warning", code: "TOO_BIG", message: "\(label(b.id)) is \(size.map(num).joined(separator: " × ")) mm: it does not fit a \(bed.map(num).joined(separator: " × ")) mm bed (\(keep)) in any orientation.",
+                out.append(DesignFinding(severity: "warning", code: "TOO_BIG", message: "\(label(b.id)) is \(size.map(num).joined(separator: " × ")) mm: it does not fit a \(bed.map(num).joined(separator: " × ")) mm bed (\(keep)) lying straight on it.",
                                          about: [b.id], fix: "Split it into parts that fit (a joint or a dovetail between them), make it smaller with a scale, or tell the user the bed size you assumed."))
             }
         }

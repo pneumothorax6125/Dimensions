@@ -171,6 +171,8 @@ extension Preferences {
             case .regular, .thick: .regular
             }
         }
+        /// The choices that look different from each other in a panel style: on Liquid Glass, thick is the same glass as regular.
+        static func choices(in style: PanelStyle) -> [PanelMaterial] { style == .glass ? [.thin, .regular] : allCases }
         /// How much white is laid over the material in light mode (the blur fallback only).
         var whiteInLight: Double {
             switch self {
