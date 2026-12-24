@@ -8,8 +8,20 @@ import SwiftUI
 struct InspectorView: View {
     let model: DocumentModel
 
+    /// The tool in hand, when it waits for picks and has no panel of its own. It comes before whatever was selected when it was
+    /// started (the sketch just finished, say), or its Create and Cancel would be missing. Picking again for a step shows the step.
+    private var waitingTool: DesignTool? {
+        guard let tool = model.pendingTool, model.reselecting == nil, model.repicking == nil else { return nil }
+        switch tool {
+        case .measure, .sectionAnalysis, .planeAlongPath, .planeAtAngle: return nil
+        default: return tool
+        }
+    }
+
     var body: some View {
-        if let id = model.selectedFeature, let feature = model.document.features.first(where: { $0.id == id }) {
+        if let tool = waitingTool {
+            toolForm(tool)
+        } else if let id = model.selectedFeature, let feature = model.document.features.first(where: { $0.id == id }) {
             Form {
                 Section {
                     LabeledContent("Name") {
@@ -20,7 +32,7 @@ struct InspectorView: View {
                             ExpressionField(text: body.name, monospaced: false, completes: false) { model.renameBody(id, to: $0) }
                         }
                     }
-                    LabeledContent("Type", value: feature.typeName)
+                    LabeledContent("Type", value: model.stepType(feature))
                     if feature.createsBody, let made = model.bodies.first(where: { $0.id == id }) {
                         BodySizeRows(shape: made.body)
                     }
@@ -67,7 +79,7 @@ struct InspectorView: View {
                 case .image(let f): ImageInspector(model: model, id: id, image: f)
                 }
                 Section {
-                    Button("Delete Feature", role: .destructive) { model.deleteFeature(id) }
+                    Button("Delete Step", role: .destructive) { model.deleteFeature(id) }
                 }
             }
             .formStyle(.grouped)
@@ -85,7 +97,7 @@ struct InspectorView: View {
                             Button("Edit") { model.editFeature(body) }
                         }
                     }
-                    Button("Split into Parts") { model.splitIntoParts(bodies: [body]) }
+                    Button(DesignTool.separateTitle) { model.splitIntoParts(bodies: [body]) }
                     Button(model.isHidden(body) ? "Show Body" : "Hide Body") { model.setHidden([body], !model.isHidden(body)) }
                     Toggle("For reference only", isOn: Binding(get: { model.isReference(body) }, set: { model.setReference([body], $0) }))
                         .help("For a body that stands for a real thing (a pencil, a cable): it counts when looking for clashes, but is never exported or printed")
@@ -102,30 +114,36 @@ struct InspectorView: View {
                     Button("Move or Rotate") { model.move(bodies: ids) }
                     Button("Scale") { model.scale(bodies: ids) }
                     Button("Colour & Filament…") { model.openAppearance(for: ids) }
-                    Button("Split into Parts") { model.splitIntoParts(bodies: ids) }
+                    Button(DesignTool.separateTitle) { model.splitIntoParts(bodies: ids) }
                     Button(ids.allSatisfy(model.isHidden) ? "Show Bodies" : "Hide Bodies") {
                         model.setHidden(ids, !ids.allSatisfy(model.isHidden))
                     }
                 }
             }
             .formStyle(.grouped)
-        } else if let tool = model.pendingTool, tool != .measure, tool != .sectionAnalysis, tool != .planeAlongPath, tool != .planeAtAngle {
-            // A tool waiting for picks has no feature yet, so there is nothing to edit: say what it waits for, and how to finish.
-            Form {
-                Section(tool.rawValue) {
-                    Text(model.toolPrompt ?? "Pick what the tool needs in the viewport.").foregroundStyle(.secondary)
-                    HStack {
-                        Button("Cancel") { model.cancelTool() }
-                        Button("Create") { model.confirmTool() }
-                            .help("Make it with what is picked now (Return)")
-                    }
-                }
-            }
-            .formStyle(.grouped)
+        } else if let tool = model.pendingTool, model.reselecting != nil || model.repicking != nil {
+            toolForm(tool)  // picking again for a step that is no longer selected
         } else {
             ContentUnavailableView("Nothing Selected", systemImage: "cursorarrow.click",
-                                   description: Text("Click a step in the timeline to change it, or start with Sketch."))
+                                   description: Text(model.document.features.isEmpty ? "Start with Sketch in the toolbar."
+                                       : "Click a step in the timeline to change it."))
         }
+    }
+
+    /// A tool waiting for picks has no step yet, so there is nothing to edit: say what it waits for, and how to finish.
+    private func toolForm(_ tool: DesignTool) -> some View {
+        Form {
+            Section(tool.rawValue) {
+                Text(model.toolPrompt ?? "Pick what the tool needs in the viewport.").foregroundStyle(.secondary)
+                HStack {
+                    Button("Cancel") { model.cancelTool() }
+                    Button(model.confirmTitle) { model.confirmTool() }
+                        .disabled(!model.canConfirmTool)
+                        .help(model.canConfirmTool ? "Use what is picked now (Return)" : model.toolPrompt ?? "Pick something first")
+                }
+            }
+        }
+        .formStyle(.grouped)
     }
 }
 
@@ -161,7 +179,6 @@ struct SketchInspector: View {
             if session == nil {
                 Button("Edit Sketch") { model.editSketch(id) }
             } else {
-                Button("Finish Sketch") { model.finishSketch() }
                 Toggle("Slice View", isOn: Bindable(model).sketchSlice)
                     .help("Hide everything between this sketch's plane and the camera, to reach a sketch that lies between walls")
                 Toggle("Show Shape Centres", isOn: Bindable(model).showShapeCentres)
@@ -178,7 +195,7 @@ struct SketchInspector: View {
             }
             if let solve = model.result?.sketches[id]?.solve {
                 LabeledContent("Status", value: SketchStatusWords.text(failed: solve.status != .solved,
-                                                                      freedom: solve.degreesOfFreedom, repeated: 0))
+                                                                      freedom: solve.degreesOfFreedom, repeated: 0, empty: sketch.sketch == Sketch()))
             }
             LabeledContent("Curves", value: "\(sketch.sketch.curves.count)")
             LabeledContent("Constraints", value: "\(sketch.sketch.constraints.count)")
@@ -193,40 +210,50 @@ struct SketchInspector: View {
                     }
                 }
             }
-            Section("Constraints") {
-                ForEach(session.sketch.constraints) { c in
-                    HStack {
-                        Button { model.sketchCommand { $0.selectConstrained(by: c.id) } } label: {
-                            Text(describe(c.kind)).font(.caption)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Click to select what this constraint holds")
-                        ruleMark(c.id, in: session.diagnosis)
-                        Spacer()
-                        Button { model.sketchCommand { $0.deleteConstraint(c.id) } } label: { Image(systemName: "minus.circle") }
-                            .buttonStyle(.borderless)
-                            .help("Delete this constraint")
-                            .accessibilityLabel("Delete constraint: \(describe(c.kind))")
+            if !session.sketch.constraints.isEmpty { constraintRows(session) }
+        }
+        if !sketch.sketch.texts.isEmpty { textRows }
+        if !sketch.sketch.dimensions.isEmpty { dimensionRows }
+    }
+
+    private func constraintRows(_ session: SketchSession) -> some View {
+        Section("Constraints") {
+            ForEach(session.sketch.constraints) { c in
+                HStack {
+                    Button { model.sketchCommand { $0.selectConstrained(by: c.id) } } label: {
+                        Text(describe(c.kind)).font(.caption)
                     }
+                    .buttonStyle(.plain)
+                    .help("Click to select what this constraint holds")
+                    ruleMark(c.id, in: session.diagnosis)
+                    Spacer()
+                    Button { model.sketchCommand { $0.deleteConstraint(c.id) } } label: { Image(systemName: "minus.circle") }
+                        .buttonStyle(.borderless)
+                        .help("Delete this constraint")
+                        .accessibilityLabel("Delete constraint: \(describe(c.kind))")
                 }
             }
         }
-        if !sketch.sketch.texts.isEmpty {
-            Section("Text") {
-                ForEach(sketch.sketch.texts) { t in
-                    LabeledContent("Text") {
-                        ExpressionField(text: t.text, completes: false) { v in updateText(t.id) { $0.text = v } }
-                    }
-                    LabeledContent("Height") {
-                        ExpressionField(text: t.height) { v in updateText(t.id) { $0.height = v } }
-                    }
-                    Picker("Font", selection: Binding(get: { t.font }, set: { f in updateText(t.id) { $0.font = f } })) {
-                        ForEach(Self.fonts, id: \.name) { Text($0.title).tag($0.name) }
-                        if !Self.fonts.contains(where: { $0.name == t.font }) { Text(t.font).tag(t.font) }
-                    }
+    }
+
+    private var textRows: some View {
+        Section("Text") {
+            ForEach(sketch.sketch.texts) { t in
+                LabeledContent("Text") {
+                    ExpressionField(text: t.text, completes: false) { v in updateText(t.id) { $0.text = v } }
+                }
+                LabeledContent("Height") {
+                    ExpressionField(text: t.height) { v in updateText(t.id) { $0.height = v } }
+                }
+                Picker("Font", selection: Binding(get: { t.font }, set: { f in updateText(t.id) { $0.font = f } })) {
+                    ForEach(Self.fonts, id: \.name) { Text($0.title).tag($0.name) }
+                    if !Self.fonts.contains(where: { $0.name == t.font }) { Text(t.font).tag(t.font) }
                 }
             }
         }
+    }
+
+    private var dimensionRows: some View {
         Section("Dimensions") {
             ForEach(Array(sketch.sketch.dimensions.enumerated()), id: \.element.id) { i, d in
                 LabeledContent(label(d)) {
@@ -446,7 +473,7 @@ struct ExtrudeInspector: View {
             case .throughAll:
                 Text("Goes through every body in its direction.").font(.caption).foregroundStyle(.secondary)
             case .toFace(let f):
-                LabeledContent("Up to", value: f.face)
+                LabeledContent("Up to", value: model.faceName(f))
                 if let face = selectedFace, face != f {
                     Button("Use the Selected Face") { update("Change Face") { $0.extent = .toFace(face) }; model.clearSelection() }
                 }
@@ -501,12 +528,21 @@ struct EdgeInspector: View {
     let fillet: Bool
 
     func update(_ name: String, _ change: @escaping (inout EdgeFeature) -> Void) {
-        model.updateFeature(id, name) { f in
-            switch f.kind {
-            case .fillet(var e): change(&e); f.kind = .fillet(e)
-            case .chamfer(var e): change(&e); f.kind = .chamfer(e)
-            default: break
-            }
+        model.updateFeature(id, name) { Self.apply(change, to: &$0) }
+    }
+
+    /// A size that can't be built is not kept (see `setSizeOnTrial`).
+    func setSize(_ name: String, was: String, to size: String, _ change: @escaping (inout EdgeFeature) -> Void) {
+        model.setSizeOnTrial(id, was: was, to: size, name) { doc in
+            if let i = doc.index(of: id) { Self.apply(change, to: &doc.features[i]) }
+        }
+    }
+
+    private static func apply(_ change: (inout EdgeFeature) -> Void, to f: inout Feature) {
+        switch f.kind {
+        case .fillet(var e): change(&e); f.kind = .fillet(e)
+        case .chamfer(var e): change(&e); f.kind = .chamfer(e)
+        default: break
         }
     }
 
@@ -535,7 +571,7 @@ struct EdgeInspector: View {
                         default: break
                         }
                     }
-                }) { v in update(fillet ? "Edit Radius" : "Edit Distance") { $0.size = v } }
+                }) { v in setSize(fillet ? "Edit Radius" : "Edit Distance", was: edges.size, to: v) { $0.size = v } }
             }
             if !fillet, edges.mode != .equalDistance {
                 LabeledContent(edges.mode == .twoDistances ? "Distance 2" : "Angle") {
@@ -543,7 +579,7 @@ struct EdgeInspector: View {
                         model.preview(id) { f in
                             if case .chamfer(var e) = f.kind { e.second = v; f.kind = .chamfer(e) }
                         }
-                    }) { v in update(edges.mode == .twoDistances ? "Edit Distance" : "Edit Angle") { $0.second = v } }
+                    }) { v in setSize(edges.mode == .twoDistances ? "Edit Distance" : "Edit Angle", was: edges.second, to: v) { $0.second = v } }
                 }
                 Toggle(edges.mode == .twoDistances ? "Swap the two faces" : "Measure on the other face", isOn: Binding(get: { edges.flipped }, set: { v in
                     update("Flip Chamfer") { $0.flipped = v }
@@ -564,13 +600,13 @@ struct EdgeInspector: View {
             Section("Faces (\(edges.faces.count)) · every edge around them") {
                 ForEach(Array(edges.faces.enumerated()), id: \.element) { i, f in
                     HStack {
-                        Text(f.face).font(.caption.monospaced()).lineLimit(2).truncationMode(.middle)
+                        Text("\(i + 1). \(model.faceName(f))").lineLimit(1).truncationMode(.middle)
                         Spacer()
                         Button { update("Remove Face") { $0.faces.remove(at: i) } } label: { Image(systemName: "minus.circle") }
                             .buttonStyle(.borderless)
                             .disabled(last)
                             .help(last ? "At least one face or edge has to stay" : "Remove this face")
-                            .accessibilityLabel("Delete face \(f.face)")
+                            .accessibilityLabel("Remove face \(i + 1)")
                     }
                 }
                 let picked = model.selection.compactMap { model.faceRef($0) }
@@ -585,13 +621,13 @@ struct EdgeInspector: View {
         Section("Edges (\(edges.edges.count))") {
             ForEach(Array(edges.edges.enumerated()), id: \.element) { i, e in
                 HStack {
-                    Text(e.edge).font(.caption.monospaced()).lineLimit(2).truncationMode(.middle)
+                    Text("\(i + 1). \(model.edgeName(e))").lineLimit(1).truncationMode(.middle)
                     Spacer()
                     Button { update("Remove Edge") { $0.edges.remove(at: i) } } label: { Image(systemName: "minus.circle") }
                         .buttonStyle(.borderless)
                         .disabled(last)
                         .help(last ? "At least one face or edge has to stay" : "Remove this edge")
-                        .accessibilityLabel("Delete edge \(e.edge)")
+                        .accessibilityLabel("Remove edge \(i + 1)")
                 }
             }
             if model.selectedEdgeCount > 0 {
@@ -924,7 +960,7 @@ struct HoleInspector: View {
                 edit.row("Countersink angle", hole.headAngle, "Edit Countersink") { $0.headAngle = $1 }
             }
         }
-        Section("Position on \(hole.face.face)") {
+        Section("Position on \(model.bodyName(hole.face.body))") {
             edit.row("X", hole.u, "Move Hole") { $0.u = $1 }
             edit.row("Y", hole.v, "Move Hole") { $0.v = $1 }
         }
@@ -1224,11 +1260,11 @@ struct CarryPicker: View {
         LabeledContent("Follows it") {
             Picker("Follows it", selection: Binding(get: { carry }, set: set)) {
                 Text("Everything from this sketch").tag(true)
-                Text("Only later features").tag(false)
+                Text("Only later steps").tag(false)
             }
             .labelsHidden()
         }
-        Text(carry ? "Bodies and features made from this sketch, before or after this step, move with it."
+        Text(carry ? "Everything made from this sketch, before or after this step, moves with it."
              : "Bodies made from this sketch before this step stay where they were; only later ones use the changed sketch.")
             .font(.caption).foregroundStyle(.secondary)
     }
@@ -1308,22 +1344,22 @@ struct SplitInspector: View {
     var toolDescription: String {
         switch split.tool {
         case .plane(let ref): return model.planeName(ref)
-        case .face(let face): return "Face \(face.face)"
+        case .face(let face): return model.faceName(face)
         case .profile(let sketch): return "Profile of \(model.featureName(sketch))"
-        case .parts: return "Separate parts"
+        case .parts: return ""  // nothing cuts it: its loose pieces come apart
         }
     }
 
     var body: some View {
-        Section("Cut Body Apart") {
+        Section(split.stepTitle) {
             BodiesRow(model: model, ids: split.bodies, title: split.bodies.count == 1 ? "Body" : "Bodies")
-            LabeledContent("Split with", value: toolDescription)
-            Text("A plane, a flat face or a profile cuts all the way through; a curved face cuts only where it is. A body it doesn't cross stays as it is. "
+            if split.tool != .parts { LabeledContent("Cut with", value: toolDescription) }
+            Text((split.tool == .parts ? "" : "A plane, a flat face or a profile cuts all the way through; a curved face cuts only where it is. ")
                  + "The first piece keeps the body's name, the others become bodies of their own.")
                 .font(.caption).foregroundStyle(.secondary)
             let fresh = model.pickedBodies.filter { !split.bodies.contains($0) }
             if !fresh.isEmpty {
-                Button("Split the \(fresh.count) Selected Bod\(fresh.count == 1 ? "y" : "ies") Too") {
+                Button("\(split.tool == .parts ? "Separate" : "Cut") the \(fresh.count) Selected Bod\(fresh.count == 1 ? "y" : "ies") Too") {
                     edit.update("Add Bodies") { $0.bodies += fresh }
                     model.clearSelection()
                 }
@@ -1340,12 +1376,11 @@ struct LayOnFloorInspector: View {
     var body: some View {
         Section("Lay on Floor") {
             BodiesRow(model: model, ids: [face.body])
-            LabeledContent("Face", value: face.face)
             if !alongside.isEmpty { BodiesRow(model: model, ids: alongside) }
-            Text("The body turns until this face looks straight down, then drops until the face sits on the floor (the XY plane). "
+            Text("The body turns until the face you picked looks straight down, then drops until it sits on the floor (the XY plane). "
                  + "The face stays where it is sideways."
                  + (alongside.isEmpty ? "" : " The other bodies in its folder turn and drop with it, so they keep their places against it.")
-                 + " To lay another face down, delete this feature and click that face.")
+                 + " To lay another face down, delete this step and click that face.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -1372,7 +1407,7 @@ struct ScaleInspector: View {
                 CarryPicker(carry: scale.carry) { v in edit.update("Change What Follows") { $0.carry = v } }
             }
             Text(scale.bodies.isEmpty ? "Scales about each sketch's origin."
-                 : "Bodies scale about the middle of them all, sketches about their own origins. Features after this one use the scaled shapes.")
+                 : "Bodies scale about the middle of them all, sketches about their own origins. Later steps use the scaled shapes.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -1493,7 +1528,7 @@ struct MirrorInspector: View {
                 Text("Along the X axis").tag("X")
                 Text("Along the Y axis").tag("Y")
                 Text("Along the Z axis").tag("Z")
-                if case .edge(let e)? = mirror.line { Text("Along edge \(e.edge)").tag("Edge") }
+                if case .edge(let e)? = mirror.line { Text("Along an edge of \(model.bodyName(e.body))").tag("Edge") }
             }
             if model.selectedEdgeCount == 1, let pick = model.selection.first(where: \.isEdge), let edge = model.straightEdgeRef(pick) {
                 Button("Mirror Along the Selected Edge") {
@@ -1547,7 +1582,7 @@ struct PatternInspector: View {
     private func pathName(_ path: PatternPath) -> String {
         switch path.source {
         case .curves(let c): return "Along \(model.featureName(c.sketch))"
-        case .edge(let e): return "Along edge \(e.edge)"
+        case .edge(let e): return "Along an edge of \(model.bodyName(e.body))"
         }
     }
 
@@ -1594,7 +1629,7 @@ struct PatternInspector: View {
                 if let along = pattern.along {
                     Text(pathName(along)).tag("Path")
                 } else {
-                    if case .edge(let e) = pattern.axis { Text("Edge \(e.edge)").tag("Edge") }
+                    if case .edge(let e) = pattern.axis { Text(model.edgeName(e)).tag("Edge") }
                     if case .cylinder = pattern.axis { Text("Face axis").tag("Cylinder") }
                 }
             }
@@ -1684,12 +1719,12 @@ struct DraftInspector: View {
             }
             let options = model.draftPivotOptions(id)
             if options.isEmpty {
-                LabeledContent("Stays put", value: draft.fixed?.face ?? "Pick a flat face")
+                LabeledContent("Stays put", value: draft.fixed.map(model.faceName) ?? "Pick a flat face")
             } else {
                 Picker("Stays put", selection: Binding(get: { draft.fixed }, set: { f in
                     if let f, f != draft.fixed { model.setDraftPivot(f, of: id) }
                 })) {
-                    if let current = draft.fixed, !options.contains(where: { $0.face == current }) { Text(current.face).tag(Optional(current)) }
+                    if let current = draft.fixed, !options.contains(where: { $0.face == current }) { Text(model.faceName(current)).tag(Optional(current)) }
                     ForEach(options, id: \.face) { Text($0.label).tag(Optional($0.face)) }
                 }
                 .help("The flat face the drafted faces pivot about. The body narrows (or widens) away from it, so this is also the direction of the pull.")

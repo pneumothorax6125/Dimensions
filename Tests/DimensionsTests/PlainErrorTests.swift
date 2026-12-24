@@ -64,10 +64,14 @@ import Testing
         #expect(FeatureErrorWords.plain("kernel: BRep_API: command not done", canPickAgain: false)
                 == "This shape couldn't be made at this size. Try a slightly smaller or larger value.")
         #expect(FeatureErrorWords.plain("the radius is too big for the edge", canPickAgain: false) == "The radius is too big for the edge")
+        #expect(FeatureErrorWords.plain("fillet failed (size too large for the adjacent faces?)", canPickAgain: false)
+                == "That size is too big for the faces beside it. Try a smaller one.")
+        #expect(FeatureErrorWords.plain("chamfer produced an invalid solid", canPickAgain: false)
+                == "This shape couldn't be made at this size. Try a slightly smaller or larger value.")
     }
 
     @Test func thePrintCheckNamesABrokenStepPlainlyAndAClickOpensIt() async throws {
-        #expect(PrintCheckPanel.advice["FEATURE_ERROR"] == "Click it to open that step and fix it, or delete the step.")
+        #expect(PrintCheckPanel.advice["FEATURE_ERROR"] == "Open that step and fix it, or delete it.")
         let model = try await lostEdge()
         let finding = try #require(model.printFindings().first { $0.code == "FEATURE_ERROR" })
         #expect(!finding.message.contains("not found"), Comment(rawValue: finding.message))

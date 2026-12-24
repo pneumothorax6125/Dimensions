@@ -562,11 +562,11 @@ public enum Regenerator {
     /// Repeats features: for every copy, the tool solid each source feature combined into the model is moved or turned
     /// like a body would be, and goes in the same way (cut, join or intersect, into the same bodies).
     static func patternFeatures(_ f: PatternFeature, _ sources: [FeatureID], n: Int, _ feature: Feature, _ r: inout RegenResult) throws {
-        guard !sources.isEmpty else { throw KernelError(message: "no feature to repeat") }
+        guard !sources.isEmpty else { throw KernelError(message: "There is no step to repeat. Pick one again.") }
         var records: [(id: FeatureID, record: ToolRecord)] = []
         for id in sources {
             guard let record = r.toolRecords[id] else {
-                throw KernelError(message: "A feature it repeats has failed, is suppressed, or makes a body of its own. "
+                throw KernelError(message: "A step it repeats has failed, is turned off, or makes a body of its own. "
                                   + "Repeat projections, cuts, joins and holes; to repeat a body, pick the body.")
             }
             records.append((id, record))
@@ -724,18 +724,18 @@ public enum Regenerator {
             let frame = try sketchResult(id, r).frame
             tool = .plane(origin: frame.origin, normal: frame.normal); what = "profile's plane"
         case .face(let ref):
-            guard let body = r.body(ref.body) else { throw KernelError(message: "The body with the face to split by is missing. Pick the face again.") }
+            guard let body = r.body(ref.body) else { throw KernelError(message: "The body with the face to cut with is missing. Pick the face again.") }
             if let frame = try? body.faceFrame(ref.face) {
                 tool = .plane(origin: frame.origin, normal: frame.normal); what = "face's plane"
             } else {
                 tool = .curved(body: ref.body, face: ref.face); what = "face"
             }
         }
-        guard !f.bodies.isEmpty else { throw KernelError(message: "There are no bodies to split. Pick the bodies again.") }
+        guard !f.bodies.isEmpty else { throw KernelError(message: "There are no bodies to cut apart. Pick the bodies again.") }
         var cutAny = false
         for id in f.bodies {
             guard let i = r.bodies.firstIndex(where: { $0.id == id }) else {
-                throw KernelError(message: "A body to split is missing. Pick the bodies again.")
+                throw KernelError(message: "A body to cut apart is missing. Pick the bodies again.")
             }
             let whole = r.bodies[i].body
             r.featureInputs[feature.id, default: [:]][id] = whole
@@ -751,7 +751,7 @@ public enum Regenerator {
                     pieces = try whole.split(byFace: face, of: toolShape, featureID: feature.id)
                 }
             } catch {
-                throw KernelError(message: "Split couldn't divide \(r.bodies[i].name): \("\(error)".replacingOccurrences(of: "split: ", with: "")).")
+                throw KernelError(message: "\(r.bodies[i].name) couldn't be cut apart:\("\(error)".replacingOccurrences(of: "split: ", with: "")).")
             }
             guard pieces.count > 1 else { continue }  // the tool misses this one: it stays as it is
             cutAny = true
@@ -790,7 +790,7 @@ public enum Regenerator {
                 + "A wall can't follow a corner tighter than it is thick, which is the likely reason. "
                 + "Use a thinner wall, or move the shell earlier in the timeline, before the fillets."
         }
-        var text = "The walls couldn't be built at \(t). Rounded, slanted or very small features can stop an offset like this: "
+        var text = "The walls couldn't be built at \(t). Rounded, slanted or very small details can stop an offset like this: "
             + "try a thinner wall, open a different face, or shell earlier in the timeline, before fillets, chamfers and threads."
         let detail = kernel.replacingOccurrences(of: "shell: ", with: "")
         if !detail.isEmpty, !detail.hasPrefix("shell failed") { text += " (Kernel: \(detail))" }

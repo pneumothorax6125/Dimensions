@@ -3,6 +3,7 @@
 import AppKit
 import CADCore
 import Foundation
+import SwiftUI
 import Testing
 @testable import Dimensions
 
@@ -59,6 +60,43 @@ import Testing
         model.setWorkspace(.split)
         model.setWorkspace(.design)
         #expect(!model.showTimeline, "it was closed before, so it stays closed")
+    }
+
+    /// Mold used to put the timeline away by itself, and brought it back into Test and Print when it was left.
+    @Test func theTimelineStaysAwayFromMoldToTestAndPrint() {
+        withMold {
+            for next in [Workspace.test, .print] {
+                let model = part()
+                model.showTimeline = true
+                model.setWorkspace(.mold)
+                #expect(!model.showTimeline)
+                model.setWorkspace(next)
+                #expect(!model.showTimeline, "\(next) has no timeline, wherever it is entered from")
+                model.setWorkspace(.mold)
+                #expect(!model.showTimeline)
+                model.setWorkspace(.design)
+                #expect(model.showTimeline, "it was open before, so it is open again")
+            }
+        }
+    }
+
+    /// "Saved Hook.stl" is about the screen it was exported from; it used to follow into every other one.
+    @Test func theSavedNoteStaysWhereItWasExported() {
+        let model = part()
+        model.setWorkspace(.print)
+        model.lastExport = (model.documentRevision, [URL(fileURLWithPath: "/tmp/hook.stl")])
+        #expect(model.savedFiles != nil)
+        model.setWorkspace(.test)
+        #expect(model.savedFiles == nil)
+    }
+
+    /// "There's nothing to print" stayed up over Render and Mold after Print had been left.
+    @Test func aMessageStaysWhereItWasShown() {
+        let model = part()
+        model.setWorkspace(.print)
+        model.alert = AlertInfo(title: "There's nothing to print", message: "")
+        model.setWorkspace(.test)
+        #expect(model.alert == nil)
     }
 
     @Test func everyWorkspaceButStartHasToolRows() {
@@ -145,6 +183,29 @@ import Testing
         model.startSketch()
         #expect(!model.renderView)
         #expect(model.workspace == .design)
+    }
+
+    /// Render's options are in the right column, so the view keeps the part clear of them, also with the inspector away.
+    @Test func rendersOptionsTakeTheRightColumn() {
+        let model = DocumentModel(document: CADDocument())
+        model.setWorkspace(.render)
+        #expect(!model.showInspector && model.showsRightColumn)
+        model.showRenderOptions = false
+        #expect(!model.showsRightColumn, "closed, the whole view is the picture's")
+        model.toggleAppearanceColumn()
+        #expect(model.showsRightColumn && !model.inspectorOpen, "the colours alone")
+        model.setWorkspace(.design)
+        #expect(model.showInspector && model.showsRightColumn)
+    }
+
+    /// What is in the panel fits the column: wider than it, its left edge was cut off ("ender", "ustom"). In a sheet the panel sets no
+    /// width of its own, so its size is what its rows need.
+    @Test(arguments: RenderPanel.Tab.allCases) func rendersOptionsFitTheColumn(_ tab: RenderPanel.Tab) {
+        let model = DocumentModel(document: CADDocument())
+        model.setWorkspace(.render)
+        let panel = NSHostingController(rootView: RenderPanel(model: model, tab: tab, inSheet: true))
+        let size = panel.sizeThatFits(in: CGSize(width: Panel.inspectorWidth, height: 4000))
+        #expect(size.width <= Panel.inspectorWidth)
     }
 
     @Test func pressingRenderAgainBringsItsOptionsBack() {

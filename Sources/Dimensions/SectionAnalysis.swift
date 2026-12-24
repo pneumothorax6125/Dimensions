@@ -79,8 +79,7 @@ extension DocumentModel {
             if let id = constructionPlane(of: pick) { return (.plane(id), featureTitle(id)) }
         case .face:
             guard let ref = faceRef(pick), (try? result?.body(ref.body)?.faceFrame(ref.face)) != nil else { return nil }
-            let body = meshes.first { $0.id == ref.body }?.name
-            return (.face(ref), body.map { "Face of \($0)" } ?? "Face")
+            return (.face(ref), faceName(ref))
         case .region:
             if let sketch = profile(of: pick)?.sketch, result?.sketches[sketch] != nil { return (.sketch(sketch), featureTitle(sketch)) }
         case .sketchCurve:

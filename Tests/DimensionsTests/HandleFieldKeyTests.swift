@@ -45,6 +45,8 @@ import Testing
         let frameView = try #require(window.contentView?.superview)
         let field = try #require(allSubviews(of: frameView).compactMap { $0 as? ValueField }.first { $0.input == nil })
         #expect(field.currentEditor() != nil, "a new feature's size field has the focus")
+        view.draw(view.bounds)
+        #expect(field.toolTip == nil, "it opens under the pointer: its tip would cover Cancel and Create")
 
         key(window, "3", code: 20)
         key(window, "0", code: 29)
@@ -55,6 +57,115 @@ import Testing
         #expect(p.height == "30 mm")
         #expect(model.selectedFeature == nil && model.dragHandle == nil, "Return finishes the feature: the handle goes away")
         try await settle(model)
+    }
+
+    /// With the arrow's tip above the window, the field was put at the very top, over the toolbar's buttons.
+    @Test func aFieldStaysOffTheToolbar() async throws {
+        var document = CADDocument()
+        document.features = [Feature(id: "b", name: "Box1", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "10", length: "10", height: "150")))]
+        let model = DocumentModel(document: document)
+        try await settle(model)
+        model.selectedFeature = "b"
+
+        let view = ViewportMTKView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), device: nil)
+        let renderer = try #require(Renderer())
+        view.device = renderer.device
+        view.renderer = renderer
+        view.model = model
+        view.chromeTop = 52
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        view.draw(view.bounds)
+        let handle = try #require(model.dragHandles.first)
+        let tip = SIMD3<Float>(Float(handle.anchor.x), Float(handle.anchor.y), Float(handle.anchor.z))
+        let at = try #require(renderer.camera.project(tip, viewSize: view.bounds.size))
+        #expect(at.y < 52, "the arrow is above the view's clear part, or this tests nothing: \(at)")
+        let frameView = try #require(window.contentView?.superview)
+        let field = try #require(allSubviews(of: frameView).compactMap { $0 as? ValueField }.first { $0.input == nil && !$0.isHidden })
+        #expect(field.frame.minY >= 52, "\(field.frame)")
+
+        // And off the timeline, with its buttons, when the arrow is below the window.
+        view.panelInsets = (0, 0, 100)
+        renderer.camera.target.z += 400
+        view.draw(view.bounds)
+        let low = try #require(renderer.camera.project(tip, viewSize: view.bounds.size))
+        #expect(low.y > 500, "\(low)")
+        #expect(field.frame.maxY <= 500, "\(field.frame)")
+        let bar = try #require(allSubviews(of: frameView).first { $0 is SelfSizingHostingView<FeatureHUD> })
+        #expect(bar.frame.maxY <= 500 && !bar.frame.intersects(field.frame), "\(bar.frame), field \(field.frame)")
+
+        // And between the side panels, wherever a size typed far too big sends the arrow: on the left it covered the Browser's title.
+        view.panelInsets = (250, 260, 100)
+        for side in [Float(400), -400] {
+            renderer.camera.target += renderer.camera.right * side
+            view.draw(view.bounds)
+            let off = try #require(renderer.camera.project(tip, viewSize: view.bounds.size))
+            #expect(off.x < 200 || off.x > 600, "\(off)")
+            #expect(field.frame.minX >= 250 && field.frame.maxX <= 540, "\(field.frame)")
+            renderer.camera.target -= renderer.camera.right * side
+        }
+    }
+
+    /// An extrude's options are wider than the room between the panels of a small window, and lay over the panel on the right.
+    @Test func theOptionsBarFitsBetweenThePanels() async throws {
+        var sketch = Sketch()
+        _ = sketch.addRectangle(0, 0, 20, 20, lineIDs: ["A", "B", "C", "D"])
+        var document = CADDocument()
+        document.features = [Feature(id: "sk", name: "Sketch1", .sketch(SketchFeature(plane: .xy, sketch: sketch)))]
+        let model = DocumentModel(document: document)
+        try await settle(model)
+        model.click(try #require(model.profileGroup(of: PickID(region: 0, slot: 1)).first), additive: false)
+        model.run(.extrude)
+        try await settle(model)
+
+        let view = ViewportMTKView(frame: NSRect(x: 0, y: 0, width: 1000, height: 600), device: nil)
+        let renderer = try #require(Renderer())
+        view.device = renderer.device
+        view.renderer = renderer
+        view.model = model
+        view.panelInsets = (260, 260, 0)
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        view.draw(view.bounds)
+        let frameView = try #require(window.contentView?.superview)
+        let bar = try #require(allSubviews(of: frameView).first { $0 is SelfSizingHostingView<FeatureHUD> })
+        #expect(bar.frame.minX >= 260 && bar.frame.maxX <= 740, "\(bar.frame)")
+        let tall = bar.frame.height
+
+        view.panelInsets = (100, 100, 0)  // with the room for it, one row again
+        view.draw(view.bounds)
+        #expect(bar.frame.height < tall, "\(bar.frame)")
+    }
+
+    /// A hole shows two fields side by side.They held only numbers, so there was no telling the depth from the diameter.
+    @Test func eachOfAHolesFieldsSaysWhatItSets() async throws {
+        var document = CADDocument()
+        document.features = [Feature(id: "b", name: "Box1", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "40", length: "40", height: "20"))),
+                             Feature(id: "h", name: "Hole1", .hole(HoleFeature(face: FaceRef(body: "b", face: "b.top"), u: "0", v: "0", diameter: "5 mm", depth: "10 mm")))]
+        let model = DocumentModel(document: document)
+        try await settle(model)
+        model.selectedFeature = "h"
+
+        let view = ViewportMTKView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), device: nil)
+        let renderer = try #require(Renderer())
+        view.device = renderer.device
+        view.renderer = renderer
+        view.model = model
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        view.draw(view.bounds)
+        let frameView = try #require(window.contentView?.superview)
+        let fields = allSubviews(of: frameView).compactMap { $0 as? ValueField }.filter { $0.input == nil }
+        #expect(Set(fields.map(\.caption)) == ["Depth", "Diameter"], "\(fields.map(\.caption))")
+        for field in fields {
+            #expect(field.accessibilityLabel() == field.caption)
+            // The value keeps the room it had, shown or typed, and starts after the caption.
+            #expect(field.frame.width - field.captionRoom == 110)
+            window.makeFirstResponder(field)
+            let editor = try #require(field.currentEditor())
+            let typed = field.convert(editor.bounds, from: editor)
+            #expect(typed.minX >= field.captionRoom, "\(field.caption): typing at \(typed) under a caption \(field.captionRoom) wide")
+        }
     }
 }
 
@@ -90,7 +201,7 @@ import Testing
         try await settle(model)
         #expect(model.previewHandle("p1"), "13 mm is a fine length…")
         try await settle(model)
-        #expect(model.handleProblem?.hasPrefix("Can't build it at that size: fillet failed") == true, "\(model.handleProblem ?? "")")
+        #expect(model.handleProblem == "That size is too big for the faces beside it. Try a smaller one.", "\(model.handleProblem ?? "")")
     }
 }
 

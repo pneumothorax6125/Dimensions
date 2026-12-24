@@ -687,7 +687,15 @@ public final class KBody: @unchecked Sendable {
 
     // Remembered like the handles above: the inspector asks again on every redraw, and the volume of a threaded body
     // is an integral over its helical faces.
-    public var volume: Double { (try? memoized("volume") { sk_body_volume(handle) }) ?? 0 }
+    public var volume: Double { (try? measuredVolume()) ?? 0 }
+    /// The volume, for a caller that has to tell "nothing there" from "can't be measured".
+    public func measuredVolume() throws -> Double {
+        try memoized("volume") {
+            var v = 0.0
+            guard sk_body_measure_volume(handle, &v) else { throw KernelError.last("volume") }
+            return v
+        }
+    }
     /// Nothing left of it (what a cut that removes the whole body, or a common of bodies that don't meet, returns).
     /// Quicker than `volume <= 1e-9` for a body with many faces, which is all it is used for.
     public var isEmpty: Bool { (try? memoized("isEmpty") { sk_body_is_empty(handle) }) ?? true }

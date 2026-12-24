@@ -306,6 +306,34 @@ import simd
         #expect(view.framebufferOnly, "the view goes back to only displaying its frames")
     }
 
+    /// A saved picture is confirmed as any other export is; it used to be written without a word.
+    @Test func aSavedPictureIsConfirmed() async throws {
+        let model = try await loaded()
+        let (_, _, view) = try await render(model, name: "saved-source", settings: .quiet)
+        model.viewportView = view
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        await model.saveImage(format: .png, transparent: false, to: file)
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        #expect(model.savedFiles == [file])
+        #expect(!model.makingPicture)
+    }
+
+    /// The Ray Traced progress was cut off by the toolbar, and pushed the tools after it out of a small window.
+    @Test func theRayTracedProgressTakesOneButtonsRoom() {
+        for samples in [0, 99, 100] {
+            let status = TraceStatus()
+            (status.active, status.samples, status.target) = (true, samples, 100)
+            #expect(NSHostingView(rootView: TraceIndicator(status: status).fixedSize()).fittingSize == NSSize(width: 28, height: 28))
+        }
+    }
+
+    /// An empty part was a white screen with a full set of tools.
+    @Test func anEmptyPartHasNoRenderTools() async throws {
+        #expect(RenderToolbar(model: DocumentModel(document: CADDocument())).sections.isEmpty)
+        #expect(try await RenderToolbar(model: loaded()).sections.map(\.id).contains("quality"))
+    }
+
     /// Transparent export: the backdrop and floor are see-through, the body is solid and keeps the colour it has in the opaque picture.
     @Test func aTransparentExportLeavesOutTheBackgroundAndKeepsTheBody() async throws {
         let model = try await loaded()

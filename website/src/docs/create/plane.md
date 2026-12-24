@@ -18,7 +18,7 @@ A plane square to a sketch curve, for the profile of a [sweep](doc:create/sweep)
 
 1. Press [[⇧N]] and click a sketch curve. The curves joined end to end with it become the path.
 2. A plane appears square to the path, with a dot on it. **Drag the dot** along the path, or type a **Position** from 0 (the start) to 1 (the end). A parameter works too.
-3. Press **OK**. Nothing is added to the timeline before that, and **Cancel** or [[Esc]] leaves the part alone.
+3. Press **Create**. Nothing is added to the timeline before that, and **Cancel** or [[Esc]] leaves the part alone.
 
 **Offset** moves the plane along the path's direction from that spot, and **Angle** tips it. After OK, the plane's Inspector shows the same **Position**, so you can change it later.
 
@@ -28,7 +28,7 @@ A plane turned by an angle from a plane or a flat face, about an axis or an edge
 
 1. Press [[⇧R]]. Click the **base**: an origin plane, a construction plane or a flat face.
 2. Click the **axis**: an edge, or a round face, or choose **X**, **Y** or **Z** in the panel.
-3. Type the **Angle**. A negative angle turns the other way. The plane is previewed as you go. Press **OK**.
+3. Type the **Angle**. A negative angle turns the other way. The plane is previewed as you go. Press **Create**.
 
 **Use axis direction only** projects the axis onto the base and turns the plane about a point on the base: its origin, or a point you pick with **Pivot**. Use it when the edge should only say which way to tilt, not where.
 

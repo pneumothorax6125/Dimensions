@@ -2,6 +2,7 @@
 // on coming back, a run going when leaving still finishes, and the status bar says the margin.
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
+import AppKit
 import CADCore
 import CADKernel
 @testable import CADStress
@@ -202,17 +203,16 @@ import simd
 
     @Test func theStatusSaysTheMargin() async throws {
         let empty = DocumentModel(document: CADDocument())
-        #expect(StrengthToolbar.statusText(empty) == "Click where the weight goes and Push to start")
+        #expect(StrengthToolbar.statusText(empty).isEmpty, "the panel says what to do first")
         let model = try await bar()
         #expect(StrengthToolbar.statusText(model) == "Test 1: not run yet")
         model.runStressTest()
         await model.stressTask?.value
         let text = StrengthToolbar.statusText(model)
-        #expect(text.hasPrefix("Test 1: safety margin "), "\(text)")
-        #expect(text.hasSuffix("×, Tight"), "the weight left on counts the creep: \(text)")
+        #expect(text.hasPrefix("Test 1: Tight, safety margin ") && text.hasSuffix("×"), "the weight left on counts the creep: \(text)")
         model.mutate("Short Push") { $0.stressTests[0].longTerm = false }
         let pushed = StrengthToolbar.statusText(model)
-        #expect(pushed.hasSuffix("×, Comfortable"), "\(pushed)")
+        #expect(pushed.hasPrefix("Test 1: Comfortable, "), "\(pushed)")
     }
 
     @Test func theMenuItemsGoToTheirSideOfTest() async throws {
@@ -252,7 +252,15 @@ import simd
 
     @Test func theStrengthToolsAreAllThere() async throws {
         let model = try await bar()
-        #expect(StrengthToolbar(model: model).sections.map(\.id) == ["test", "setup", "run", "view"])
+        #expect(StrengthToolbar(model: model).sections.map(\.id) == ["setup", "view"])
+    }
+
+    /// Run is off until the test can be run, and says what is missing.
+    @Test func runSaysWhatIsMissing() async throws {
+        let model = try await bar()
+        #expect(model.stressTestMissing == nil)
+        model.mutate("No Weight") { $0.stressTests[0].pushes = [] }
+        #expect(model.stressTestMissing != nil)
     }
 
     /// Meshing reports no progress, so the panel says how long it has been going instead of showing a bar that sits still.
@@ -314,5 +322,47 @@ import simd
         let started = try #require(model.stressStartedAt)
         #expect(started >= before && started <= Date())
         await model.stressTask?.value
+    }
+
+    /// A click just beside a screw hole took the hole's edge. Nothing here works on an edge, so no buttons came and nothing said why.
+    @Test func anEdgeDoesNotCatchAClickMeantForAFace() async throws {
+        let model = try await bar()
+        #expect(!model.edgesCanBePicked)
+        model.setWorkspace(.design)
+        #expect(model.edgesCanBePicked)
+        model.click(PickID(body: 0, edge: 0), additive: false)
+        #expect(model.selection.count == 1)
+        model.setWorkspace(.test)
+        #expect(model.selection.isEmpty, "an edge picked in Design is of no use here")
+        model.setTestMode(.motion)
+        #expect(model.edgesCanBePicked, "a groove or a gap may be asked about by its edge")
+
+        let view = ViewportMTKView(frame: NSRect(x: 0, y: 0, width: 600, height: 400), device: nil)
+        let renderer = try #require(Renderer())
+        view.device = renderer.device
+        view.renderer = renderer
+        view.colorPixelFormat = Renderer.colorFormat
+        view.depthStencilPixelFormat = Renderer.depthFormat
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        renderer.setScene(model.meshes, offsets: [])
+        renderer.camera.setStandard(.home)
+        let bounds = try #require(model.sceneBounds)
+        renderer.camera.fit(min: bounds.min, max: bounds.max, aspect: 1.5)
+        // The middle of the long top edge at the front.
+        let edge = SIMD3<Float>((bounds.min.x + bounds.max.x) / 2, bounds.min.y, bounds.max.z)
+        let at = try #require(renderer.camera.project(edge, viewSize: view.bounds.size))
+        var picked: UInt32?
+        renderer.onPick = { id, _ in picked = id }
+        func pick(edges: Bool) async throws -> PickID.Kind {
+            picked = nil
+            renderer.edgesPickable = edges
+            renderer.pickRequest = SIMD2(Int(at.x * window.backingScaleFactor), Int(at.y * window.backingScaleFactor))
+            view.draw(view.bounds)
+            for _ in 0..<200 where picked == nil { try await Task.sleep(for: .milliseconds(5)) }
+            return PickID(raw: picked ?? 0).kind
+        }
+        #expect(try await pick(edges: true) == .edge)
+        #expect(try await pick(edges: false) == .face)
     }
 }

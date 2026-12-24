@@ -22,25 +22,36 @@ extension DocumentModel {
     /// The pixel size of the picture an export makes.
     var exportImageSize: CGSize? { viewportView.map { $0.drawableSize } }
 
-    /// Makes the picture, then asks where to put it. In the Render view the picture is made from several frames (its export quality).
+    /// Asks where to put the picture, then makes it: a render can take many seconds, and until the question came nothing showed
+    /// that Export had been pressed.
     func exportImage(format: PictureFormat, transparent: Bool) {
-        guard let view = viewportView else { return }
-        let frames = renderView ? renderSettings.exportQuality.frames : 1
+        // Once the dialog it was pressed in has gone.
         Task { @MainActor [weak self] in
-            let data = await view.exportImage(format, transparent: transparent, frames: frames)
             guard let self else { return }
-            guard let data else {
-                alert = AlertInfo(title: "The picture could not be saved", message: "The picture of the view could not be made. Try again.")
-                return
-            }
             let panel = NSSavePanel()
             panel.allowedContentTypes = [format.type]
             let name = fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled"
             panel.nameFieldStringValue = name + (renderView ? " render." : " view.") + format.fileExtension
             guard panel.runModal() == .OK, let url = panel.url else { return }
-            do { try data.write(to: url) } catch {
-                alert = AlertInfo(title: "The picture could not be saved", message: "\(error.localizedDescription)")
-            }
+            await saveImage(format: format, transparent: transparent, to: url)
+        }
+    }
+
+    /// Makes the picture and writes it to `url`. In the Render view it is made from several frames (its export quality).
+    func saveImage(format: PictureFormat, transparent: Bool, to url: URL) async {
+        guard let view = viewportView, !makingPicture else { return }
+        makingPicture = true
+        lastExport = nil  // "Saved…" is about the one before
+        defer { makingPicture = false }
+        guard let data = await view.exportImage(format, transparent: transparent, frames: renderView ? renderSettings.exportQuality.frames : 1) else {
+            alert = AlertInfo(title: "The picture could not be saved", message: "The picture of the view could not be made. Try again.")
+            return
+        }
+        do {
+            try data.write(to: url)
+            lastExport = (documentRevision, [url])
+        } catch {
+            alert = AlertInfo(title: "The picture could not be saved", message: "\(error.localizedDescription)")
         }
     }
 }
@@ -72,7 +83,7 @@ struct ExportImageDialog: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.space6) {
-            Text("Export Image")
+            Text("Export Picture")
                 .font(.headline)
             ZStack {
                 if transparent { Checkerboard() } else { Color(nsColor: .underPageBackgroundColor) }

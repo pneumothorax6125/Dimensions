@@ -67,7 +67,7 @@ description: The CAD words used in SimplMaker, in plain language.
 
 **Split to Print.** Cutting a part that is too big for the printer into pieces that fit, with connectors. See [Split to Print](doc:print/split-to-print).
 
-**Suppress.** Switch a feature off without deleting it.
+**Turn Off.** Leave a step out without deleting it.
 
 **Undercut.** A face that leans back against the way a mold piece is pulled away, so it holds the casting.
 

@@ -36,11 +36,6 @@ struct ExportChoice: Equatable {
     }
 }
 
-/// Gives the dialog's radio buttons an action, which is what makes them choose one at a time.
-private final class RadioTarget: NSObject {
-    @objc func chosen(_ sender: NSButton) {}
-}
-
 /// Runs a closure when the dialog's format changes (STEP turns the lay-out choice off).
 private final class FormatTarget: NSObject {
     let changed: (NSPopUpButton) -> Void
@@ -51,16 +46,20 @@ private final class FormatTarget: NSObject {
 extension DocumentModel {
     /// File ▸ Export…: asks for a format and for one part or one part per body, then for where to write.
     func exportWithDialog() {
-        let all = ownBodies
+        // Print writes what it shows: the shown bodies, the way up they lie on the bed. There is nothing to ask about that.
+        let asShown = workspace == .print
+        let all = asShown ? printBodies : ownBodies
         guard !all.isEmpty else {
-            alert = onlyReferences(nil) ?? AlertInfo(title: "There's nothing to export", message: "Create a body first, for example by extruding a sketch.")
+            alert = onlyReferences(nil) ?? (asShown && !bodies.isEmpty ? Self.everyBodyHidden
+                : AlertInfo(title: "There's nothing to export", message: "Create a body first, for example by extruding a sketch."))
             return
         }
-        guard let choice = exportChoice(all.count) else { return }
+        guard var choice = exportChoice(all.count, !asShown) else { return }
         choice.remember()
+        if asShown { choice.layOut = true }
         switch choice.grouping {
         case .onePart:
-            export(format: choice.format, layOut: choice.laysOut)
+            export(bodies: asShown ? all.map(\.id) : nil, name: asShown ? partName : nil, format: choice.format, layOut: choice.laysOut)
         case .individualParts:
             let panel = NSOpenPanel()
             panel.canChooseFiles = false
@@ -71,8 +70,46 @@ extension DocumentModel {
             if !choice.laysOut, let note = standsAnotherWay(all, format: choice.format) { panel.message += "\n" + note }
             guard panel.runModal() == .OK, let folder = panel.url else { return }
             let written = writeIndividually(all, format: choice.format, into: folder, layOut: choice.laysOut)
-            if written.count == all.count { NSWorkspace.shared.activateFileViewerSelecting(written) }
+            if written.count == all.count { lastExport = (documentRevision, written) }
         }
+    }
+
+    /// Writes the pieces of a split or a mold, already laid out for printing, as one file or one each. The panel then says where they went.
+    func exportPieces(_ placed: [BodyResult], name: String, noun: String) {
+        guard !placed.isEmpty, let choice = Self.askExportChoice(bodyCount: placed.count, noun: noun) else { return }
+        choice.remember()
+        switch choice.grouping {
+        case .onePart:
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = "\(CADService.safeFileName(name)).\(choice.fileExtension)"
+            panel.canCreateDirectories = true
+            guard panel.runModal() == .OK, let url = panel.url, write(placed, format: choice.format, to: url) else { return }
+            lastExport = (documentRevision, [url])
+        case .individualParts:
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.canCreateDirectories = true
+            panel.prompt = "Export"
+            panel.message = "Choose where to put the \(placed.count) \(noun) of \(name), one file each."
+            guard panel.runModal() == .OK, let folder = panel.url else { return }
+            let written = writeIndividually(placed, format: choice.format, into: folder)
+            if written.count == placed.count { lastExport = (documentRevision, written) }
+        }
+    }
+
+    /// The part's name: its file's, without the ending.
+    var partName: String { fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled" }
+
+    static let everyBodyHidden = AlertInfo(title: "Every body is hidden", message: "Show the bodies you want to print, then try again.")
+
+    /// The files the last export wrote, while they are still of the part as it is.
+    var savedFiles: [URL]? { lastExport.flatMap { $0.revision == documentRevision ? $0.files : nil } }
+
+    /// "Saved Hook.stl in Desktop.", or how many files.
+    func savedFilesWords(_ files: [URL]) -> String {
+        let folder = files.first.map { FileManager.default.displayName(atPath: $0.deletingLastPathComponent().path) } ?? ""
+        return "Saved \(files.count == 1 ? files[0].lastPathComponent : "\(files.count) files") in \(folder)."
     }
 
     /// What goes to the printer: the shown bodies, as the print check and the gram estimate count them. A hidden one (a
@@ -85,7 +122,7 @@ extension DocumentModel {
         guard !all.isEmpty else {
             alert = bodies.isEmpty
                 ? AlertInfo(title: "There's nothing to print", message: "Create a body first, for example by extruding a sketch.")
-                : onlyReferences(nil) ?? AlertInfo(title: "Every body is hidden", message: "Show the bodies you want to print, then try again.")
+                : onlyReferences(nil) ?? Self.everyBodyHidden
             return
         }
         guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.bambuStudioID) else {
@@ -95,7 +132,7 @@ extension DocumentModel {
         }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Dimensions Print", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let name = CADService.safeFileName(fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled")
+        let name = CADService.safeFileName(partName)
         let url = folder.appendingPathComponent("\(name).3mf")
         guard write(all, format: .threeMF, to: url, layOut: true) else { return }
         NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in
@@ -106,7 +143,7 @@ extension DocumentModel {
 
     static let bambuStudioID = "com.bambulab.bambu-studio"
 
-    /// The Export dialog. Nil if the user cancels. With one body there is nothing to group, so that choice is disabled.
+    /// The Export dialog. Nil if the user cancels. With one body there is nothing to group, so that choice isn't there.
     /// `offersLayout` adds the choice to lay the bodies out for printing (the part's own export; split pieces and mold halves
     /// are laid out by their workspace already).
     static func askExportChoice(bodyCount: Int, noun: String = "bodies", offersLayout: Bool = false) -> ExportChoice? {
@@ -114,35 +151,27 @@ extension DocumentModel {
 
         let alert = NSAlert()
         alert.messageText = "Export"
-        alert.informativeText = "Choose a file format and how the \(noun) are put into files."
-
-        let format = NSPopUpButton(frame: .zero, pullsDown: false)
-        let formats: [ExportFormat] = [.stl, .threeMF, .step]
-        format.addItems(withTitles: ["STL · a mesh, for slicers and 3D printing",
-                                     "3MF · a mesh with units and colours, for slicers",
-                                     "STEP · exact shapes, for other CAD programs"])
-        format.selectItem(at: formats.firstIndex(of: last.format) ?? 0)
-        let formatRow = NSStackView(views: [NSTextField(labelWithString: "Format"), format])
-        formatRow.spacing = 8
-
-        let target = RadioTarget()
-        let one = NSButton(radioButtonWithTitle: "All \(noun) as one single part", target: target, action: #selector(RadioTarget.chosen))
-        let many = NSButton(radioButtonWithTitle: "All \(noun) as individual parts", target: target, action: #selector(RadioTarget.chosen))
-        let individual = bodyCount > 1 && last.grouping == .individualParts
-        one.state = individual ? .off : .on
-        many.state = individual ? .on : .off
         let single = bodyCount == 1
-        one.isEnabled = !single
-        many.isEnabled = !single
-        let note = NSTextField(labelWithString: single ? "The part has one body."
-            : "Individual parts: one file for each of the \(bodyCount) \(noun), in a folder you choose.")
-        note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        note.textColor = .secondaryLabelColor
+        alert.informativeText = single ? "Choose a file format." : "Choose a file format, and one file or several."
 
-        let layOut = NSButton(checkboxWithTitle: "Lay out for printing (STL and 3MF)", target: nil, action: nil)
-        layOut.state = last.layOut ? .on : .off
-        let layOutNote = NSTextField(wrappingLabelWithString: "Each body is turned onto the side that needs the least support and set "
-            + "on the bed of the \(Preferences.printerTitle), side by side. The part itself stays as it is.")
+        // Every choice is a menu. An unselected radio button or tick box was not drawn in this dialog on macOS 27, so the choice
+        // that was not made could not be seen.
+        func menu(_ titles: [String], selected: Int) -> NSPopUpButton {
+            let menu = NSPopUpButton(frame: .zero, pullsDown: false)
+            menu.addItems(withTitles: titles)
+            menu.selectItem(at: selected)
+            menu.setContentHuggingPriority(.init(1), for: .horizontal)
+            return menu
+        }
+        let formats: [ExportFormat] = [.stl, .threeMF, .step]
+        let format = menu(["STL · a mesh, for slicers and 3D printing",
+                           "3MF · a mesh with units and colours, for slicers",
+                           "STEP · exact shapes, for other CAD programs"], selected: formats.firstIndex(of: last.format) ?? 0)
+        let files = menu(["One file with all \(bodyCount) \(noun)", "\(bodyCount) files, one for each"],
+                         selected: !single && last.grouping == .individualParts ? 1 : 0)
+        let layOut = menu(["Laid out for printing", "As in the design"], selected: last.layOut ? 0 : 1)
+        let layOutNote = NSTextField(wrappingLabelWithString: "Laid out, each body is turned onto the side that needs the least support "
+            + "and set on the bed of the \(Preferences.printerTitle), side by side. The part itself stays as it is.")
         layOutNote.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         layOutNote.textColor = .secondaryLabelColor
         layOutNote.preferredMaxLayoutWidth = 320
@@ -158,12 +187,14 @@ extension DocumentModel {
         format.action = #selector(FormatTarget.chosen(_:))
         updateLayOut()
 
-        let column = NSStackView(views: [formatRow, one, many, note] + (offersLayout ? [layOut, layOutNote] : []))
+        let rows = [("Format", format)] + (single ? [] : [("Files", files)]) + (offersLayout ? [("Position", layOut)] : [])
+        let grid = NSGridView(views: rows.map { [NSTextField(labelWithString: $0.0), $0.1] })
+        grid.rowAlignment = .firstBaseline
+        grid.column(at: 1).xPlacement = .fill
+        let column = NSStackView(views: [grid] + (offersLayout ? [layOutNote] : []))
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 8
-        column.setCustomSpacing(14, after: formatRow)
-        column.setCustomSpacing(14, after: note)
         column.frame = NSRect(origin: .zero, size: column.fittingSize)
         alert.accessoryView = column
         alert.addButton(withTitle: "Export…")
@@ -172,8 +203,8 @@ extension DocumentModel {
         let response = alert.runModal()
         withExtendedLifetime(formatTarget) {}  // the pop-up holds its target weakly
         guard response == .alertFirstButtonReturn else { return nil }
-        return ExportChoice(format: formats[format.indexOfSelectedItem], grouping: many.state == .on ? .individualParts : .onePart,
-                            layOut: offersLayout ? layOut.state == .on : last.layOut)
+        return ExportChoice(format: formats[format.indexOfSelectedItem], grouping: files.indexOfSelectedItem == 1 ? .individualParts : .onePart,
+                            layOut: offersLayout ? layOut.indexOfSelectedItem == 0 : last.layOut)
     }
 
     /// File names for these names in a folder: safe to write, different from each other and from what the folder already holds.

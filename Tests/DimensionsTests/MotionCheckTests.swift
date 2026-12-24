@@ -44,8 +44,9 @@ import simd
         #expect(run.first == 6 && run.last == 8 && run.worst == 8 && abs(run.depth - 3) < 1e-6)
         let at = try #require(o.steps[8].clashes.first).at
         #expect(simd_distance(at, SIMD3(0, 0, 16.5)) < 1e-6, "\(at)")
-        #expect(MotionCheck.line(run, o) == "Button hits Pencil (reference) from 6 mm on, overlapping by up to 3 mm")
+        #expect(MotionCheck.line(run, o) == "Button hits Pencil (reference) after 6 mm and goes 3 mm into it")
         #expect(MotionCheck.verdict(o) == MotionCheck.line(run, o))
+        #expect(MotionCheck.headline(o) == "Button hits Pencil (reference) after 6 mm")
         let gap = try #require(o.closest.first)
         #expect(abs(gap.gap.distance - 2) < 1e-6)
         #expect(doc.parameters[0].expression == "0 mm", "the part itself is not moved")
@@ -53,7 +54,39 @@ import simd
 
     @Test func aClearWaySaysSo() throws {
         let o = try MotionCheck.run(button(), parameter: "ButtonPressed", from: "0", to: "4", steps: 4, pairs: [])
-        #expect(!o.clashes && MotionCheck.verdict(o) == "No clashes from 0 to 4 mm, checked every 1 mm")
+        #expect(!o.clashes && MotionCheck.verdict(o) == "Button moves 4 mm without hitting anything")
+    }
+
+    /// The one-word answer: green only when everything was looked at and has room.
+    @Test func theAnswerIsGoodOnlyWhenAllOfItWasChecked() throws {
+        func answer(_ doc: CADDocument, to: String) throws -> (words: String, tone: PanelTone) {
+            MotionCheck.answer(try MotionCheck.run(doc, parameter: "ButtonPressed", from: "0", to: to, steps: 4, pairs: []))
+        }
+        var doc = button()
+        #expect(try answer(doc, to: "8") == ("It hits", .bad))
+        #expect(try answer(doc, to: "4") == ("Moves freely", .good))
+        doc.hidden = ["wall"]
+        #expect(try answer(doc, to: "4") == ("Partly checked", .caution), "a hidden piece was left out")
+        var o = try MotionCheck.run(doc, parameter: "ButtonPressed", from: "0", to: "4", steps: 4, pairs: [])
+        o.tight = [.init(pair: .init("button", "pencil"), distance: 0.1, value: 4)]
+        #expect(MotionCheck.answer(o) == ("Too close", .caution), "what was found comes before what was left out")
+    }
+
+    /// Motion is offered where something can move; elsewhere the Test panel is about strength alone.
+    @Test func motionIsOfferedOnlyWhereSomethingMoves() async throws {
+        let moving = DocumentModel(document: button())
+        try await settle(moving)
+        #expect(moving.offersMotion)
+        var still = button()
+        still.features.removeLast(2)
+        still.parameters = []
+        let model = DocumentModel(document: still)
+        try await settle(model)
+        model.setWorkspace(.test)
+        #expect(!model.offersMotion)
+        model.openTest(.motion)
+        #expect(model.offersMotion, "asked for in the View menu, it is there, with the way back")
+        #expect(MotionToolbar.statusText(model).isEmpty && model.motionMissing != nil)
     }
 
     /// A hidden body is a leftover and is not bumped into, but a hidden reference is.
@@ -73,7 +106,7 @@ import simd
         doc.referenceBodies = ["pencil"]
         doc.bodyNames["pencil"] = "Pencil (reference)"
         let o = try MotionCheck.run(doc, parameter: "ButtonPressed", from: "0", to: "8", steps: 8, pairs: [])
-        #expect(MotionCheck.verdict(o) == "Button hits Pencil (reference) from 6 mm on, overlapping by up to 3 mm")
+        #expect(MotionCheck.verdict(o) == "Button hits Pencil (reference) after 6 mm and goes 3 mm into it")
     }
 
     @Test func whatCannotBeCheckedIsSaidPlainly() throws {
@@ -180,15 +213,14 @@ import simd
     @Test func theLatchRunsFromItsSketch() async throws {
         let model = DocumentModel(document: latchSketch())
         try await settle(model)
-        model.openTest(.motion)
-        model.runTrackCheck()
-        let o = try #require(model.motion.track, "\(model.motion.trackMessage ?? "")")
+        let setup = model.document.motion.track, result = try #require(model.result), groove = try #require(setup.groove)
+        let walls = try DocumentModel.trackGroove(groove, direction: setup.direction.vector, in: result)
+        let o = try TrackCheck.run(walls, pinDiameter: setup.pinDiameter, travel: setup.travel, cycles: setup.cycles)
         #expect(o.locks && !o.jammed && abs(o.strokes[1].at - 10.6) < 0.4, "\(o.strokes.map(TrackCheck.line))")
-        #expect(model.motionMarks.contains { $0.kind == .locks })
-        #expect(abs(o.strokes[1].point.x + 10.6) < 1, "the mark is on the part: \(o.strokes[1].point)")
-        model.editMotion("Up") { $0.track.direction = .plusZ }
-        model.runTrackCheck()
-        #expect(model.motion.track == nil && model.motion.trackMessage?.contains("along the groove") == true)
+        #expect(abs(o.strokes[1].point.x + 10.6) < 1, "it is caught on the part: \(o.strokes[1].point)")
+        #expect(throws: DocumentModel.TrackGrooveError.self, "into the groove, not along it") {
+            try DocumentModel.trackGroove(groove, direction: SIMD3(0, 0, 1), in: result)
+        }
     }
 
     // MARK: reference bodies and the file

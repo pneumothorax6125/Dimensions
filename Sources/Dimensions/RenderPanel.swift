@@ -5,17 +5,23 @@ import CADCore
 import SwiftUI
 import simd
 
-/// The Render view's options, at the top left of the view while it is on, in two tabs. Simple: the floor, the room, the light
-/// and the shadows, everything an everyday render needs. Advanced: each of the settings a quality preset sets, one by one. The
-/// quality preset, the turntable and the export are in the toolbar (`RenderToolbar`), with a button that shows and hides this
+/// The Render view's options, in two tabs. Simple: the few things an everyday picture needs (floor, light, shadow, edges). Advanced: the
+/// rest, value by value. On the Mac they are in the right column, where every workspace has its job; on the iPad they float at the top
+/// left. The quality preset, the turntable and the export are in the toolbar (`RenderToolbar`), with a button that shows and hides this
 /// panel. A double-click on a control puts it back to its default and Reset puts back all of them. The X hides the panel (the
 /// view stays on); leaving the Render workspace turns the view off.
 struct RenderPanel: View {
     @Bindable var model: DocumentModel
     @Environment(\.accent) private var accent
+    #if os(macOS)
+    static let width: CGFloat = Panel.inspectorWidth
+    private let labelWidth: CGFloat = 76
+    private let valueWidth: CGFloat = 48  // wide enough for "100 %" as some languages write it
+    #else
     static let width: CGFloat = 324
     private let labelWidth: CGFloat = 90
-    private let valueWidth: CGFloat = 56  // wide enough for "100 %" as some languages write it
+    private let valueWidth: CGFloat = 56
+    #endif
     private let defaults = RenderSettings()
     @State private var tab: Tab
 
@@ -60,6 +66,10 @@ struct RenderPanel: View {
                 tabContent
                 ScrollView { tabContent }.scrollBounceBehavior(.basedOnSize)
             }
+            #if os(macOS)
+            ExportFooter(model: model, title: "Export Picture…", help: "Save what the view shows as a picture, with or without the background",
+                         missing: model.makingPicture ? "Making the picture…" : nil) { model.exportImageWithDialog() }
+            #endif
         }
         .frame(width: inSheet ? nil : Self.width)
         .modifier(RenderPanelCard(inSheet: inSheet))
@@ -79,15 +89,7 @@ struct RenderPanel: View {
                 Divider()
                 lightingGroup
                 Divider()
-                shadowsGroup
-                Divider()
-                if model.renderSettings.rayTraced {
-                    keyLightGroup
-                    Divider()
-                    switchRow("Denoise", isOn: $model.renderSettings.denoise,
-                              help: "Clean the grain out of the picture while it is still being traced, so it looks finished in a second or two. Very fine detail can soften a little until more samples are in")
-                    Divider()
-                }
+                switchRow("Shadows", isOn: $model.renderSettings.shadows, help: "The bodies cast shadows on the floor and on each other")
                 switchRow("Show edges", isOn: $model.renderSettings.showEdges, help: "Draw the lines along the edges of the bodies")
                 switchRow("Printed look", isOn: $model.renderSettings.printedLook,
                           help: "Show the bodies as Bambu Studio would print them, with layer lines. Needs Bambu Studio.")
@@ -100,12 +102,6 @@ struct RenderPanel: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 #endif
-                switchRow("Load and heat meter", isOn: $model.renderSettings.showMeter,
-                          help: "Show what each quality costs: GPU time per frame, frame rate, app CPU and memory, and macOS's thermal state")
-                Text("The quality, turntable and export are in the toolbar. While rendering, the floor replaces the grid. Double-click any control to reset it.")
-                    .font(.callout)
-                    .foregroundStyle(.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(DS.Spacing.space6)
         }
@@ -114,9 +110,20 @@ struct RenderPanel: View {
     private var advancedTab: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: DS.Spacing.space6) {
-                Text("Each setting a quality preset sets, by itself. Change one and the preset becomes Custom.")
+                reflectionGroup
+                Divider()
+                lightDetailGroup
+                Divider()
+                if model.renderSettings.rayTraced {
+                    keyLightGroup
+                    Divider()
+                    switchRow("Denoise", isOn: $model.renderSettings.denoise,
+                              help: "Clean the grain out of the picture while it is still being traced, so it looks finished in a second or two. Very fine detail can soften a little until more samples are in")
+                    Divider()
+                }
+                Text("The quality in the toolbar sets what is below. Change one here and the quality becomes Custom.")
                     .font(.callout)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 physicalGroup
                 Divider()
@@ -131,9 +138,9 @@ struct RenderPanel: View {
             VStack(alignment: .leading, spacing: DS.Spacing.space6) {
                 sliderRow("Noise", value: $model.renderSettings.noise, range: 0...1, reset: defaults.noise, show: percent)
                     .help("A little grain over the backdrop, the floor and the bodies")
-                Text("Double-click any control to reset it.")
+                Text("Double-click a slider to reset it.")
                     .font(.callout)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
             .padding(DS.Spacing.space6)
         }
@@ -158,14 +165,23 @@ struct RenderPanel: View {
                 ColorPicker("Custom floor colour", selection: customFloor, supportsOpacity: false)
                     .labelsHidden()
                     .help("Pick any colour for the floor")
-                Text(model.renderSettings.customFloor.hex).font(.caption.monospaced()).foregroundStyle(.secondary)
-                    .textSelection(.enabled)
+                if model.renderSettings.floor == .custom {
+                    Text(model.renderSettings.customFloor.hex).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .textSelection(.enabled)
+                }
                 Spacer(minLength: 0)
                 if model.renderSettings.floor != .custom {
                     Button("Use") { model.renderSettings.floor = .custom }
                         .help("Use the custom colour for the floor")
                 }
             }
+        }
+    }
+
+    private var reflectionGroup: some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.space5) {
+            header("Floor")
             sliderRow("Reflection", value: $model.renderSettings.reflection, range: 0...1, reset: defaults.reflection, show: percent)
             sliderRow("Blur", value: $model.renderSettings.reflectionBlur, range: 0...1, reset: defaults.reflectionBlur, show: percent)
                 .disabled(model.renderSettings.reflection == 0)
@@ -186,7 +202,7 @@ struct RenderPanel: View {
 
     private var lightingGroup: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.space5) {
-            header("Lighting")
+            header("Lighting", detail: model.renderSettings.matchingPreset == nil ? "Custom" : nil)
             PresetPicker(current: model.renderSettings.matchingPreset) { model.renderSettings.apply($0) }
             row("Room") {
                 Picker("Room", selection: $model.renderSettings.environment) {
@@ -201,16 +217,11 @@ struct RenderPanel: View {
                 .pickerStyle(.menu)
                 .help("The room that shiny bodies reflect, and the colour of the light. A photographed room (a photo of a real room) lights the part itself with Physical light on")
             }
-            if photographedRoom {
-                sliderRow("Intensity", value: $model.renderSettings.environmentIntensity, range: 0.25...2,
-                          reset: defaults.environmentIntensity, show: percent)
-                    .help("How bright the photographed room is")
-            }
             // With a photographed room the dial turns the room, so its brightest light (and the shadows) comes from there.
             let bearing = photographedRoom ? $model.renderSettings.keyBearing : $model.renderSettings.bearing
             row("Direction") {
                 DirectionDial(bearing: bearing, reset: photographedRoom ? defaults.keyBearing : defaults.bearing)
-                Text(photographedRoom ? "Drag to turn the room" : "Drag to rotate").foregroundStyle(.tertiary)
+                Text("Drag it").foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 0)
                 Text("\(Int(bearing.wrappedValue.rounded()) % 360)°").monospacedDigit().foregroundStyle(.secondary)
                     .frame(width: valueWidth, alignment: .trailing)
@@ -218,32 +229,33 @@ struct RenderPanel: View {
             .help(photographedRoom ? "Turns the photographed room: where its brightest light, and so the shadows, come from, seen from above"
                                    : "Which way the main light shines from, seen from above (0° is the far side of the part)")
             sliderRow("Brightness", value: $model.renderSettings.brightness, range: 0.2...1.5, reset: defaults.brightness, show: percent)
+        }
+    }
+
+    /// The rest of the light: the room's own, how high the main light stands, how much the shade gets, how soft its shadows are.
+    private var lightDetailGroup: some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.space5) {
+            header("Lighting")
+            if photographedRoom {
+                sliderRow("Room light", value: $model.renderSettings.environmentIntensity, range: 0.25...2,
+                          reset: defaults.environmentIntensity, show: percent)
+                    .help("How bright the photographed room is")
+            }
             sliderRow("Height", value: $model.renderSettings.height, range: 5...90, reset: defaults.height) { "\(Int($0.rounded()))°" }
                 .disabled(photographedRoom)
                 .opacity(photographedRoom ? DS.opacityDisabled : 1)
                 .help(photographedRoom ? "A photographed room's light stands as high as it was photographed" : "How high the main light stands")
             sliderRow("Ambient", value: $model.renderSettings.ambient, range: 0...1, reset: defaults.ambient, show: percent)
+                .help("How much light reaches the shaded sides")
+            sliderRow("Soft shadows", value: $model.renderSettings.softness, range: 0...1, reset: defaults.softness, show: percent)
+                .disabled(!model.renderSettings.shadows)
+                .opacity(model.renderSettings.shadows ? 1 : DS.opacityDisabled)
+                .help(model.renderSettings.shadows ? "How soft the edges of the shadows are" : "Turn on Shadows under Simple first")
         }
     }
 
     /// A photographed room lights the view (it needs physical light).
     private var photographedRoom: Bool { model.renderSettings.usesHDRI }
-
-    private var shadowsGroup: some View {
-        VStack(alignment: .leading, spacing: DS.Spacing.space5) {
-            HStack {
-                header("Shadows")
-                Spacer()
-                Toggle("Shadows", isOn: $model.renderSettings.shadows)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .help("The bodies cast shadows on the floor and on each other")
-            }
-            sliderRow("Softness", value: $model.renderSettings.softness, range: 0...1, reset: defaults.softness, show: percent)
-                .disabled(!model.renderSettings.shadows)
-                .opacity(model.renderSettings.shadows ? 1 : DS.opacityDisabled)
-        }
-    }
 
     /// The Ray Traced quality's key light: a softbox where the room's brightest light is, traced with true soft shadows. A drawn
     /// room has its light drawn in it, so the key light needs a photographed one.
@@ -386,8 +398,8 @@ struct RenderPanel: View {
     }
 }
 
-/// The light presets as a segmented control. The selected one is plain to see; "Custom" is where the settings are once
-/// one of the lights has been adjusted, and is not something to click.
+/// The light presets as a segmented control. Once one of the lights has been adjusted none is selected, and the heading over it
+/// says "Custom".
 private struct PresetPicker: View {
     let current: RenderSettings.Preset?
     let choose: (RenderSettings.Preset) -> Void
@@ -395,7 +407,7 @@ private struct PresetPicker: View {
     var body: some View {
         SegmentedRow(items: RenderSettings.Preset.allCases.map { preset in
             SegmentedRow.Item(title: preset.title, selected: current == preset) { choose(preset) }
-        } + [SegmentedRow.Item(title: "Custom", selected: current == nil, action: nil)])
+        })
     }
 }
 

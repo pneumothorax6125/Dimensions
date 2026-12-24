@@ -21,6 +21,11 @@ enum DesignTool: String, CaseIterable, Identifiable, Sendable {
     /// What pinned toolbar buttons and custom keys are saved by: the name a tool had first, so renaming one keeps them.
     var id: String { self == .split ? "Split Body" : rawValue }
 
+    /// Makes a body of each loose piece of a body. Not "Split", which is the workspace that cuts a part to fit the printer.
+    static let separateTitle = "Separate Loose Pieces"
+    /// The Canvas tool where there is room to say what a canvas is.
+    static let canvasMenuTitle = "Canvas (Reference Image)…"
+
     /// Toolbar and menu groups: shapes built from sketches, ready-made primitives, and tools that
     /// change an existing body.
     static let shapes: [DesignTool] = [.extrude, .revolve, .sweep, .twistSweep, .loft, .rib, .pipe]
@@ -218,13 +223,13 @@ enum DesignTool: String, CaseIterable, Identifiable, Sendable {
 
 /// What the Pattern tool repeats.
 enum PatternSource: String, CaseIterable {
-    case bodies = "Bodies", features = "Features"
+    case bodies = "Bodies", features = "Steps"
 }
 
 extension DocumentModel {
     /// A toolbar button or menu item: run the tool now if the selection allows, or wait for picks.
     func run(_ tool: DesignTool) {
-        if !(tool == .layOnFloor && workspace == .print) { ensureDesignWorkspace() }  // Print has Lay on Floor among its own tools
+        ensureDesignWorkspace()
         if tool == .canvas, sketchSession != nil {  // a picture to trace over, on the sketch's own plane
             insertImageInSketch()
             return
@@ -305,6 +310,40 @@ extension DocumentModel {
         overlayRevision += 1
     }
 
+    /// Whether Return (or the Inspector's button) has enough to go on: what `perform` asks for once it is confirmed. The tools
+    /// that work on a click alone (a hole, a box, a plane) never have.
+    var canConfirmTool: Bool {
+        guard let tool = pendingTool else { return false }
+        let profiles = selectedProfiles, curves = selectedCurves
+        let faces = selection.filter(\.isFace)
+        if reselecting != nil { return !profiles.isEmpty }
+        if repicking != nil { return selectedEdgeCount + faces.count > 0 }
+        let hasBodies = !(result?.bodies.isEmpty ?? true)
+        switch tool {
+        case .extrude: return !profiles.isEmpty || !faces.isEmpty
+        case .revolve, .twistSweep: return !profiles.isEmpty
+        case .sweep: return !profiles.isEmpty && !curves.isEmpty
+        case .loft: return Set(profiles.map(\.sketch)).count >= 2
+        case .rib: return hasBodies && !curves.isEmpty
+        case .pipe: return !curves.isEmpty
+        case .thread, .shell, .draft: return !faces.isEmpty
+        case .fillet, .chamfer: return selectedEdgeCount + faces.count > 0
+        case .move, .scale: return !pickedBodies.isEmpty || !profiles.isEmpty || !curves.isEmpty
+        case .combine: return pickedBodies.count >= 2
+        case .split: return splitBodies == nil && (!pickedBodies.isEmpty || result?.bodies.count == 1)
+        case .pattern: return patternSource == .bodies ? !faceBodies.isEmpty : patternFeatures.contains(where: canRepeat)
+        case .project: return !profiles.isEmpty && (!faces.isEmpty || result?.bodies.count == 1)
+        case .mirror, .layOnFloor, .hole, .box, .cylinder, .sphere, .torus, .coil, .plane, .canvas,
+             .planeAtAngle, .planeAlongPath, .measure, .sectionAnalysis: return false
+        }
+    }
+
+    /// What that button does next.
+    var confirmTitle: String {
+        if reselecting != nil || repicking != nil { return "Done" }
+        return pendingTool == .split ? "Next" : "Create"  // cutting a body apart goes on to what cuts it
+    }
+
     /// A viewport click while a tool waits for input.
     func toolClick(_ tool: DesignTool, _ pick: PickID?, additive: Bool = false, single: Bool = false) {
         if tool == .measure {  // stays active: every click is a new measurement
@@ -344,7 +383,7 @@ extension DocumentModel {
         }
         if tool == .split, let bodies = splitBodies {  // the bodies are chosen: this click is what divides them
             if !pick.isWholeBody, let cut = splitTool(for: pick) {
-                add(Feature(name: document.nextName("Split"), .split(SplitFeature(bodies: bodies, tool: cut))))
+                add(Feature(name: document.nextName("Cut"), .split(SplitFeature(bodies: bodies, tool: cut))))
             }
             overlayRevision += 1
             return
@@ -359,9 +398,24 @@ extension DocumentModel {
         overlayRevision += 1
     }
 
+    /// What has to be in the part before this tool has anything to pick; nil when there is something.
+    private func missingFirst(for tool: DesignTool) -> String? {
+        let usesSketches = tool.accepts(.region) || tool.accepts(.sketchCurve)
+        // These work on a body whatever else they take.
+        let worksOnABody = [DesignTool.mirror, .split, .pattern, .project, .rib].contains(tool)
+        if worksOnABody || !usesSketches && !tool.showsPlanes {
+            return meshes.isEmpty ? "Make a body first" : nil
+        }
+        if usesSketches, !tool.showsPlanes, result?.sketches.isEmpty != false, meshes.isEmpty || !tool.accepts(.face) {
+            return "Draw a shape with Sketch first"
+        }
+        return nil
+    }
+
     /// The instruction next to the cursor while a tool waits.
     var toolPrompt: String? {
         guard let tool = pendingTool else { return nil }
+        if let first = missingFirst(for: tool) { return first }
         let profiles = selectedProfiles.count
         if let id = reselecting {
             let name = document.features.first { $0.id == id }?.name ?? tool.rawValue
@@ -415,7 +469,7 @@ extension DocumentModel {
             if patternSource == .features {
                 let n = patternFeatures.count
                 return n == 0 ? "Click the projection, cut or hole to repeat, on the model or in the timeline"
-                    : "Click more features, then pick the axis or path, which makes the pattern · Return makes a row along X (\(n) picked)"
+                    : "Click more steps, then pick the axis or path, which makes the pattern · Return makes a row along X (\(n) picked)"
             }
             let n = faceBodies.count
             return n == 0 ? "Click the bodies to copy" : "Click more bodies, then pick the axis or path (a round face, edge, curve or profile), which makes the pattern · Return makes a row along X (\(n) picked)\(axis)"
@@ -438,11 +492,11 @@ extension DocumentModel {
             }
         case .split:
             if let bodies = splitBodies {
-                return "Click the face, plane or profile to split \(bodies.count == 1 ? "the body" : "the \(bodies.count) bodies") with"
+                return "Click the face, plane or profile to cut \(bodies.count == 1 ? "the body" : "the \(bodies.count) bodies") with"
             }
             let n = pickedBodies.count
-            return n == 0 ? "Click the bodies to split, then the plane or profile to split them with"
-                : "Click more bodies, or the plane or profile to split with · Return to choose a face instead (\(n) picked)"
+            return n == 0 ? "Click the bodies to cut, then the plane or profile to cut them with"
+                : "Click more bodies, or the plane or profile to cut with · Return to choose a face instead (\(n) picked)"
         case .combine:
             let n = pickedBodies.count
             return n == 0 ? "Click the body to cut from, join to or intersect with"
@@ -652,7 +706,7 @@ extension DocumentModel {
                     selection.removeAll { $0.kind == .plane || $0.kind == .region }
                     return false
                 }
-                add(Feature(name: document.nextName("Split"), .split(SplitFeature(bodies: bodies, tool: cut))))
+                add(Feature(name: document.nextName("Cut"), .split(SplitFeature(bodies: bodies, tool: cut))))
                 return true
             }
             // Return with bodies picked moves on to choosing a face to split with.
@@ -684,11 +738,11 @@ extension DocumentModel {
             return parts.count > 1
         }
         guard !many.isEmpty else {
-            alert = AlertInfo(title: "Already one part",
+            alert = AlertInfo(title: "No loose pieces",
                               message: ids.count > 1 ? "None of these bodies is made of loose pieces." : "This body is all in one piece, so there is nothing to separate.")
             return
         }
-        add(Feature(name: document.nextName("Split"), .split(SplitFeature(bodies: many, tool: .parts))))
+        add(Feature(name: document.nextName("Separate"), .split(SplitFeature(bodies: many, tool: .parts))))
     }
 
     /// What a click on a plane, a profile or a face splits with.
@@ -748,6 +802,7 @@ extension DocumentModel {
         found.sort {
             (horizontal($0) ? 0 : 1, $0.next ? 0 : 1, $0.height, $0.name) < (horizontal($1) ? 0 : 1, $1.next ? 0 : 1, $1.height, $1.name)
         }
+        var seen: [String: Int] = [:]  // two faces that look the same way are told apart by a number
         return found.map { c in
             let n = c.normal
             let label: String
@@ -755,7 +810,9 @@ extension DocumentModel {
             else if n.x > 0.999 { label = "Right side" } else if n.x < -0.999 { label = "Left side" }
             else if n.y > 0.999 { label = "Back" } else if n.y < -0.999 { label = "Front" }
             else { label = "Slanted face" }
-            return (FaceRef(body: first.body, face: c.name), "\(label) (\(c.name))")
+            seen[label, default: 0] += 1
+            let count = seen[label] ?? 1
+            return (FaceRef(body: first.body, face: c.name), count == 1 ? label : "\(label) \(count)")
         }
     }
 

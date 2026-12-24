@@ -29,6 +29,12 @@ import Testing
         #expect(!s.statusText.contains("constrained"), Comment(rawValue: s.statusText))
     }
 
+    /// A new sketch with nothing in it said "Fully set": nothing can move because nothing is there.
+    @Test func anEmptySketchIsNotCalledFullySet() {
+        let s = session(Sketch())
+        #expect(s.statusText.hasSuffix("Nothing drawn yet"), Comment(rawValue: s.statusText))
+    }
+
     @Test func thePlainWords() {
         #expect(SketchStatusWords.text(failed: true, freedom: 0, repeated: 0) == "Some rules fight each other: delete the red one")
         #expect(SketchStatusWords.text(failed: false, freedom: 1, repeated: 0) == "1 thing can still move")

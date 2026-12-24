@@ -42,6 +42,24 @@ import Testing
         #expect(model.idleHint.hasPrefix("Click faces or edges to select"), "\(model.idleHint)")
     }
 
+    /// Test and Print have nothing to do with outlines and edges: their panel says what to do.
+    @Test func testAndPrintDoNotTeachSelectingEdges() async throws {
+        let model = try await loaded(.demo())
+        for workspace in [Workspace.test, .print] {
+            model.setWorkspace(workspace)
+            #expect(!model.idleHint.contains("edge"), "\(workspace): \(model.idleHint)")
+        }
+    }
+
+    /// In Motion a click presses the button; "Click a face to pick it" stood next to "Click Button knob to press it".
+    @Test func motionDoesNotTeachPickingFaces() async throws {
+        let model = try await loaded(.demo())
+        model.openTest(.motion)
+        #expect(!model.idleHint.contains("face"), "\(model.idleHint)")
+        model.openTest(.strength)
+        #expect(model.idleHint.contains("Click a face"), "\(model.idleHint)")
+    }
+
     @Test func aSketchWithOnlyALineIsNotOfferedForExtrude() async throws {
         var s = Sketch()
         let a = s.addPoint(0, 0), b = s.addPoint(10, 0)
@@ -50,5 +68,33 @@ import Testing
         doc.features = [Feature(id: "sk", name: "Sketch1", .sketch(SketchFeature(plane: .xy, sketch: s)))]
         let model = try await loaded(doc)
         #expect(model.idleHint.hasPrefix("Start with Sketch"), "an open line makes no solid: \(model.idleHint)")
+    }
+
+    /// Fillet in an empty part said "Select edges or faces to fillet" and waited for ever.
+    @Test func aToolWithNothingToPickSaysWhatHasToComeFirst() async throws {
+        let model = try await loaded(CADDocument())
+        for tool in [DesignTool.fillet, .chamfer, .hole, .shell, .combine, .mirror, .split, .pattern, .project, .rib, .measure, .layOnFloor] {
+            model.run(tool)
+            #expect(model.toolPrompt == "Make a body first", "\(tool.rawValue): \(model.toolPrompt ?? "")")
+            model.cancelTool()
+        }
+        for tool in [DesignTool.extrude, .revolve, .sweep, .loft, .pipe, .move, .scale] {
+            model.run(tool)
+            #expect(model.toolPrompt == "Draw a shape with Sketch first", "\(tool.rawValue): \(model.toolPrompt ?? "")")
+            model.cancelTool()
+        }
+        for tool in [DesignTool.box, .plane] {
+            model.run(tool)
+            #expect(model.toolPrompt?.contains("first") == false, "\(tool.rawValue) has the floor: \(model.toolPrompt ?? "")")
+            model.cancelTool()
+        }
+
+        var doc = CADDocument()
+        doc.features = [Feature(id: "sk", name: "Sketch1", .sketch(SketchFeature(plane: .xy, sketch: square())))]
+        let sketched = try await loaded(doc)
+        sketched.run(.extrude)
+        #expect(sketched.toolPrompt?.hasPrefix("Select a profile") == true, "\(sketched.toolPrompt ?? "")")
+        sketched.run(.fillet)
+        #expect(sketched.toolPrompt == "Make a body first", "\(sketched.toolPrompt ?? "")")
     }
 }

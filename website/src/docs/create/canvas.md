@@ -7,7 +7,7 @@ A **canvas** puts an image into the part, lying on a plane. Trace it with sketch
 
 ## Place one
 
-1. Select a flat face or a plane first, or press [[V]] and click one while the tool waits. You can also right-click a face or plane and choose **Insert Image…**.
+1. Select a flat face or a plane first, or press [[V]] and click one while the tool waits. You can also right-click a face or plane and choose **Canvas (Reference Image)…**.
 2. Choose a PNG, JPEG, HEIC or TIFF file.
 
 The picture lies on that plane at its middle, upright as the view shows the plane.

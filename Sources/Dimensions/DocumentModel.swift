@@ -87,9 +87,14 @@ final class DocumentModel {
         count > KBody.maxSTLTriangles ? .reduce(to: DocumentModel.reducedMeshSizes[1].triangles) : .importAsIs
     }
     #endif
-    /// Asks what the Export dialog asks (given the number of bodies). Replaced in tests.
+    /// Asks what the Export dialog asks (given the number of bodies, and whether they may be laid out for printing or not: in Print
+    /// they always are). Replaced in tests.
     #if os(macOS)
-    @ObservationIgnored var exportChoice: @MainActor (Int) -> ExportChoice? = { DocumentModel.askExportChoice(bodyCount: $0, offersLayout: true) }
+    @ObservationIgnored var exportChoice: @MainActor (Int, Bool) -> ExportChoice? = { DocumentModel.askExportChoice(bodyCount: $0, offersLayout: $1) }
+    /// The files the last export wrote, and the part they are of (see `savedFiles`).
+    var lastExport: (revision: Int, files: [URL])?
+    /// A picture of the view is being made for a file (see `saveImage`).
+    var makingPicture = false
     #endif
 
     var selection: [PickID] = []
@@ -156,8 +161,6 @@ final class DocumentModel {
     /// entered with nothing made yet (or by "Pick in 3D View"); a body clicked, or a mold or split chosen in the list, ends it, and
     /// the other bodies are then left out of the scene. Not saved.
     var choosingWorkspaceBody = false
-    /// The timeline was open when the Mold workspace hid it (it has none).
-    @ObservationIgnored var timelineHiddenByMold = false
     // The Split workspace's state (see SplitStudio.swift). Nothing here is saved: the splits themselves are `document.printSplits`.
     /// What each split built to, by the split's id, and the meshes the viewport draws for it (its pieces).
     var splitResults: [String: PrintSplitResult] = [:]
@@ -173,7 +176,7 @@ final class DocumentModel {
     /// The pieces are out of date: the body or a setting changed while another workspace was showing.
     @ObservationIgnored var splitsStale = true
     @ObservationIgnored var splitGeneration = 0
-    /// The timeline was open when Split, Print or Strength put it away (see Workspace.hidesTimeline).
+    /// The timeline was open when Split, Print, Test or Mold put it away (see Workspace.hidesTimeline).
     @ObservationIgnored var timelineHiddenByWorkspace = false
     /// The sketch being edited, if any.
     private(set) var sketchSession: SketchSession?
@@ -289,8 +292,11 @@ final class DocumentModel {
     #endif
     /// The Check for Printing panel is open (View ▸ Check for Printing; on the Mac). Not saved.
     var showPrintCheck = false
-    /// Print opened the print check (it opens it on the way in), so it closes it on the way out.
-    @ObservationIgnored var printCheckOpenedByPrint = false
+    #if os(macOS)
+    /// The bodies as they print (PrintScene.swift), kept until something about them changes.
+    @ObservationIgnored var printSceneCache: PrintScene?
+    @ObservationIgnored var printMeshCache: (key: PrintScene.Key, revision: Int, meshes: [BodyMesh])?
+    #endif
     /// The printer bed is drawn: turned on in the View menu, or always while Print is open.
     var printerBedShown: Bool { showPrinterBed || workspace == .print }
     /// The Strength workspace's state (on the Mac). Not saved: only the tests themselves are, in the document.
@@ -316,6 +322,11 @@ final class DocumentModel {
     /// The bodies (as built then) and setup each outcome was worked out for; a rebuilt body or a changed setup makes it out
     /// of date.
     @ObservationIgnored var stressRanOn: [String: (bodies: [FeatureID: ObjectIdentifier], setup: StressSetup)] = [:]
+    /// Why a test's last run gave no result, by test id; gone once it is run again.
+    var stressFailures: [String: String] = [:]
+    /// Which way the part lay for tests whose file doesn't say (StressTurn.swift), and whether each part was turned since.
+    @ObservationIgnored var stressFacing: [String: [StressSetup.FaceDirection]] = [:]
+    @ObservationIgnored var stressTurnCache: [String: (revision: Int, before: [StressSetup.FaceDirection], turn: simd_quatd?)] = [:]
     /// The weight the Push bar starts with, and how it is spread (nil: by the faces, see pushOnSelectedFaces).
     var stressPushSpread: StressPush.Spread?
     /// Where the faces of a mark or the Strength bar sit, as of a scene revision.
@@ -332,7 +343,7 @@ final class DocumentModel {
     #endif
     @ObservationIgnored var stressTask: Task<Void, Never>?
     /// The tests the running task works through, so deleting one of them stops it.
-    @ObservationIgnored var stressRunningIDs: Set<String> = []
+    var stressRunningIDs: Set<String> = []
     /// Bumped by every run and stop: a task stopped and replaced by a newer one leaves the newer one's state alone.
     @ObservationIgnored var stressGeneration = 0
     /// Counts the runs; each outcome keeps its number, so the colours are built (and sent to the GPU) once per outcome.
@@ -434,8 +445,6 @@ final class DocumentModel {
     #endif
     /// How far the Ray Traced quality's picture is refined (the viewport's renderer reports it; the Render toolbar shows it).
     @ObservationIgnored let traceStatus = TraceStatus()
-    /// The Render view's load-and-heat meter (the viewport's renderer reports its GPU work to it while it is shown).
-    @ObservationIgnored let renderMeter = RenderMeter()
     var showRenderOptions = false
     /// Whether Custom was clicked in the Render toolbar since the last preset: it stays marked even while the settings still
     /// match a preset (they are about to be changed in the options it opens).
@@ -810,7 +819,9 @@ final class DocumentModel {
         if workspace == .mold { return moldShownMeshes }  // the Mold workspace shows its own scene: the body ghosted in its halves
         if workspace == .split { return splitShownMeshes }  // and the Split workspace its own: the pieces
         #if os(macOS)
-        if motionOpen, let frame = motion.frame { return frame }  // the presses being played
+        if workspace == .print { return printShownMeshes }  // Print shows the bodies as they lie on the bed
+        // A piece pressed in, or the presses being played; not once the part has changed.
+        if motionOpen, let frame = motion.frame, motionPositions != nil { return frame }
         if let step = shownMotionStep { return motionShownMeshes(step) }  // Test ▸ Motion: the part as it stands at the step shown
         #endif
         return meshes.filter { !document.hidden.contains($0.id) }
@@ -1330,9 +1341,12 @@ final class DocumentModel {
         overlayRevision += 1
     }
 
-    /// The A key: shows or hides the Appearance panel (outside sketch mode, where A draws an arc).
+    /// Whether Colour & Filament has anything to work on: a body, and no sketch open over it.
+    var canColour: Bool { sketchSession == nil && !bodies.isEmpty }
+
+    /// The A key: shows or hides the Colour & Filament panel (outside sketch mode, where A draws an arc).
     func toggleAppearance() {
-        guard sketchSession == nil else { return }
+        guard canColour else { return }
         if !showAppearance, pendingTool != nil { cancelTool() }  // clicks now pick bodies to colour
         showAppearance.toggle()
         if showAppearance { showInspector = true }  // the panel is in the inspector's column
@@ -1341,7 +1355,10 @@ final class DocumentModel {
     /// The Colours / Filament button of Render, Print and Strength: shows the Appearance panel (in the inspector's column) for the
     /// picked bodies, or puts it away. (Design's A key is `toggleAppearance`, which leaves the Inspector open.)
     func toggleAppearanceColumn() {
-        if showInspector && showAppearance {
+        if workspace.hasJobPanel {  // the column holds the job there, which stays under the colours
+            showAppearance = !(showInspector && showAppearance)
+            showInspector = true
+        } else if showInspector && showAppearance {
             showInspector = false
             if inspectorFoldedByColours { inspectorOpen = true; inspectorFoldedByColours = false }
         } else {
@@ -1351,6 +1368,22 @@ final class DocumentModel {
             showInspector = true
         }
     }
+    /// The right column as it was before Test or Print: there it is the job's own panel, open and without the colours to begin with.
+    @ObservationIgnored private var columnBeforeJob: (shown: Bool, colours: Bool)?
+
+    func jobPanelChanged(entering: Bool) {
+        if entering {
+            guard columnBeforeJob == nil, !uiHidden else { return }
+            columnBeforeJob = (showInspector, showAppearance)
+            showInspector = true
+            showAppearance = false
+        } else if let before = columnBeforeJob {
+            columnBeforeJob = nil
+            showInspector = before.shown
+            showAppearance = before.colours
+        }
+    }
+
     /// The Colours button folded the Inspector panel, and puts it back when it closes the column.
     @ObservationIgnored var inspectorFoldedByColours = false
 
@@ -1447,7 +1480,7 @@ final class DocumentModel {
     func deleteFeature(_ id: FeatureID) {
         guard !isLocked(id) else { return }
         if sketchSession?.featureID == id { sketchSession = nil }
-        mutate("Delete Feature") { doc in
+        mutate("Delete Step") { doc in
             guard let i = doc.index(of: id) else { return }
             doc.features.remove(at: i)
             if let r = doc.rollback, i < r { doc.rollback = r - 1 }  // the marker stays after the same features
@@ -1523,7 +1556,7 @@ final class DocumentModel {
     /// Puts a new feature in the document as one undo step: at the timeline marker, hiding the sketches it uses.
     /// Nothing else changes (no selection, no handle): what the tools do on top of this is in `add`.
     func commit(_ feature: Feature) {
-        mutate("Add \(feature.typeName)") { $0.addFeature(feature) }
+        mutate("Add \(stepType(feature))") { $0.addFeature(feature) }
     }
 
     /// Adds a new feature as one undo step, hides the sketches it uses, and selects it so its
@@ -1535,7 +1568,7 @@ final class DocumentModel {
     /// Repeats a projection, cut, join or hole in a row or around an axis (the Z axis to start with; the Inspector changes it).
     func repeatFeature(_ id: FeatureID, _ kind: PatternKind) {
         guard canRepeat(id) else {
-            alert = AlertInfo(title: "This can't be repeated", message: "Only features that join, cut or project a shape into a body can be repeated, and it has to have built without an error. To repeat a whole body, use the Pattern tool.")
+            alert = AlertInfo(title: "This can't be repeated", message: "Only steps that join, cut or project a shape into a body can be repeated, and it has to have built without an error. To repeat a whole body, use the Pattern tool.")
             return
         }
         add(Feature(name: document.nextName("Pattern"),
@@ -1571,7 +1604,7 @@ final class DocumentModel {
         if let tool = pendingTool { return "using the \(tool.rawValue) tool" }
         if isPickingSketchPlane { return "choosing where to put a sketch" }
         if reselecting != nil { return "picking profiles again" }
-        if newFeature != nil { return "setting the size of a new feature" }
+        if newFeature != nil { return "setting the size of a new step" }
         if handleDragStart != nil || manipulatorStart != nil || holeMoveStart != nil { return "dragging a handle" }
         if isImporting { return "importing a file" }
         return nil
@@ -1639,14 +1672,61 @@ final class DocumentModel {
     /// Takes out a feature that was just created and does not build, and says why. `rebuilt` is the rebuild that
     /// showed it failing (its errors are read for the reason); the rebuild without the feature follows.
     func dropFailedNewFeature(_ id: FeatureID, rebuilt r: RegenResult) {
-        let name = featureName(id)
-        let reason = r.errors[id].map { error -> String in
-            let parts = error.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-            let text = parts.count == 2 && parts[0].lowercased() == (document.features.first { $0.id == id }?.typeName.lowercased() ?? "") ? parts[1] : error
-            return FeatureErrorWords.plain(text, canPickAgain: false)
-        } ?? "It could not be built."
+        let name = featureName(id), reason = plainReason(id, r)
         cancelNewFeature()
         alert = AlertInfo(title: "\(name) could not be made", message: reason)
+    }
+
+    /// Why a feature could not be built, in the app's words.
+    private func plainReason(_ id: FeatureID, _ r: RegenResult) -> String {
+        guard let error = r.errors[id] else { return "It could not be built." }
+        let parts = error.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+        let text = parts.count == 2 && parts[0].lowercased() == (document.features.first { $0.id == id }?.typeName.lowercased() ?? "") ? parts[1] : error
+        return FeatureErrorWords.plain(text, canPickAgain: false)
+    }
+
+    /// A size just set on a step that built before it: kept only if the step builds with it (see `takeBackSize`).
+    struct SizeOnTrial {
+        var feature: FeatureID
+        /// The document without the size, and with it.
+        var before: CADDocument
+        var after: CADDocument
+        var actionName: String
+        /// The size as it was, and as it was set.
+        var was: String
+        var set: String
+    }
+    @ObservationIgnored private var sizeOnTrial: SizeOnTrial?
+
+    /// Sets a size of a step that builds now. If it can't be built with it, the old size comes back and the reason is said: a size
+    /// is set and its field closed before the rebuild knows, so a step that can't be built would otherwise stay in the part.
+    func setSizeOnTrial(_ id: FeatureID, was: String, to size: String, _ actionName: String, _ change: (inout CADDocument) -> Void) {
+        let before = document
+        let built = result.map { $0.errors[id] == nil } ?? false && !(newFeatureUnbuilt && newFeature == id)
+        // On trial before the change, which starts the rebuild that answers.
+        var after = document
+        change(&after)
+        sizeOnTrial = built ? SizeOnTrial(feature: id, before: before, after: after, actionName: actionName, was: was, set: size) : nil
+        mutate(actionName) { $0 = after }
+    }
+
+    /// The size on trial could not be built: back to the one that could. True when it was taken back.
+    private func takeBackSize(_ r: RegenResult) -> Bool {
+        guard let trial = sizeOnTrial else { return false }
+        sizeOnTrial = nil
+        // Changed again meanwhile, or built: nothing to take back.
+        guard document.ignoringPresentation == trial.after.ignoringPresentation, r.errors[trial.feature] != nil else { return false }
+        let name = featureName(trial.feature), reason = plainReason(trial.feature, r)
+        if let undoManager, undoManager.canUndo, undoManager.undoActionName == trial.actionName {
+            undoManager.undo()  // its own step goes: no undo step leads to a part that can't be built
+        } else {
+            document = trial.before
+            documentRevision += 1
+            onDocumentChange?(document)
+            regenerate()
+        }
+        alert = AlertInfo(title: "\(name) can't be \(trial.set)", message: "\(reason) It is back to \(trial.was).")
+        return true
     }
 
     /// The sizes a just-made fillet or chamfer started with, and how many times they have been halved since.
@@ -1749,16 +1829,14 @@ final class DocumentModel {
         }
         guard gen >= appliedGeneration else { return }  // something newer is already on screen (the same rebuild may follow its own draft)
         appliedGeneration = gen
-        if let previewFeature, let error = r.errors[previewFeature] {
+        if let previewFeature, r.errors[previewFeature] != nil {
             // Keep showing the last good model; the handle turns red instead, and says why.
             previewInvalid = true
-            // Kernel errors read "fillet: fillet failed (…)"; drop the repeated context.
-            let parts = error.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-            let reason = parts.count == 2 && parts[1].hasPrefix(parts[0]) ? parts[1] : error
-            handleProblem = "Can't build it at that size: \(reason)"
+            handleProblem = plainReason(previewFeature, r)
             overlayRevision += 1
             return
         }
+        if previewFeature == nil, final, takeBackSize(r) { return }  // the last good part stays on screen
         if previewFeature == nil, final, newFeatureUnbuilt, let id = newFeature {
             newFeatureUnbuilt = false
             if r.errors[id] != nil {
@@ -1864,6 +1942,10 @@ final class DocumentModel {
             selectedFeature = id
             return
         }
+        #if os(macOS)
+        // Test ▸ Motion: a click on a moving piece presses it, or lets it out. (It is picked as well, for a groove or a gap.)
+        if motionOpen,!additive, let pick, pick.kind == .face || pick.kind == .edge, let id = meshes[safe: pick.body]?.id { pressMotion(id) }
+        #endif
         guard let pick, accepts(pick) else {
             if !additive {
                 if let sketch = pickedSketch { dismissedSketchBar = sketch }  // a tap on nothing puts the sketch's bar away
@@ -2010,7 +2092,10 @@ final class DocumentModel {
 
     /// The Render view shows the part alone: finished sketches and the construction planes are left out of it. They come
     /// back while a tool waits for something to be picked (a profile to extrude, a plane to sketch on), which needs them.
-    var rendersWithoutSketchesAndPlanes: Bool { renderView && sketchSession == nil && pendingTool == nil && !showsOriginPlanes }
+    /// Print leaves them out too: they are drawn where the part was made, not where it prints.
+    var rendersWithoutSketchesAndPlanes: Bool {
+        (renderView || workspace == .print) && sketchSession == nil && pendingTool == nil && !showsOriginPlanes
+    }
 
     /// The origin planes are offered while choosing where to sketch or where to put a primitive.
     var showsOriginPlanes: Bool { isPickingSketchPlane || pendingTool?.showsPlanes == true }
@@ -2073,7 +2158,7 @@ final class DocumentModel {
             case .yz: frame = .yz
             case .face, .plane:
                 alert = AlertInfo(title: "This sketch's face or plane is missing",
-                                  message: "Fix the features before this sketch first, then edit it again.")
+                                  message: "Fix the steps before this sketch first, then edit it again.")
                 return
             }
         }
@@ -3363,7 +3448,8 @@ final class DocumentModel {
 
     private func commitHandle(_ id: FeatureID, _ label: String, _ expression: String, slot: Int = 0, from old: Double? = nil,
                               to new: Double? = nil) {
-        mutate("Change \(label)") { doc in
+        let was = handle(for: id, slot: slot)?.expression ?? "the size before"
+        setSizeOnTrial(id, was: was, to: expression, "Change \(label)") { doc in
             Self.set(expression: expression, of: id, slot: slot, in: &doc)
             if let new { Self.turnRound(id, from: old, to: new, slot: slot, in: &doc) }
         }
@@ -3899,7 +3985,7 @@ final class DocumentModel {
         panel.nameFieldStringValue = "\(base).\(ext)"
         if !layOut, let note = standsAnotherWay(wanted, format: format) { panel.message = note }
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        write(wanted, format: format, to: url, layOut: layOut)
+        if write(wanted, format: format, to: url, layOut: layOut) { lastExport = (documentRevision, [url]) }
     }
     #endif
 

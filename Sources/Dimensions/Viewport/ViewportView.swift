@@ -68,6 +68,9 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     var showConstraints = true
     private var popover: NSPopover?
     private var popoverID: EntityID?
+    /// The room the options bar was last laid out for, and the step it was for.
+    private struct HUDRoom: Equatable { var feature: FeatureID, width: CGFloat }
+    private var hudRoom: HUDRoom?
     /// The drag handles' sizes, typed beside their arrows, by slot (a hole has one for its depth, one for its diameter).
     private var handleFields: [Int: ValueField] = [:]
     /// The feature whose size each handle field shows, and the size it showed.
@@ -719,6 +722,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             return .pointingHand
         }
         if planeResizeDrag { return .closedHand }
+        if let h = model.hovered, h.kind == .face || h.kind == .edge, let id = model.meshes[safe: h.body]?.id, model.canPressMotion(id) { return .pointingHand }
         if model.hovered?.kind == .handle || model.hovered?.kind == .planeEdge { return handleDrag || holeMoveDrag || sectionDrag || pathPlaneDrag ? .closedHand : .openHand }
         return .arrow
     }
@@ -742,12 +746,13 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     }
 
     private func requestPick(at p: NSPoint) {
+        renderer?.edgesPickable = model?.edgesCanBePicked ?? true
         renderer?.pickRequest = pickPixel(p)
         needsDisplay = true
     }
 
     /// The pixel whose pick result `renderer.hovered` holds.
-    private var pickedPixel: SIMD2<Int>?
+    fileprivate(set) var pickedPixel: SIMD2<Int>?
     /// A click waiting for the pick under the pointer, which the pointer's last move may not have delivered yet.
     private var pendingClick: (pixel: SIMD2<Int>, action: () -> Void)?
 
@@ -923,7 +928,8 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             refreshOverlay()
             return
         }
-        if event.clickCount == 2, model?.sketchSession == nil, let renderer {
+        // (In Test ▸ Motion two quick clicks are a press and a release.)
+        if event.clickCount == 2, model?.sketchSession == nil, model?.motionOpen != true, let renderer {
             let f = renderer.camera.forward
             model?.doubleClick(renderer.hovered == 0 ? nil : PickID(raw: renderer.hovered),
                                viewDirection: SIMD3(Double(f.x), Double(f.y), Double(f.z)), additive: additive)
@@ -1142,7 +1148,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             return
         }
         // A double-click's second release isn't a click: the double-click already did its job.
-        guard !dragged, event.clickCount < 2, let renderer, let model, model.sketchSession == nil else { return }
+        guard !dragged, let renderer, let model, model.sketchSession == nil, event.clickCount < 2 || model.motionOpen else { return }
         let p = location(event)
         if model.choosingWorkspaceBody, model.workspace == .mold || model.workspace == .split {  // the body to work on is clicked in the scene
             let ray = renderer.camera.ray(at: p, viewSize: bounds.size)
@@ -1208,9 +1214,18 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
            ray.direction.z.magnitude > 1e-9, -ray.origin.z / ray.direction.z > 0 {
             pick = OriginPlane.xy.pickID
         }
+        // Test ▸ Motion: the piece that went in may no longer be under the pointer. Clicked at the same spot again, it comes out.
+        if model.motionOpen, !additive, model.motion.pressedIn, let last = lastPress, last.pose == renderer.camera.pose,
+           hypot(p.x - last.at.x, p.y - last.at.y) < 6, let piece = model.motion.piece, model.pressMotion(piece) {
+            refreshOverlay()
+            return
+        }
         model.click(pick, additive: additive, single: single)
+        lastPress = model.motionOpen && model.motion.pressedIn ? (p, renderer.camera.pose) : nil
         refreshOverlay()
     }
+    /// Where a piece was last pressed in, and the view then.
+    private var lastPress: (at: NSPoint, pose: CameraPose)?
 
     override func rightMouseDown(with event: NSEvent) { lastDrag = location(event); downPoint = lastDrag; dragged = false; rollDragRaw = nil }
     /// A right-click without dragging (dragging pans) opens the menu for what's under the cursor.
@@ -1698,7 +1713,10 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             field.handleSlot = slot
             field.completions = { [weak self] in self?.model?.completionCandidates() ?? [] }
             field.delegate = self
-            field.onFocus = { [weak self] in self?.model?.activeHandleSlot = slot }
+            field.onFocus = { [weak self, weak field] in
+                self?.model?.activeHandleSlot = slot
+                field?.toolTip = nil
+            }
             layer.addSubview(field)
             handleFields[slot] = field
         }
@@ -1709,7 +1727,6 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             seenHandleFieldReset = model.handleFieldReset
             if handleFields.values.contains(where: { $0.currentEditor() != nil }) { window?.makeFirstResponder(self) }  // ends editing with nothing left to store
         }
-        let size = NSSize(width: 110, height: 24)
         var placed: [NSRect] = []
         // The room a hole's move dot needs around it (about 22 points each way), where no field goes.
         let moveDotZone: NSRect? = model.holeMoveDot.flatMap {
@@ -1729,7 +1746,11 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         }.first
         for h in handles {
             guard let field = handleFields[h.slot], let text = model.handleFieldText(for: h.slot) else { continue }
-            field.toolTip = "\(h.label): type a size or an expression, then press Return · Tab for the next · Esc cancels"
+            field.caption = h.label
+            let size = NSSize(width: 110 + field.captionRoom, height: 24)
+            // Not while typing in it: a new step's field opens under the pointer, and the tip would cover Cancel and Create.
+            let words = field.currentEditor() == nil ? "\(h.label): type a size or an expression, then press Return · Tab for the next · Esc cancels" : nil
+            if field.toolTip != words { field.toolTip = words }
             // Another feature took the field over (picked in the timeline, which leaves focus where it was):
             // end editing first, which stores what was typed on the feature it was for, then show the new one's size.
             let otherFeature = handleFieldFeatures[h.slot].map { $0.id != h.featureID } ?? false
@@ -1753,40 +1774,49 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
                 continue
             }
             field.isHidden = false
-            // Never under the floating inspector, where it would look like part of it.
-            let maxX = max(bounds.width - min(panelInsets.right, bounds.width * 0.45) - size.width, 0)
-            var x = min(max(p.x + 26, 0), maxX)
-            var y = min(max(p.y - size.height / 2, 0), max(bounds.height - size.height, 0))
+            // Never on the floating browser or inspector, where it would look like part of them.
+            let minX = min(panelInsets.left, bounds.width * 0.45)
+            let maxX = max(bounds.width - min(panelInsets.right, bounds.width * 0.45) - size.width, minX)
+            var x = min(max(p.x + 26, minX), maxX)
+            let maxY = max(clearBottom - size.height, clearTop)
+            var y = min(max(p.y - size.height / 2, clearTop), maxY)
             // A hole's move dot has to stay easy to grab: a field that would crowd it moves out to the side of it.
             if let dot = moveDotZone, dot.intersects(NSRect(origin: NSPoint(x: x, y: y), size: size)) {
-                x = dot.maxX <= maxX ? dot.maxX : max(dot.minX - size.width, 0)
+                x = dot.maxX <= maxX ? dot.maxX : max(dot.minX - size.width, minX)
             }
             // An arrow's field stays off the dial's arc: it moves out to the side of it.
             if h.dial == nil, let zone = dialZone, zone.intersects(NSRect(origin: NSPoint(x: x, y: y), size: size)) {
-                x = zone.maxX + 6 <= maxX ? zone.maxX + 6 : max(zone.minX - size.width - 6, 0)
+                x = zone.maxX + 6 <= maxX ? zone.maxX + 6 : max(zone.minX - size.width - 6, minX)
             }
             // Two arrows can end close together: the later field steps down out of the earlier one's way.
             for _ in 0..<4 where placed.contains(where: { $0.insetBy(dx: -2, dy: -2).intersects(NSRect(origin: NSPoint(x: x, y: y), size: size)) }) {
-                y = min(y + size.height + 4, max(bounds.height - size.height, 0))
+                y = min(y + size.height + 4, maxY)
             }
-            field.frame = clearOfDraggers(NSRect(origin: NSPoint(x: x, y: y), size: size), minX: 0, maxX: maxX,
-                                          maxY: max(bounds.height - size.height, 0))
+            field.frame = clearOfDraggers(NSRect(origin: NSPoint(x: x, y: y), size: size), also: placed.map { $0.insetBy(dx: -2, dy: -2) },
+                                          minX: minX, maxX: maxX, maxY: maxY)
             placed.append(field.frame)
         }
         if let hud = featureHUD, let first = placed.first {  // the options panel sits just below the first field
+            // Kept clear of the floating browser and inspector: it moves left of the inspector rather than onto it, and goes
+            // in two rows when one is wider than the room between them. One row is tried again when the room or the step changes.
+            let hudMinX = min(panelInsets.left, bounds.width * 0.45)
+            let room = HUDRoom(feature: handles[0].featureID, width: bounds.width - hudMinX - min(panelInsets.right, bounds.width * 0.45))
+            if hudRoom != room {
+                hudRoom = room
+                hud.rootView = FeatureHUD(model: model)
+            }
+            if !hud.rootView.stacked, hud.fittingSize.width > room.width { hud.rootView = FeatureHUD(model: model, stacked: true) }
             let s = hud.fittingSize
             let below = placed.map(\.maxY).max() ?? first.maxY
-            // Kept clear of the floating browser and inspector: it moves left of the inspector rather than onto it.
-            let hudMinX = min(panelInsets.left, bounds.width * 0.45)
             let hudMaxX = max(bounds.width - min(panelInsets.right, bounds.width * 0.45) - s.width, hudMinX)
             var frame = NSRect(x: min(max(first.minX, hudMinX), hudMaxX),
-                               y: min(below + 6, max(bounds.height - s.height, 0)), width: s.width, height: s.height)
+                               y: min(below + 6, max(clearBottom - s.height, clearTop)), width: s.width, height: s.height)
             if let zone = dialZone, zone.intersects(frame) {  // under the dial's arc, or above it when there's no room
                 frame.origin.y = zone.maxY + 6 + s.height <= bounds.height ? zone.maxY + 6 : max(zone.minY - s.height - 6, 0)
             }
             // And off the arrows and ring handles, without landing on the fields or the dial.
             hud.frame = clearOfDraggers(frame, also: arrowZones + placed + (dialZone.map { [$0] } ?? []),
-                                        minX: hudMinX, maxX: hudMaxX, maxY: bounds.height - s.height)
+                                        minX: hudMinX, maxX: hudMaxX, maxY: clearBottom - s.height)
         }
         if model.handleFocusRequest != seenHandleFocusRequest {
             // A new feature: select its size so typing replaces it (outside drawing, to be safe).
@@ -1904,8 +1934,15 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     /// Moves `rect` the shortest way so it overlaps no dragger (nor anything in `also`), staying inside the
     /// allowed range. Gives it back unchanged when nothing is in the way or nothing clear is found.
     private func clearOfDraggers(_ rect: NSRect, also: [NSRect] = [], minX: CGFloat, maxX: CGFloat, maxY: CGFloat) -> NSRect {
-        ControlPlacement.clear(rect, of: draggerZones + also, x: minX...max(maxX, minX), y: 0...max(maxY, 0))
+        var rect = rect
+        rect.origin.y = max(rect.minY, clearTop)
+        return ControlPlacement.clear(rect, of: draggerZones + also, x: minX...max(maxX, minX), y: clearTop...max(maxY, clearTop))
     }
+
+    /// Where the view comes out from under the toolbar: no field or panel over the part goes higher, onto the tools.
+    private var clearTop: CGFloat { max(topInset, chromeTop) }
+    /// And where the timeline and the status bar begin: none goes lower either.
+    private var clearBottom: CGFloat { bounds.height - min(panelInsets.bottom, bounds.height * 0.3) }
 
     /// Shows the Pattern tool's options just under its fields, or takes them away.
     /// Strength's marks on the part (a lock where it is held, an arrow and the weight where it is pushed) and the bar over
@@ -2612,6 +2649,33 @@ final class ValueField: NSTextField, ParameterCompleting {
     /// Called when typing moves into this field (by a click or Tab).
     var onFocus: (() -> Void)?
 
+    /// What the value is ("Diameter"), written small at the start of the field: a hole has two fields that hold only numbers.
+    var caption = "" {
+        didSet {
+            guard caption != oldValue else { return }
+            captionLabel.stringValue = caption
+            captionLabel.sizeToFit()
+            captionLabel.isHidden = caption.isEmpty
+            (cell as? CaptionedFieldCell)?.captionRoom = captionRoom
+            setAccessibilityLabel(caption)
+            needsDisplay = true
+        }
+    }
+    private let captionLabel = PassThroughLabel(labelWithString: "")
+    /// The width the caption takes from the value.
+    var captionRoom: CGFloat { caption.isEmpty ? 0 : ceil(captionLabel.frame.width) + DS.Spacing.space2 }
+
+    override class var cellClass: AnyClass? {
+        get { CaptionedFieldCell.self }
+        set {}
+    }
+
+    override func layout() {
+        super.layout()
+        let size = captionLabel.frame.size
+        captionLabel.setFrameOrigin(NSPoint(x: DS.Spacing.space3, y: ((bounds.height - size.height) / 2).rounded()))
+    }
+
     override func becomeFirstResponder() -> Bool {
         let ok = super.becomeFirstResponder()
         if ok { onFocus?() }
@@ -2631,9 +2695,32 @@ final class ValueField: NSTextField, ParameterCompleting {
         cell?.isScrollable = true
         cell?.wraps = false
         focusRingType = .exterior
+        captionLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        captionLabel.textColor = .secondaryLabelColor
+        captionLabel.isHidden = true
+        captionLabel.setAccessibilityElement(false)  // the field itself carries the name
+        addSubview(captionLabel)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
+}
+
+/// Keeps the value, typed or shown, clear of the field's caption.
+private final class CaptionedFieldCell: NSTextFieldCell {
+    var captionRoom: CGFloat = 0
+
+    override func drawingRect(forBounds rect: NSRect) -> NSRect {
+        var r = super.drawingRect(forBounds: rect)
+        let room = min(captionRoom, r.width)
+        r.origin.x += room
+        r.size.width -= room
+        return r
+    }
+}
+
+/// A label that clicks go through, to the field under it.
+private final class PassThroughLabel: NSTextField {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 /// The panel of value fields over the sketch. Its fill and outline are layer colours, which are fixed when set,
@@ -2757,7 +2844,6 @@ struct ViewportView: NSViewRepresentable {
         view.enableSetNeedsDisplay = true
         renderer.onPick = { [weak view] raw, pixel in view?.pickResult(raw, at: pixel) }
         renderer.traceStatus = model.traceStatus
-        renderer.meterFeed = model.renderMeter.feed
         return view
     }
 
@@ -2776,8 +2862,10 @@ struct ViewportView: NSViewRepresentable {
             c.sceneRevision = sceneRevision
             c.explodeOffsets = explodeOffsets
             renderer.setScene(model.visibleMeshes, offsets: explodeOffsets)
-            renderer.hovered = 0
+            // (A piece being pressed keeps its light: the bodies are the same, only elsewhere.)
+            if !(model.motionOpen && (model.motion.frame != nil || model.motion.step != nil)) { renderer.hovered = 0 }
             renderer.hoverGroup = []
+            view.pickedPixel = nil  // a click asks again what is under the pointer, which may have moved away
         }
         // Every update: a colour being picked changes nothing else.
         renderer.bodyColors = model.visibleMeshes.map { m in

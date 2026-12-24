@@ -36,8 +36,14 @@ enum Workspace: String, CaseIterable, Identifiable, Sendable {
     /// The workspaces the floating button offers: Split is entered from Print, as Sketch is from Design.
     static var switchable: [Workspace] { available.filter { $0 != .start && $0 != .split } }
 
+    /// What the Window menu lists: a workspace's key works only from there.
+    static var inWindowMenu: [Workspace] { switchable + [.split] }
+
     /// Workspaces about the finished part rather than its making: the timeline is put away while one is open.
-    var hidesTimeline: Bool { self == .split || self == .print || self == .test }
+    var hidesTimeline: Bool { self == .split || self == .print || self == .test || self == .mold }
+
+    /// Workspaces whose right column is the job itself, not the design's inspector: it opens with them.
+    var hasJobPanel: Bool { self == .print || self == .test }
 
     /// Whether the workspace has a row of tool islands under the toolbar. Start is a page of its own.
     var hasTools: Bool { self != .start }
@@ -45,7 +51,7 @@ enum Workspace: String, CaseIterable, Identifiable, Sendable {
     var help: String {
         switch self {
         case .start: "The start page: new and recent parts, and the ways to begin"
-        case .design: "Model the part: sketches, features and the timeline"
+        case .design: "Draw the part: sketches, shapes and the timeline of steps"
         case .test: "Test the part before you print it: whether it holds a weight, and whether its moving pieces run without hitting anything"
         case .print: "Get the part ready to print: the bed, its weight, the print check and the hand-off to Bambu Studio"
         case .split: "Cut a part that is too big for the bed into pieces, with connectors (from Print)"
@@ -64,6 +70,15 @@ enum TestMode: String, CaseIterable, Sendable {
 }
 
 extension DocumentModel {
+    /// Whether the right column is there: the inspector or the workspace's job, and in Render its options too.
+    var showsRightColumn: Bool {
+        #if os(macOS)
+        showInspector || (renderView && showRenderOptions && sketchSession == nil)
+        #else
+        showInspector
+        #endif
+    }
+
     /// The workspace a part opens in: the start page while it is empty, otherwise Design.
     static func openingWorkspace(for document: CADDocument) -> Workspace {
         #if os(macOS)
@@ -81,16 +96,19 @@ extension DocumentModel {
             return
         }
         guard Workspace.available.contains(next) else { return }
+        alert = nil  // a message still open is about the screen being left
         if sketchSession != nil { finishSketch() }
         if isPickingSketchPlane { cancelSketchPlanePick() }
         if pendingTool != nil { cancelTool() }
         // Read before the Render view is switched: turning it on or off moves `workspace` itself, and the workspace
         // being left (Mold, Split) must still be told it was left, or its scene and bounds linger (a floor under a body that floats).
         let previous = workspace
+        if previous.hasJobPanel, !next.hasJobPanel { jobPanelChanged(entering: false) }  // before Render notes what it puts away
         if renderView, next != .render { applyRenderView(false) }
         if next == .render { applyRenderView(true) }
         workspace = next
-        // The timeline goes on the way into Split, Print or Test, and comes back (if it was open) on the way out of them.
+        dropUnusableEdges()
+        // The timeline goes on the way into Split, Print, Test or Mold, and comes back (if it was open) on the way out of them.
         if next.hidesTimeline && !previous.hidesTimeline {
             timelineHiddenByWorkspace = showTimeline
             showTimeline = false
@@ -100,29 +118,37 @@ extension DocumentModel {
             }
             timelineHiddenByWorkspace = false
         }
-        // Print opens the print check on the way in, and closes it on the way out if it was the one that opened it.
-        if next == .print, !showPrintCheck {
-            showPrintCheck = true
-            printCheckOpenedByPrint = true
-        } else if previous == .print, printCheckOpenedByPrint {
-            showPrintCheck = false
-            printCheckOpenedByPrint = false
-        }
-        if next == .print || previous == .print { overlayRevision += 1 }  // the bed comes or goes
+        if next.hasJobPanel, !previous.hasJobPanel { jobPanelChanged(entering: true) }
+        if next.hidesTimeline { selectedFeature = nil }  // a step can't be seen or changed there, nor its arrows
         #if os(macOS)
+        lastExport = nil  // "Saved…" is about the screen it was exported from        // The bodies lie on the bed in Print, and go back to where they are drawn after it.
+        if next == .print || previous == .print { sceneRevision += 1; overlayRevision += 1; fitRevision += 1 }
         if next == .test, testMode == .strength { rerunStaleStressTests() }
         // A step of the move check is drawn in place of the part: only there.
-        if motion.step != nil, next == .test || previous == .test { sceneRevision += 1; overlayRevision += 1 }
+        if motion.step != nil || motion.frame != nil, next == .test || previous == .test { sceneRevision += 1; overlayRevision += 1 }
         #endif
-        if next == .mold || previous == .mold { moldWorkspaceChanged(entering: next == .mold) }
-        if next == .split || previous == .split { splitWorkspaceChanged(entering: next == .split) }
+        // The one left first, then the one entered: both set what a click on a body does, and the last word is the new one's.
+        if previous == .mold { moldWorkspaceChanged(entering: false) }
+        if previous == .split { splitWorkspaceChanged(entering: false) }
+        if next == .mold { moldWorkspaceChanged(entering: true) }
+        if next == .split { splitWorkspaceChanged(entering: true) }
+    }
+
+    /// Whether a body's edges can be picked here. A strength test holds and pushes faces only.
+    var edgesCanBePicked: Bool { !(workspace == .test && testMode == .strength) }
+
+    /// Lets go of edges picked where they were of use, on the way to where they are not.
+    func dropUnusableEdges() {
+        if !edgesCanBePicked, selection.contains(where: \.isEdge) { selection.removeAll(where: \.isEdge) }
     }
 
     #if os(macOS)
-    /// Back in Strength after a change: the tests that had run are run again, so the colours and margins are the part's.
+    /// Back in Strength after a change:the tests that had run are run again, so the colours and margins are the part's.
     func rerunStaleStressTests() {
+        watchStressFacing()
         guard !stressRunning else { return }
-        let stale = document.stressTests.filter { stressStale($0.id) }
+        // A part turned in the design asks what down is first (StressTurn.swift).
+        let stale = document.stressTests.filter { stressStale($0.id) && stressTurn($0) == nil }
         if !stale.isEmpty { runStressTests(stale) }
     }
 

@@ -70,7 +70,7 @@ import simd
         #expect(options.first?.face.face == "b.bottom", "\(options.map(\.label))")
         #expect(options.dropFirst().first?.face.face == "b.top")
         #expect(Set(options.map(\.face.face)) == ["b.bottom", "b.top", "b.front", "b.back"], "\(options.map(\.label))")
-        #expect(options.first?.label.hasPrefix("Bottom") == true)
+        #expect(options.map(\.label) == ["Bottom", "Top", "Back", "Front"], "each says which side it is, and nothing of the names inside the file")
     }
 
     @Test func aDraftThatCutsThroughTheBodySuggestsTheOtherSign() async throws {

@@ -18,7 +18,7 @@ The geometry could not be made. Select the feature. The inspector shows the reas
 | **Lost a face or edge** | An earlier change removed what the feature was attached to. Pick it again, with **Reselect…** where the feature has it, or delete and remake it |
 | **Unknown parameter**, **cannot add values with different units** | Fix the expression. See [Parameters](doc:concepts/parameters). |
 
-Suppressing a failing feature, with right-click → **Suppress**, lets you carry on while you decide what to do. See [The timeline](doc:concepts/timeline).
+Turning off a failing feature, with right-click → **Turn Off**, lets you carry on while you decide what to do. See [The timeline](doc:concepts/timeline).
 
 ## A sketch won't extrude
 
@@ -40,7 +40,7 @@ Click the side of a shaft or the wall of a hole, or a flat face next to one. See
 ## A rebuild is slow
 
 - Very detailed parts, such as ones with threads, take longer to rebuild. The card in the middle of the view says what it is working on.
-- **Suppress** the heavy features while you work on something else, then unsuppress them. Or roll the timeline marker back.
+- **Turn off** the heavy features while you work on something else, then turn them on again. Or roll the timeline marker back.
 - A drag preview that is too slow stops at the last good value.
 
 ## My parameter doesn't do anything

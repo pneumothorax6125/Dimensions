@@ -52,7 +52,7 @@ import simd
         }
     }
 
-    private func render(_ model: DocumentModel, name: String, style: VisualStyle = .standard, print: Bool = false,
+    private func render(_ model: DocumentModel, name: String, style: VisualStyle = .standard, print: Bool = false, hovered: UInt32 = 0,
                         orthographic: Bool = true, yaw: Float = -.pi / 3, pitch: Float = 0.55) async throws -> (Picture, Renderer, ViewportMTKView) {
         let view = ViewportMTKView(frame: NSRect(x: 0, y: 0, width: 800, height: 560), device: nil)
         let renderer = try #require(Renderer())
@@ -69,6 +69,7 @@ import simd
         renderer.showAxes = false
         renderer.visualStyle = style
         renderer.printPreview = print
+        renderer.hovered = hovered
         renderer.sectionPlane = model.sectionClip
         renderer.camera.orthographic = orthographic
         renderer.camera.target = SIMD3(45, 20, 15)
@@ -182,6 +183,23 @@ import simd
             let (picture, _, _) = try await render(model, name: name, style: style, print: print, orthographic: ortho)
             #expect(picture.width > 0 && picture.bgra.contains { $0 != 0 }, Comment(rawValue: name))
         }
+    }
+
+    /// The model's lines are drawn only on the body under the pointer, unless a style that shows them all is picked.
+    @Test func edgeLinesShowOnlyOnTheBodyPointedAt() async throws {
+        let model = try await loaded()
+        func different(_ a: Picture, _ b: Picture) -> Int {
+            stride(from: 0, to: min(a.bgra.count, b.bgra.count), by: 4).count { i in (0..<3).contains { abs(Int(a.bgra[i + $0]) - Int(b.bgra[i + $0])) > 40 } }
+        }
+        let box = PickID(body: 0, face: 0).raw
+        let none = try await render(model, name: "edges-none", style: .shaded).0
+        let quiet = try await render(model, name: "edges-quiet").0
+        #expect(different(quiet, none) == 0, "nothing is pointed at: no lines")
+        let faceOnly = try await render(model, name: "edges-face", style: .shaded, hovered: box).0
+        let pointed = try await render(model, name: "edges-pointed", hovered: box).0
+        let all = try await render(model, name: "edges-all", style: .shadedWithVisibleEdges, hovered: box).0
+        #expect(different(pointed, faceOnly) > 200, "the box shows its lines")
+        #expect(different(pointed, all) > 50, "the cylinder does not")
     }
 
     /// Two bodies that touch: looking into one, the far wall it sees is the face of the other. The cut face is drawn at the
