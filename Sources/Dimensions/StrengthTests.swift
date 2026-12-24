@@ -195,6 +195,8 @@ extension DocumentModel {
     func stressStale(_ id: String) -> Bool {
         guard let outcome = stressOutcomes[id], let ran = stressRanOn[id] else { return false }
         if outcome.fill != printFill { return true }
+        let picked = pickedLayersUp  // another side down in Print: the layers lie another way
+        if outcome.parts.contains(where: { outcome.pickedUps[$0.id] != picked[$0.id] }) { return true }
         guard var test = document.stressTests.first(where: { $0.id == id }) else { return true }
         test.longTerm = ran.setup.longTerm
         test.facing = ran.setup.facing  // a note about the part, not a part of the test
@@ -247,7 +249,7 @@ extension DocumentModel {
             let document: CADDocument; let bodies: [(body: BodyResult, filament: String?)]
         }
         let all = bodies.map { (body: $0, filament: filamentLine(of: $0.id)) }
-        let fill = printFill, fillKnown = printSettings() != nil
+        let fill = printFill, fillKnown = printSettings() != nil, layersUp = pickedLayersUp
         let jobs = tests.map { test in
             let run = asRun(test), named = Set(run.bodies)
             // A reference body (the pencil in its stand) is not part of the print: it carries nothing unless the test names it.
@@ -278,7 +280,7 @@ extension DocumentModel {
                         try await withCheckedThrowingContinuation { (done: CheckedContinuation<StressOutcome, Error>) in
                             let work = Thread {
                                 done.resume(with: Result {
-                                    try StressRun.run(job.run, document: job.document, bodies: job.bodies, fill: fill,
+                                    try StressRun.run(job.run, document: job.document, bodies: job.bodies, layersUp: layersUp, fill: fill,
                                                       onDesk: job.test.held.isEmpty, ticket: ticket) { p in
                                         Task { @MainActor in
                                             guard let self, self.stressGeneration == generation else { return }

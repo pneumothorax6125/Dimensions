@@ -122,7 +122,6 @@ struct ExportFooter: View {
     /// Why there is nothing to export yet; nil when there is.
     let missing: String?
     let action: () -> Void
-
     var body: some View {
         PanelFooter {
             #if os(macOS)
@@ -134,6 +133,12 @@ struct ExportFooter: View {
                 .controlSize(.large)
                 .disabled(missing != nil)
                 .help(help)
+            #if os(macOS)
+            Button { model.openPiecesInBambuStudio() } label: { Text("Open in Bambu Studio").frame(maxWidth: .infinity) }
+                .controlSize(.large)
+                .disabled(missing != nil)
+                .help("Hand the pieces, laid out for printing, to Bambu Studio to slice and print")
+            #endif
         }
     }
 }

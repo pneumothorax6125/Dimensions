@@ -24,6 +24,24 @@ import simd
         PrintSplitBuilder.build(setup(change), part: part, in: RegenResult())
     }
 
+    /// Two small pieces and one connector, whatever the kind and the way it is cut.
+    @Test func aTestJointIsSmallAndHasOneConnector() throws {
+        for kind in ConnectorKind.allCases where kind != .none {
+            for axis in MoldAxis.allCases {
+                var s = setup()
+                s.choose(kind)
+                let r = PrintSplitBuilder.testJoint(s, axis: axis, in: RegenResult())
+                #expect(r.isBuilt && r.pieces.count == 2 && r.connectorCount == 1, "\(kind) \(axis): \(r.error ?? "") \(r.connectorCount) \(r.warnings)")
+                #expect(r.setup.fit == s.fit && r.setup.connectorSize == s.connectorSize)
+                #expect(r.bodySize.max() <= 50, "\(kind) \(axis): \(r.bodySize)")
+                let laid = PrintSplitBuilder.printLayout(r)
+                #expect(laid.plates == 1 && laid.bodies.count == 2 + r.dowels.count)
+            }
+        }
+        let flat = PrintSplitBuilder.testJoint(setup { $0.choose(.none) }, axis: .x, in: RegenResult())
+        #expect(!flat.isBuilt && flat.error?.contains("connector") == true)
+    }
+
     @Test func aPartThatFitsIsNotCut() throws {
         let r = build(try box(100, 80, 60))
         #expect(r.isBuilt, "\(r.error ?? "")")

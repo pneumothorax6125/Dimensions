@@ -149,9 +149,14 @@ public enum PrintLayout {
     }
 
     /// The body turned onto its best side and set down on the bed (its lowest point at z = 0). Where it sits across the bed is kept.
-    public static func laid(_ body: KBody, bed: SIMD3<Double>) throws -> Laid {
+    /// `down`: the direction (in the body as modelled) the user put on the bed instead of the best one, which need not be square-on.
+    public static func laid(_ body: KBody, bed: SIMD3<Double>, down: SIMD3<Double>? = nil) throws -> Laid {
         var out = Laid(body)
-        if let b = tightBounds(body), let t = turn(bringingDown: bestDown(of: body, bed: bed)) {
+        if let down {
+            if let b = tightBounds(body), let t = Regenerator.turnToFaceDown(down) {
+                try out.rotate(about: (b.min + b.max) / 2, axis: t.axis, angle: t.angle)
+            }
+        } else if let b = tightBounds(body), let t = turn(bringingDown: bestDown(of: body, bed: bed)) {
             try out.rotate(about: (b.min + b.max) / 2, axis: t.axis, angle: t.angle)
             // A turn by a right angle the other way round than expected would leave the chosen side on top: check, and turn back over.
             if let c = tightBounds(out.body) {
@@ -184,8 +189,10 @@ public enum PrintLayout {
     /// The bodies each laid flat and placed side by side in rows, the group centred on the bed. What does not fit on one bed goes on
     /// further beds beside it (as a slicer's plates sit), each centred the same way.
     /// `turn` (degrees, Print ▸ Turn on bed) turns each body about the vertical once it is laid flat, before they are placed.
-    public static func arranged(_ bodies: [KBody], bed: SIMD3<Double>, turn: Double = 0) throws -> [KBody] {
-        try plates(bodies.map { try laid($0, bed: bed) }, bed: bed, turn: turn).bodies.map(\.body)
+    /// `downs`: for each body the direction the user put on the bed; nil (or none given) puts it on its best side.
+    public static func arranged(_ bodies: [KBody], bed: SIMD3<Double>, turn: Double = 0, downs: [SIMD3<Double>?] = []) throws -> [KBody] {
+        try plates(bodies.enumerated().map { i, body in try laid(body, bed: bed, down: i < downs.count ? downs[i] : nil) },
+                   bed: bed, turn: turn).bodies.map(\.body)
     }
 
     /// The same, for bodies already laid flat.

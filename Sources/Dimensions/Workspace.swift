@@ -100,6 +100,7 @@ extension DocumentModel {
         if sketchSession != nil { finishSketch() }
         if isPickingSketchPlane { cancelSketchPlanePick() }
         if pendingTool != nil { cancelTool() }
+        endSideDownPick()
         // Read before the Render view is switched: turning it on or off moves `workspace` itself, and the workspace
         // being left (Mold, Split) must still be told it was left, or its scene and bounds linger (a floor under a body that floats).
         let previous = workspace

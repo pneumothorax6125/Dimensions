@@ -307,6 +307,13 @@ private struct PrintSplitInspector: View {
                             size("Clearance", split.customClearance, split, "Change Clearance", help: "The gap all round a connector in its socket") { $0.customClearance = $1 }
                         }
                         Text(split.fit.help).font(.caption).foregroundStyle(.secondary)
+                        #if os(macOS)
+                        Menu("Print a Test Joint") {
+                            Button("Open in Bambu Studio") { model.openTestJointInBambuStudio() }
+                            Button("Export…") { model.exportTestJoint() }
+                        }
+                        .help("Two small pieces with this connector and this fit, to try before you print the real ones")
+                        #endif
                     }
                 }
                 Section("View") {
@@ -450,6 +457,45 @@ extension DocumentModel {
             return
         }
         exportPieces(PrintSplitBuilder.printLayout(built).bodies, name: split.name, noun: "pieces")
+    }
+
+    /// The pieces of the split or the mold being worked on, laid out for printing, with their file's name; nil when it isn't built.
+    var laidOutPieces: (bodies: [BodyResult], name: String)? {
+        if workspace == .split, let split = activeSplit, let built = splitResults[split.id], built.isBuilt {
+            return (PrintSplitBuilder.printLayout(built).bodies, split.name)
+        }
+        if workspace == .mold, let mold = activeMold, let built = moldResults[mold.id], built.isBuilt {
+            let placed = MoldBuilder.printLayout(built)
+            return placed.count == built.pieces.count ? (placed, mold.name) : nil
+        }
+        return nil
+    }
+
+    func openPiecesInBambuStudio() {
+        guard let pieces = laidOutPieces else { return }
+        openInBambuStudio(pieces.bodies, name: pieces.name, layOut: false)
+    }
+
+    /// Two small blocks joined by the connector and fit of the split being worked on, laid out for printing. Nil, with the reason in
+    /// an alert, when they can't be made.
+    func testJoint() -> [BodyResult]? {
+        guard let split = activeSplit, let result else { return nil }
+        let cuts = splitResults[split.id]?.cutPositions ?? []
+        let axis = MoldAxis.allCases.first { cuts.indices.contains($0.index) && !cuts[$0.index].isEmpty } ?? .x
+        let joint = PrintSplitBuilder.testJoint(split, axis: axis, in: result)
+        guard joint.isBuilt else {
+            alert = AlertInfo(title: "The test joint can't be made", message: joint.error ?? "Change the connector's size and try again.")
+            return nil
+        }
+        return PrintSplitBuilder.printLayout(joint).bodies
+    }
+
+    func exportTestJoint() {
+        if let joint = testJoint() { exportPieces(joint, name: "Test Joint", noun: "pieces") }
+    }
+
+    func openTestJointInBambuStudio() {
+        if let joint = testJoint() { openInBambuStudio(joint, name: "Test Joint", layOut: false) }
     }
 }
 #endif
