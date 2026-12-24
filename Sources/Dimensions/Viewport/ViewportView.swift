@@ -1720,7 +1720,6 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             seenHandleFieldReset = model.handleFieldReset
             if handleFields.values.contains(where: { $0.currentEditor() != nil }) { window?.makeFirstResponder(self) }  // ends editing with nothing left to store
         }
-        let size = NSSize(width: 110, height: 24)
         var placed: [NSRect] = []
         // The room a hole's move dot needs around it (about 22 points each way), where no field goes.
         let moveDotZone: NSRect? = model.holeMoveDot.flatMap {
@@ -1740,6 +1739,8 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         }.first
         for h in handles {
             guard let field = handleFields[h.slot], let text = model.handleFieldText(for: h.slot) else { continue }
+            field.caption = h.label
+            let size = NSSize(width: 110 + field.captionRoom, height: 24)
             field.toolTip = "\(h.label): type a size or an expression, then press Return · Tab for the next · Esc cancels"
             // Another feature took the field over (picked in the timeline, which leaves focus where it was):
             // end editing first, which stores what was typed on the feature it was for, then show the new one's size.
@@ -2623,6 +2624,33 @@ final class ValueField: NSTextField, ParameterCompleting {
     /// Called when typing moves into this field (by a click or Tab).
     var onFocus: (() -> Void)?
 
+    /// What the value is ("Diameter"), written small at the start of the field: a hole has two fields that hold only numbers.
+    var caption = "" {
+        didSet {
+            guard caption != oldValue else { return }
+            captionLabel.stringValue = caption
+            captionLabel.sizeToFit()
+            captionLabel.isHidden = caption.isEmpty
+            (cell as? CaptionedFieldCell)?.captionRoom = captionRoom
+            setAccessibilityLabel(caption)
+            needsDisplay = true
+        }
+    }
+    private let captionLabel = PassThroughLabel(labelWithString: "")
+    /// The width the caption takes from the value.
+    var captionRoom: CGFloat { caption.isEmpty ? 0 : ceil(captionLabel.frame.width) + DS.Spacing.space2 }
+
+    override class var cellClass: AnyClass? {
+        get { CaptionedFieldCell.self }
+        set {}
+    }
+
+    override func layout() {
+        super.layout()
+        let size = captionLabel.frame.size
+        captionLabel.setFrameOrigin(NSPoint(x: DS.Spacing.space3, y: ((bounds.height - size.height) / 2).rounded()))
+    }
+
     override func becomeFirstResponder() -> Bool {
         let ok = super.becomeFirstResponder()
         if ok { onFocus?() }
@@ -2642,9 +2670,32 @@ final class ValueField: NSTextField, ParameterCompleting {
         cell?.isScrollable = true
         cell?.wraps = false
         focusRingType = .exterior
+        captionLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        captionLabel.textColor = .secondaryLabelColor
+        captionLabel.isHidden = true
+        captionLabel.setAccessibilityElement(false)  // the field itself carries the name
+        addSubview(captionLabel)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
+}
+
+/// Keeps the value, typed or shown, clear of the field's caption.
+private final class CaptionedFieldCell: NSTextFieldCell {
+    var captionRoom: CGFloat = 0
+
+    override func drawingRect(forBounds rect: NSRect) -> NSRect {
+        var r = super.drawingRect(forBounds: rect)
+        let room = min(captionRoom, r.width)
+        r.origin.x += room
+        r.size.width -= room
+        return r
+    }
+}
+
+/// A label that clicks go through, to the field under it.
+private final class PassThroughLabel: NSTextField {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 /// The panel of value fields over the sketch. Its fill and outline are layer colours, which are fixed when set,
