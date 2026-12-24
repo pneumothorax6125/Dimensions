@@ -717,6 +717,7 @@ final class SketchSession {
         self.parameters = parameters
         if gearActive != nil, activeGear == nil { gearActive = nil }
         if let chain = curveChain, !s.contains(chain) { resetToolState() }  // undone: start the curve again
+        if let point = chainPoint, s.position(point) == nil { resetToolState() }  // and a chain of lines
         selection = selection.filter { s.kind(of: $0) != nil }
         if let d = editingDimension, !s.dimensions.contains(where: { $0.id == d }) { editingDimension = nil }
         resolve()

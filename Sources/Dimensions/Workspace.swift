@@ -109,6 +109,7 @@ extension DocumentModel {
         if renderView, next != .render { applyRenderView(false) }
         if next == .render { applyRenderView(true) }
         workspace = next
+        if previous == .print, printPreviewIsPrints { setPrintPreview(false) }  // Layers is Print's own button
         dropUnusableEdges()
         // The timeline goes on the way into Split, Print, Test or Mold, and comes back (if it was open) on the way out of them.
         if next.hidesTimeline && !previous.hidesTimeline {

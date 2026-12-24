@@ -484,6 +484,18 @@ import simd
                 "shown finished with \(tracer.sampleCount) samples: shows \(status.samples), refining \(status.refining)")
     }
 
+    /// DIM-83: at Ray Traced the export's Quality did nothing; Standard is the quick one there too.
+    @Test func aStandardExportAtRayTracedTakesFewerSamples() async throws {
+        let model = try await loaded()
+        var traced = RenderSettings.fresh
+        traced.apply(RenderSettings.Quality.rayTraced)
+        let (_, renderer, view) = try await RenderViewTests().render(model, name: "traced-standard-export", settings: traced,
+                                                                     size: NSSize(width: 160, height: 112), traceSamples: 16)
+        _ = try #require(await view.exportImage(.png, transparent: false, frames: RenderSettings.ExportQuality.standard.frames))
+        let tracer = try #require(renderer.pathTracer)
+        #expect(tracer.sampleCount < Renderer.exportTraceSamples, "\(tracer.sampleCount) samples")
+    }
+
     /// An export at Ray Traced is traced to the end: two exports, each with its own samples, come out all but the same.
     @Test func anExportAtRayTracedIsConverged() async throws {
         let model = try await loaded()

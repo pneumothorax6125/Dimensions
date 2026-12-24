@@ -341,7 +341,7 @@ struct RenderSettings: Codable, Equatable {
             && abs(other.softbox - softbox) < 0.01 && abs(other.occlusion - occlusion) < 0.01
             && abs(other.occlusionRadius - occlusionRadius) < 0.01 && abs(other.contactShadows - contactShadows) < 0.01
             && abs(other.bloom - bloom) < 0.01 && abs(other.vignette - vignette) < 0.01
-            && other.refraction == refraction && other.exportQuality == exportQuality && other.rayTraced == rayTraced
+            && other.refraction == refraction && other.rayTraced == rayTraced  // not the export's quality: that is not in the view
     }
 
     /// The quality preset the settings are exactly at, if any (else they are the user's own: "Custom").
@@ -351,6 +351,13 @@ struct RenderSettings: Codable, Equatable {
             t.apply(quality)
             return matches(t)
         }
+    }
+
+    /// The settings a traced picture depends on: all but the export's quality, which would start the view's picture over for nothing.
+    var traced: RenderSettings {
+        var s = self
+        s.exportQuality = .standard
+        return s
     }
 
     /// Whether a photographed room lights the view: it needs physical light. Its brightest part is then the main light, so the

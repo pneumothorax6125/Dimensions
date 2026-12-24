@@ -128,7 +128,7 @@ struct ExportImageDialog: View {
                     .pickerStyle(.menu)
                     .fixedSize()
                 }
-                .help("An exported render is made from several pictures, each a little to one side, and averaged: smooth edges, soft effects without grain. Standard is one picture; High is 16, Maximum 64.")
+                .help("An exported render is made from several pictures, each a little to one side, and averaged: smooth edges, soft effects without grain. Standard is one picture; High is 16, Maximum 64. At Ray Traced it says how long the picture is traced: Standard is quick and a little grainy, Maximum the cleanest and slowest.")
             }
 
             HStack {

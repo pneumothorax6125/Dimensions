@@ -110,7 +110,7 @@ Press **Export** in the ribbon (or choose **File → Export Image…**) to save 
 1. Put the part on the floor and set the view you want. [[⌘0]] fits it in the window. A bigger window makes a bigger picture.
 2. Click an empty place to clear any selection, and move the pointer off the part so nothing is lit up.
 3. In the dialog that opens, a small preview shows the picture. Choose the **Format**, **PNG** or **JPEG**.
-4. Choose the **Quality**. **Standard** is one picture, as you see it. **High** and **Maximum** make 16 or 64 pictures, each a little to one side, and average them: smooth edges, and occlusion and soft shadows without grain. It takes a moment.
+4. Choose the **Quality**. **Standard** is one picture, as you see it. **High** and **Maximum** make 16 or 64 pictures, each a little to one side, and average them: smooth edges, and occlusion and soft shadows without grain. It takes a moment. With the view at **Ray Traced**, the quality says how long the picture is traced instead: **Standard** is quick and a little grainy, **Maximum** is the cleanest and slowest.
 5. Press **Export…**, and choose where to save it.
 
 ### A transparent background

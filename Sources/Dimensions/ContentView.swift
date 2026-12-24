@@ -252,6 +252,18 @@ struct DocumentWindow: View {
                     .transition(.opacity)
             }
         }
+        // What can open or run while the Start page is up is drawn over it (elsewhere DocumentPanels draws them): the command
+        // palette, and how far a big import is.
+        .overlay {
+            if model.workspace == .start {
+                ZStack {
+                    if model.showPalette { CommandPaletteView(model: model) }
+                    if let progress = model.importProgress {
+                        LoadingCard(title: progress.title, fraction: progress.fraction, detail: progress.detail)
+                    }
+                }
+            }
+        }
         // The workspaces (and Sketch) are a floating button at the bottom right of the view, over everything but the Start page.
         .overlay(alignment: .bottomTrailing) {
             if showsTools {
