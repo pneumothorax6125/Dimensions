@@ -57,6 +57,35 @@ import simd
         #expect(!o.clashes && MotionCheck.verdict(o) == "Button moves 4 mm without hitting anything")
     }
 
+    /// The one-word answer: green only when everything was looked at and has room.
+    @Test func theAnswerIsGoodOnlyWhenAllOfItWasChecked() throws {
+        func answer(_ doc: CADDocument, to: String) throws -> (words: String, tone: PanelTone) {
+            MotionCheck.answer(try MotionCheck.run(doc, parameter: "ButtonPressed", from: "0", to: to, steps: 4, pairs: []))
+        }
+        var doc = button()
+        #expect(try answer(doc, to: "8") == ("It hits", .bad))
+        #expect(try answer(doc, to: "4") == ("Moves freely", .good))
+        doc.hidden = ["wall"]
+        #expect(try answer(doc, to: "4") == ("Partly checked", .caution), "a hidden piece was left out")
+    }
+
+    /// Motion is offered where something can move; elsewhere the Test panel is about strength alone.
+    @Test func motionIsOfferedOnlyWhereSomethingMoves() async throws {
+        let moving = DocumentModel(document: button())
+        try await settle(moving)
+        #expect(moving.offersMotion)
+        var still = button()
+        still.features.removeLast(2)
+        still.parameters = []
+        let model = DocumentModel(document: still)
+        try await settle(model)
+        model.setWorkspace(.test)
+        #expect(!model.offersMotion)
+        model.openTest(.motion)
+        #expect(model.offersMotion, "asked for in the View menu, it is there, with the way back")
+        #expect(MotionToolbar.statusText(model).isEmpty && model.motionMissing != nil)
+    }
+
     /// A hidden body is a leftover and is not bumped into, but a hidden reference is.
     @Test func hiddenBodiesCountOnlyAsReferences() throws {
         var doc = button()
