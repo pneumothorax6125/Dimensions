@@ -55,45 +55,8 @@ private struct PrinterMenu: View {
     }
 }
 
-/// How many pieces across one axis: a menu of Auto and 1 to 8, showing what the split came to.
-private struct CountMenu: View {
-    @Bindable var model: DocumentModel
-    let split: PrintSplit
-    let axis: MoldAxis
-    @Environment(\.toolsOnTint) private var onTint
-    @Environment(\.toolsInk) private var toolsInk
-
-    var body: some View {
-        let ink = onTint ? toolsInk : Color.primary
-        let shown = model.activeSplitResult?.counts[axis.index]
-        let byHand = split.cuts != nil
-        Menu {
-            Picker("Pieces \(axis.piecesWords)", selection: Binding(get: { split.counts[axis.index] }, set: { n in
-                model.updateSplit(split.id, "Change Cuts") { $0.counts[axis.index] = n }
-            })) {
-                Text("Automatic").tag(0)
-                ForEach(1...8, id: \.self) { Text("\($0)").tag($0) }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-        } label: {
-            HStack(spacing: DS.Spacing.space1) {
-                Text(axis.rawValue.uppercased()).font(.system(size: 13, weight: .semibold))
-                Text(shown.map { "\($0)" } ?? "–").font(.system(size: 13).monospacedDigit())
-                    .opacity(split.counts[axis.index] == 0 ? 0.6 : 1)
-            }
-            .foregroundStyle(ink)
-            .frame(minWidth: ToolListMetrics.toolMinWidth, minHeight: ToolListMetrics.toolMinHeight)
-        }
-        .ribbonMenuStyle()
-        .fixedSize()
-        .disabled(byHand)
-        .toolTip(byHand ? "The cuts are placed by hand (see the panel on the right)" : "How many pieces \(axis.piecesWords): Automatic uses the fewest that fit the printer")
-    }
-}
-
-/// The Split workspace's tool row: Printer · Pieces · Connector · View, live sections that work on the split chosen on the left (not a
-/// wizard: any of them can be changed at any time). The fit is in the panel, in words, and so is Export.
+/// The Split workspace's tool row: Printer · Connector · View, live sections that work on the split chosen on the left (not a wizard: any
+/// of them can be changed at any time). How many pieces and how tight they fit are in the panel, in words, and so is Export.
 struct SplitToolbar: View {
     @Bindable var model: DocumentModel
 
@@ -109,7 +72,7 @@ struct SplitToolbar: View {
     /// Split is entered from Print: Done goes back there, as Finish Sketch does to Design.
     private var done: ToolSection {
         ToolSection("done") {
-            ToolButton(title: "Done", icon: "check", help: "Back to Print") { model.leaveSplit() }
+            AxisButton(label: "Done", active: false, help: "Back to Print") { model.leaveSplit() }
         }
     }
 
@@ -120,11 +83,6 @@ struct SplitToolbar: View {
         let built = model.activeSplitResult?.isBuilt == true
         return [
             ToolSection("printer", systemBackground: true) { MoldGroup(title: "Printer") { PrinterMenu(model: model, split: split) } },
-            ToolSection("pieces") {
-                MoldGroup(title: "Pieces") {
-                    ForEach(MoldAxis.allCases, id: \.self) { CountMenu(model: model, split: split, axis: $0) }
-                }
-            },
             ToolSection("connector") {
                 MoldGroup(title: "Connector") {
                     ForEach(ConnectorKind.allCases, id: \.self) { kind in
@@ -286,7 +244,8 @@ private struct PrintSplitInspector: View {
                                 ForEach(PrinterPreset.catalog.filter { $0.maker == maker }) { Text($0.title).tag($0.id) }
                             }
                         }
-                        Section { Text("Custom volume").tag(PrinterPreset.customID) }
+                        // Bambu Studio's printer is kept as its size, and still goes by its name here.
+                        Section { Text(split.printer == PrinterPreset.customID && model.splitPrinterName(split) != DocumentModel.customPrinter ? model.splitPrinterName(split) : "Custom volume").tag(PrinterPreset.customID) }
                     }
                     #if os(macOS)
                     if model.splitPrinterDiffers(split) {
@@ -313,13 +272,13 @@ private struct PrintSplitInspector: View {
                     Toggle("Turn pieces to fit", isOn: Binding(get: { split.turn }, set: { v in model.updateSplit(split.id, "Change Turning") { $0.turn = v } }))
                         .help("A piece may stand on the bed any way up, so a long piece can lie down or stand up. The export lays each piece that way")
                 }
-                Section("Cuts") {
+                Section("Cuts · how many pieces") {
                     SegmentedPicker(selection: Binding(get: { split.cuts != nil }, set: { model.setSplitCutsByHand(split.id, $0) }),
                                     options: [false, true]) { $0 ? "By hand" : "Automatic" }
                         .accessibilityLabel("Cuts")
                     if split.cuts == nil {
                         ForEach(MoldAxis.allCases, id: \.self) { axis in
-                            Picker("Pieces \(axis.piecesWords)", selection: Binding(get: { split.counts[axis.index] }, set: { n in
+                            Picker(axis.piecesWords.prefix(1).uppercased() + axis.piecesWords.dropFirst(), selection: Binding(get: { split.counts[axis.index] }, set: { n in
                                 model.updateSplit(split.id, "Change Cuts") { $0.counts[axis.index] = n }
                             })) {
                                 Text("Automatic").tag(0)

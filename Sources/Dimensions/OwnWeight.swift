@@ -30,14 +30,16 @@ extension MoldAxis {
         case .z: "bottom to top"
         }
     }
-    /// The two halves a cut square to this axis makes: "left and right halves".
-    var halvesWords: String {
+    /// The two sides a cut square to this axis makes: "Left and right".
+    var sidesWords: String {
         switch self {
-        case .x: "left and right halves"
-        case .y: "front and back halves"
-        case .z: "top and bottom halves"
+        case .x: "Left and right"
+        case .y: "Front and back"
+        case .z: "Top and bottom"
         }
     }
+    /// The same in a sentence: "left and right halves".
+    var halvesWords: String { sidesWords.lowercased() + " halves" }
 }
 
 extension StressPanel {

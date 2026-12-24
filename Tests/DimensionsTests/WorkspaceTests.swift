@@ -3,6 +3,7 @@
 import AppKit
 import CADCore
 import Foundation
+import SwiftUI
 import Testing
 @testable import Dimensions
 
@@ -186,6 +187,16 @@ import Testing
         #expect(model.showsRightColumn && !model.inspectorOpen, "the colours alone")
         model.setWorkspace(.design)
         #expect(model.showInspector && model.showsRightColumn)
+    }
+
+    /// What is in the panel fits the column: wider than it, its left edge was cut off ("ender", "ustom"). In a sheet the panel sets no
+    /// width of its own, so its size is what its rows need.
+    @Test(arguments: RenderPanel.Tab.allCases) func rendersOptionsFitTheColumn(_ tab: RenderPanel.Tab) {
+        let model = DocumentModel(document: CADDocument())
+        model.setWorkspace(.render)
+        let panel = NSHostingController(rootView: RenderPanel(model: model, tab: tab, inSheet: true))
+        let size = panel.sizeThatFits(in: CGSize(width: Panel.inspectorWidth, height: 4000))
+        #expect(size.width <= Panel.inspectorWidth)
     }
 
     @Test func pressingRenderAgainBringsItsOptionsBack() {
