@@ -47,7 +47,7 @@ struct StrengthToolbar: View {
 
     /// The status bar's words in Strength: the test worked on and how it stands.
     static func statusText(_ model: DocumentModel) -> String {
-        guard let test = model.activeStressTest else { return "Click where the weight goes, then Push" }
+        guard let test = model.activeStressTest else { return "" }  // the panel says what to do first
         let verdict = StressPanel.verdict(of: test.id, model)
         guard let o = model.stressOutcome, !model.stressStale, model.stressFailures[test.id] == nil else {
             return "\(test.name): \(verdict.prefix(1).lowercased() + verdict.dropFirst())"

@@ -29,7 +29,7 @@ private struct StrengthTestList: View {
 
     var body: some View {
         if model.document.stressTests.isEmpty {
-            PanelEmpty(title: "No tests yet", text: "Click the part where the weight goes, then Push.")
+            PanelEmpty(title: "No tests yet", text: "Each weight you try is kept here, with its result.")
         } else {
             let weakest = model.weakestStressTest
             List(selection: Binding(get: { model.activeStressTest?.id }, set: { if let id = $0 { model.chooseStressTest(id) } })) {

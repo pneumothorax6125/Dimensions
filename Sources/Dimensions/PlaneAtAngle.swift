@@ -154,17 +154,6 @@ struct AnglePlanePanel: View {
     @Bindable var model: DocumentModel
     static let width: CGFloat = 290
 
-    private func axisName(_ axis: PatternAxis?) -> String {
-        switch axis {
-        case nil: return "Click an edge"
-        case .x?: return "X axis"
-        case .y?: return "Y axis"
-        case .z?: return "Z axis"
-        case .edge(let e)?: return "Edge \(e.edge)"
-        case .cylinder?: return "Round face"
-        }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.space5) {
             HStack(spacing: DS.Spacing.space4) {
@@ -191,7 +180,7 @@ struct AnglePlanePanel: View {
                             Divider()
                             Text("Or click an edge in the view")
                         } label: {
-                            Text(axisName(draft.axis)).foregroundStyle(draft.axis == nil ? .secondary : .primary).lineLimit(1)
+                            Text(draft.axis.map { model.axisName($0) } ?? "Click an edge").foregroundStyle(draft.axis == nil ? .secondary : .primary).lineLimit(1)
                         }
                         .menuStyle(.button)
                         .buttonStyle(.plain)
