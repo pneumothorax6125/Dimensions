@@ -68,6 +68,9 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     var showConstraints = true
     private var popover: NSPopover?
     private var popoverID: EntityID?
+    /// The room the options bar was last laid out for, and the step it was for.
+    private struct HUDRoom: Equatable { var feature: FeatureID, width: CGFloat }
+    private var hudRoom: HUDRoom?
     /// The drag handles' sizes, typed beside their arrows, by slot (a hole has one for its depth, one for its diameter).
     private var handleFields: [Int: ValueField] = [:]
     /// The feature whose size each handle field shows, and the size it showed.
@@ -1710,7 +1713,10 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             field.handleSlot = slot
             field.completions = { [weak self] in self?.model?.completionCandidates() ?? [] }
             field.delegate = self
-            field.onFocus = { [weak self] in self?.model?.activeHandleSlot = slot }
+            field.onFocus = { [weak self, weak field] in
+                self?.model?.activeHandleSlot = slot
+                field?.toolTip = nil
+            }
             layer.addSubview(field)
             handleFields[slot] = field
         }
@@ -1742,7 +1748,9 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             guard let field = handleFields[h.slot], let text = model.handleFieldText(for: h.slot) else { continue }
             field.caption = h.label
             let size = NSSize(width: 110 + field.captionRoom, height: 24)
-            field.toolTip = "\(h.label): type a size or an expression, then press Return · Tab for the next · Esc cancels"
+            // Not while typing in it: a new step's field opens under the pointer, and the tip would cover Cancel and Create.
+            let words = field.currentEditor() == nil ? "\(h.label): type a size or an expression, then press Return · Tab for the next · Esc cancels" : nil
+            if field.toolTip != words { field.toolTip = words }
             // Another feature took the field over (picked in the timeline, which leaves focus where it was):
             // end editing first, which stores what was typed on the feature it was for, then show the new one's size.
             let otherFeature = handleFieldFeatures[h.slot].map { $0.id != h.featureID } ?? false
@@ -1789,10 +1797,17 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             placed.append(field.frame)
         }
         if let hud = featureHUD, let first = placed.first {  // the options panel sits just below the first field
+            // Kept clear of the floating browser and inspector: it moves left of the inspector rather than onto it, and goes
+            // in two rows when one is wider than the room between them. One row is tried again when the room or the step changes.
+            let hudMinX = min(panelInsets.left, bounds.width * 0.45)
+            let room = HUDRoom(feature: handles[0].featureID, width: bounds.width - hudMinX - min(panelInsets.right, bounds.width * 0.45))
+            if hudRoom != room {
+                hudRoom = room
+                hud.rootView = FeatureHUD(model: model)
+            }
+            if !hud.rootView.stacked, hud.fittingSize.width > room.width { hud.rootView = FeatureHUD(model: model, stacked: true) }
             let s = hud.fittingSize
             let below = placed.map(\.maxY).max() ?? first.maxY
-            // Kept clear of the floating browser and inspector: it moves left of the inspector rather than onto it.
-            let hudMinX = min(panelInsets.left, bounds.width * 0.45)
             let hudMaxX = max(bounds.width - min(panelInsets.right, bounds.width * 0.45) - s.width, hudMinX)
             var frame = NSRect(x: min(max(first.minX, hudMinX), hudMaxX),
                                y: min(below + 6, max(clearBottom - s.height, clearTop)), width: s.width, height: s.height)

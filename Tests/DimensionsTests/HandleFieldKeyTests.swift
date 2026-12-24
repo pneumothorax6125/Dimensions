@@ -45,6 +45,8 @@ import Testing
         let frameView = try #require(window.contentView?.superview)
         let field = try #require(allSubviews(of: frameView).compactMap { $0 as? ValueField }.first { $0.input == nil })
         #expect(field.currentEditor() != nil, "a new feature's size field has the focus")
+        view.draw(view.bounds)
+        #expect(field.toolTip == nil, "it opens under the pointer: its tip would cover Cancel and Create")
 
         key(window, "3", code: 20)
         key(window, "0", code: 29)
@@ -104,7 +106,38 @@ import Testing
         }
     }
 
-    /// A hole shows two fields side by side. They held only numbers, so there was no telling the depth from the diameter.
+    /// An extrude's options are wider than the room between the panels of a small window, and lay over the panel on the right.
+    @Test func theOptionsBarFitsBetweenThePanels() async throws {
+        var sketch = Sketch()
+        _ = sketch.addRectangle(0, 0, 20, 20, lineIDs: ["A", "B", "C", "D"])
+        var document = CADDocument()
+        document.features = [Feature(id: "sk", name: "Sketch1", .sketch(SketchFeature(plane: .xy, sketch: sketch)))]
+        let model = DocumentModel(document: document)
+        try await settle(model)
+        model.click(try #require(model.profileGroup(of: PickID(region: 0, slot: 1)).first), additive: false)
+        model.run(.extrude)
+        try await settle(model)
+
+        let view = ViewportMTKView(frame: NSRect(x: 0, y: 0, width: 1000, height: 600), device: nil)
+        let renderer = try #require(Renderer())
+        view.device = renderer.device
+        view.renderer = renderer
+        view.model = model
+        view.panelInsets = (260, 260, 0)
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        view.draw(view.bounds)
+        let frameView = try #require(window.contentView?.superview)
+        let bar = try #require(allSubviews(of: frameView).first { $0 is SelfSizingHostingView<FeatureHUD> })
+        #expect(bar.frame.minX >= 260 && bar.frame.maxX <= 740, "\(bar.frame)")
+        let tall = bar.frame.height
+
+        view.panelInsets = (100, 100, 0)  // with the room for it, one row again
+        view.draw(view.bounds)
+        #expect(bar.frame.height < tall, "\(bar.frame)")
+    }
+
+    /// A hole shows two fields side by side.They held only numbers, so there was no telling the depth from the diameter.
     @Test func eachOfAHolesFieldsSaysWhatItSets() async throws {
         var document = CADDocument()
         document.features = [Feature(id: "b", name: "Box1", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "40", length: "40", height: "20"))),
