@@ -121,6 +121,8 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
         #if os(macOS)
         case .test: TestColumn(model: model)
         case .print: PrintColumn(model: model)
+        // Asked for by itself (View ▸ Show Inspector) the inspector has the column, as in Design.
+        case .render where !(model.showInspector && model.inspectorOpen): RenderColumn(model: model)
         #endif
         default: InspectorColumn(model: model)
         }
@@ -138,7 +140,7 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
             HStack(alignment: .top, spacing: 0) {
                 if model.showSidebar { leftColumn.transition(slide(from: .leading)) }
                 Spacer(minLength: 0)  // empty: clicks go through to the viewport
-                if model.showInspector { rightColumn.transition(slide(from: .trailing)) }
+                if model.showsRightColumn { rightColumn.transition(slide(from: .trailing)) }
             }
             // With both panels closed the row holds only a Spacer, which has no height: without this the
             // stack would shrink to the timeline and float in the middle of the window.
@@ -293,10 +295,12 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
                     PrintPreviewPanel(model: model)
                         .transition(.opacity)
                 }
+                #if !os(macOS)  // the Mac has them in the right column
                 if model.renderView, model.showRenderOptions, model.sketchSession == nil, !model.viewerOnly {  // (the viewer shows them in a sheet)
                     RenderPanel(model: model)
                         .transition(.opacity)
                 }
+                #endif
                 if model.explodeOn, model.showExplodeOptions {
                     ExplodePanel(model: model)
                         .transition(.opacity)

@@ -215,6 +215,25 @@ private struct WorkspaceBodies: View {
     }
 }
 
+/// Render's right column: its options, with Colour & Filament over them while that is open. Each can be there without the other.
+struct RenderColumn: View {
+    @Bindable var model: DocumentModel
+
+    var body: some View {
+        VStack(spacing: Panel.inset) {
+            if model.showInspector {
+                SidebarPanel(title: "Colour & Filament", open: $model.showAppearance, accessory: { EmptyView() }) {
+                    AppearancePanel(model: model)
+                }
+                .frame(maxHeight: model.showAppearance ? .infinity : PanelTouch.headerHeight)
+            }
+            if model.showRenderOptions { RenderPanel(model: model) }
+        }
+        .frame(width: Panel.inspectorWidth)
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+}
+
 /// The right column: the job, with Colour & Filament over it while that is open.
 struct WorkspaceColumn<Content: View>: View {
     @Bindable var model: DocumentModel

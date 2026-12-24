@@ -175,6 +175,19 @@ import Testing
         #expect(model.workspace == .design)
     }
 
+    /// Render's options are in the right column, so the view keeps the part clear of them, also with the inspector away.
+    @Test func rendersOptionsTakeTheRightColumn() {
+        let model = DocumentModel(document: CADDocument())
+        model.setWorkspace(.render)
+        #expect(!model.showInspector && model.showsRightColumn)
+        model.showRenderOptions = false
+        #expect(!model.showsRightColumn, "closed, the whole view is the picture's")
+        model.toggleAppearanceColumn()
+        #expect(model.showsRightColumn && !model.inspectorOpen, "the colours alone")
+        model.setWorkspace(.design)
+        #expect(model.showInspector && model.showsRightColumn)
+    }
+
     @Test func pressingRenderAgainBringsItsOptionsBack() {
         let model = DocumentModel(document: CADDocument())
         model.setWorkspace(.render)
