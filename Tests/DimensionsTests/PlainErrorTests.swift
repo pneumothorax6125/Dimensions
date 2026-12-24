@@ -67,7 +67,7 @@ import Testing
     }
 
     @Test func thePrintCheckNamesABrokenStepPlainlyAndAClickOpensIt() async throws {
-        #expect(PrintCheckPanel.advice["FEATURE_ERROR"] == "Click it to open that step and fix it, or delete the step.")
+        #expect(PrintCheckPanel.advice["FEATURE_ERROR"] == "Open that step and fix it, or delete it.")
         let model = try await lostEdge()
         let finding = try #require(model.printFindings().first { $0.code == "FEATURE_ERROR" })
         #expect(!finding.message.contains("not found"), Comment(rawValue: finding.message))

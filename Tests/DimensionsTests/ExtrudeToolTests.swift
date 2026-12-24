@@ -228,13 +228,15 @@ import simd
         model.endHandleDrag()
         try await settle(model)
         #expect(extrude(model)?.taper == "20 deg", "\(String(describing: extrude(model)?.taper))")
-        // Far past the end of the arc stops at 85°; the other side goes negative.
+        // Far past the end of the arc stops at 85°; the other side goes negative. This square can't be drawn in that far, so the
+        // angle that could be built comes back, and the reason is said.
         model.beginHandleDrag(slot: DocumentModel.taperSlot)
         let far = dial.base + arc.radius * 3 * (-arc.side) + dial.direction * 0.1
         model.dragHandle(rayOrigin: far + pn * 100, direction: -pn)
         model.endHandleDrag()
         try await settle(model)
-        #expect(extrude(model)?.taper == "-85 deg", "\(String(describing: extrude(model)?.taper))")
+        #expect(model.alert?.title.hasSuffix("can't be -85 deg") == true, "\(model.alert?.title ?? "no alert")")
+        #expect(extrude(model)?.taper == "20 deg", "\(String(describing: extrude(model)?.taper))")
     }
 
     @Test func aClickOnTheDotAsksForItsField() async throws {
