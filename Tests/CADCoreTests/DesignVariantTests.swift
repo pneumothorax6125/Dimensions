@@ -34,6 +34,20 @@ import Testing
         #expect(doc.variants.isEmpty && doc.activeVariant == nil)
     }
 
+    /// DIM-65: a version saved before a rename kept the old name, so switching to it left that size alone.
+    @Test func renamingAParameterRenamesItInTheVersions() throws {
+        var doc = dock()
+        doc.saveVariant("Short")
+        doc.parameters[0].expression = "180 mm"
+        doc.saveVariant("Long")
+        try doc.renameParameter("PencilLength", to: "Length")
+        #expect(doc.activeVariant == "Long")
+        doc.applyVariant("Short")
+        #expect(doc.parameters[0].expression == "166 mm")
+        #expect(doc.parameters[2].expression == "Length + 2 * Wall", "the formula follows the new name")
+        #expect(doc.activeVariant == "Short")
+    }
+
     @Test func versionsAreSavedInTheFileAndOldFilesHaveNone() throws {
         var doc = dock()
         doc.saveVariant("Small")

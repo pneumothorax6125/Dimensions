@@ -57,6 +57,15 @@ import simd
         #expect(b.max.z - b.min.z < 21)
     }
 
+    /// DIM-42: on a bed that isn't square a long part is turned a quarter when only that way fits.
+    @Test func aPartThatOnlyFitsAcrossTheBedIsTurned() throws {
+        let deep = SIMD3<Double>(120, 220, 180)
+        let laid = try #require(PrintLayout.arranged([try box(200, 60, 10)], bed: deep).first)
+        let b = try #require(laid.measure(.body).bounds)
+        #expect(abs((b.max.y - b.min.y) - 200) < 0.01 && abs((b.max.x - b.min.x) - 60) < 0.01)
+        #expect(b.min.x >= -0.01 && b.max.x <= 120.01 && b.min.y >= -0.01 && b.max.y <= 220.01, "on the bed: \(b)")
+    }
+
     @Test func bodiesInTheSamePlaceAreSpreadOverTheBed() throws {
         let parts = [try box(30, 30, 10, id: "a"), try box(30, 30, 10, id: "b"), try box(50, 20, 5, id: "c")]
         let arranged = try PrintLayout.arranged(parts, bed: bed)

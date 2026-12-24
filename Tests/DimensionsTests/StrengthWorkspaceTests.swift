@@ -296,22 +296,32 @@ import simd
     /// run went on waiting and then meshing, and every later run queued behind it.
     @Test func stopEndsARunWaitingForTheMesher() async throws {
         let model = try await bar()
-        // Netgen busy, as behind an earlier run's long mesh: held until the test lets go (taking it may wait for other tests).
-        let busy = MeshTicket()
-        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in Thread { busy.holdTurn(); c.resume() }.start() }
-        defer { busy.releaseTurn() }
-        // Let go after 300 s whatever happens, so a Stop that does not reach the waiting run shows as a long wait, not a hang.
-        // The run must end while the turn is still held: how long it takes says nothing, as the tests running alongside
-        // (meshing for minutes on task threads of their own) can keep the stopped run from resuming for over a minute.
-        let released = Mutex(false)
-        Thread { Thread.sleep(forTimeInterval: 300); released.withLock { $0 = true }; busy.releaseTurn() }.start()
-
-        model.runStressTest()
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(model.stressRunning, "it waits for its turn")
-        model.cancelStressTest()
-        await model.stressTask?.value
-        #expect(!released.withLock { $0 }, "the stopped run waited for Netgen's turn instead of ending")
+        // Netgen busy, as behind an earlier run's long mesh: held by the test, and let go after 30 s whatever happens. The clock
+        // starts on the thread that takes the turn: a test alongside may be waiting for that turn on the main thread, which this
+        // one then needs to go on, and neither would ever move. A try that was let go too early says nothing, so it is made again;
+        // a Stop that does not reach the waiting run is let go every time.
+        for _ in 0..<8 {
+            let busy = MeshTicket(), released = Mutex(false)
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                Thread {
+                    busy.holdTurn()
+                    c.resume()
+                    Thread.sleep(forTimeInterval: 30)
+                    released.withLock { $0 = true }
+                    busy.releaseTurn()
+                }.start()
+            }
+            defer { busy.releaseTurn() }
+            model.runStressTest()
+            try await Task.sleep(for: .milliseconds(300))
+            let waiting = model.stressRunning
+            model.cancelStressTest()
+            await model.stressTask?.value
+            if released.withLock({ $0 }) { continue }
+            #expect(waiting, "it waits for its turn")
+            return
+        }
+        Issue.record("the stopped run waited for Netgen's turn instead of ending")
     }
 
     @Test func aRunKeepsWhenItStarted() async throws {

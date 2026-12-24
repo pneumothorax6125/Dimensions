@@ -56,13 +56,15 @@ private struct TimelineItemMenu: View {
 
     var body: some View {
         let f = feature
-        Button("Edit \(f.name)") { model.editFeature(f.id) }
+        let locked = model.isLocked(f.id)  // the model refuses these for a locked step: say so by greying them
+        Button("Edit \(f.name)\(locked ? " (locked)" : "")") { model.editFeature(f.id) }.disabled(locked)
         if model.profileSource(f.id) != nil {
-            Button("Reselect Profiles…") { model.reselectProfiles(f.id) }
+            Button("Reselect Profiles…") { model.reselectProfiles(f.id) }.disabled(locked)
         }
         Button(f.suppressed ? "Turn On" : "Turn Off") {
             model.updateFeature(f.id, f.suppressed ? "Turn On" : "Turn Off") { $0.suppressed.toggle() }
         }
+        .disabled(locked)
         Button("Roll Back to Here") { model.setMarker(index) }
         if model.canRepeat(f.id) {
             Button("Repeat in a Circle…") { model.repeatFeature(f.id, .circular) }
@@ -74,7 +76,7 @@ private struct TimelineItemMenu: View {
         Button("Move Later") { model.moveFeature(f.id, to: index + 1) }
             .disabled(index + 1 >= model.document.features.count || model.reorderProblem(f.id, to: index + 1) != nil)
         Divider()
-        Button("Delete \(f.name)", role: .destructive) { model.deleteFeature(f.id) }
+        Button("Delete \(f.name)", role: .destructive) { model.deleteFeature(f.id) }.disabled(locked)
     }
 }
 
@@ -176,6 +178,12 @@ struct TimelineBar: View {
         .frame(height: Self.item)
     }
 
+    /// What resting the pointer on a step says: why it could not be built, or what can be done with it.
+    static func tip(_ f: Feature, in model: DocumentModel) -> String {
+        if let error = model.errorText(of: f.id) { return "\(f.name): \(error)" }
+        return "\(f.name)\(f.suppressed ? " (turned off)" : "") · double-click to edit · drag to reorder"
+    }
+
     private func item(_ f: Feature, index: Int, marks: [FeatureID]) -> some View {
         let selected = marks.contains(f.id)
         // What's picked in the viewport comes from this body or sketch: a fainter mark.
@@ -200,7 +208,7 @@ struct TimelineBar: View {
             .offset(x: dx)
             .zIndex(dx == 0 ? 0 : 1)
             .shadow(color: .black.opacity(dx == 0 ? 0 : 0.25), radius: 4, y: 2)
-            .help(error.map { "\(f.name): \($0)" } ?? "\(f.name)\(f.suppressed ? " (turned off)" : "") · double-click to edit · drag to reorder")
+            .help(Self.tip(f, in: model))
             // The keyboard reaches it too (Tab, with keyboard navigation on): Space selects it, as a click does, and Return edits it.
             .focusable()
             .onKeyPress(.space) { select(f); return .handled }

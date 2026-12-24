@@ -28,7 +28,8 @@ struct PrintLayerRows: View {
     @Bindable var model: DocumentModel
 
     var body: some View {
-        option("Layer height", values: DocumentModel.printLayerHeights, selection: $model.printLayer)
+        // Bambu Studio may print at a height that is not among the usual ones: it is offered too.
+        option("Layer height", values: Set(DocumentModel.printLayerHeights + [model.printLayer]).sorted(), selection: $model.printLayer)
         option("Nozzle", values: DocumentModel.printNozzles, selection: $model.printNozzle)
         Text("A quick drawing of the layers, not Bambu Studio's real slicing.")
             .font(.caption)

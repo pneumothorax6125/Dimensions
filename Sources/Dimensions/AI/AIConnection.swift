@@ -73,8 +73,18 @@ final class AIConnection {
         Task { await refresh() }
     }
 
+    /// The last `refresh` asked for: the next one waits for it, so two at once never start two servers.
+    @ObservationIgnored private var refreshing: Task<Void, Never>?
+
     /// Makes the server match what is wanted: running when it is turned on, stopped otherwise.
     func refresh() async {
+        let before = refreshing
+        let task = Task { await before?.value; await matchSetting() }
+        refreshing = task
+        await task.value
+    }
+
+    private func matchSetting() async {
         guard isAvailable else { isEnabled = false; status = .off; return }  // not in this build: no server, no file
         isEnabled = defaults.bool(forKey: Self.enabledKey)
         guard isEnabled else { stop(); status = .off; return }
@@ -83,8 +93,11 @@ final class AIConnection {
         let handler = MCPHTTPHandler(
             server: AITools.makeServer(service: service, version: version, onInitialize: { [weak self] name, clientVersion in
                 Task { @MainActor in self?.noteClient(name: name, version: clientVersion) }
-            }, onToolCall: { [log] call in
-                Task { @MainActor in log.record(call) }
+            }, onToolCall: { [log, weak self] call in
+                Task { @MainActor in
+                    log.record(call)
+                    self?.noteCall()
+                }
             }),
             token: { [secrets] in secrets.withLock { $0.token } },
             port: { [secrets] in secrets.withLock { $0.port } })
@@ -93,6 +106,11 @@ final class AIConnection {
             let server = MCPHTTPServer(handler: handler)
             do {
                 let bound = try await server.start(port: candidate)
+                guard defaults.bool(forKey: Self.enabledKey) else {  // turned off while it was starting
+                    server.stop()
+                    status = .off
+                    return
+                }
                 secrets.withLock { $0.port = bound }
                 http = server
                 defaults.set(Int(bound), forKey: Self.portKey)
@@ -111,6 +129,11 @@ final class AIConnection {
         clients.insert(AIClientActivity(rawName: name, version: version, lastSeen: date), at: 0)
     }
 
+    /// An assistant used a tool. A call doesn't say whose it is, so it only counts for one when there is only one.
+    private func noteCall() {
+        if clients.count == 1 { clients[0].lastSeen = Date() }
+    }
+
     /// When the named kind of assistant ("Claude Desktop") last connected.
     func lastConnected(_ displayName: String) -> Date? {
         clients.filter { $0.displayName == displayName }.map(\.lastSeen).max()
@@ -120,6 +143,7 @@ final class AIConnection {
         guard isAvailable else { return }
         http?.stop()
         http = nil
+        clients = []  // nobody is connected to a server that is not there
         file.markStopped()
         secrets.withLock { $0.port = 0 }
     }

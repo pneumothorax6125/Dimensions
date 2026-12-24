@@ -297,6 +297,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         updateCameraInsets()
         updateSketchGrid()
         syncSketchScale()
+        pickAgainAfterMove()
         renderer?.draw(in: self)
         hasDrawn = true
         updateLabels()
@@ -347,12 +348,13 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         ViewportSnapshot.pin(hidden, width: Int(pixels.width), height: Int(pixels.height))
         defer { withExtendedLifetime(window) {} }
         // The Ray Traced quality exports one picture path traced to the end (its samples already spread over each pixel), each
-        // export with its own sample patterns.
+        // export with its own sample patterns. The quality says how many samples rather than how many pictures.
         var frames = frames
         if renderer.tracesExports {
+            let samples = Renderer.exportTraceSamples(frames: frames)
             frames = 1
             exportSeed &+= 1
-            renderer.traceExport = Renderer.TraceExport(samples: Renderer.exportTraceSamples, seed: exportSeed)
+            renderer.traceExport = Renderer.TraceExport(samples: samples, seed: exportSeed)
         }
         defer { renderer.traceExport = nil }
         var sum: [Float] = []
@@ -741,8 +743,22 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         needsDisplay = true
     }
 
-    /// The pixel whose pick result `renderer.hovered` holds.
+    /// The view moved under a pointer that stands still (scrolled, zoomed, turned to another view): what is under it now is
+    /// asked for with this frame, so what lights up, and what a click takes, is what is there.
+    private func pickAgainAfterMove() {
+        guard let renderer, mouseInside, lastDrag == nil, hoveredPlaneLabel == nil, renderer.pickRequest == nil, let lastPoint,
+              askedPose != renderer.camera.pose else { return }
+        askedPose = renderer.camera.pose
+        guard pickedPose != askedPose else { return }
+        renderer.edgesPickable = model?.edgesCanBePicked ?? true
+        renderer.pickRequest = pickPixel(lastPoint)
+    }
+    /// The camera `pickAgainAfterMove` last looked at, so each place it stops at is asked about once.
+    private var askedPose: CameraPose?
+
+    /// The pixel whose pick result `renderer.hovered` holds, and where the camera was for it.
     fileprivate(set) var pickedPixel: SIMD2<Int>?
+    private var pickedPose: CameraPose?
     /// A click waiting for the pick under the pointer, which the pointer's last move may not have delivered yet.
     private var pendingClick: (pixel: SIMD2<Int>, action: () -> Void)?
 
@@ -766,6 +782,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
 
     func pickResult(_ result: UInt32, at pixel: SIMD2<Int>?) {
         pickedPixel = pixel
+        pickedPose = renderer?.pickedPose ?? renderer?.camera.pose
         applyPick(result)
         if let pending = pendingClick, pending.pixel == pixel {
             pendingClick = nil
@@ -1172,9 +1189,9 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         let single = event.modifierFlags.contains(.option)  // one letter of a text, not all of it
         let pixel = pickPixel(p)
         // The click acts on what is under the pointer now: if the last move's pick hasn't come back (or was for
-        // another pixel), ask again and click when it arrives.
+        // another pixel, or from before the view moved), ask again and click when it arrives.
         let inside = pixel.x >= 0 && pixel.y >= 0 && p.x <= bounds.width && p.y <= bounds.height
-        if pickedPixel == pixel || !inside {
+        if (pickedPixel == pixel && pickedPose == renderer.camera.pose) || !inside {
             pendingClick = nil
             performClick(at: p, additive: additive, single: single)
         } else {

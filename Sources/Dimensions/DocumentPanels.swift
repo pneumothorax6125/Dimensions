@@ -177,7 +177,7 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
             }
             .animation(fade, value: model.uiHidden)
             ZStack {
-                if model.showPalette {
+                if model.showPalette, model.workspace != .start {  // over the Start page the window draws it
                     CommandPaletteView(model: model)
                         .transition(paletteTransition)
                 }
@@ -220,7 +220,7 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
         // A big mesh being reduced and turned into a solid says so the same way.
         .overlay {
             ZStack {
-                if let progress = model.importProgress {
+                if let progress = model.importProgress, model.workspace != .start {
                     LoadingCard(title: progress.title, fraction: progress.fraction, detail: progress.detail)
                         .padding(.leading, model.showSidebar ? Panel.sidebarWidth + Panel.margin : 0)
                         .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : 0)

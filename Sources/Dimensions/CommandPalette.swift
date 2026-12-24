@@ -107,6 +107,9 @@ extension DocumentModel {
         if visualStyle.isShaded {
             add("FDM 3D Print Preview", "View", keywords: "layers slicer", detail: state(printPreview)) { self.setPrintPreview(!self.printPreview) }
         }
+        for w in Workspace.inWindowMenu {
+            add("\(w.rawValue) Workspace", "Window", detail: state(workspace == w)) { self.setWorkspace(w) }
+        }
         add("Show or Hide UI", "View", keywords: "panels toolbar clean", shortcut: .hideUI, detail: state(uiHidden)) { self.toggleUIHidden() }
         add("Render", "View", keywords: "shadows reflection picture", detail: state(renderView)) { self.setRenderView(!self.renderView) }
         #if os(macOS)

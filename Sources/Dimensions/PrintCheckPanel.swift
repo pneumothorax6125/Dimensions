@@ -122,15 +122,36 @@ struct PrintCheckPanel: View {
                                           "THIN_WALL", "NARROW_GAP", "CLEARANCE", "SMALL_FOOTPRINT"]
 }
 
+/// What a print check's answer depends on: when any of it changes, the part is checked again.
+struct PrintCheckMoment: Equatable {
+    let revision: Int, printer: String
+    /// The bed, the gap on each side that slides, and the layer height: from the Settings, or from Bambu Studio.
+    let volume: SIMD3<Double>, fitGap: Double, layer: Double
+
+    @MainActor init(_ model: DocumentModel) {
+        revision = model.documentRevision
+        printer = Preferences.printerID
+        volume = Preferences.printerVolume
+        fitGap = Preferences.fitClearanceValue
+        layer = Preferences.printLayerHeight
+    }
+}
+
 /// The check's answer and what it is about, in Print's panel and in the check opened over the design.
 struct PrintCheckResult: View {
     let model: DocumentModel
     @State private var findings: [DesignFinding]?
+    // The settings the check depends on, read in `body` so that it draws again (and so checks again) when one is changed.
     @AppStorage(Preferences.printer) private var printerID = Preferences.defaultPrinterID
-
-    private struct Moment: Equatable { let revision: Int, printer: String }
+    @AppStorage(Preferences.fitClearance) private var fitGap = 0.0
+    @AppStorage(Preferences.printerCustomX) private var bedX = 0.0
+    @AppStorage(Preferences.printerCustomY) private var bedY = 0.0
+    @AppStorage(Preferences.printerCustomZ) private var bedZ = 0.0
+    /// Counts the times the app came forward: Bambu Studio may have been set to something else meanwhile.
+    @State private var returns = 0
 
     var body: some View {
+        let _ = (printerID, fitGap, bedX, bedY, bedZ, returns)
         VStack(alignment: .leading, spacing: DS.Spacing.space5) {
             if let findings {
                 let verdict = PrintCheckPanel.verdict(of: findings, anythingToPrint: !model.printBodies.isEmpty)
@@ -151,8 +172,9 @@ struct PrintCheckResult: View {
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in returns += 1 }
         // Checked again after each change, once the part has rebuilt.
-        .task(id: Moment(revision: model.documentRevision, printer: printerID)) {
+        .task(id: PrintCheckMoment(model)) {
             await model.rebuilt()
             findings = model.printFindings()
         }

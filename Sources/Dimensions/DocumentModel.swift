@@ -185,6 +185,8 @@ final class DocumentModel {
     /// The feature just created by a tool, while it is still being sized: Cancel takes it out again.
     var newFeature: FeatureID?
     @ObservationIgnored var documentBeforeNewFeature: CADDocument?
+    /// The bodies that came in with it (see `add`).
+    @ObservationIgnored var newFeatureBrought: [FeatureID] = []
     /// `newFeature` has not been through a complete rebuild yet: if that one fails, the feature is taken out again.
     @ObservationIgnored private var newFeatureUnbuilt = false
     /// A tool waiting for the user to pick what it needs (a profile, a path, a face...). See DesignTools.swift.
@@ -282,8 +284,15 @@ final class DocumentModel {
     @ObservationIgnored var pointerOverSketchShortcuts = false
     /// Shaded bodies drawn like an FDM print, with layer lines (View ▸ FDM 3D Print Preview). Not saved.
     var printPreview = false
-    /// The print preview's layer height and nozzle width, in mm, and whether its options panel is open.
-    var printLayer = 0.2
+    /// It was turned on in Print, so it goes off on the way out of it.
+    @ObservationIgnored var printPreviewIsPrints = false
+    /// The print preview's layer height and nozzle width, in mm, and whether its options panel is open. The height is the one the
+    /// part is printed at (Bambu Studio's) until another is picked.
+    var printLayer: Double {
+        get { pickedPrintLayer ?? printSettings().map(\.layerHeight).flatMap { $0 > 0.04 && $0 < 1 ? $0 : nil } ?? 0.2 }
+        set { pickedPrintLayer = newValue }
+    }
+    private var pickedPrintLayer: Double?
     var printNozzle = 0.4
     var showPrintOptions = false
     static let printLayerHeights = [0.12, 0.16, 0.2, 0.24]
@@ -324,7 +333,7 @@ final class DocumentModel {
     var strengthPeek: [FaceRef]?
     /// The bodies (as built then) and setup each outcome was worked out for; a rebuilt body or a changed setup makes it out
     /// of date.
-    @ObservationIgnored var stressRanOn: [String: (bodies: [FeatureID: ObjectIdentifier], setup: StressSetup)] = [:]
+    @ObservationIgnored var stressRanOn: [String: StressBasis] = [:]
     /// Why a test's last run gave no result, by test id; gone once it is run again.
     var stressFailures: [String: String] = [:]
     /// Which way the part lay for tests whose file doesn't say (StressTurn.swift), and whether each part was turned since.
@@ -338,6 +347,10 @@ final class DocumentModel {
     @ObservationIgnored var deskFacesCache: (revision: Int, test: StressSetup, references: Set<FeatureID>, faces: [FaceRef])?
     /// The print settings the strength test goes by: Bambu Studio's.
     @ObservationIgnored var printSettings: () -> BambuStudioProcess? = { Preferences.bambuStudioProcess }
+    #if os(macOS)
+    /// Opens parts dropped on the window, each in a window of its own (the tests only note them).
+    @ObservationIgnored var openParts: ([URL]) -> Void = { OpenedFiles.open($0) }
+    #endif
     /// Which side of the Test workspace is open: how strong the part is, or how it moves.
     var testMode = TestMode.strength
     #if os(macOS)
@@ -416,6 +429,7 @@ final class DocumentModel {
     /// Turns the print preview on or off; on, it opens its options (and the render view, which restyles the bodies too, goes off).
     func setPrintPreview(_ on: Bool) {
         printPreview = on
+        printPreviewIsPrints = on && workspace == .print
         if on { showPrintOptions = true; renderView = false; restorePanelsHiddenByRender() }
     }
 
@@ -1595,12 +1609,15 @@ final class DocumentModel {
                                             spacing: kind == .circular ? "360 deg" : nil, features: [id]))))
     }
 
-    func add(_ feature: Feature) {
+    /// `bringing`: bodies that come in with the feature in the same undo step (pasted ones), put in by `prepare`; Cancel takes
+    /// them out with it. `action` names that step.
+    func add(_ feature: Feature, action: String? = nil, bringing: [FeatureID] = [], prepare: (inout CADDocument) -> Void = { _ in }) {
         documentBeforeNewFeature = document
+        newFeatureBrought = bringing
         newFeatureShrink = nil
         handleNote = nil
         let alreadyHidden = document.hidden
-        commit(feature)
+        mutate(action ?? "Add \(stepType(feature))") { prepare(&$0); $0.addFeature(feature) }
         if isRegenerating {
             sketchesHiddenPendingRebuild = Set(feature.sketchesUsed).subtracting(alreadyHidden)
             highlightPendingRebuild = highlighted
@@ -2356,6 +2373,13 @@ final class DocumentModel {
         // A mirror that has its line is kept, as Return would (without one there is nothing to keep).
         if let session = sketchSession, session.isMirroring {
             if session.mirrorSetup?.line == "" { session.cancelMirror() } else { commitSketch(session.commitMirror()) }
+        }
+        // So are a pattern and an offset, unless what is typed for them can't be made.
+        if let session = sketchSession, session.isPatterning {
+            if let action = session.commitPattern() { commitSketch(action) } else { session.cancelPattern() }
+        }
+        if let session = sketchSession, session.offsetSetup != nil {
+            if let action = session.commitOffset() { commitSketch(action) } else { session.cancelOffset() }
         }
         sketchClosedKeepingView = keepingView
         dismissedSketchBar = sketchSession?.featureID

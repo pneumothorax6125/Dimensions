@@ -341,7 +341,7 @@ extension Sketch {
     /// Adds a line between two snaps, with inferred horizontal/vertical constraint. Returns (line, end point).
     @discardableResult
     public mutating func addLine(from s: SketchSnap, to e: SketchSnap, startPoint: EntityID? = nil) -> (line: EntityID, end: EntityID) {
-        let a = startPoint ?? resolve(s)
+        let a = startPoint.flatMap { position($0) == nil ? nil : $0 } ?? resolve(s)  // a point that is gone can't be drawn from
         var endSnap = concrete(e)
         let aPos = position(a) ?? s.position
         let alignment = Sketch.inferredAlignment(from: aPos, to: e.position)

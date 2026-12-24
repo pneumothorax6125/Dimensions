@@ -739,6 +739,10 @@ final class Renderer {
     /// Samples per pixel of an exported picture at Ray Traced, and of the picture the view refines to while it stays still.
     static let exportTraceSamples = 1024
     static let viewTraceSamples = 512
+    /// The samples of an export at the quality that averages `frames` pictures elsewhere: Standard is quick, Maximum the cleanest.
+    static func exportTraceSamples(frames: Int) -> Int {
+        frames <= 1 ? exportTraceSamples / 4 : frames <= 16 ? exportTraceSamples : exportTraceSamples * 2
+    }
     /// The path tracer, made the first time the Ray Traced quality is drawn (nil before, or where the GPU cannot trace rays).
     private(set) var pathTracer: PathTracer?
     private var pathTracerFailed = false
@@ -891,6 +895,8 @@ final class Renderer {
     var captureHandler: (@MainActor @Sendable (Data?) -> Void)?
     /// Called with the ID under a requested pixel, and that pixel (a result can arrive after the pointer moved on).
     var onPick: (@MainActor @Sendable (UInt32, SIMD2<Int>) -> Void)?
+    /// Where the camera was in the frame that result was read from; set for the length of the call.
+    private(set) var pickedPose: CameraPose?
 
     static let colorFormat = MTLPixelFormat.bgra8Unorm
     /// How wide (in points) a construction plane's side is for clicking and hovering.
@@ -1167,8 +1173,7 @@ final class Renderer {
     /// The body at `i` in `bodies` is a stress-tested one, drawn by its colours instead.
     private func isStressed(_ i: Int) -> Bool { bodyIndices[safe: i].map(stressBodies.contains) ?? false }
 
-    /// The build volume's top: white at 10 %.
-    /// A mid grey, so the top shows against the light background as well as the dark one.
+    /// The build volume's top: a mid grey, so the top shows against the light background as well as the dark one.
     static let bedTopFill = SIMD4<Float>(0.5, 0.5, 0.5, 0.18)
 
     func setOverlay(_ o: SketchOverlay) {
@@ -2939,10 +2944,14 @@ final class Renderer {
             }
             pickRequest = nil
             nonisolated(unsafe) let buffer = pickBuffer
-            let callback = onPick
-            cmd.addCompletedHandler { _ in
+            let callback = onPick, pose = camera.pose
+            cmd.addCompletedHandler { [weak self] _ in
                 let id = buffer.contents().load(as: UInt32.self)
-                Task { @MainActor in callback?(id, pick) }
+                Task { @MainActor in
+                    self?.pickedPose = pose
+                    callback?(id, pick)
+                    self?.pickedPose = nil
+                }
             }
         }
         if captureHandler != nil || rawCaptureHandler != nil {
@@ -3007,7 +3016,7 @@ extension Renderer {
         guard !scene.isEmpty else { return nil }
         let w = Int(size.width), h = Int(size.height)
         let frame = traceSettings(look, environment: environment, turn: turn, uniforms: uniforms, width: w, height: h)
-        let key = TraceKey(viewProj: uniforms.viewProj, width: w, height: h, settings: look,
+        let key = TraceKey(viewProj: uniforms.viewProj, width: w, height: h, settings: look.traced,
                            pieces: scene.map { TraceKey.Piece(vertices: ObjectIdentifier($0.vertices), indices: ObjectIdentifier($0.indices),
                                                               start: $0.start, count: $0.count, look: $0.look) },
                            matte: matte, turn: turn, focus: focusPoint, floorHeight: floorHeight, print: renderPrint, seed: frame.seed)

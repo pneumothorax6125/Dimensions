@@ -505,9 +505,14 @@ extension DocumentModel {
     /// Cancel on a feature that was just created: take it out again (and show its sketches again).
     func cancelNewFeature() {
         guard let id = newFeature, let before = documentBeforeNewFeature else { return finishFeatureEdit() }
-        let name = featureName(id)
+        let name = featureName(id), brought = newFeatureBrought
         mutate("Cancel \(name)") { doc in
-            doc.features.removeAll { $0.id == id }
+            doc.features.removeAll { $0.id == id || brought.contains($0.id) }
+            for body in brought {
+                doc.bodyNames[body] = nil; doc.bodyColors[body] = nil; doc.bodyMaterials[body] = nil
+                doc.bodyRoughness[body] = nil; doc.bodyOpacity[body] = nil; doc.bodyFilaments[body] = nil
+                doc.referenceBodies.remove(body)
+            }
             doc.hidden = before.hidden
             doc.rollback = before.rollback
         }

@@ -138,7 +138,10 @@ struct AISettingsPane: View {
             Label("Off", systemImage: "circle").foregroundStyle(.secondary)
         case .running:
             if let latest = ai.clients.first {
-                Label("On · \(latest.displayName) is connected", systemImage: "circle.fill").foregroundStyle(.green)
+                // Only that it was there, and when: an assistant that quits doesn't say so.
+                Label { Text("On · \(latest.displayName) last seen \(latest.lastSeen, format: .relative(presentation: .named))") }
+                    icon: { Image(systemName: "circle.fill") }
+                    .foregroundStyle(.green)
             } else {
                 Label("On, waiting for an assistant to connect", systemImage: "circle.fill").foregroundStyle(.green)
             }
@@ -160,10 +163,6 @@ struct AISettingsPane: View {
         }
     }
 
-    private func connectedText(_ name: String) -> (text: String, connected: Bool)? {
-        ai.lastConnected(name) != nil ? ("Connected", true) : nil
-    }
-
     private var desktopRow: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
@@ -178,7 +177,7 @@ struct AISettingsPane: View {
 
     @ViewBuilder private var desktopSubtitle: some View {
         if let seen = ai.lastConnected("Claude Desktop") {
-            Text("Connected \(seen, format: .relative(presentation: .named))").font(.caption).foregroundStyle(.green)
+            Text("Last seen \(seen, format: .relative(presentation: .named))").font(.caption).foregroundStyle(.green)
         } else if case .failed(let why) = desktop {
             Text(why).font(.caption).foregroundStyle(.red)
         } else if desktop == .added || ClaudeDesktopConfig.isInstalled(command: relay) {
@@ -196,7 +195,7 @@ struct AISettingsPane: View {
             let connected = ai.lastConnected("Claude Desktop") != nil
             let added = desktop == .added || ClaudeDesktopConfig.isInstalled(command: relay)
             if connected {
-                doneLabel("Connected")
+                doneLabel("Added")
             } else if added {
                 Button(ClaudeDesktopApp.isRunning ? "Restart Claude" : "Open Claude") {
                     if ClaudeDesktopApp.isRunning { confirmRestart = true } else { ClaudeDesktopApp.open() }
@@ -220,7 +219,7 @@ struct AISettingsPane: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Claude Code")
                 if let seen = ai.lastConnected("Claude Code") {
-                    Text("Connected \(seen, format: .relative(presentation: .named))").font(.caption).foregroundStyle(.green)
+                    Text("Last seen \(seen, format: .relative(presentation: .named))").font(.caption).foregroundStyle(.green)
                 } else if current {
                     Text("Added. It connects when you start Claude Code.").font(.caption).foregroundStyle(.secondary)
                 } else if stale {
@@ -230,9 +229,7 @@ struct AISettingsPane: View {
                 }
             }
             Spacer(minLength: 8)
-            if connected {
-                doneLabel("Connected")
-            } else if current {
+            if connected || current {
                 doneLabel("Added")
             } else if let add {
                 copyButton(title: "Copy Command", text: ClaudeCodeConfig.command(add: add, replacing: codeRegistration), id: "code", prominent: true,

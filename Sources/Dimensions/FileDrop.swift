@@ -15,6 +15,8 @@ enum DroppedFileKind {
     static let modelExtensions = ["step", "stp", "stl"]
     static let drawingExtensions = ["svg", "dxf"]
     static let allExtensions = modelExtensions + drawingExtensions
+    /// Parts (SimplMaker's too): opened in a window of their own rather than imported.
+    static let partExtensions = ["dimensions", "simplmaker"]
 
     init?(_ url: URL) {
         let ext = url.pathExtension.lowercased()
@@ -25,19 +27,27 @@ enum DroppedFileKind {
 }
 
 extension DocumentModel {
-    /// Imports the dropped files one after the other, each as File ▸ Import would. Files of other kinds are named
-    /// in an alert; a drop with nothing importable in it does nothing else.
+    /// Imports the dropped files one after the other, each as File ▸ Import would, and opens dropped parts as File ▸ Open does.
+    /// Files of other kinds are named in an alert.
     func importDropped(_ urls: [URL]) {
         let urls = urls.filter(\.isFileURL)
         guard !urls.isEmpty else { return }
         let known = urls.filter { DroppedFileKind($0) != nil }
-        let unknown = urls.filter { DroppedFileKind($0) == nil }
-        if known.isEmpty {
+        #if os(macOS)
+        let parts = urls.filter { DroppedFileKind.partExtensions.contains($0.pathExtension.lowercased()) }
+        #else
+        let parts: [URL] = []
+        #endif
+        let unknown = urls.filter { !known.contains($0) && !parts.contains($0) }
+        if !unknown.isEmpty {
             let names = unknown.prefix(3).map(\.lastPathComponent).joined(separator: ", ")
-            alert = AlertInfo(title: unknown.count == 1 ? "\(names) can't be imported" : "Those files can't be imported",
-                              message: "Dimensions imports STEP (.step, .stp) and STL (.stl) files as bodies, and SVG and DXF files as sketches.")
-            return
+            alert = AlertInfo(title: unknown.count <= 3 ? "\(names) can't be imported" : "\(names) and \(unknown.count - 3) more can't be imported",
+                              message: "Dimensions opens its own parts, and imports STEP (.step, .stp) and STL (.stl) files as bodies, and SVG and DXF files as sketches.")
         }
+        #if os(macOS)
+        if !parts.isEmpty { openParts(parts) }
+        #endif
+        guard !known.isEmpty else { return }
         Task {
             for url in known {
                 switch DroppedFileKind(url) {

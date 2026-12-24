@@ -8,6 +8,17 @@ import CADKernel
 import CADStress
 import Foundation
 
+/// What a test's result was worked out from. When any of it is different, the result is out of date (`stressStale`).
+struct StressBasis {
+    /// The bodies the test took in and the filament line of each that has one, and the bodies it left out, as built then.
+    var bodies: [FeatureID: ObjectIdentifier] = [:]
+    var filaments: [FeatureID: String] = [:]
+    var others: [FeatureID: ObjectIdentifier] = [:]
+    /// The printer's build volume: the layers lie the way the part fits it.
+    var bed: SIMD3<Double>
+    var setup: StressSetup
+}
+
 extension DocumentModel {
     /// The test being worked on: the chosen one, else the first.
     var activeStressTest: StressSetup? {
@@ -198,18 +209,36 @@ extension DocumentModel {
 
     // MARK: results
 
-    /// A test's result no longer matches the part: its body was rebuilt, or the test or the print's walls and infill changed
+    /// A test's result no longer matches the part: its body was rebuilt or given another filament, another body came up against
+    /// it (it would be glued on and carry some of the load), or the test, the printer or the print's walls and infill changed
     /// since the run. Whether the weight stays on doesn't count: it changes how the result is judged, not the result.
     func stressStale(_ id: String) -> Bool {
         guard let outcome = stressOutcomes[id], let ran = stressRanOn[id] else { return false }
-        if outcome.fill != printFill { return true }
+        if outcome.fill != printFill || ran.bed != Preferences.printerVolume { return true }
         let picked = pickedLayersUp  // another side down in Print: the layers lie another way
         if outcome.parts.contains(where: { outcome.pickedUps[$0.id] != picked[$0.id] }) { return true }
         guard var test = document.stressTests.first(where: { $0.id == id }) else { return true }
         test.longTerm = ran.setup.longTerm
         test.facing = ran.setup.facing  // a note about the part, not a part of the test
         let now = Dictionary(bodies.map { ($0.id, ObjectIdentifier($0.body)) }, uniquingKeysWith: { a, _ in a })
-        return ran.bodies.contains { now[$0.key] != $0.value } || test != ran.setup
+        if test != ran.setup || ran.bodies.contains(where: { now[$0.key] != $0.value }) { return true }
+        if ran.filaments != filamentLines(of: ran.bodies.keys) { return true }
+        // Bodies that were not there, or were elsewhere, and now reach the tested ones.
+        let changed = bodies.filter { ran.bodies[$0.id] == nil && ran.others[$0.id] != now[$0.id] && !isReference($0.id) }
+        guard !changed.isEmpty else { return false }
+        let tested = bodies.filter { ran.bodies[$0.id] != nil }.compactMap(\.body.bounds)
+        return changed.contains { b in
+            guard let box = b.body.bounds else { return false }
+            let near = SIMD3(repeating: 0.1)  // more than the gap the test glues over
+            return tested.contains { all(box.min - near .<= $0.max) && all($0.min .<= box.max + near) }
+        }
+    }
+
+    /// The filament lines given to `ids`, those that have one.
+    private func filamentLines(of ids: some Sequence<FeatureID>) -> [FeatureID: String] {
+        var lines: [FeatureID: String] = [:]
+        for id in ids { lines[id] = filamentLine(of: id) }
+        return lines
     }
 
     /// The active test's result is out of date.
@@ -258,6 +287,7 @@ extension DocumentModel {
         }
         let all = bodies.map { (body: $0, filament: filamentLine(of: $0.id)) }
         let fill = printFill, fillKnown = printSettings() != nil, layersUp = pickedLayersUp
+        let bed = Preferences.printerVolume
         let jobs = tests.map { test in
             let run = asRun(test), named = Set(run.bodies)
             // A reference body (the pencil in its stand) is not part of the print: it carries nothing unless the test names it.
@@ -311,8 +341,16 @@ extension DocumentModel {
                         self.stressRun += 1
                         self.stressOutcomes[job.test.id] = outcome
                         let used = Set(outcome.parts.map(\.id))
-                        self.stressRanOn[job.test.id] = (Dictionary(job.bodies.filter { used.contains($0.body.id) }
-                            .map { ($0.body.id, ObjectIdentifier($0.body.body)) }, uniquingKeysWith: { a, _ in a }), job.test)
+                        var basis = StressBasis(bed: bed, setup: job.test)
+                        for (body, filament) in job.bodies {
+                            if used.contains(body.id) {
+                                basis.bodies[body.id] = ObjectIdentifier(body.body)
+                                basis.filaments[body.id] = filament
+                            } else {
+                                basis.others[body.id] = ObjectIdentifier(body.body)
+                            }
+                        }
+                        self.stressRanOn[job.test.id] = basis
                         self.stressRunNumbers[job.test.id] = self.stressRun
                         self.showStressBend = true  // a fresh result is shown bent, even if the last one was turned flat
                         if outcome.missingFaces > 0 {

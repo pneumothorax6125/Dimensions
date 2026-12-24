@@ -100,7 +100,10 @@ extension DocumentModel {
         }
         guard !pasted.isEmpty else { return false }
         var taken = Set(bodies.map(\.name))
-        mutate(pasted.count == 1 ? "Paste Body" : "Paste Bodies") { doc in
+        // Straight into Move, so the pasted bodies can be slid off the originals right away: one step to undo, or to cancel.
+        let move = Feature(name: document.nextName(DesignTool.move.rawValue), .move(MoveFeature(
+            bodies: pasted.map(\.id), sketches: [], arrow: .x, rotating: false)))
+        add(move, action: pasted.count == 1 ? "Paste Body" : "Paste Bodies", bringing: pasted.map(\.id)) { doc in
             for (id, body) in pasted {
                 var name = body.name, n = 1
                 while taken.contains(name) { n += 1; name = "\(body.name) copy" + (n > 2 ? " \(n - 1)" : "") }
@@ -115,11 +118,7 @@ extension DocumentModel {
                 if body.reference == true { doc.referenceBodies.insert(id) }
             }
         }
-        guard let last = pasted.last?.id, document.index(of: last) != nil else { return false }  // editing was locked
-        // Straight into Move, so the pasted bodies can be slid off the originals right away.
-        add(Feature(name: document.nextName(DesignTool.move.rawValue), .move(MoveFeature(
-            bodies: pasted.map(\.id), sketches: [], arrow: .x, rotating: false))))
-        return true
+        return document.index(of: move.id) != nil
     }
 
     /// A body written out as STEP and read back as bytes.

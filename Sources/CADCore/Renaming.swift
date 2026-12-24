@@ -133,6 +133,12 @@ extension CADDocument {
         if let home = parameterFolderOf.removeValue(forKey: old) { parameterFolderOf[name] = home }
         for j in parameters.indices { parameters[j].expression = change(parameters[j].expression) }
         for j in features.indices { features[j].kind.mapExpressions(change) }
+        // The saved versions name it too; a value left under the old name would no longer be set when switching to its version.
+        for j in variants.indices {
+            var values = variants[j].values.mapValues(change)
+            if let value = values.removeValue(forKey: old) { values[name] = value }
+            variants[j].values = values
+        }
     }
 
     /// The features whose expressions use a parameter.
