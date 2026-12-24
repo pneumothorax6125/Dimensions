@@ -243,7 +243,7 @@ struct DocumentWindow: View {
                              sectionPlane: model.sectionClip, explodeOffsets: model.explodeOffsets, sketchSlice: model.sketchSlicePlane,
                              showGrid: model.hasOwnGridSetting ? model.workspaceShowsGrid : showGrid, gridSetting: "\(unitSystem.rawValue)/\(gridSizeMetric)/\(gridSizeUS)", sketchPaper: sketchPaper, showAxes: showAxes && model.sketchSession == nil, showConstraints: showConstraints,
                              panelInsets: (model.showSidebar ? Panel.sidebarWidth + Panel.margin : 0,
-                                           model.showInspector ? Panel.inspectorWidth + Panel.margin : 0,
+                                           model.showsRightColumn ? Panel.inspectorWidth + Panel.margin : 0,
                                            Panel.bottomInset(timeline: model.showTimeline)),
                              chromeTop: ribbonBottom),
                        chrome: EmptyView(), topChrome: chromeTop, showsStartCard: false)
@@ -262,7 +262,7 @@ struct DocumentWindow: View {
         .overlay(alignment: .bottomTrailing) {
             if showsTools {
                 WorkspaceFab(model: model)
-                    .padding(.trailing, (model.showInspector ? Panel.inspectorWidth + Panel.margin : 0) + Panel.margin)
+                    .padding(.trailing, (model.showsRightColumn ? Panel.inspectorWidth + Panel.margin : 0) + Panel.margin)
                     .padding(.bottom, Panel.bottomInset(timeline: model.showTimeline) + Panel.margin)
                     .transition(.opacity)
             }

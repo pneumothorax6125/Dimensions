@@ -44,7 +44,7 @@ struct RenderToolbar: View {
         },
         ToolSection("export") {
             MoldGroup(title: "Export") {
-                ToolButton(title: "Export", icon: "download", help: "Save what the view shows as a picture, with or without the background") {
+                ToolButton(title: "Save Picture", icon: "download", help: "Save what the view shows as a picture, with or without the background") {
                     model.exportImageWithDialog()
                 }
             }

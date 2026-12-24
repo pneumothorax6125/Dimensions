@@ -70,6 +70,15 @@ enum TestMode: String, CaseIterable, Sendable {
 }
 
 extension DocumentModel {
+    /// Whether the right column is there: the inspector or the workspace's job, and in Render its options too.
+    var showsRightColumn: Bool {
+        #if os(macOS)
+        showInspector || (renderView && showRenderOptions && sketchSession == nil)
+        #else
+        showInspector
+        #endif
+    }
+
     /// The workspace a part opens in: the start page while it is empty, otherwise Design.
     static func openingWorkspace(for document: CADDocument) -> Workspace {
         #if os(macOS)
