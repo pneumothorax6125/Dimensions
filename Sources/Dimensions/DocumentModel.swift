@@ -467,6 +467,9 @@ final class DocumentModel {
     var renderFocusPoint: SIMD3<Double>?
     /// The next click in the view sets the focus point (Select focus point in the Render options).
     var pickingRenderFocus = false
+    /// Print ▸ This Side Down is waiting for a click on a face (SideDown.swift), and what was wrong with the last one.
+    var pickingSideDown = false
+    var sideDownNote: String?
 
     /// Starts or cancels picking the focus point: the next click on the part (or the floor) sets it.
     func togglePickingRenderFocus() {
@@ -1936,6 +1939,7 @@ final class DocumentModel {
             }
             return
         }
+        if pickingSideDown { return pickSideDown(pick) }
         if let tool = pendingTool {
             toolClick(tool, pick, additive: additive, single: single)
             return
@@ -2089,7 +2093,7 @@ final class DocumentModel {
     /// Instruction shown next to the cursor while the app waits for a pick.
     /// Where the cursor is in the viewport (window coordinates) while that prompt is showing.
     var cursorPromptAt: CGPoint?
-    var cursorPrompt: String? { isPickingSketchPlane ? Self.sketchPlanePrompt : toolPrompt }
+    var cursorPrompt: String? { isPickingSketchPlane ? Self.sketchPlanePrompt : pickingSideDown ? sideDownPrompt : toolPrompt }
     /// The one way the app asks for somewhere to draw, next to the cursor and in the hint line.
     static let sketchPlanePrompt = "Click the floor, front or side plane, or a flat face, to draw on"
 
@@ -4007,7 +4011,7 @@ final class DocumentModel {
         do {
             let source = bodies.map(\.body)
             let kernel = layOut && format != .step
-                ? try PrintLayout.arranged(source, bed: Preferences.printerVolume, turn: document.printTurn) : source
+                ? try PrintLayout.arranged(source, bed: Preferences.printerVolume, turn: document.printTurn, downs: bodies.map(pickedDown)) : source
             switch format {
             case .stl: try KBody.exportSTL(kernel, to: url)
             case .step: try KBody.exportSTEP(kernel, to: url)

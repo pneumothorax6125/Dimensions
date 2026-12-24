@@ -1,0 +1,205 @@
+// Print's tools that open a small panel under their button: Fit (print a test once, say which hole the peg fits) and Order Summary
+// (what a print service needs to know, ready to copy). Mac only, like Print's panels.
+// Copyright © 2026 pneumothorax6125
+// SPDX-License-Identifier: GPL-3.0-or-later
+#if os(macOS)
+import AppKit
+import CADCore
+import CADKernel
+import SwiftUI
+
+/// A toolbar button that opens a panel under it.
+struct PopoverToolButton<Content: View>: View {
+    let title: String
+    let icon: String
+    let help: String
+    @ViewBuilder let content: (_ close: @escaping () -> Void) -> Content
+    @State private var open = false
+
+    var body: some View {
+        ToolButton(title: title, icon: icon, active: open, help: help) { open.toggle() }
+            .popover(isPresented: $open, arrowEdge: ToolListMetrics.arrowEdge) {
+                content { open = false }
+                    .environment(\.toolsOnTint, false)
+                    .padding(DS.Spacing.space6)
+                    .frame(width: 320)
+            }
+    }
+}
+
+/// How much room printed parts need to slide together, found with one small print. Settings ▸ Printing keeps the same number.
+struct FitPanel: View {
+    let close: () -> Void
+    @AppStorage(Preferences.fitClearance) private var fit = 0.2
+    @Environment(\.newDocument) private var newDocument
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.space5) {
+            Text("Fit").font(.headline)
+            Text("How much room your printer needs between two parts that slide together. Find it once with a small print.")
+                .foregroundStyle(.secondary)
+            Text("1. Print the test: a plate with five holes and a peg.")
+            Button("Open Fit Test") {
+                close()
+                PartWindows.open { newDocument { CADFile(document: .fitTest()) } }
+            }
+            Text("2. Which hole does the peg slide into snugly?")
+            Picker("Hole", selection: $fit) {
+                ForEach(Array(CADDocument.fitTestClearances.enumerated()), id: \.element) { i, c in
+                    Text(Self.holeWords(dots: i + 1, clearance: c)).tag(c)
+                }
+            }
+            .pickerStyle(.radioGroup)
+            .labelsHidden()
+            Text("Magnet holes, threads and Split's joints made from now on use it. What is already in the part stays as it is.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    static func holeWords(dots: Int, clearance: Double) -> String {
+        "\(dots) dot\(dots == 1 ? "" : "s"): \(String(format: "%g", clearance)) mm each side"
+    }
+}
+
+/// What someone else needs to know to print the part: a print service, or a friend with a printer.
+struct OrderSummary: Equatable {
+    struct Piece: Equatable {
+        var name: String
+        /// As it lies on the bed, mm.
+        var size: SIMD3<Double>
+        var filament: String
+        var color: String?
+    }
+
+    var part: String
+    var pieces: [Piece]
+    var layer: Double
+    var walls: Int
+    /// 0 to 1.
+    var infill: Double
+    /// The layers, walls and infill come from Bambu Studio, rather than being the usual ones.
+    var settingsKnown: Bool
+    /// Of one set, in grams.
+    var grams: Double
+    var quantity = 1
+
+    var settings: String {
+        "\(String(format: "%g", (layer * 100).rounded() / 100)) mm layers, \(walls) wall\(walls == 1 ? "" : "s"), \(Int((infill * 100).rounded())) % infill"
+    }
+
+    var weight: String {
+        "about \(PrintCheckPanel.gramsText(grams * Double(quantity)))"
+            + (quantity > 1 ? " (\(PrintCheckPanel.gramsText(grams)) each)" : "")
+    }
+
+    static func sizeText(_ v: SIMD3<Double>) -> String {
+        [v.x, v.y, v.z].map { String(format: "%g", ($0 * 10).rounded() / 10) }.joined(separator: " × ") + " mm"
+    }
+
+    static func material(_ piece: Piece) -> String { piece.filament + (piece.color.map { ", \($0)" } ?? "") }
+
+    /// As one message to paste.
+    var text: String {
+        var lines = ["Part: \(part)", "Quantity: \(quantity)"]
+        if pieces.count == 1, let only = pieces.first {
+            lines += ["Size: \(Self.sizeText(only.size))", "Material: \(Self.material(only))"]
+        } else {
+            lines.append("Pieces in the file: \(pieces.count)")
+            lines += pieces.map { "- \($0.name): \(Self.sizeText($0.size)), \(Self.material($0))" }
+        }
+        lines += ["Print settings: \(settings)", "Weight: \(weight)"]
+        return lines.joined(separator: "\n")
+    }
+}
+
+extension DocumentModel {
+    /// The shown bodies as an order; nil with nothing to print.
+    func orderSummary(quantity: Int = 1) -> OrderSummary? {
+        guard let scene = printScene, let grams = filamentGrams() else { return nil }
+        let process = Preferences.bambuStudioProcess
+        let pieces = zip(printBodies, scene.flat).map { body, laid in
+            let line = filamentLine(of: body.id)
+            return OrderSummary.Piece(name: body.name, size: laid.size, filament: line ?? "PLA",
+                                      color: displayColor(of: body.id).map { Self.colorName($0, line: line) })
+        }
+        return OrderSummary(part: partName, pieces: pieces, layer: Preferences.printLayerHeight,
+                            walls: process?.wallLoops ?? FilamentEstimate.walls, infill: process?.infill ?? FilamentEstimate.infill,
+                            settingsKnown: process != nil, grams: grams, quantity: max(1, quantity))
+    }
+
+    /// The filament's own name for a colour ("Mistletoe Green"), else its code.
+    private static func colorName(_ color: BodyColor, line: String?) -> String {
+        AppearancePanel.filamentLines.first { $0.name == line }?.colors.first { $0.color == color }?.name ?? color.hex
+    }
+}
+
+struct OrderPanel: View {
+    let model: DocumentModel
+    @State private var quantity = 1
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.space5) {
+            Text("Order Summary").font(.headline)
+            if let order = model.orderSummary(quantity: quantity) {
+                Text("What a print service needs to know. Send it with the exported file.").foregroundStyle(.secondary)
+                Stepper("Quantity: \(quantity)", value: $quantity, in: 1...999)
+                if order.pieces.count == 1, let only = order.pieces.first {
+                    fact("Size", OrderSummary.sizeText(only.size))
+                    fact("Material", OrderSummary.material(only))
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: DS.Spacing.space4) {
+                            ForEach(Array(order.pieces.enumerated()), id: \.offset) { _, p in
+                                fact(p.name, OrderSummary.sizeText(p.size) + "\n" + OrderSummary.material(p))
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 160)
+                }
+                fact("Print settings", order.settings)
+                fact("Weight", order.weight)
+                Text((order.settingsKnown ? "The settings are Bambu Studio's." : "Bambu Studio couldn't be read, so these are the usual settings.")
+                    + " A slicer's weight can differ by a fifth.")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Button(copied ? "Copied" : "Copy as Text") {
+                        NSPasteboard.general.clearContents()
+                        copied = NSPasteboard.general.setString(order.text, forType: .string)
+                    }
+                    Spacer()
+                    Button("Export…") { model.exportWithDialog() }.help("Save the file that goes with it")
+                }
+                .onChange(of: order) { copied = false }
+            } else {
+                Text("Show a body first: hidden ones aren't printed.").foregroundStyle(.secondary)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func fact(_ name: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(name)
+            Spacer(minLength: DS.Spacing.space5)
+            Text(value).foregroundStyle(.secondary).multilineTextAlignment(.trailing).textSelection(.enabled)
+        }
+    }
+}
+
+extension DocumentModel {
+    /// Goes to the faces a finding is about, in Design where they can be changed: selected, and looked at aslant, so that a thin wall
+    /// shows its thickness and an underside what is above it.
+    func showInDesign(_ finding: DesignFinding) {
+        guard sketchSession == nil else { return }
+        setWorkspace(.design)
+        if pendingTool != nil { cancelTool() }
+        let all = picks(for: finding), faces = all.filter(\.isFace)
+        guard !all.isEmpty else { return }
+        selectedFeature = nil
+        selection = faces.isEmpty ? all : faces
+        if let first = faces.first { zoomToFace(first, aslant: true) }
+    }
+}
+#endif

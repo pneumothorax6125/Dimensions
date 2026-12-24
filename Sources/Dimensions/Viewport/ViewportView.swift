@@ -1399,6 +1399,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             if model.moldPicking != nil { model.moldPicking = nil }
             else if model.pickingRenderFocus { model.togglePickingRenderFocus() }
             else if model.isPickingSketchPlane { model.cancelSketchPlanePick() }
+            else if model.pickingSideDown { model.endSideDownPick() }
             else if model.pendingTool != nil { model.cancelTool() }
             else if model.selection.isEmpty, model.dragHandle != nil || model.featureWithoutHandle != nil { model.finishFeatureEdit() }
             else { model.clearSelection() }

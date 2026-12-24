@@ -125,6 +125,12 @@ extension DocumentModel {
                 : onlyReferences(nil) ?? Self.everyBodyHidden
             return
         }
+        openInBambuStudio(all, name: partName, layOut: true)
+    }
+
+    /// The same for the pieces of a split or a mold, which their workspace has laid out already (`layOut` false).
+    func openInBambuStudio(_ all: [BodyResult], name: String, layOut: Bool) {
+        guard !all.isEmpty else { return }
         guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.bambuStudioID) else {
             alert = AlertInfo(title: "Bambu Studio isn't installed",
                               message: "Download it from bambulab.com, then try again. Or use File ▸ Export… to save a 3MF file for another slicer.")
@@ -132,9 +138,8 @@ extension DocumentModel {
         }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Dimensions Print", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let name = CADService.safeFileName(partName)
-        let url = folder.appendingPathComponent("\(name).3mf")
-        guard write(all, format: .threeMF, to: url, layOut: true) else { return }
+        let url = folder.appendingPathComponent("\(CADService.safeFileName(name)).3mf")
+        guard write(all, format: .threeMF, to: url, layOut: layOut) else { return }
         NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in
             guard let error else { return }
             Task { @MainActor in self.alert = AlertInfo(title: "Bambu Studio didn't open the part", message: error.localizedDescription) }

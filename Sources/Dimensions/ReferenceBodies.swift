@@ -56,7 +56,7 @@ extension DocumentModel {
     func standsAnotherWay(_ bodies: [BodyResult], format: ExportFormat) -> String? {
         guard format != .step else { return nil }
         let bed = Preferences.printerVolume
-        let turned = bodies.filter { StressRun.layersUp(of: $0.body, bed: bed).z < 0.5 }.map(\.name)
+        let turned = bodies.filter { (pickedDown(of: $0).map { -$0 } ?? StressRun.layersUp(of: $0.body, bed: bed)).z < 0.5 }.map(\.name)
         guard !turned.isEmpty else { return nil }
         let names = ListFormatter.localizedString(byJoining: turned), it = turned.count == 1 ? "it" : "them"
         return "Written standing as modelled. The strength test takes \(names) to be printed lying on another side, so its numbers "

@@ -1,5 +1,5 @@
-// The Print workspace's tools: the printer (Settings ▸ Printing's), the filament, the layers, and Split for a part too big for the bed.
-// The check, the turn on the bed and the export are in the panel at the right (PrintViews.swift).
+// The Print workspace's tools: the printer (Settings ▸ Printing's), the filament, the layers, Split for a part too big for the bed, the
+// side that lies on the bed (SideDown.swift), and the Fit and Order Summary panels (PrintTools.swift). The check, the turn on the bed and the export are in the panel at the right (PrintViews.swift).
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
@@ -15,6 +15,45 @@ struct PrintToolbar: View {
     }
 
     var sections: [ToolSection] {
+        #if os(macOS)
+        return shared + own
+        #else
+        return shared
+        #endif
+    }
+
+    #if os(macOS)
+    private var own: [ToolSection] {
+        let nothing = model.printBodies.isEmpty
+        return [
+            ToolSection("side") {
+                MoldGroup(title: "This Side Down") {
+                    ToolButton(title: "This Side Down", icon: "lay-on-floor", active: model.pickingSideDown,
+                               help: nothing ? "Show a body first: there is nothing to put on the bed"
+                                   : "Click the flat face that should lie on the bed. The design doesn't change") { model.toggleSideDownPick() }
+                        .disabled(nothing)
+                }
+            },
+            ToolSection("fit") {
+                MoldGroup(title: "Fit") {
+                    PopoverToolButton(title: "Fit", icon: "ruler", help: "How much room your printer needs between parts that slide together") {
+                        FitPanel(close: $0)
+                    }
+                }
+            },
+            ToolSection("order") {
+                MoldGroup(title: "Order Summary") {
+                    PopoverToolButton(title: "Order Summary", icon: "file-text",
+                                      help: nothing ? "Show a body first: there is nothing to order"
+                                          : "Material, colour, settings and weight, to send to a print service") { _ in OrderPanel(model: model) }
+                        .disabled(nothing)
+                }
+            },
+        ]
+    }
+    #endif
+
+    private var shared: [ToolSection] {
         [ToolSection("printer", systemBackground: true) { MoldGroup(title: "Printer") { AppPrinterMenu(model: model) } },
          ToolSection("filament") {
              MoldGroup(title: "Colour & Filament") {

@@ -540,6 +540,8 @@ struct StatusBar: View {
                 .foregroundStyle(session.message != nil || session.solve?.status == .failed ? Color.red : Color.secondary)
         } else if model.isPickingSketchPlane {
             hintText(DocumentModel.sketchPlanePrompt + " · Esc to cancel")
+        } else if model.pickingSideDown {
+            hintText(model.sideDownPrompt + " · Esc to cancel")
         } else if let tool = model.pendingTool, let prompt = model.toolPrompt {
             Text(verbatim: Hint.toolText("\(tool.rawValue): \(prompt) · Esc to cancel"))
         } else if model.holeMoveStart != nil || model.hovered == .moveHandle {
