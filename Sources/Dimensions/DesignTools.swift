@@ -302,6 +302,14 @@ extension DocumentModel {
         run(.project)
     }
 
+    /// The arrow beside Hole: the Hole tool with a ready-made hole's sizes. On a face already picked it is made at once.
+    func startHole(_ preset: HolePreset) {
+        if pendingTool == .hole { holePreset = preset; return }  // it waits already: only the kind changes
+        holePreset = preset
+        run(.hole)
+        if pendingTool != .hole { holePreset = nil }
+    }
+
     func cancelTool() {
         guard pendingTool != nil else { return }
         pendingTool = nil
@@ -446,7 +454,7 @@ extension DocumentModel {
                 : "Select more profiles or a curve to follow, or press Return to loft \(profiles)"
         case .rib: return "Select an open sketch curve for the rib"
         case .pipe: return "Select sketch curves for the pipe's path"
-        case .hole: return "Click a flat face where the hole goes"
+        case .hole: return holePreset.map { "Click a face where the \($0.title) goes" } ?? "Click a flat face where the hole goes"
         case .thread:
             let n = selection.filter(\.isFace).count
             if toolMissed { return "That face isn't round · click the side of a shaft, the wall of a hole, or a face next to one" }
@@ -965,7 +973,10 @@ extension DocumentModel {
         clickRayNext = nil
         if tool == .hole {
             guard case .face(let ref) = plane else { return false }
-            add(Feature(name: document.nextName("Hole"), .hole(HoleFeature(face: ref, u: u, v: v))))
+            var hole = HoleFeature(face: ref, u: u, v: v)
+            holePreset?.apply(to: &hole)
+            holePreset = nil
+            add(Feature(name: document.nextName("Hole"), .hole(hole)))
             return true
         }
         guard let kind = tool.primitive else { return false }

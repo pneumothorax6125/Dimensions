@@ -18,6 +18,7 @@ struct DimensionsApp: App {
 
     init() {
         SettingsMigration.run()  // once: the settings saved while Dimensions still had SimplMaker's bundle id
+        ToolPins.adoptNewDefaults()  // once: toolbar groups still as they came get the buttons added since
         // Lets `swift run Dimensions` show a normal, focusable app without an .app bundle.
         // (Use scripts/bundle-app.sh or Xcode for the full document experience.)
         NSApplication.shared.setActivationPolicy(.regular)
