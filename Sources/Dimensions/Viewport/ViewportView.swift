@@ -377,7 +377,11 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
                     renderer.matte = matte
                     renderer.jitter = shift
                     renderer.frameNumber = Float(i)
+                    // Nothing is picked or pointed at in a saved picture; in the view it stays as it is.
+                    let lit = (renderer.hovered, renderer.hoverGroup, renderer.selected)
+                    (renderer.hovered, renderer.hoverGroup, renderer.selected) = (0, [], [])
                     renderer.draw(in: hidden)  // all of it before anything else can draw with these set
+                    (renderer.hovered, renderer.hoverGroup, renderer.selected) = lit
                     renderer.matte = nil
                     renderer.jitter = .zero
                     renderer.frameNumber = 0

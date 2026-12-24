@@ -19,7 +19,7 @@ struct StartPage: View {
     private static let shadowBleed: CGFloat = 120
 
     /// Nothing built yet: the page offers the first steps. Otherwise it also offers the way back to the part.
-    private var isEmpty: Bool { model.document.features.isEmpty }
+    private var isEmpty: Bool { model.hasNothingInIt }
 
     var body: some View {
         GeometryReader { proxy in

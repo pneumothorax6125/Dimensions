@@ -70,6 +70,13 @@ extension DocumentModel {
         return "\(split.name) · \(pieces), \(state)"
     }
 
+    /// Why the pieces can't be exported right now; nil when they can. (While the part itself rebuilds, the pieces are still those of
+    /// the part as it was.)
+    var splitExportMissing: String? {
+        guard let r = activeSplit.flatMap({ splitResults[$0.id] }), !splitBuilding, !isRegenerating else { return "Cutting…" }
+        return r.isBuilt ? nil : "It can't be split like this yet."
+    }
+
     /// The answer the panel gives first. Green only when every piece fits and nothing was left out.
     static func splitAnswer(_ r: PrintSplitResult, printer: String) -> (words: String, tone: PanelTone, line: String) {
         if let error = r.error { return ("Can't be split", .bad, error) }

@@ -555,6 +555,11 @@ final class DocumentModel {
         applyRenderView(on)
     }
 
+    /// Nothing has been put in this part yet.
+    var hasNothingInIt: Bool { document.features.isEmpty && document.parameters.isEmpty }
+    /// The part is only a launcher: its window may be closed without asking once another part opens (see `StartPageWindows`).
+    var isOnlyStartPage: Bool { workspace == .start && hasNothingInIt }
+
     /// The Render view itself on or off, without the workspace change round it (`setWorkspace` does that).
     func applyRenderView(_ on: Bool) {
         let wasOn = renderView
@@ -562,7 +567,11 @@ final class DocumentModel {
         // The Render view is a workspace of the window: the selector follows, from the menu and the context menu too.
         if on, workspace != .render { workspaceBeforeRender = workspace; workspace = .render }
         if !on, workspace == .render { workspace = workspaceBeforeRender == .render ? .design : workspaceBeforeRender }
-        if !on { renderSpinning = false; restorePanelsHiddenByRender() }
+        if !on {
+            renderSpinning = false
+            pickingRenderFocus = false  // or the next click in Design would set the focus instead of picking
+            restorePanelsHiddenByRender()
+        }
         if on {
             if !wasOn {
                 panelsHiddenByRender = (showSidebar, showInspector, showTimeline)

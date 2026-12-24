@@ -151,6 +151,13 @@ extension DocumentModel {
         return "\(mold.name) · \(Self.moldAnswer(r).words)"
     }
 
+    /// Why the mold can't be exported right now; nil when it can. (While the part itself rebuilds, the mold is still that of the part
+    /// as it was.)
+    var moldExportMissing: String? {
+        guard let r = activeMold.flatMap({ moldResults[$0.id] }), !moldBuilding, !isRegenerating else { return "Making the mold…" }
+        return r.isBuilt ? nil : "The mold can't be made like this yet."
+    }
+
     /// The answer the panel gives first. A mold is experimental, so the best it says is that nothing was found.
     static func moldAnswer(_ r: MoldResult) -> (words: String, tone: PanelTone, line: String) {
         if let error = r.error { return ("Can't be made", .bad, error) }

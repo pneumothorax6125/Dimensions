@@ -27,7 +27,7 @@ struct SettingsView: View {
 #if os(macOS)
     private var updater = Updater.shared
 #endif
-    private enum Pane: String, CaseIterable, Identifiable {
+    enum Pane: String, CaseIterable, Identifiable {
         case general = "General", navigation = "Navigation", viewport = "Viewport", printing = "Printing", shortcuts = "Shortcuts", ai = "AI"
         var id: String { rawValue }
         var icon: String {
@@ -41,7 +41,10 @@ struct SettingsView: View {
             }
         }
     }
-    @State private var pane = Pane.general
+    @State private var pane: Pane
+
+    init(pane: Pane = .general) { _pane = State(initialValue: pane) }
+
     /// The category button with the keyboard focus (Full Keyboard Access), which gets an accent rim instead of the system ring.
     @FocusState private var focusedPane: Pane?
     @Environment(\.accent) private var accent
@@ -104,7 +107,7 @@ struct SettingsView: View {
             }
         }
 #if os(macOS)
-        .frame(width: 520)
+        .frame(width: 620)  // room for the mouse table in Navigation, whose columns are fixed
         .frame(minHeight: 360, idealHeight: 560, maxHeight: .infinity)  // the height can be dragged, the width is fixed
         .background(SettingsHeightMemory())
 #endif
@@ -125,11 +128,13 @@ struct SettingsView: View {
                     ForEach(Preferences.PanelStyle.choices) { Text($0.title).tag($0) }
                 }
             }
-            Picker(selection: $panelMaterial) {
-                ForEach(Preferences.PanelMaterial.allCases) { Text($0.title).tag($0) }
+            // (A stored Liquid Glass is the blur on a system without it.)
+            let materials = Preferences.PanelMaterial.choices(in: Preferences.PanelStyle.choices.contains(panelStyle) ? panelStyle : .blur)
+            Picker(selection: Binding(get: { materials.contains(panelMaterial) ? panelMaterial : .regular }, set: { panelMaterial = $0 })) {
+                ForEach(materials) { Text($0.title).tag($0) }
             } label: {
                 Text("Panel material")
-                Text("How frosted the toolbar and the panels are. Thin lets the most of what is behind them through, thick the least.")
+                Text("How frosted the toolbar and the panels are. Thin lets the most of what is behind them through, \(materials.last == .thick ? "thick" : "regular") the least.")
             }
             Picker(selection: $sketchPaper) {
                 ForEach(Preferences.SketchPaper.allCases) { Text($0.title).tag($0) }

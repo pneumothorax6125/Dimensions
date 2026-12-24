@@ -132,10 +132,14 @@ extension DocumentModel {
     /// Fit diagonally: turns the part to the smallest angle at which every body, on its best side, fits the printer. The angle, or nil
     /// when no turn makes them fit (then the part is left as it was).
     @discardableResult func fitDiagonally() -> Double? {
-        guard let scene = printScene,
-              let angle = BedFit.fittingTurn(sizes: scene.flat.map(\.size), volume: Preferences.printerVolume) else { return nil }
+        guard let angle = fittingPrintTurn else { return nil }
         setPrintTurn(angle)
         return angle
+    }
+
+    /// The turn Fit diagonally would choose; nil when no turn makes every body fit.
+    var fittingPrintTurn: Double? {
+        printScene.flatMap { BedFit.fittingTurn(sizes: $0.flat.map(\.size), volume: Preferences.printerVolume) }
     }
 
     /// What Fit diagonally says: the turn it chose, that none was needed, or that no turn makes it fit.

@@ -333,7 +333,7 @@ private struct PrintSplitInspector: View {
             }
             .formStyle(.grouped)
             ExportFooter(model: model, title: "Export Pieces…", help: "Save the pieces, laid out for printing, as STL, 3MF or STEP",
-                         missing: result == nil || model.splitBuilding ? "Cutting…" : result?.isBuilt == true ? nil : "It can't be split like this yet.") {
+                         missing: model.splitExportMissing) {
                 model.exportSplitPieces()
             }
         } else if model.bodies.isEmpty {

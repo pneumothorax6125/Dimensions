@@ -133,10 +133,10 @@ struct DimensionsCommands: Commands {
             Button(guide?.canResume == true ? "Resume Tutorial: Desk Organizer" : "Tutorial: Make a Desk Organizer") { startTutorial() }
             Divider()
             Button("SimplMaker Docs (the original app)") { NSWorkspace.shared.open(URL(string: "https://simplmaker.com/docs/")!) }
-            Button("Video Tutorials on YouTube") { NSWorkspace.shared.open(URL(string: "https://www.youtube.com/@Dimensions")!) }
+            Button("Video Tutorials on YouTube") { NSWorkspace.shared.open(HelpLinks.videos) }
             Divider()
             // Was a button in the title bar; the window has no title row now (the ribbon is its top band).
-            Button("Support Dimensions on GitHub…") { NSWorkspace.shared.open(SupportButton.url) }
+            Button(HelpLinks.supportTitle) { NSWorkspace.shared.open(SupportButton.url) }
         }
         CommandGroup(before: .saveItem) {
             Menu("Open Example Parts") {

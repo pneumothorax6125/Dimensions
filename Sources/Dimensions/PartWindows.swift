@@ -323,7 +323,14 @@ struct WindowChromeAttach: NSViewRepresentable {
         }
     }
 }
-/// Opens the project's GitHub Sponsors page in the browser (Help ▸ Support Dimensions).
+/// Where the Help menu's links go, and what they say.
+enum HelpLinks {
+    /// SimplMaker's channel: Dimensions has none of its own.
+    static let videos = URL(string: "https://www.youtube.com/@SimplMaker")!
+    static let supportTitle = "Support SimplMaker’s Author on GitHub…"
+}
+
+/// Opens the GitHub Sponsors page of SimplMaker's author in the browser (from the Help menu).
 struct SupportButton: View {
     static let url = URL(string: "https://github.com/sponsors/atlemo")!
 

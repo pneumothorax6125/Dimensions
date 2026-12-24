@@ -127,6 +127,13 @@ public struct StressPush: Codable, Hashable, Sendable {
 
     public var newtons: Double { unit == .kilograms ? amount * Self.gravity : amount }
 
+    /// Says the same weight in another unit: 2 kg becomes 19.62 N, not 2 N.
+    public mutating func say(in unit: Unit) {
+        guard unit != self.unit else { return }
+        amount = unit == .newtons ? newtons : amount / Self.gravity
+        self.unit = unit
+    }
+
     /// The total force, N. "Down" is the test's down (StressSetup.down, −Z unless it says otherwise) whatever way the faces
     /// point, as a weight hangs, and "up" the other way; "into the face" follows `inward`, the faces' average inward normal.
     public func force(inward: SIMD3<Double>, down: SIMD3<Double> = SIMD3(0, 0, -1)) -> SIMD3<Double> {
