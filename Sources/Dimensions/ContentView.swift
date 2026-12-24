@@ -69,16 +69,9 @@ struct DocumentWindow: View {
         let pins = Self.pinnedGroups.map { UserDefaults.standard.string(forKey: Preferences.toolbarPins($0)) ?? "-" }
         return "\(model.workspace.rawValue) \(model.sketchSession != nil) \(titled) \(model.isPickingSketchPlane) \(pins.joined(separator: "|"))"
     }
-    /// The widest layout that fits between the window's edges: every pinned tool, then one fewer in each group at a
-    /// time, down to one in each group, and past that one menu of everything.
+    /// The widest layout that fits between the window's edges (see `ToolbarLayout`).
     private var toolbarLayout: ToolbarLayout {
-        let room = Self.toolRoom(windowWidth: windowWidth, stripWidth: tabStrip.width)
-        var trim = 0
-        while let width = toolRowWidths[.trimmed(trim)] {
-            if room >= width { return .trimmed(trim) }
-            trim += 1
-        }
-        return .single
+        .fitting(Self.toolRoom(windowWidth: windowWidth, stripWidth: tabStrip.width), widths: toolRowWidths)
     }
     /// What the toolbar keeps clear at each side of its centred groups: the window buttons at the left, undo and redo at the right.
     static let toolbarSideRoom: CGFloat = 110
@@ -93,7 +86,7 @@ struct DocumentWindow: View {
     /// What each group adds to its tools' own width in the toolbar: its capsule's padding and the gap to the next.
     static let toolbarGroupRoom: CGFloat = 32
 
-    /// The tools in one layout, measured as the toolbar shows them (no group names), with each group's capsule added.
+    /// The tools in one layout, measured as the toolbar shows them, with each group's capsule added.
     @ViewBuilder private func toolRow(_ layout: ToolbarLayout) -> some View {
         let sections = sections(layout)
         HStack(spacing: Self.toolbarGroupRoom) {
@@ -113,6 +106,7 @@ struct DocumentWindow: View {
             widths[.trimmed(trim)] = w
             previous = w
         }
+        for trim in ToolbarLayout.namedTrims { widths[.named(trim)] = width(.named(trim)) }
         return widths
     }
 
@@ -2515,7 +2509,7 @@ struct SketchToolbar: View {
             switch layout {
             case .single:
                 ToolsMenu(solo: selectTool, groups: groups, trailing: finish)
-            case .trimmed(let trim):
+            case .trimmed(let trim), .named(let trim):
                 HStack(spacing: DS.Spacing.space3) {
                     SoloTool(tool: selectTool)
                     ForEach(groups) { group in
@@ -2540,9 +2534,9 @@ struct SketchToolbar: View {
         switch layout {
         case .single:
             return [ToolSection("all", systemBackground: true) { ToolsMenu(solo: selectTool, groups: groups, trailing: finish) }]
-        case .trimmed(let trim):
+        case .trimmed, .named:
             return [ToolSection("select") { SoloTool(tool: selectTool) }]
-                + groups.map { group in ToolSection(group.id) { ToolGroup(group).environment(\.toolTrim, trim).fixedSize() } }
+                + groups.map { $0.section(layout) }
                 + [ToolSection("finish", systemBackground: true) { finishButton }]
         }
     }
@@ -2693,7 +2687,7 @@ struct DesignToolbar: View {
             switch layout {
             case .single:
                 ToolsMenu(solo: solo, groups: groups)
-            case .trimmed(let trim):
+            case .trimmed(let trim), .named(let trim):
                 HStack(spacing: DS.Spacing.space3) {
                     SoloTool(tool: solo)
                     ForEach(groups) { group in
@@ -2735,9 +2729,9 @@ struct DesignToolbar: View {
         switch layout {
         case .single:
             return [ToolSection("all", systemBackground: true) { ToolsMenu(solo: solo, groups: groups) }]
-        case .trimmed(let trim):
+        case .trimmed, .named:
             return [ToolSection("solo") { SoloTool(tool: solo) }]
-                + groups.map { group in ToolSection(group.id) { ToolGroup(group).environment(\.toolTrim, trim).fixedSize() } }
+                + groups.map { $0.section(layout) }
         }
     }
 }
