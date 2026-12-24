@@ -36,11 +36,6 @@ struct ExportChoice: Equatable {
     }
 }
 
-/// Gives the dialog's radio buttons an action, which is what makes them choose one at a time.
-private final class RadioTarget: NSObject {
-    @objc func chosen(_ sender: NSButton) {}
-}
-
 /// Runs a closure when the dialog's format changes (STEP turns the lay-out choice off).
 private final class FormatTarget: NSObject {
     let changed: (NSPopUpButton) -> Void
@@ -159,26 +154,24 @@ extension DocumentModel {
         let single = bodyCount == 1
         alert.informativeText = single ? "Choose a file format." : "Choose a file format, and one file or several."
 
-        let format = NSPopUpButton(frame: .zero, pullsDown: false)
+        // Every choice is a menu. An unselected radio button or tick box was not drawn in this dialog on macOS 27, so the choice
+        // that was not made could not be seen.
+        func menu(_ titles: [String], selected: Int) -> NSPopUpButton {
+            let menu = NSPopUpButton(frame: .zero, pullsDown: false)
+            menu.addItems(withTitles: titles)
+            menu.selectItem(at: selected)
+            menu.setContentHuggingPriority(.init(1), for: .horizontal)
+            return menu
+        }
         let formats: [ExportFormat] = [.stl, .threeMF, .step]
-        format.addItems(withTitles: ["STL · a mesh, for slicers and 3D printing",
-                                     "3MF · a mesh with units and colours, for slicers",
-                                     "STEP · exact shapes, for other CAD programs"])
-        format.selectItem(at: formats.firstIndex(of: last.format) ?? 0)
-        let formatRow = NSStackView(views: [NSTextField(labelWithString: "Format"), format])
-        formatRow.spacing = 8
-
-        let target = RadioTarget()
-        let one = NSButton(radioButtonWithTitle: "All \(bodyCount) \(noun) in one file", target: target, action: #selector(RadioTarget.chosen))
-        let many = NSButton(radioButtonWithTitle: "\(bodyCount) files, one for each, in a folder you choose", target: target, action: #selector(RadioTarget.chosen))
-        let individual = !single && last.grouping == .individualParts
-        one.state = individual ? .off : .on
-        many.state = individual ? .on : .off
-
-        let layOut = NSButton(checkboxWithTitle: "Lay out for printing (STL and 3MF)", target: nil, action: nil)
-        layOut.state = last.layOut ? .on : .off
-        let layOutNote = NSTextField(wrappingLabelWithString: "Each body is turned onto the side that needs the least support and set "
-            + "on the bed of the \(Preferences.printerTitle), side by side. The part itself stays as it is.")
+        let format = menu(["STL · a mesh, for slicers and 3D printing",
+                           "3MF · a mesh with units and colours, for slicers",
+                           "STEP · exact shapes, for other CAD programs"], selected: formats.firstIndex(of: last.format) ?? 0)
+        let files = menu(["One file with all \(bodyCount) \(noun)", "\(bodyCount) files, one for each"],
+                         selected: !single && last.grouping == .individualParts ? 1 : 0)
+        let layOut = menu(["Laid out for printing", "As in the design"], selected: last.layOut ? 0 : 1)
+        let layOutNote = NSTextField(wrappingLabelWithString: "Laid out, each body is turned onto the side that needs the least support "
+            + "and set on the bed of the \(Preferences.printerTitle), side by side. The part itself stays as it is.")
         layOutNote.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         layOutNote.textColor = .secondaryLabelColor
         layOutNote.preferredMaxLayoutWidth = 320
@@ -194,12 +187,14 @@ extension DocumentModel {
         format.action = #selector(FormatTarget.chosen(_:))
         updateLayOut()
 
-        let column = NSStackView(views: [formatRow] + (single ? [] : [one, many]) + (offersLayout ? [layOut, layOutNote] : []))
+        let rows = [("Format", format)] + (single ? [] : [("Files", files)]) + (offersLayout ? [("Position", layOut)] : [])
+        let grid = NSGridView(views: rows.map { [NSTextField(labelWithString: $0.0), $0.1] })
+        grid.rowAlignment = .firstBaseline
+        grid.column(at: 1).xPlacement = .fill
+        let column = NSStackView(views: [grid] + (offersLayout ? [layOutNote] : []))
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 8
-        column.setCustomSpacing(14, after: formatRow)
-        if !single { column.setCustomSpacing(14, after: many) }
         column.frame = NSRect(origin: .zero, size: column.fittingSize)
         alert.accessoryView = column
         alert.addButton(withTitle: "Export…")
@@ -208,8 +203,8 @@ extension DocumentModel {
         let response = alert.runModal()
         withExtendedLifetime(formatTarget) {}  // the pop-up holds its target weakly
         guard response == .alertFirstButtonReturn else { return nil }
-        return ExportChoice(format: formats[format.indexOfSelectedItem], grouping: many.state == .on ? .individualParts : .onePart,
-                            layOut: offersLayout ? layOut.state == .on : last.layOut)
+        return ExportChoice(format: formats[format.indexOfSelectedItem], grouping: files.indexOfSelectedItem == 1 ? .individualParts : .onePart,
+                            layOut: offersLayout ? layOut.indexOfSelectedItem == 0 : last.layOut)
     }
 
     /// File names for these names in a folder: safe to write, different from each other and from what the folder already holds.
