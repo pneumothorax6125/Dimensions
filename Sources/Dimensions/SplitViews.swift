@@ -37,17 +37,8 @@ private struct PrinterMenu: View {
             .pickerStyle(.inline)
             .labelsHidden()
         } label: {
-            HStack(spacing: DS.Spacing.space3) {
-                Icon("printer", size: 16, renderedStroke: Icon.toolStroke)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(model.splitPrinterTitle(split)).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                    Text(preset?.sizeText ?? split.customVolume.joined(separator: " × ")).font(.system(size: 10)).opacity(0.7).lineLimit(1)
-                }
-                Icon("chevron-down", size: 8, weight: .medium).opacity(0.7)
-            }
-            .foregroundStyle(ink)
-            .frame(maxWidth: 190, minHeight: ToolListMetrics.toolMinHeight)
-            .padding(.horizontal, DS.Spacing.space3)
+            PrinterMenuLabel(title: model.splitPrinterTitle(split), size: preset?.sizeText ?? split.customVolume.joined(separator: " × "))
+                .foregroundStyle(ink)
         }
         .ribbonMenuStyle()
         .fixedSize()
