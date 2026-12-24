@@ -12,7 +12,9 @@ extension DocumentModel {
         if workspace == .print { return bodies.isEmpty ? "" : "Drag to orbit" }
         let extrude = Shortcuts.label(.tool(.extrude)) ?? "E"
         if sketchWaitingForSolid != nil {
-            return "Next: click inside the shape you drew, then Extrude (\(extrude)) to make it solid"
+            return onlyShapeWaitingForSolid.isEmpty
+                ? "Next: click inside the shape you want, then Extrude (\(extrude)) to make it solid"
+                : "Next: Extrude (\(extrude)) to make your sketch solid"
         }
         if bodies.isEmpty {
             let sketch = Shortcuts.label(.newSketch).map { " (\($0))" } ?? ""
@@ -28,5 +30,14 @@ extension DocumentModel {
         guard let last = built.last, case .sketch = last.kind, !document.hidden.contains(last.id),
               let regions = result?.sketches[last.id]?.regions, !regions.isEmpty else { return nil }
         return last.id
+    }
+
+    /// The profiles of that sketch when one click would take all of it (a single shape, or a single text), so Extrude has
+    /// nothing to ask. Empty when there is a choice to make.
+    var onlyShapeWaitingForSolid: [PickID] {
+        guard let sketch = sketchWaitingForSolid else { return [] }
+        let all = allProfilePicks(of: sketch)
+        guard let first = all.first else { return [] }
+        return all.count == 1 || Set(profileGroup(of: first)) == Set(all) ? all : []
     }
 }

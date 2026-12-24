@@ -78,9 +78,8 @@ import simd
 
     @Test func twoDirectionsHasAnArrowEachWay() async throws {
         let model = try await squareModel()
-        model.chooseExtrudeMode(.twoDirections)  // nothing picked: the tool waits, in that way
-        #expect(model.pendingTool == .extrude && model.extrudeMode == .twoDirections)
-        try pickProfile(model)
+        model.chooseExtrudeMode(.twoDirections)  // nothing picked: it takes the only shape there is, in that way
+        #expect(model.pendingTool == nil && model.extrudeMode == .twoDirections)
         try await settle(model)
         #expect(model.result?.errors.isEmpty == true, "\(model.result?.errors ?? [:])")
         let z = try zRange(model)

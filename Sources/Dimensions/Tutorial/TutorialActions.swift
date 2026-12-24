@@ -221,8 +221,10 @@ enum TutorialActions {
     static func extrude(_ sketchID: FeatureID, size: String, containing curves: [EntityID] = [], _ model: DocumentModel) async {
         if model.sketchSession != nil { model.finishSketch(); await settle(model) }
         startTool(.extrude, model)
-        guard let pick = profilePick(of: sketchID, containing: curves, model) else { return }
-        model.click(pick, additive: false)
+        if model.pendingTool == .extrude {  // it takes the only shape by itself, and asks when there are more
+            guard let pick = profilePick(of: sketchID, containing: curves, model) else { return }
+            model.click(pick, additive: false)
+        }
         await settle(model)
         guard let id = model.selectedFeature else { return }
         model.commitHandle(size, for: id)

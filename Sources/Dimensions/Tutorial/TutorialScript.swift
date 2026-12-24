@@ -121,7 +121,7 @@ enum TutorialScript {
     static let extrudeBase = TutorialStep(
         id: "extrude-base", chapter: .floor,
         title: "Pull it up",
-        text: "**Extrude** turns a flat profile into a solid. Click **Extrude**, then click inside the rectangle. An orange arrow appears: type `wall` in the field beside it and press **Return**. The floor is as thick as the walls will be.",
+        text: "**Extrude** turns a flat profile into a solid. Click **Extrude**: it takes the rectangle, the only shape there is, and an orange arrow appears. To size it, type `wall` in the field beside it and press **Return**. The floor is as thick as the walls will be.",
         kind: .task(done: { model in
             guard let ex = TutorialFacts(model).baseExtrude, let size = ex.value.extent.size else { return false }
             return TutorialFacts.uses(size, "wall")
