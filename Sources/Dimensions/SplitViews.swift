@@ -40,7 +40,7 @@ private struct PrinterMenu: View {
             HStack(spacing: DS.Spacing.space3) {
                 Icon("printer", size: 16, renderedStroke: Icon.toolStroke)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(preset?.title ?? model.splitPrinterName(split)).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    Text(model.splitPrinterTitle(split)).font(.system(size: 12, weight: .medium)).lineLimit(1)
                     Text(preset?.sizeText ?? split.customVolume.joined(separator: " × ")).font(.system(size: 10)).opacity(0.7).lineLimit(1)
                 }
                 Icon("chevron-down", size: 8, weight: .medium).opacity(0.7)
@@ -245,15 +245,8 @@ private struct PrintSplitInspector: View {
                             }
                         }
                         // Bambu Studio's printer is kept as its size, and still goes by its name here.
-                        Section { Text(split.printer == PrinterPreset.customID && model.splitPrinterName(split) != DocumentModel.customPrinter ? model.splitPrinterName(split) : "Custom volume").tag(PrinterPreset.customID) }
+                        Section { Text(split.printer == PrinterPreset.customID ? model.splitPrinterTitle(split) : "Custom volume").tag(PrinterPreset.customID) }
                     }
-                    #if os(macOS)
-                    if model.splitPrinterDiffers(split) {
-                        PanelMessage("Print is set to \(Preferences.printerTitle).", tone: .plain) {
-                            Button("Use the Same Here") { model.useAppPrinter(for: split.id) }
-                        }
-                    }
-                    #endif
                     if let preset = PrinterPreset.preset(split.printer) {
                         LabeledContent("Build volume", value: preset.sizeText)
                     } else {
@@ -271,6 +264,14 @@ private struct PrintSplitInspector: View {
                     }
                     Toggle("Turn pieces to fit", isOn: Binding(get: { split.turn }, set: { v in model.updateSplit(split.id, "Change Turning") { $0.turn = v } }))
                         .help("A piece may stand on the bed any way up, so a long piece can lie down or stand up. The export lays each piece that way")
+                    #if os(macOS)
+                    // Last, so that it doesn't push the size fields down while they are typed in.
+                    if model.splitPrinterDiffers(split) {
+                        PanelMessage("Print is set to \(Preferences.printerTitle).", tone: .plain) {
+                            Button("Use the Same Here") { model.useAppPrinter(for: split.id) }
+                        }
+                    }
+                    #endif
                 }
                 Section("Cuts · how many pieces") {
                     SegmentedPicker(selection: Binding(get: { split.cuts != nil }, set: { model.setSplitCutsByHand(split.id, $0) }),

@@ -109,7 +109,8 @@ extension View {
     /// A menu drawn as a plain tool in a workspace's tool row (the printer, the piece counts): no button chrome and no arrow of its own.
     @ViewBuilder func ribbonMenuStyle() -> some View {
         #if os(macOS)
-        menuStyle(.borderlessButton).menuIndicator(.hidden)
+        // As a plain button: the borderless style keeps only the label's first text, in blue.
+        menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
         #else
         menuIndicator(.hidden).buttonStyle(.plain)
         #endif
