@@ -102,7 +102,13 @@ extension DocumentModel {
             ?? (!splitPrinterDiffers(split) && Preferences.printerID == Preferences.bambuStudioPrinterID ? Preferences.printerTitle : Self.customPrinter)
     }
 
-    static let customPrinter = "custom printer"
+    static let customPrinter = "custom volume"
+
+    /// The same as a title, for the printer menus.
+    func splitPrinterTitle(_ split: PrintSplit) -> String {
+        let name = splitPrinterName(split)
+        return name == Self.customPrinter ? "Custom volume" : name
+    }
 
     func useAppPrinter(for id: String) {
         let app = Self.appPrinter

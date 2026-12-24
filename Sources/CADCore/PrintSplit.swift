@@ -311,8 +311,4 @@ public struct PrintSplit: Codable, Hashable, Sendable, Identifiable {
     public var looseName: String { connector == .key ? "key" : connector == .pin ? "pin" : "dowel" }
 
     /// The id of a loose dowel.
-    public func dowelID(_ k: Int) -> FeatureID { "split~\(id)~dowel\(k)" }
-
-    /// The printer's name for a heading.
-    public var printerTitle: String { PrinterPreset.preset(printer)?.title ?? "Custom printer" }
-}
+    public func dowelID(_ k: Int) -> FeatureID { "split~\(id)~dowel\(k)" }}
