@@ -2621,8 +2621,10 @@ final class Renderer {
             // Seen almost edge-on the lines pile up into moiré, so the grid fades to a faint one as the view flattens, and a line for the floor takes over. Blended
             // (fadePipeline) so the opacity shows; at full opacity it is the same as drawing it solid.
             let opacity = Self.groundGridOpacity(forward: camera.forward)
-            // Under see-through bodies the grid writes no depth: a body's bottom wall lies in the grid's plane and would lose to it.
-            if gridBeforeGhosts { enc.setDepthStencilState(noWriteDepthState) }
+            // The grid writes no depth. The bottom wall of a see-through body lies in its plane and would lose to it, and a shape
+            // sketched below the floor would be cut out along every line: a click on such a line then picks nothing.
+            enc.setDepthStencilState(noWriteDepthState)
+            defer { enc.setDepthStencilState(depthState) }
             func faded(_ c: SIMD4<Float>) -> SIMD4<Float> { SIMD4(c.x, c.y, c.z, c.w * opacity) }
             // The floor's line: through the point looked at, across the view, in the floor's plane. Seen edge-on, that is
             // where the floor is. One line at the depth of the target, so it is never clipped by the near or far plane.
