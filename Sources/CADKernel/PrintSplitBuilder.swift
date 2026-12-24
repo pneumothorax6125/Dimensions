@@ -81,6 +81,11 @@ public enum PrintSplitBuilder {
         return "\(s) mm"
     }
 
+    /// A cut in words, as the front view shows it: "cut between top and bottom at 40 mm".
+    static func cutWords(_ axis: Int, at v: Double) -> String {
+        "cut between \(["left and right", "front and back", "top and bottom"][axis]) at \(text(v))"
+    }
+
     struct SplitError: Error { var message: String }
 
     // MARK: settings
@@ -198,7 +203,7 @@ public enum PrintSplitBuilder {
                 }
                 let i = c.axis.index
                 guard v > bounds.min[i] + 0.5, v < bounds.max[i] - 0.5 else {
-                    out.warnings.append("A cut across \(c.axis.rawValue.uppercased()) at \(text(v)) is outside the body, so it is left out.")
+                    out.warnings.append("The \(cutWords(i, at: v)) is outside the body, so it is left out.")
                     continue
                 }
                 cuts[i].append(v)
@@ -234,7 +239,7 @@ public enum PrintSplitBuilder {
                 for cell in cells {
                     guard cell.index[axis] == k else { next.append(cell); continue }
                     guard let pieces = try cutChecked(cell.body, axis: axis, at: &applied, id: "cut\(axis)\(k)", out: &out.warnings) else {
-                        throw SplitError(message: "The body could not be cut across \(["X", "Y", "Z"][axis]) at \(text(cuts[axis][k])). Move the cut a little.")
+                        throw SplitError(message: "The \(cutWords(axis, at: cuts[axis][k])) could not be made. Move the cut a little.")
                     }
                     for piece in pieces {
                         guard let b = piece.bounds else { continue }
@@ -310,7 +315,7 @@ public enum PrintSplitBuilder {
                         }
                     }
                     if anyInterface, placed == 0 {
-                        out.warnings.append("No room for a \(kind.title.lowercased()) on the cut across \(["X", "Y", "Z"][axis]) at \(text(plane)): the cut is too small or too thin. Use a smaller connector, or glue it flat.")
+                        out.warnings.append("No room for a \(kind.title.lowercased()) on the \(cutWords(axis, at: plane)): it is too small or too thin. Use a smaller connector, or glue it flat.")
                     }
                     out.connectorCount += placed
                 }
@@ -403,7 +408,7 @@ public enum PrintSplitBuilder {
             let sum = pieces.reduce(0) { $0 + $1.volume }
             guard abs(sum - body.volume) <= body.volume * 0.002 else { continue }
             if shift != 0 {
-                warnings.append("A cut across \(["X", "Y", "Z"][axis]) was moved \(String(format: "%.2f", abs(shift))) mm: exactly there it gave a broken split.")
+                warnings.append("The \(cutWords(axis, at: position)) was moved by \(String(format: "%.2f", abs(shift))) mm: exactly there it gave a broken split.")
                 position = p
             }
             return pieces
