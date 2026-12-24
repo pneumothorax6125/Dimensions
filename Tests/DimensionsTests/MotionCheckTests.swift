@@ -67,6 +67,9 @@ import simd
         #expect(try answer(doc, to: "4") == ("Moves freely", .good))
         doc.hidden = ["wall"]
         #expect(try answer(doc, to: "4") == ("Partly checked", .caution), "a hidden piece was left out")
+        var o = try MotionCheck.run(doc, parameter: "ButtonPressed", from: "0", to: "4", steps: 4, pairs: [])
+        o.tight = [.init(pair: .init("button", "pencil"), distance: 0.1, value: 4)]
+        #expect(MotionCheck.answer(o) == ("Too close", .caution), "what was found comes before what was left out")
     }
 
     /// Motion is offered where something can move; elsewhere the Test panel is about strength alone.
