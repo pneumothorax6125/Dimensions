@@ -248,6 +248,11 @@ extension DocumentModel {
         if tool == .planeAlongPath { beginPathPlane(); return }
         if tool == .planeAtAngle { beginAnglePlane(); return }
         if !tool.acceptsWholeBody { selection.removeAll(where: \.isWholeBody) }  // a body from the browser isn't a face
+        // The one shape just drawn is what Extrude is for: it asks only when there is a choice.
+        if tool == .extrude, !selection.contains(where: { tool.accepts($0.kind) }) {
+            let drawn = onlyShapeWaitingForSolid
+            if !drawn.isEmpty { selection = drawn }
+        }
         if perform(tool) { return }
         pendingTool = tool
         if tool.showsPlanes { sketchPlaneSize = OriginPlane.displaySize(for: sceneBounds) }
