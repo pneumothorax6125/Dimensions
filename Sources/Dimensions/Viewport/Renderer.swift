@@ -148,7 +148,7 @@ struct SketchOverlay {
     var section: [SegmentInstance] = []    // the border of the section analysis's cutting plane
     var bed: [SegmentInstance] = []        // Show Printer Bed: the bed's outline and the build volume's edges
     var bedTooBig = false                  // the part does not fit it: drawn in the invalid colour
-    var bedPlate: [FaceVertex] = []        // the bed's plate, filled (Renderer.bedNear, bedFar): two triangles
+    var bedPlate: [FaceVertex] = []        // the bed's plate, filled (ViewportPalette.bedNear, bedFar): two triangles
     var bedTop: [FaceVertex] = []          // the build volume's top, a faint layer (Renderer.bedTopFill): two triangles
     var handleInvalid = false               // the previewed size can't be built
     var fullyConstrained = false
@@ -281,6 +281,9 @@ struct ViewportPalette: Equatable {
     var plane: SIMD4<Float>
     /// Line width multiplier (thicker with Increase Contrast).
     var lineScale: Float
+    /// The printer bed's plate, at 90 %: a grey at its front edge that lightens subtly toward the back.
+    var bedNear = SIMD4<Float>(0.06, 0.06, 0.06, 0.9)
+    var bedFar = SIMD4<Float>(0.24, 0.24, 0.24, 0.9)
 
     static func == (a: ViewportPalette, b: ViewportPalette) -> Bool {
         a.background == b.background && a.face == b.face && a.lineScale == b.lineScale && a.sketch == b.sketch
@@ -314,6 +317,9 @@ struct ViewportPalette: Equatable {
                 construction: SIMD4(0.9, 0.55, 0.15, 1), preview: SIMD4(0.45, 0.45, 0.5, 1), point: SIMD4(0.15, 0.2, 0.35, 1),
                 inactiveSketch: SIMD4(0.35, 0.45, 0.7, 1), handle: SIMD4(0.95, 0.5, 0.05, 1), invalid: SIMD4(0.9, 0.12, 0.12, 1),
                 region: SIMD4(0.25, 0.5, 0.95, 0.16), plane: SIMD4(0.353, 0.502, 0.941, 0.2), lineScale: 1)  // the app's accent (DS.brand, #5A80F0)
+            // Light like the view: a black bed showed through the side panels as a dark smudge behind their text.
+            p.bedNear = SIMD4(0.78, 0.78, 0.78, 0.9)
+            p.bedFar = SIMD4(0.87, 0.87, 0.87, 0.9)
         }
         if increaseContrast {
             p.lineScale = 1.6
@@ -1161,9 +1167,6 @@ final class Renderer {
     /// The body at `i` in `bodies` is a stress-tested one, drawn by its colours instead.
     private func isStressed(_ i: Int) -> Bool { bodyIndices[safe: i].map(stressBodies.contains) ?? false }
 
-    /// The printer bed's plate, at 90 %: a dark grey at its front edge that lightens subtly toward the back.
-    static let bedNear = SIMD4<Float>(0.06, 0.06, 0.06, 0.9)
-    static let bedFar = SIMD4<Float>(0.24, 0.24, 0.24, 0.9)
     /// The build volume's top: white at 10 %.
     /// A mid grey, so the top shows against the light background as well as the dark one.
     static let bedTopFill = SIMD4<Float>(0.5, 0.5, 0.5, 0.18)
@@ -2668,10 +2671,10 @@ final class Renderer {
             enc.setDepthStencilState(depthState)
         }
 
-        // Show Printer Bed: the plate, dark so it stands out from the grid. Over the grid but tested against the bodies, so the
+        // Show Printer Bed: the plate, a grey that stands out from the grid. Over the grid but tested against the bodies, so the
         // part stands in front of it; it takes no clicks.
         if let plate = overlay.bedPlate, overlay.bedPlateCount > 0 {
-            var plateParams = DrawParams(color: Self.bedNear, hoverColor: Self.bedFar, selectColor: Self.bedNear,
+            var plateParams = DrawParams(color: p.bedNear, hoverColor: p.bedFar, selectColor: p.bedNear,
                                          thickness: 0, depthBias: fillBias, pickable: 0)
             enc.setRenderPipelineState(bedPipeline)
             enc.setDepthStencilState(noWriteDepthState)
