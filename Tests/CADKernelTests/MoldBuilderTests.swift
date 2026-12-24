@@ -142,6 +142,10 @@ import simd
         let r = MoldBuilder.build(setup { $0.parting = .plane(.plane("tilt")) }, part: try box(30, 20, 20), in: result)
         #expect(!r.isBuilt)
         #expect(r.error?.contains("leans") == true, "\(r.error ?? "")")
+        // The panel calls it the seam, so the message does too.
+        #expect(r.error?.contains("seam") == true, "\(r.error ?? "")")
+        let gone = MoldBuilder.build(setup { $0.parting = .plane(.plane("gone")) }, part: try box(30, 20, 20), in: result)
+        #expect(gone.error?.contains("seam") == true, "\(gone.error ?? "")")
     }
 
     @Test func aPickedConstructionPlaneWithOffsetParts() throws {

@@ -192,7 +192,8 @@ struct ToolGroupSpec: Identifiable {
 
 /// How much room the toolbar's tools take, widest first: the groups with their names and pinned tools, giving up a
 /// tool or two in each group to keep the names; then without the names, with one pinned tool fewer in each group at
-/// a time (down to one in each); and last of all one menu holding everything.
+/// a time (down to one in each); and last of all one menu holding the groups, with Sketch
+/// or Finish Sketch still beside it.
 enum ToolbarLayout: Hashable {
     case named(Int)
     case trimmed(Int)
@@ -277,23 +278,18 @@ private extension View {
     }
 }
 
-/// The whole toolbar as one menu, for a window too narrow even for one tool in each group: every tool of
-/// every group. A tool that asks for a popover gets it on the menu's button.
+/// The tool groups as one menu, for a window too narrow even for one tool in each: every tool of every group. The button the
+/// workspace starts or ends with (Sketch, Finish Sketch) stays beside it. A tool that asks for a popover gets it on the menu's button.
 struct ToolsMenu: View {
-    let solo: GroupTool
+    /// A tool of no group that can wait in the menu (Select).
+    var solo: GroupTool?
     let groups: [ToolGroupSpec]
-    /// What comes after the groups (Finish Sketch).
-    var trailing: GroupTool?
 
     var body: some View {
         Menu {
-            ToolMenuRows(tools: [solo])
+            if let solo { ToolMenuRows(tools: [solo]) }
             ForEach(groups) { group in
                 Section(group.title) { ToolMenuRows(tools: group.tools) }
-            }
-            if let trailing {
-                Divider()
-                ToolMenuRows(tools: [trailing])
             }
         } label: {
             Label("Tools", systemImage: "wrench.and.screwdriver")
@@ -301,7 +297,7 @@ struct ToolsMenu: View {
         .menuIndicator(.visible)
         .help("All the tools")
         .accessibilityLabel("Tools")
-        .toolPopovers([solo] + groups.flatMap(\.tools))
+        .toolPopovers((solo.map { [$0] } ?? []) + groups.flatMap(\.tools))
     }
 }
 

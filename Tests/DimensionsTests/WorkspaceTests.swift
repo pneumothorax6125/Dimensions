@@ -90,6 +90,15 @@ import Testing
         #expect(model.savedFiles == nil)
     }
 
+    /// "There's nothing to print" stayed up over Render and Mold after Print had been left.
+    @Test func aMessageStaysWhereItWasShown() {
+        let model = part()
+        model.setWorkspace(.print)
+        model.alert = AlertInfo(title: "There's nothing to print", message: "")
+        model.setWorkspace(.test)
+        #expect(model.alert == nil)
+    }
+
     @Test func everyWorkspaceButStartHasToolRows() {
         #expect(Workspace.allCases.filter(\.hasTools) == [.design, .test, .print, .render, .mold, .split])
     }

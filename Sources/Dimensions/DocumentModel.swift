@@ -93,6 +93,8 @@ final class DocumentModel {
     @ObservationIgnored var exportChoice: @MainActor (Int, Bool) -> ExportChoice? = { DocumentModel.askExportChoice(bodyCount: $0, offersLayout: $1) }
     /// The files the last export wrote, and the part they are of (see `savedFiles`).
     var lastExport: (revision: Int, files: [URL])?
+    /// A picture of the view is being made for a file (see `saveImage`).
+    var makingPicture = false
     #endif
 
     var selection: [PickID] = []
@@ -1339,9 +1341,12 @@ final class DocumentModel {
         overlayRevision += 1
     }
 
-    /// The A key: shows or hides the Appearance panel (outside sketch mode, where A draws an arc).
+    /// Whether Colour & Filament has anything to work on: a body, and no sketch open over it.
+    var canColour: Bool { sketchSession == nil && !bodies.isEmpty }
+
+    /// The A key: shows or hides the Colour & Filament panel (outside sketch mode, where A draws an arc).
     func toggleAppearance() {
-        guard sketchSession == nil else { return }
+        guard canColour else { return }
         if !showAppearance, pendingTool != nil { cancelTool() }  // clicks now pick bodies to colour
         showAppearance.toggle()
         if showAppearance { showInspector = true }  // the panel is in the inspector's column

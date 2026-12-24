@@ -51,6 +51,15 @@ import Testing
         }
     }
 
+    /// In Motion a click presses the button; "Click a face to pick it" stood next to "Click Button knob to press it".
+    @Test func motionDoesNotTeachPickingFaces() async throws {
+        let model = try await loaded(.demo())
+        model.openTest(.motion)
+        #expect(!model.idleHint.contains("face"), "\(model.idleHint)")
+        model.openTest(.strength)
+        #expect(model.idleHint.contains("Click a face"), "\(model.idleHint)")
+    }
+
     @Test func aSketchWithOnlyALineIsNotOfferedForExtrude() async throws {
         var s = Sketch()
         let a = s.addPoint(0, 0), b = s.addPoint(10, 0)

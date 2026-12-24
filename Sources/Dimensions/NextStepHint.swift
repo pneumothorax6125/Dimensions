@@ -6,7 +6,8 @@ import Foundation
 /// the next step for where the part is, not a list of mouse gestures for faces that may not exist yet.
 extension DocumentModel {
     var idleHint: String {
-        // The panel of these two says what to do; only the hands are left to tell.
+        // The panel of these two says what to do; only the hands are left to tell. In Motion a click presses, it picks no face.
+        if workspace == .test, testMode == .motion { return bodies.isEmpty ? "" : "Drag to orbit" }
         if workspace == .test { return bodies.isEmpty ? "" : "Click a face to pick it · drag to orbit" }
         if workspace == .print { return bodies.isEmpty ? "" : "Drag to orbit" }
         let extrude = Shortcuts.label(.tool(.extrude)) ?? "E"
