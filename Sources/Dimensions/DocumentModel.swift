@@ -343,7 +343,7 @@ final class DocumentModel {
     #endif
     @ObservationIgnored var stressTask: Task<Void, Never>?
     /// The tests the running task works through, so deleting one of them stops it.
-    @ObservationIgnored var stressRunningIDs: Set<String> = []
+    var stressRunningIDs: Set<String> = []
     /// Bumped by every run and stop: a task stopped and replaced by a newer one leaves the newer one's state alone.
     @ObservationIgnored var stressGeneration = 0
     /// Counts the runs; each outcome keeps its number, so the colours are built (and sent to the GPU) once per outcome.

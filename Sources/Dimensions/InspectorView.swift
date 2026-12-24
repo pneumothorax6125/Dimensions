@@ -1317,7 +1317,7 @@ struct SplitInspector: View {
     var toolDescription: String {
         switch split.tool {
         case .plane(let ref): return model.planeName(ref)
-        case .face(let face): return "Face \(face.face)"
+        case .face(let face): return model.faceName(face)
         case .profile(let sketch): return "Profile of \(model.featureName(sketch))"
         case .parts: return "Separate parts"
         }
@@ -1603,7 +1603,7 @@ struct PatternInspector: View {
                 if let along = pattern.along {
                     Text(pathName(along)).tag("Path")
                 } else {
-                    if case .edge(let e) = pattern.axis { Text("Edge \(e.edge)").tag("Edge") }
+                    if case .edge(let e) = pattern.axis { Text(model.edgeName(e)).tag("Edge") }
                     if case .cylinder = pattern.axis { Text("Face axis").tag("Cylinder") }
                 }
             }

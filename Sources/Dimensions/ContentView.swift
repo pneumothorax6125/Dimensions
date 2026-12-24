@@ -565,8 +565,8 @@ struct StatusBar: View {
         } else if !model.selectedProfiles.isEmpty, model.hovered == nil {
             hintText("Press E to extrude the selected profile\(model.selectedProfiles.count == 1 ? "" : "s"), or pick another tool")
                 .foregroundStyle(.secondary)
-        } else if let hovered = model.hovered, let name = model.name(of: hovered) {
-            Label(name, systemImage: hovered.isEdge ? "line.diagonal" : "square")
+        } else if let hovered = model.hovered, let title = model.title(of: hovered) {
+            Label(title,systemImage: hovered.isEdge ? "line.diagonal" : "square")
                 .truncationMode(.middle)
         } else {
             hintText(model.idleHint).foregroundStyle(.secondary)

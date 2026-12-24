@@ -202,7 +202,7 @@ import simd
 
     @Test func theStatusSaysTheMargin() async throws {
         let empty = DocumentModel(document: CADDocument())
-        #expect(StrengthToolbar.statusText(empty) == "Click where the weight goes, then Push")
+        #expect(StrengthToolbar.statusText(empty).isEmpty, "the panel says what to do first")
         let model = try await bar()
         #expect(StrengthToolbar.statusText(model) == "Test 1: not run yet")
         model.runStressTest()

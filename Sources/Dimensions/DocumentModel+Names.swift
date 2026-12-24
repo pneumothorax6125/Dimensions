@@ -8,24 +8,37 @@ import Foundation
 extension DocumentModel {
     func featureName(_ id: FeatureID) -> String { document.features.first { $0.id == id }?.name ?? "missing" }
 
-    /// "XY plane", "Plane1" (a construction plane) or "Face e.end".
+    /// A body as the browser lists it.
+    func bodyName(_ id: FeatureID) -> String { meshes.first { $0.id == id }?.name ?? featureName(id) }
+
+    /// A face or an edge has only the kernel's name, which says nothing to a person: the body it is on does.
+    func faceName(_ face: FaceRef) -> String { "Face of \(bodyName(face.body))" }
+    func edgeName(_ edge: EdgeRef) -> String { "Edge of \(bodyName(edge.body))" }
+
+    /// What the pointer is over, for the status bar.
+    func title(of pick: PickID) -> String? {
+        if let id = constructionPlane(of: pick) { return featureName(id) }
+        return faceRef(pick).map(faceName) ?? edgeRef(of: pick).map(edgeName)
+    }
+
     /// An axis a plane turns about, as the Inspector and the tool's panel say it.
     func axisName(_ axis: PatternAxis) -> String {
         switch axis {
         case .x: return "X axis"
         case .y: return "Y axis"
         case .z: return "Z axis"
-        case .edge(let e): return "Edge \(e.edge)"
-        case .cylinder(let f): return "Axis of \(f.face)"
+        case .edge(let e): return edgeName(e)
+        case .cylinder(let f): return "Round face of \(bodyName(f.body))"
         }
     }
 
+    /// "XY plane", "Plane1" (a construction plane) or "Face of Body1".
     func planeName(_ plane: PlaneRef) -> String {
         switch plane {
         case .xy: return "XY plane"
         case .xz: return "XZ plane"
         case .yz: return "YZ plane"
-        case .face(let f): return "Face \(f.face)"
+        case .face(let f): return faceName(f)
         case .plane(let id): return featureName(id)
         }
     }

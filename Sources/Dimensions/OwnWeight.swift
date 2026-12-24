@@ -44,8 +44,8 @@ extension StressPanel {
     /// Which way down is, as the front view shows the part (from −Y: +X to the right, +Z up).
     static func title(of down: StressSetup.Down) -> String {
         switch down {
-        case .minusZ: "Down, as drawn"
-        case .plusZ: "Up, as drawn (used upside down)"
+        case .minusZ: "As drawn"
+        case .plusZ: "Upside down"
         case .minusY: "Toward the front"
         case .plusY: "Toward the back"
         case .minusX: "Toward the left"

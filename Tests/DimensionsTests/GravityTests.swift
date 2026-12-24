@@ -34,7 +34,7 @@ import simd
     }
 
     @Test func everyDownHasPlainWords() {
-        #expect(StressPanel.title(of: StressSetup.Down.minusZ) == "Down, as drawn")
+        #expect(StressPanel.title(of: StressSetup.Down.minusZ) == "As drawn")
         #expect(StressPanel.title(of: StressSetup.Down.minusY) == "Toward the front")
         #expect(Set(StressSetup.Down.allCases.map { StressPanel.title(of: $0) }).count == StressSetup.Down.allCases.count)
     }
