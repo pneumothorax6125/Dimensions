@@ -56,6 +56,37 @@ import Testing
         #expect(model.selectedFeature == nil && model.dragHandle == nil, "Return finishes the feature: the handle goes away")
         try await settle(model)
     }
+
+    /// A hole shows two fields side by side. They held only numbers, so there was no telling the depth from the diameter.
+    @Test func eachOfAHolesFieldsSaysWhatItSets() async throws {
+        var document = CADDocument()
+        document.features = [Feature(id: "b", name: "Box1", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "40", length: "40", height: "20"))),
+                             Feature(id: "h", name: "Hole1", .hole(HoleFeature(face: FaceRef(body: "b", face: "b.top"), u: "0", v: "0", diameter: "5 mm", depth: "10 mm")))]
+        let model = DocumentModel(document: document)
+        try await settle(model)
+        model.selectedFeature = "h"
+
+        let view = ViewportMTKView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), device: nil)
+        let renderer = try #require(Renderer())
+        view.device = renderer.device
+        view.renderer = renderer
+        view.model = model
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        view.draw(view.bounds)
+        let frameView = try #require(window.contentView?.superview)
+        let fields = allSubviews(of: frameView).compactMap { $0 as? ValueField }.filter { $0.input == nil }
+        #expect(Set(fields.map(\.caption)) == ["Depth", "Diameter"], "\(fields.map(\.caption))")
+        for field in fields {
+            #expect(field.accessibilityLabel() == field.caption)
+            // The value keeps the room it had, shown or typed, and starts after the caption.
+            #expect(field.frame.width - field.captionRoom == 110)
+            window.makeFirstResponder(field)
+            let editor = try #require(field.currentEditor())
+            let typed = field.convert(editor.bounds, from: editor)
+            #expect(typed.minX >= field.captionRoom, "\(field.caption): typing at \(typed) under a caption \(field.captionRoom) wide")
+        }
+    }
 }
 
 /// A typed size that can't be used says why, next to the field.
