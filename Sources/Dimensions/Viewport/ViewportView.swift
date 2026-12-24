@@ -1765,25 +1765,26 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
                 continue
             }
             field.isHidden = false
-            // Never under the floating inspector, where it would look like part of it.
-            let maxX = max(bounds.width - min(panelInsets.right, bounds.width * 0.45) - size.width, 0)
-            var x = min(max(p.x + 26, 0), maxX)
+            // Never on the floating browser or inspector, where it would look like part of them.
+            let minX = min(panelInsets.left, bounds.width * 0.45)
+            let maxX = max(bounds.width - min(panelInsets.right, bounds.width * 0.45) - size.width, minX)
+            var x = min(max(p.x + 26, minX), maxX)
             let maxY = max(clearBottom - size.height, clearTop)
             var y = min(max(p.y - size.height / 2, clearTop), maxY)
             // A hole's move dot has to stay easy to grab: a field that would crowd it moves out to the side of it.
             if let dot = moveDotZone, dot.intersects(NSRect(origin: NSPoint(x: x, y: y), size: size)) {
-                x = dot.maxX <= maxX ? dot.maxX : max(dot.minX - size.width, 0)
+                x = dot.maxX <= maxX ? dot.maxX : max(dot.minX - size.width, minX)
             }
             // An arrow's field stays off the dial's arc: it moves out to the side of it.
             if h.dial == nil, let zone = dialZone, zone.intersects(NSRect(origin: NSPoint(x: x, y: y), size: size)) {
-                x = zone.maxX + 6 <= maxX ? zone.maxX + 6 : max(zone.minX - size.width - 6, 0)
+                x = zone.maxX + 6 <= maxX ? zone.maxX + 6 : max(zone.minX - size.width - 6, minX)
             }
             // Two arrows can end close together: the later field steps down out of the earlier one's way.
             for _ in 0..<4 where placed.contains(where: { $0.insetBy(dx: -2, dy: -2).intersects(NSRect(origin: NSPoint(x: x, y: y), size: size)) }) {
                 y = min(y + size.height + 4, maxY)
             }
             field.frame = clearOfDraggers(NSRect(origin: NSPoint(x: x, y: y), size: size), also: placed.map { $0.insetBy(dx: -2, dy: -2) },
-                                          minX: 0, maxX: maxX, maxY: maxY)
+                                          minX: minX, maxX: maxX, maxY: maxY)
             placed.append(field.frame)
         }
         if let hud = featureHUD, let first = placed.first {  // the options panel sits just below the first field

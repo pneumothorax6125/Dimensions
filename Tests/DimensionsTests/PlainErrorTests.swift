@@ -64,6 +64,10 @@ import Testing
         #expect(FeatureErrorWords.plain("kernel: BRep_API: command not done", canPickAgain: false)
                 == "This shape couldn't be made at this size. Try a slightly smaller or larger value.")
         #expect(FeatureErrorWords.plain("the radius is too big for the edge", canPickAgain: false) == "The radius is too big for the edge")
+        #expect(FeatureErrorWords.plain("fillet failed (size too large for the adjacent faces?)", canPickAgain: false)
+                == "That size is too big for the faces beside it. Try a smaller one.")
+        #expect(FeatureErrorWords.plain("chamfer produced an invalid solid", canPickAgain: false)
+                == "This shape couldn't be made at this size. Try a slightly smaller or larger value.")
     }
 
     @Test func thePrintCheckNamesABrokenStepPlainlyAndAClickOpensIt() async throws {

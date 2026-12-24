@@ -1940,7 +1940,8 @@ struct SketchIcon: View {
                 } else if editing {
                     Image(systemName: "pencil").font(.system(size: 9, weight: .bold)).foregroundStyle(.orange)
                 } else if locked {
-                    Image(systemName: "lock.fill").font(.system(size: 7)).foregroundStyle(.red)
+                    // Green, like the lines of such a sketch while it is open: it is good news, not an error.
+                    Image(systemName: "lock.fill").font(.system(size: 7)).foregroundStyle(.green)
                 }
             }
             .help(failed ? "This sketch has an error" : editing ? "Being edited" : locked ? "Fully set" : "Sketch")

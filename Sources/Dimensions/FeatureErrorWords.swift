@@ -12,7 +12,8 @@ enum FeatureErrorWords {
             return "The \(lost) this step used are gone after an earlier change. "
                 + (canPickAgain ? "Click Pick Again and choose them." : "Undo that change, or delete this step and make it again.")
         }
-        if lower.contains("opencascade failed") || lower.hasPrefix("kernel: ") {
+        if lower.contains("size too large") { return "That size is too big for the faces beside it. Try a smaller one." }
+        if lower.contains("opencascade failed") || lower.contains("invalid solid") || lower.hasPrefix("kernel: ") {
             return "This shape couldn't be made at this size. Try a slightly smaller or larger value."
         }
         return raw.prefix(1).uppercased() + raw.dropFirst()
