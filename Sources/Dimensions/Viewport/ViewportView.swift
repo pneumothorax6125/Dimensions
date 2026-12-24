@@ -1768,7 +1768,8 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             // Never under the floating inspector, where it would look like part of it.
             let maxX = max(bounds.width - min(panelInsets.right, bounds.width * 0.45) - size.width, 0)
             var x = min(max(p.x + 26, 0), maxX)
-            var y = min(max(p.y - size.height / 2, 0), max(bounds.height - size.height, 0))
+            let maxY = max(clearBottom - size.height, clearTop)
+            var y = min(max(p.y - size.height / 2, clearTop), maxY)
             // A hole's move dot has to stay easy to grab: a field that would crowd it moves out to the side of it.
             if let dot = moveDotZone, dot.intersects(NSRect(origin: NSPoint(x: x, y: y), size: size)) {
                 x = dot.maxX <= maxX ? dot.maxX : max(dot.minX - size.width, 0)
@@ -1779,10 +1780,10 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             }
             // Two arrows can end close together: the later field steps down out of the earlier one's way.
             for _ in 0..<4 where placed.contains(where: { $0.insetBy(dx: -2, dy: -2).intersects(NSRect(origin: NSPoint(x: x, y: y), size: size)) }) {
-                y = min(y + size.height + 4, max(bounds.height - size.height, 0))
+                y = min(y + size.height + 4, maxY)
             }
-            field.frame = clearOfDraggers(NSRect(origin: NSPoint(x: x, y: y), size: size), minX: 0, maxX: maxX,
-                                          maxY: max(bounds.height - size.height, 0))
+            field.frame = clearOfDraggers(NSRect(origin: NSPoint(x: x, y: y), size: size), also: placed.map { $0.insetBy(dx: -2, dy: -2) },
+                                          minX: 0, maxX: maxX, maxY: maxY)
             placed.append(field.frame)
         }
         if let hud = featureHUD, let first = placed.first {  // the options panel sits just below the first field
@@ -1792,13 +1793,13 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             let hudMinX = min(panelInsets.left, bounds.width * 0.45)
             let hudMaxX = max(bounds.width - min(panelInsets.right, bounds.width * 0.45) - s.width, hudMinX)
             var frame = NSRect(x: min(max(first.minX, hudMinX), hudMaxX),
-                               y: min(below + 6, max(bounds.height - s.height, 0)), width: s.width, height: s.height)
+                               y: min(below + 6, max(clearBottom - s.height, clearTop)), width: s.width, height: s.height)
             if let zone = dialZone, zone.intersects(frame) {  // under the dial's arc, or above it when there's no room
                 frame.origin.y = zone.maxY + 6 + s.height <= bounds.height ? zone.maxY + 6 : max(zone.minY - s.height - 6, 0)
             }
             // And off the arrows and ring handles, without landing on the fields or the dial.
             hud.frame = clearOfDraggers(frame, also: arrowZones + placed + (dialZone.map { [$0] } ?? []),
-                                        minX: hudMinX, maxX: hudMaxX, maxY: bounds.height - s.height)
+                                        minX: hudMinX, maxX: hudMaxX, maxY: clearBottom - s.height)
         }
         if model.handleFocusRequest != seenHandleFocusRequest {
             // A new feature: select its size so typing replaces it (outside drawing, to be safe).
@@ -1916,8 +1917,15 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     /// Moves `rect` the shortest way so it overlaps no dragger (nor anything in `also`), staying inside the
     /// allowed range. Gives it back unchanged when nothing is in the way or nothing clear is found.
     private func clearOfDraggers(_ rect: NSRect, also: [NSRect] = [], minX: CGFloat, maxX: CGFloat, maxY: CGFloat) -> NSRect {
-        ControlPlacement.clear(rect, of: draggerZones + also, x: minX...max(maxX, minX), y: 0...max(maxY, 0))
+        var rect = rect
+        rect.origin.y = max(rect.minY, clearTop)
+        return ControlPlacement.clear(rect, of: draggerZones + also, x: minX...max(maxX, minX), y: clearTop...max(maxY, clearTop))
     }
+
+    /// Where the view comes out from under the toolbar: no field or panel over the part goes higher, onto the tools.
+    private var clearTop: CGFloat { max(topInset, chromeTop) }
+    /// And where the timeline and the status bar begin: none goes lower either.
+    private var clearBottom: CGFloat { bounds.height - min(panelInsets.bottom, bounds.height * 0.3) }
 
     /// Shows the Pattern tool's options just under its fields, or takes them away.
     /// Strength's marks on the part (a lock where it is held, an arrow and the weight where it is pushed) and the bar over

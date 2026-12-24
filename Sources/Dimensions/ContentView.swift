@@ -443,6 +443,16 @@ enum Panel {
     static func bottomInset(timeline: Bool) -> CGFloat {
         (timeline ? TimelineBar.height + inset : 0) + DS.ControlHeight.large + 2 * inset + bottomSafe
     }
+
+    /// Where a bar that belongs to the step or tool in hand sits: above the status bar, and on the Mac above the workspace
+    /// button too, which would cover its end in a small window.
+    static func barInset(timeline: Bool) -> CGFloat {
+        #if os(macOS)
+        bottomInset(timeline: timeline) + margin + WorkspaceFab.size + inset
+        #else
+        (timeline ? TimelineBar.height + 2 * inset : inset) + DS.ControlHeight.large + inset
+        #endif
+    }
 }
 
 extension View {
