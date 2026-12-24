@@ -285,7 +285,8 @@ enum AITools {
                 units is always "mm" (angles in degrees). revision changes whenever the part does. timeline_marker is null \
                 normally; a number means the user rolled the timeline back and later features are not built. Each feature \
                 has id, type, name, index, status ("ok", "error", "suppressed" or "rolled_back"), error (the reason, when the \
-                status is "error"), creates_body, parameters, dependencies (the features it is built from) and children \
+                status is "error"), warning (only when it builds but does nothing, such as a cut that reaches no body), creates_body, \
+                parameters, dependencies (the features it is built from) and children \
                 (the features built from it). In parameters, a size is {expression, value, unit}: an expression such as \
                 "wall" means it follows the parameter of that name. Each body has an id, to use wherever a body is asked for.
 
@@ -456,7 +457,9 @@ enum AITools {
                 not a unit or function name such as mm or sin); value (required: a number, or an expression that may use other \
                 parameters, such as "wall * 2" or "2 in"); unit (optional: "mm", "deg" or "none"; a number is read in this unit, \
                 default the parameter's own, or mm for a new one; an expression that is plainly a length or an angle sets it); \
-                comment (optional); expected_revision (optional).
+                comment (optional); to_measure (optional: true marks the value as a guess the user still has to measure, such as the size \
+                of an object you only know roughly. They see the mark, and are told before they export; send false once it is measured); \
+                expected_revision (optional).
 
                 Changes the document in one undo step named "AI: Set …". Returns {success, document_id, revision, message, \
                 parameter, bodies}. Fails with INVALID_ARGUMENTS (bad name), INVALID_VALUE (the expression is invalid, circular, \
@@ -469,6 +472,7 @@ enum AITools {
                     "value": quantity("A number or an expression."),
                     "unit": ["type": "string", "enum": ["mm", "deg", "none"], "description": "The unit a number is read in."],
                     "comment": ["type": "string"],
+                    "to_measure": ["type": "boolean", "description": "Whether the value is a guess that is still to be measured."],
                     "expected_revision": expectedRevision,
                 ], ["document_id", "name", "value"]),
                 readOnly: false, destructive: true, idempotent: true,
@@ -1494,7 +1498,7 @@ enum AITools {
                 written to the folder "Dimensions Exports" in the user's Documents folder, never over a file that is already there (a number \
                 is added to the name instead). Tell the user where it is. The part itself does not change.
 
-                Arguments: document_id (required); format (required: "stl", "3mf" or "step"); bodies (optional: body ids; default every body); \
+                Arguments: document_id (required); format (required: "stl", "3mf" or "step"); bodies (optional: body ids; default every body that is shown); \
                 file_name (optional: a name without folders; default the part's name). For a print with several parts, either export them \
                 together or one file per body with bodies.
 

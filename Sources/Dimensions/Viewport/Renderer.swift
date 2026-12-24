@@ -3152,11 +3152,20 @@ extension Renderer {
         let forward = camera.forward
         var lens = PathTracer.Camera(invViewProj: uniforms.invViewProj, eye: camera.eye, forward: forward, right: camera.right,
                                      up: camera.up, orthographic: camera.orthographic)
-        if look.depthOfField > 0.005, !camera.orthographic {
+        if look.depthOfField > 0.005 {
             let middle = focusPoint ?? sceneBounds.map { ($0.min + $0.max) * 0.5 } ?? .zero
-            let focus = max(simd_dot(middle - camera.eye, forward), 1)
-            lens.focusDistance = focus
-            lens.lensRadius = Float(look.depthOfField) * focus * 0.012
+            // As strong as from the camera's own distance, so the blur is alike in both projections.
+            let distance = max(simd_dot(middle - camera.eye, forward), 1)
+            lens.focusDistance = distance
+            lens.lensRadius = Float(look.depthOfField) * distance * 0.012
+            // Orthographic rays start on the near plane, which can lie far behind the eye: the focus is counted from there, and
+            // the lens grows with it, which keeps the blur the same.
+            if camera.orthographic {
+                let near = uniforms.invViewProj * SIMD4(0, 0, 0, 1)
+                let start = SIMD3(near.x, near.y, near.z) / near.w
+                lens.focusDistance = max(simd_dot(middle - start, forward), 1)
+                lens.lensRadius *= lens.focusDistance / distance
+            }
         }
         var floor: PathTracer.Floor?
         if !camera.isBelowGround {

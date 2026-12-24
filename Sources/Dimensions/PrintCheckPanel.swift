@@ -32,7 +32,11 @@ struct PrintCheckPanel: View {
     static var settingsText: String {
         let process = Preferences.bambuStudioProcess
         let infill = process?.infill ?? FilamentEstimate.infill, walls = process?.wallLoops ?? FilamentEstimate.walls
-        return "\(Int((infill * 100).rounded())) % infill and \(walls) walls" + (process?.infill != nil ? ", from Bambu Studio" : "")
+        return settingsText(infill: infill, walls: walls, fromBambu: process?.infill != nil)
+    }
+
+    static func settingsText(infill: Double, walls: Int, fromBambu: Bool) -> String {
+        "\(Int((infill * 100).rounded())) % infill and \(walls) wall\(walls == 1 ? "" : "s")" + (fromBambu ? ", from Bambu Studio" : "")
     }
 
     static func gramsText(_ g: Double) -> String {
@@ -221,7 +225,7 @@ extension DocumentModel {
         let names = Dictionary(bodies.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
         return DesignChecker.check(bodies: data, laidOut: laidOut, errors: errors, parameterCount: document.parameters.count, fixedSizes: [],
                                    featureCount: document.features.count, bed: [volume.x, volume.y, volume.z], minWall: 1.2,
-                                   fit: Preferences.fitClearanceValue, layer: Preferences.printLayerHeight, turn: document.printTurn,
+                                   fit: Preferences.fitClearanceValue, layer: Preferences.printLayerHeight, turn: printTurn,
                                    names: names)
             .filter { PrintCheckPanel.printCodes.contains($0.code) }
     }

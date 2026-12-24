@@ -162,8 +162,8 @@ struct MoldToolbar: View {
             sections.append(ToolSection("vents") {
                     MoldGroup(title: "Pour Hole & Vents") {
                         ToolButton(title: "Pour Hole", icon: "cone", active: model.moldPicking == .gate,
-                                   help: model.moldPicking == .gate ? "Click on the body where the silicone goes in (Esc cancels)"
-                                       : "The hole you pour the silicone in through. Place it by clicking on the body; it starts at the highest point.") { model.toggleMoldPick(.gate) }
+                                   help: model.moldPicking == .gate ? "Click on the body where the \(mold.casting.pourWord) goes in (Esc cancels)"
+                                       : "The hole you pour the \(mold.casting.pourWord) in through. Place it by clicking on the body; it starts at the highest point.") { model.toggleMoldPick(.gate) }
                         ToolButton(title: "Vent", icon: "circle-dot", active: model.moldPicking == .vent,
                                    help: model.moldPicking == .vent ? "Click on the body to add a vent; Esc when done"
                                        : "A vent is a small hole that lets air out while you pour. Add one by clicking on the body, at the top of a pocket that air would be trapped in") { model.toggleMoldPick(.vent) }
@@ -390,7 +390,7 @@ private struct MoldInspector: View {
                         ForEach(MoldDirection.allCases, id: \.self) { Text($0.sideWords).tag($0) }
                     }
                     .help(plaster ? "The side that is up while the slip is poured: the pour hole starts at the body's highest point there"
-                          : "The side that is up while the silicone is poured: the pour hole goes in at the body's highest point there")
+                          : "The side that is up while the \(mold.casting.pourWord) is poured: the pour hole goes in at the body's highest point there")
                     size("Diameter", mold.gateDiameter, mold, "Change Pour Hole") { $0.gateDiameter = $1 }
                     LabeledContent("Position") {
                         HStack(spacing: DS.Spacing.space3) {
@@ -525,6 +525,11 @@ private struct MoldCheckRows: View {
             Text(title).foregroundStyle(.secondary)
         }
     }
+}
+
+extension MoldCasting {
+    /// What is poured in, in the middle of a sentence.
+    var pourWord: String { self == .resin ? "resin" : "silicone" }
 }
 
 /// What the mold comes to: an error in words, the warnings, and the numbers worth having (the silicone to mix, the size of the block).

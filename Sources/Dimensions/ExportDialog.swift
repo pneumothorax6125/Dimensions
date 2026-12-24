@@ -12,6 +12,8 @@ struct ExportChoice: Equatable {
     var grouping: Grouping
     /// Each body turned onto its best side, set on the bed and placed beside the others (STL and 3MF; STEP keeps the part as modelled).
     var layOut = false
+    /// The hidden bodies go into the file too. Asked each time, never remembered.
+    var includeHidden = false
 
     var fileExtension: String { format.fileExtension }
     /// Whether the bodies are laid out for printing in this export.
@@ -36,7 +38,7 @@ struct ExportChoice: Equatable {
     }
 }
 
-/// Runs a closure when the dialog's format changes (STEP turns the lay-out choice off).
+/// Runs a closure when one of the dialog's menus changes (STEP turns the lay-out choice off, hidden bodies add to the files).
 private final class FormatTarget: NSObject {
     let changed: (NSPopUpButton) -> Void
     init(_ changed: @escaping (NSPopUpButton) -> Void) { self.changed = changed }
@@ -48,18 +50,20 @@ extension DocumentModel {
     func exportWithDialog() {
         // Print writes what it shows: the shown bodies, the way up they lie on the bed. There is nothing to ask about that.
         let asShown = workspace == .print
-        let all = asShown ? printBodies : ownBodies
+        var all = printBodies
+        let hidden = asShown ? 0 : ownBodies.count - all.count
         guard !all.isEmpty else {
-            alert = onlyReferences(nil) ?? (asShown && !bodies.isEmpty ? Self.everyBodyHidden
+            alert = onlyReferences(nil) ?? (!bodies.isEmpty ? Self.everyBodyHidden
                 : AlertInfo(title: "There's nothing to export", message: "Create a body first, for example by extruding a sketch."))
             return
         }
-        guard var choice = exportChoice(all.count, !asShown) else { return }
+        guard measuredOrConfirmed() else { return }
+        guard var choice = exportChoice(all.count, !asShown, hidden) else { return }
         choice.remember()
-        if asShown { choice.layOut = true }
+        if asShown { choice.layOut = true } else if choice.includeHidden { all = ownBodies }
         switch choice.grouping {
         case .onePart:
-            export(bodies: asShown ? all.map(\.id) : nil, name: asShown ? partName : nil, format: choice.format, layOut: choice.laysOut)
+            export(bodies: all.map(\.id), name: partName, format: choice.format, layOut: choice.laysOut)
         case .individualParts:
             let panel = NSOpenPanel()
             panel.canChooseFiles = false
@@ -76,7 +80,7 @@ extension DocumentModel {
 
     /// Writes the pieces of a split or a mold, already laid out for printing, as one file or one each. The panel then says where they went.
     func exportPieces(_ placed: [BodyResult], name: String, noun: String) {
-        guard !placed.isEmpty, let choice = Self.askExportChoice(bodyCount: placed.count, noun: noun) else { return }
+        guard !placed.isEmpty, measuredOrConfirmed(), let choice = Self.askExportChoice(bodyCount: placed.count, noun: noun) else { return }
         choice.remember()
         switch choice.grouping {
         case .onePart:
@@ -97,11 +101,6 @@ extension DocumentModel {
             if written.count == placed.count { lastExport = (documentRevision, written) }
         }
     }
-
-    /// The part's name: its file's, without the ending.
-    var partName: String { fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled" }
-
-    static let everyBodyHidden = AlertInfo(title: "Every body is hidden", message: "Show the bodies you want to print, then try again.")
 
     /// The files the last export wrote, while they are still of the part as it is.
     var savedFiles: [URL]? { lastExport.flatMap { $0.revision == documentRevision ? $0.files : nil } }
@@ -136,6 +135,7 @@ extension DocumentModel {
                               message: "Download it from bambulab.com, then try again. Or use File ▸ Export… to save a 3MF file for another slicer.")
             return
         }
+        guard measuredOrConfirmed() else { return }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Dimensions Print", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent("\(CADService.safeFileName(name)).3mf")
@@ -148,15 +148,33 @@ extension DocumentModel {
 
     static let bambuStudioID = "com.bambulab.bambu-studio"
 
+    /// Whether the part may go out: every size is measured, or the user goes on although some are guesses.
+    private func measuredOrConfirmed() -> Bool {
+        let guesses = document.parameters.filter(\.toMeasure).map(\.name)
+        return guesses.isEmpty || confirmToMeasure(guesses)
+    }
+
+    static func askToMeasure(_ names: [String]) -> Bool {
+        let alert = NSAlert()
+        let one = names.count == 1
+        alert.messageText = one ? "\(names[0]) is still to be measured" : "\(names.count) sizes are still to be measured"
+        alert.informativeText = (one ? "Its value is a guess, so the print may not fit."
+            : "\(ListFormatter.localizedString(byJoining: names)) are guesses, so the print may not fit.")
+            + " Change the value in Parameters and click Measured there, or go on with it as it is."
+        alert.addButton(withTitle: "Continue Anyway")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
     /// The Export dialog. Nil if the user cancels. With one body there is nothing to group, so that choice isn't there.
     /// `offersLayout` adds the choice to lay the bodies out for printing (the part's own export; split pieces and mold halves
     /// are laid out by their workspace already).
-    static func askExportChoice(bodyCount: Int, noun: String = "bodies", offersLayout: Bool = false) -> ExportChoice? {
+    static func askExportChoice(bodyCount: Int, noun: String = "bodies", offersLayout: Bool = false, hiddenCount: Int = 0) -> ExportChoice? {
         let last = ExportChoice.remembered
 
         let alert = NSAlert()
         alert.messageText = "Export"
-        let single = bodyCount == 1
+        let single = bodyCount + hiddenCount == 1
         alert.informativeText = single ? "Choose a file format." : "Choose a file format, and one file or several."
 
         // Every choice is a menu. An unselected radio button or tick box was not drawn in this dialog on macOS 27, so the choice
@@ -172,8 +190,20 @@ extension DocumentModel {
         let format = menu(["STL · a mesh, for slicers and 3D printing",
                            "3MF · a mesh with units and colours, for slicers",
                            "STEP · exact shapes, for other CAD programs"], selected: formats.firstIndex(of: last.format) ?? 0)
-        let files = menu(["One file with all \(bodyCount) \(noun)", "\(bodyCount) files, one for each"],
-                         selected: !single && last.grouping == .individualParts ? 1 : 0)
+        let which = menu(["Only what is shown (\(bodyCount))", "The \(hiddenCount) hidden too (\(bodyCount + hiddenCount))"], selected: 0)
+        let files = menu(["", ""], selected: !single && last.grouping == .individualParts ? 1 : 0)
+        // The files are counted with the hidden bodies when those are asked for.
+        func updateFiles() {
+            let count = bodyCount + (which.indexOfSelectedItem == 1 ? hiddenCount : 0)
+            files.item(at: 0)?.title = count == 1 ? "One file" : "One file with all \(count) \(noun)"
+            files.item(at: 1)?.title = count == 1 ? "One file for each" : "\(count) files, one for each"
+            files.isEnabled = count > 1
+            files.synchronizeTitleAndSelectedItem()
+        }
+        let whichTarget = FormatTarget { _ in updateFiles() }
+        which.target = whichTarget
+        which.action = #selector(FormatTarget.chosen(_:))
+        updateFiles()
         let layOut = menu(["Laid out for printing", "As in the design"], selected: last.layOut ? 0 : 1)
         let layOutNote = NSTextField(wrappingLabelWithString: "Laid out, each body is turned onto the side that needs the least support "
             + "and set on the bed of the \(Preferences.printerTitle), side by side. The part itself stays as it is.")
@@ -192,7 +222,7 @@ extension DocumentModel {
         format.action = #selector(FormatTarget.chosen(_:))
         updateLayOut()
 
-        let rows = [("Format", format)] + (single ? [] : [("Files", files)]) + (offersLayout ? [("Position", layOut)] : [])
+        let rows = [("Format", format)] + (hiddenCount == 0 ? [] : [("Bodies", which)]) + (single ? [] : [("Files", files)]) + (offersLayout ? [("Position", layOut)] : [])
         let grid = NSGridView(views: rows.map { [NSTextField(labelWithString: $0.0), $0.1] })
         grid.rowAlignment = .firstBaseline
         grid.column(at: 1).xPlacement = .fill
@@ -206,10 +236,11 @@ extension DocumentModel {
         alert.addButton(withTitle: "Cancel")
 
         let response = alert.runModal()
-        withExtendedLifetime(formatTarget) {}  // the pop-up holds its target weakly
+        withExtendedLifetime((formatTarget, whichTarget)) {}  // the pop-ups hold their targets weakly
         guard response == .alertFirstButtonReturn else { return nil }
         return ExportChoice(format: formats[format.indexOfSelectedItem], grouping: files.indexOfSelectedItem == 1 ? .individualParts : .onePart,
-                            layOut: offersLayout ? layOut.indexOfSelectedItem == 0 : last.layOut)
+                            layOut: offersLayout ? layOut.indexOfSelectedItem == 0 : last.layOut,
+                            includeHidden: hiddenCount > 0 && which.indexOfSelectedItem == 1)
     }
 
     /// File names for these names in a folder: safe to write, different from each other and from what the folder already holds.

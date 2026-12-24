@@ -22,13 +22,14 @@ enum FeatureErrorWords {
     /// Whether the error means the step's picked edges or faces are gone.
     nonisolated static func lostPicks(_ raw: String) -> Bool {
         let lower = raw.lowercased()
-        return lower.contains("face not found") || lower.contains("edge not found")
+        // A shell or draft whose body or faces are gone says "Pick the faces … again".
+        return lower.contains("face not found") || lower.contains("edge not found") || lower.contains("pick the faces")
     }
 }
 
 extension DocumentModel {
-    /// Whether Pick Again can mend this step: a fillet or chamfer whose edges or faces are gone. (Steps made from sketch
-    /// profiles have Reselect for theirs.)
+    /// Whether Pick Again can mend this step: a fillet, chamfer, shell or draft whose edges or faces are gone. (Steps made from
+    /// sketch profiles have Reselect for theirs.)
     func canPickAgain(_ id: FeatureID) -> Bool {
         guard let error = result?.errors[id], FeatureErrorWords.lostPicks(error) else { return false }
         return pickAgainTool(id) != nil
@@ -38,12 +39,22 @@ extension DocumentModel {
         switch document.features.first(where: { $0.id == id })?.kind {
         case .fillet?: return .fillet
         case .chamfer?: return .chamfer
+        case .shell?: return .shell
+        case .draft?: return .draft
         default: return nil
         }
     }
 
-    /// Starts picking a fillet's or chamfer's edges or faces again: clicks select them, Return puts them in the step in
-    /// place of the old ones, Esc leaves it as it was.
+    /// What this step is made from, for the words that ask for it: a shell and a draft take no edges.
+    func pickAgainWords(_ id: FeatureID) -> String {
+        switch pickAgainTool(id) {
+        case .shell?, .draft?: return "faces"
+        default: return "edges or faces"
+        }
+    }
+
+    /// Starts picking a step's edges or faces again: clicks select them, Return puts them in the step in place of the old ones,
+    /// Esc leaves it as it was.
     func pickAgain(_ id: FeatureID) {
         guard let tool = pickAgainTool(id) else { return }
         if sketchSession != nil { finishSketch(keepingView: true) }
@@ -60,13 +71,32 @@ extension DocumentModel {
         guard confirmed else { return false }
         let edges = pickedEdgeRefs(), faces = selection.compactMap { faceRef($0) }
         guard !edges.isEmpty || !faces.isEmpty else {
-            alert = AlertInfo(title: "Pick at least one edge or face", message: "Click the edges or faces to use, then press Return.")
+            let words = pickAgainWords(id)
+            alert = AlertInfo(title: words == "faces" ? "Pick at least one face" : "Pick at least one edge or face",
+                              message: "Click the \(words) to use, then press Return.")
             return false
+        }
+        // The face a draft pivots about stays the same while the new faces can still lean away from it.
+        var fixed: FaceRef?
+        if case .draft(let d)? = document.features.first(where: { $0.id == id })?.kind {
+            let candidates = draftFixedCandidates(for: faces.filter { $0.body == faces.first?.body }).map(\.face)
+            fixed = candidates.first { $0 == d.fixed } ?? candidates.first
+            guard fixed != nil else {
+                alert = AlertInfo(title: "Draft needs a flat face that stays put",
+                                  message: "Pick faces that stand square to one: the sides of a box, or the wall of a hole.")
+                return false
+            }
         }
         updateFeature(id, "Pick Again") { f in
             switch f.kind {
             case .fillet(var e): e.edges = edges; e.faces = faces; f.kind = .fillet(e)
             case .chamfer(var e): e.edges = edges; e.faces = faces; f.kind = .chamfer(e)
+            case .shell(var s):
+                guard let body = faces.first?.body else { break }
+                s.body = body; s.faces = faces.filter { $0.body == body }; f.kind = .shell(s)
+            case .draft(var d):
+                guard let body = faces.first?.body else { break }
+                d.body = body; d.faces = faces.filter { $0.body == body && $0 != fixed }; d.fixed = fixed; f.kind = .draft(d)
             default: break
             }
         }

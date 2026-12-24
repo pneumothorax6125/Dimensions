@@ -69,9 +69,13 @@ private struct TurnOnBedRows: View {
         .help("Automatic puts the biggest flat side with the least hanging in the air on the bed. Choose another with This Side Down, in the toolbar")
         LabeledContent("Turn") {
             HStack(spacing: DS.Spacing.space2) {
-                Slider(value: Binding(get: { model.document.printTurn }, set: { note = nil; model.setPrintTurn(($0 * 2).rounded() / 2) }), in: -180...180)
+                // The bed follows the slider while it is dragged; letting go is one undo step.
+                Slider(value: Binding(get: { model.printTurn }, set: { note = nil; model.previewPrintTurn(($0 * 2).rounded() / 2) }),
+                       in: -180...180) { editing in
+                    if !editing, let turn = model.printTurnPreview { model.setPrintTurn(turn) }
+                }
                     .labelsHidden()
-                TextField("Angle", value: Binding(get: { model.document.printTurn }, set: { note = nil; model.setPrintTurn($0) }),
+                TextField("Angle", value: Binding(get: { model.printTurn }, set: { note = nil; model.setPrintTurn($0) }),
                           format: .number.precision(.fractionLength(0...1)))
                     .labelsHidden()
                     .frame(width: 48)

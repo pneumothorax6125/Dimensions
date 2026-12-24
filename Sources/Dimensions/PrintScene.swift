@@ -59,13 +59,13 @@ extension DocumentModel {
         let bodies = printBodies
         guard !bodies.isEmpty else { return nil }
         let bed = Preferences.printerVolume
-        let key = PrintScene.Key(bodies: bodies.map { ObjectIdentifier($0.body) }, ids: bodies.map(\.id), bed: bed, turn: document.printTurn,
+        let key = PrintScene.Key(bodies: bodies.map { ObjectIdentifier($0.body) }, ids: bodies.map(\.id), bed: bed, turn: printTurn,
                                  downs: bodies.map(pickedDown))
         if let kept = printSceneCache, kept.key == key { return kept }
         // Turning it on the bed leaves each body on the side it was on: only the placing is done again.
         let same = printSceneCache.flatMap { $0.key.bodies == key.bodies && $0.key.bed == bed && $0.key.downs == key.downs ? $0.flat : nil }
         guard let flat = same ?? (try? zip(bodies, key.downs).map { try PrintLayout.laid($0.body, bed: bed, down: $1) }),
-              let plates = try? PrintLayout.plates(flat, bed: bed, turn: document.printTurn) else { return nil }
+              let plates = try? PrintLayout.plates(flat, bed: bed, turn: printTurn) else { return nil }
         let scene = PrintScene(key: key, ids: bodies.map(\.id), flat: flat, plates: plates)
         printSceneCache = scene
         return scene

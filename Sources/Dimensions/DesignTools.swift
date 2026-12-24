@@ -437,7 +437,7 @@ extension DocumentModel {
         }
         if let id = repicking {
             let name = document.features.first { $0.id == id }?.name ?? tool.rawValue
-            return "Click the edges or faces for \(name) · \(selectedEdgeCount + selection.filter(\.isFace).count) selected · Return to use them"
+            return "Click the \(pickAgainWords(id)) for \(name) · \(selectedEdgeCount + selection.filter(\.isFace).count) selected · Return to use them"
         }
         switch tool {
         case .extrude:

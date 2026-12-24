@@ -30,8 +30,7 @@ extension DocumentModel {
             guard let self else { return }
             let panel = NSSavePanel()
             panel.allowedContentTypes = [format.type]
-            let name = fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled"
-            panel.nameFieldStringValue = name + (renderView ? " render." : " view.") + format.fileExtension
+            panel.nameFieldStringValue = partName + (renderView ? " render." : " view.") + format.fileExtension
             guard panel.runModal() == .OK, let url = panel.url else { return }
             await saveImage(format: format, transparent: transparent, to: url)
         }
@@ -51,7 +50,7 @@ extension DocumentModel {
             try data.write(to: url)
             lastExport = (documentRevision, [url])
         } catch {
-            alert = AlertInfo(title: "The picture could not be saved", message: "\(error.localizedDescription)")
+            alert = .notSaved(url)
         }
     }
 }

@@ -64,7 +64,8 @@ struct PrintToolbar: View {
          ToolSection("preview") {
              MoldGroup(title: "Preview") {
                  ToolButton(title: "Layers", icon: "layers", active: model.printPreview,
-                            help: "Show the part as printed, layer by layer") { model.setPrintPreview(!model.printPreview) }
+                            help: model.visualStyle.isShaded ? "Show the part as printed, layer by layer"
+                                : "Layers need a shaded view: choose one under View ▸ Visual Style") { model.setPrintPreview(!model.printPreview) }
                      .disabled(!model.visualStyle.isShaded)
              }
          },

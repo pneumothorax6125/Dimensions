@@ -42,8 +42,12 @@ struct InspectorView: View {
                             .textSelection(.enabled)
                         if model.canPickAgain(feature.id) {
                             Button("Pick Again") { model.pickAgain(feature.id) }
-                                .help("Click the edges or faces to use in the view, then press Return")
+                                .help("Click the \(model.pickAgainWords(feature.id)) to use in the view, then press Return")
                         }
+                    } else if let warning = model.warningText(of: feature.id) {
+                        Label(warning, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                            .textSelection(.enabled)
                     }
                     Toggle("Turned off", isOn: Binding(
                         get: { feature.suppressed },
@@ -485,7 +489,7 @@ struct ExtrudeInspector: View {
             }
             .help("Leans the sides: positive grows the shape as it goes, negative narrows it")
             if extrude.face == nil {
-                LabeledContent("Start", value: extrude.start?.face ?? "Profile plane")
+                LabeledContent("Start", value: extrude.start.map { model.faceName($0, before: id) } ?? "Profile plane")
                 if let face = selectedFace, face != extrude.start {
                     Button("Start from the Selected Face") { model.setStartFace(face, of: id) }
                 }
@@ -497,8 +501,7 @@ struct ExtrudeInspector: View {
                 Text("To extrude up to a face, select a flat face parallel to the sketch, then choose To face.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Picker("Operation", selection: Binding(get: { extrude.operation },
-                                                   set: { op in update("Change Operation") { $0.operation = op } })) {
+            Picker("Operation", selection: Binding(get: { extrude.operation }, set: { model.setOperation($0, of: id) })) {
                 ForEach(BodyOperation.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             if extrude.operation != .newBody { affectedBodies }
@@ -508,7 +511,7 @@ struct ExtrudeInspector: View {
             }
             if let face = extrude.face {
                 let faces = extrude.allFaces
-                LabeledContent(faces.count == 1 ? "Face" : "Faces", value: faces.count == 1 ? face.face : "\(faces.count) faces")
+                LabeledContent(faces.count == 1 ? "Face" : "Faces", value: faces.count == 1 ? model.faceName(face, before: id) : "\(faces.count) faces")
             } else {
                 LabeledContent("Profiles") {
                     HStack {
@@ -600,7 +603,7 @@ struct EdgeInspector: View {
             Section("Faces (\(edges.faces.count)) · every edge around them") {
                 ForEach(Array(edges.faces.enumerated()), id: \.element) { i, f in
                     HStack {
-                        Text("\(i + 1). \(model.faceName(f))").lineLimit(1).truncationMode(.middle)
+                        Text("\(i + 1). \(model.faceName(f, before: id))").lineLimit(1).truncationMode(.middle)
                         Spacer()
                         Button { update("Remove Face") { $0.faces.remove(at: i) } } label: { Image(systemName: "minus.circle") }
                             .buttonStyle(.borderless)
@@ -621,7 +624,7 @@ struct EdgeInspector: View {
         Section("Edges (\(edges.edges.count))") {
             ForEach(Array(edges.edges.enumerated()), id: \.element) { i, e in
                 HStack {
-                    Text("\(i + 1). \(model.edgeName(e))").lineLimit(1).truncationMode(.middle)
+                    Text("\(i + 1). \(model.edgeName(e, before: id))").lineLimit(1).truncationMode(.middle)
                     Spacer()
                     Button { update("Remove Edge") { $0.edges.remove(at: i) } } label: { Image(systemName: "minus.circle") }
                         .buttonStyle(.borderless)
@@ -1668,6 +1671,29 @@ struct PatternInspector: View {
     }
 }
 
+/// The faces a step works on, each with a button to take it out; the last one has to stay, and `keep` says why.
+private struct StepFaceRows: View {
+    let model: DocumentModel
+    let id: FeatureID
+    let faces: [FaceRef]
+    let keep: String
+    let remove: (Int) -> Void
+
+    var body: some View {
+        ForEach(Array(faces.enumerated()), id: \.element) { i, f in
+            HStack {
+                Text("\(i + 1). \(model.faceName(f, before: id))").lineLimit(1).truncationMode(.middle)
+                Spacer()
+                Button { remove(i) } label: { Image(systemName: "minus.circle") }
+                    .buttonStyle(.borderless)
+                    .disabled(faces.count == 1)
+                    .help(faces.count == 1 ? keep : "Remove this face")
+                    .accessibilityLabel("Remove face \(i + 1)")
+            }
+        }
+    }
+}
+
 struct ShellInspector: View {
     let model: DocumentModel
     let id: FeatureID
@@ -1682,6 +1708,9 @@ struct ShellInspector: View {
             edit.row("Thickness", shell.thickness, "Edit Thickness") { $0.thickness = $1 }
             Toggle("Walls inside the body", isOn: Binding(get: { shell.inside }, set: { v in edit.update("Change Side") { $0.inside = v } }))
             LabeledContent("Open faces", value: "\(shell.faces.count)")
+            StepFaceRows(model: model, id: id, faces: shell.faces, keep: "At least one face has to stay open") { i in
+                edit.update("Remove Face") { $0.faces.remove(at: i) }
+            }
             let picked = model.selection.compactMap { model.faceRef($0) }.filter { $0.body == shell.body }
             if !picked.isEmpty {
                 Button("Open the \(picked.count) Selected Face(s) Too") {
@@ -1709,6 +1738,9 @@ struct DraftInspector: View {
             Text("A positive angle leans the faces in, so the body gets narrower away from the face that stays put; a negative angle widens it.")
                 .font(.caption).foregroundStyle(.secondary)
             LabeledContent("Drafted faces", value: "\(draft.faces.count)")
+            StepFaceRows(model: model, id: id, faces: draft.faces, keep: "At least one face has to lean") { i in
+                edit.update("Remove Face") { $0.faces.remove(at: i) }
+            }
             let picked = model.selection.compactMap { model.faceRef($0) }.filter { $0.body == draft.body }
             let fresh = picked.filter { !draft.faces.contains($0) && $0 != draft.fixed }
             if !fresh.isEmpty {
@@ -1719,7 +1751,7 @@ struct DraftInspector: View {
             }
             let options = model.draftPivotOptions(id)
             if options.isEmpty {
-                LabeledContent("Stays put", value: draft.fixed.map(model.faceName) ?? "Pick a flat face")
+                LabeledContent("Stays put", value: draft.fixed.map { model.faceName($0, before: id) } ?? "Pick a flat face")
             } else {
                 Picker("Stays put", selection: Binding(get: { draft.fixed }, set: { f in
                     if let f, f != draft.fixed { model.setDraftPivot(f, of: id) }

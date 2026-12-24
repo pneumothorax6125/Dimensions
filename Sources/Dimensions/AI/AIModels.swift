@@ -65,6 +65,8 @@ struct ParameterInfo: Encodable, Equatable {
     var error: String?
     /// The features that use it, in timeline order.
     var usedBy: [FeatureID]
+    /// True when the value is a guess the user still has to measure; left out otherwise.
+    var toMeasure: Bool? = nil
 }
 
 struct BodyInfo: Encodable, Equatable {
@@ -139,6 +141,8 @@ struct FeatureInfo: Encodable, Equatable {
     var dependencies: [FeatureID]
     /// The features built from it.
     var children: [FeatureID]
+    /// Something to know about a step that builds, such as a cut that reaches no body; left out otherwise.
+    var warning: String? = nil
 }
 
 struct FeatureDescription: Encodable, Equatable {

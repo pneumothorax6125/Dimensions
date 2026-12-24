@@ -45,8 +45,13 @@ enum Preferences {
             ? bambuStudioPrinterID : PrinterPreset.defaultID
     }
 
+    /// Where the printer and the fit gap are read from: the app's settings (nil). A test that changes them names a store of its
+    /// own, since the tests run side by side and a strength result, for one, is out of date as soon as the printer is another.
+    @TaskLocal static var printerStoreName: String?
+    private static var printerStore: UserDefaults { printerStoreName.flatMap { UserDefaults(suiteName: $0) } ?? .standard }
+
     static var printerID: String {
-        let id = UserDefaults.standard.string(forKey: printer) ?? defaultPrinterID
+        let id = printerStore.string(forKey: printer) ?? defaultPrinterID
         return id == PrinterPreset.customID || id == bambuStudioPrinterID || PrinterPreset.preset(id) != nil ? id : PrinterPreset.defaultID
     }
 
@@ -76,7 +81,7 @@ enum Preferences {
 
     /// The typed-in volume, 200 mm each way until something else is typed.
     static var printerCustomVolume: SIMD3<Double> {
-        let d = UserDefaults.standard
+        let d = printerStore
         func read(_ key: String) -> Double { let v = d.double(forKey: key); return v > 10 && v < 5000 ? v : 200 }
         return SIMD3(read(printerCustomX), read(printerCustomY), read(printerCustomZ))
     }
@@ -97,7 +102,7 @@ enum Preferences {
     /// The gap on each side that makes two printed parts slide together on this printer (mm), found with File ▸ New Fit Test.
     static let fitClearance = "fitClearance"
     static var fitClearanceValue: Double {
-        let v = UserDefaults.standard.double(forKey: fitClearance)
+        let v = printerStore.double(forKey: fitClearance)
         return v > 0 && v < 2 ? v : 0.2
     }
 

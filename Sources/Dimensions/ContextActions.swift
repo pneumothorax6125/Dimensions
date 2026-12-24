@@ -347,11 +347,12 @@ extension DocumentModel {
     }
 
     func setOperation(_ op: BodyOperation, of id: FeatureID) {
-        guard operation(of: id) != op else { return }
+        guard let old = operation(of: id), old != op else { return }
         storeTypedSize()
+        let turn = turnsRound(id, from: old, to: op)
         updateFeature(id, "Change Operation") { f in
             switch f.kind {
-            case .extrude(var e): e.operation = op; f.kind = .extrude(e)
+            case .extrude(var e): e.operation = op; if turn { e.flipped.toggle() }; f.kind = .extrude(e)
             case .revolve(var r): r.operation = op; f.kind = .revolve(r)
             case .sweep(var s): s.operation = op; f.kind = .sweep(s)
             case .loft(var l): l.operation = op; f.kind = .loft(l)
@@ -361,6 +362,39 @@ extension DocumentModel {
             default: break
             }
         }
+    }
+
+    /// Whether an extrude has to go the other way for its new operation to do anything: one that stands out of a body's face cuts
+    /// only air, and one that goes into the body joins nothing. Only for an extrude to one side of a body's face, which tells
+    /// where the material is, and not when it reaches another body on its way out.
+    private func turnsRound(_ id: FeatureID, from old: BodyOperation, to new: BodyOperation) -> Bool {
+        guard new == .cut || (old == .cut && new == .join), let feature = document.features.first(where: { $0.id == id }),
+              case .extrude(let e) = feature.kind, e.start == nil else { return false }
+        var back = e.flipped
+        switch e.extent {
+        case .distance(let d): if let v = try? parameterValues.value(of: d, kind: .length), v < 0 { back.toggle() }
+        case .throughAll: break
+        case .symmetric, .twoSides, .toFace: return false
+        }
+        var on = e.face?.body
+        if on == nil, case .sketch(let s)? = document.features.first(where: { $0.id == e.sketch })?.kind, case .face(let f) = s.plane { on = f.body }
+        guard let on else { return false }
+        guard new == .cut else { return back }
+        guard !back else { return false }
+        let shape = old == .newBody ? result?.body(id) : result?.toolRecords[id]?.tool
+        guard let mine = shape?.bounds else { return true }
+        return !bodies.contains { b in
+            guard b.id != on, b.id != id, let its = b.body.bounds else { return false }
+            return (0..<3).allSatisfy { mine.min[$0] < its.max[$0] - 0.01 && its.min[$0] < mine.max[$0] - 0.01 }
+        }
+    }
+
+    /// What the user should know about a step that builds but does nothing; nil when it is fine.
+    func warningText(of id: FeatureID) -> String? {
+        guard result?.idleCuts.contains(id) == true, result?.errors[id] == nil,
+              let feature = document.features.first(where: { $0.id == id }) else { return nil }
+        if case .extrude = feature.kind { return "This cut doesn't reach any body. Flip its direction, or make it longer." }
+        return "This cut doesn't reach any body, so it takes nothing away."
     }
 
     /// The axis of a move's arrow or a rotation; nil for other features.

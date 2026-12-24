@@ -235,7 +235,8 @@ private struct StrengthFooter: View {
                 HStack {
                     Button { model.runStressTest() } label: { Text("Run").frame(maxWidth: .infinity) }
                         .buttonStyle(.borderedProminent)
-                        .keyboardShortcut(.defaultAction)
+                        // While a weight is being set over the picked faces, Return adds it.
+                        .keyboardShortcut(model.settingStressPush ? nil : .defaultAction)
                         .disabled(missing != nil)
                     if model.document.stressTests.count > 1 {
                         Button("Run All") { model.runAllStressTests() }

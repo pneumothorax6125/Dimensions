@@ -447,7 +447,7 @@ enum AIOperationParser {
             return DeleteFeatureOperation(featureID: id, withChildren: try a.bool("with_children") ?? false, featureName: names[id])
 
         case "set_parameter":
-            try a.rejectUnknown(["document_id", "name", "value", "unit", "comment", "expected_revision"], in: "set_parameter")
+            try a.rejectUnknown(["document_id", "name", "value", "unit", "comment", "to_measure", "expected_revision"], in: "set_parameter")
             guard let value = arguments["value"], value != .null else { throw AIError(.invalidArguments, "value is required.") }
             let unit: UnitKind? = try (try a.string("unit")).map { text in
                 switch text {
@@ -457,7 +457,8 @@ enum AIOperationParser {
                 default: throw AIError(.invalidArguments, "unit \"\(text)\" is not mm, deg or none.")
                 }
             }
-            return SetParameterOperation(name: try a.requiredString("name"), value: value, unit: unit, comment: try a.string("comment"))
+            return SetParameterOperation(name: try a.requiredString("name"), value: value, unit: unit, comment: try a.string("comment"),
+                                         toMeasure: try a.bool("to_measure"))
 
         default:
             throw AIError(.invalidArguments, "\"\(tool)\" is not a tool a batch can run.", reason: "A batch can run: \(changeTools.joined(separator: ", ")).")

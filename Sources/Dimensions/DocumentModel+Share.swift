@@ -60,7 +60,7 @@ extension DocumentModel {
             try DXFExport.data(solved).write(to: url, options: .atomic)
             exportedFile = url
         } catch {
-            alert = AlertInfo(title: "The export failed", message: "\(error.localizedDescription)")
+            alert = .notSaved(url)
         }
     }
 
@@ -69,11 +69,10 @@ extension DocumentModel {
     func export(bodies ids: [FeatureID]? = nil, name: String? = nil, format: ExportFormat) {
         let wanted = bodiesToExport(ids)
         guard !wanted.isEmpty else {
-            alert = onlyReferences(ids) ?? name.map { AlertInfo(title: "There's nothing to export", message: "\($0) has no bodies in it.") }
+            alert = onlyReferences(ids) ?? (ids == nil && !ownBodies.isEmpty ? Self.everyBodyHidden : nil) ?? name.map { AlertInfo(title: "There's nothing to export", message: "\($0) has no bodies in it.") }
                 ?? AlertInfo(title: "There's nothing to export", message: "Create a body first, for example by extruding a sketch.")
             return
         }
-        let partName = fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled"
         let base = name ?? (ids == nil ? partName
             : (wanted.count == 1 ? bodies.first { $0.id == wanted[0].id }?.name : nil) ?? partName)
         let url = shareURL("\(base).\(format.fileExtension)")

@@ -9,9 +9,31 @@ public struct Parameter: Codable, Hashable, Identifiable, Sendable {
     public var expression: String
     public var unit: UnitKind
     public var comment: String
+    /// The value is a guess: the real thing is still to be measured. Said before the part is exported.
+    public var toMeasure = false
 
     public init(_ name: String, _ expression: String, unit: UnitKind = .length, comment: String = "") {
         self.name = name; self.expression = expression; self.unit = unit; self.comment = comment
+    }
+
+    private enum CodingKeys: String, CodingKey { case name, expression, unit, comment, toMeasure }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        expression = try c.decode(String.self, forKey: .expression)
+        unit = try c.decode(UnitKind.self, forKey: .unit)
+        comment = try c.decode(String.self, forKey: .comment)
+        toMeasure = try c.decodeIfPresent(Bool.self, forKey: .toMeasure) ?? false
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(name, forKey: .name)
+        try c.encode(expression, forKey: .expression)
+        try c.encode(unit, forKey: .unit)
+        try c.encode(comment, forKey: .comment)
+        if toMeasure { try c.encode(true, forKey: .toMeasure) }  // files without the mark stay as they were
     }
 }
 

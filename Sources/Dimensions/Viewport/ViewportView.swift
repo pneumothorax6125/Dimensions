@@ -1439,9 +1439,9 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         super.keyDown(with: event)
     }
 
-    /// Edit ▸ Delete (sent down the responder chain): the same as ⌫ while sketching.
+    /// Edit ▸ Delete (sent down the responder chain): the same as ⌫ while sketching, else the selected step.
     @objc func delete(_ sender: Any?) {
-        guard let model, model.deleteInSketch() else { return NSSound.beep() }
+        guard let model, model.deleteSelected() else { return NSSound.beep() }
         refreshOverlay()
     }
 
@@ -2402,6 +2402,17 @@ extension DocumentModel {
         else if session.isMirroring { commitSketch(session.deleteMirror()) }
         else if session.isOffsetting { session.cancelOffset() }
         else { sketchCommand { $0.deleteSelection() } }
+        return true
+    }
+
+    /// Edit ▸ Delete (⌫): what is selected in an open sketch, else the selected step of the timeline. False when there is nothing
+    /// to delete: nothing selected, a face or a body picked (which is no step), or a locked step.
+    @discardableResult
+    func deleteSelected() -> Bool {
+        if deleteInSketch() { return true }
+        guard !workspace.hidesTimeline, pendingTool == nil, selection.isEmpty, let step = selectedFeature, !isLocked(step),
+              document.index(of: step) != nil else { return false }
+        deleteFeature(step)
         return true
     }
 }

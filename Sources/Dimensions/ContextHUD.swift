@@ -36,6 +36,12 @@ struct FeatureHUD: View {
                         .foregroundStyle(.red)
                         .errorWrap(problem, width: 320)
                 }
+                if model.handleProblem == nil, let warning = model.warningText(of: id) {
+                    Text(warning)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .errorWrap(warning, width: 320)
+                }
                 if let note = model.handleNote, note.feature == id, model.handleProblem == nil {
                     Text(note.text)
                         .font(.caption)
