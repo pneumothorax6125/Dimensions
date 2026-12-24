@@ -297,8 +297,11 @@ struct ToolsMenu: View {
         .menuIndicator(.visible)
         .help("All the tools")
         .accessibilityLabel("Tools")
-        .toolPopovers((solo.map { [$0] } ?? []) + groups.flatMap(\.tools))
+        .tutorialSpot(anyOf: tools.map(\.title), cornerRadius: DS.Radius.sm, outset: 1)  // the tool the tutorial wants is in here
+        .toolPopovers(tools)
     }
+
+    private var tools: [GroupTool] { (solo.map { [$0] } ?? []) + groups.flatMap(\.tools) }
 }
 
 /// A tool that stands alone (Select, Sketch), laid out like a group so its icon lines up with
