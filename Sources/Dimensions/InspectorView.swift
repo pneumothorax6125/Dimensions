@@ -8,8 +8,20 @@ import SwiftUI
 struct InspectorView: View {
     let model: DocumentModel
 
+    /// The tool in hand, when it waits for picks and has no panel of its own. It comes before whatever was selected when it was
+    /// started (the sketch just finished, say), or its Create and Cancel would be missing. Picking again for a step shows the step.
+    private var waitingTool: DesignTool? {
+        guard let tool = model.pendingTool, model.reselecting == nil, model.repicking == nil else { return nil }
+        switch tool {
+        case .measure, .sectionAnalysis, .planeAlongPath, .planeAtAngle: return nil
+        default: return tool
+        }
+    }
+
     var body: some View {
-        if let id = model.selectedFeature, let feature = model.document.features.first(where: { $0.id == id }) {
+        if let tool = waitingTool {
+            toolForm(tool)
+        } else if let id = model.selectedFeature, let feature = model.document.features.first(where: { $0.id == id }) {
             Form {
                 Section {
                     LabeledContent("Name") {
@@ -109,24 +121,28 @@ struct InspectorView: View {
                 }
             }
             .formStyle(.grouped)
-        } else if let tool = model.pendingTool, tool != .measure, tool != .sectionAnalysis, tool != .planeAlongPath, tool != .planeAtAngle {
-            // A tool waiting for picks has no feature yet, so there is nothing to edit: say what it waits for, and how to finish.
-            Form {
-                Section(tool.rawValue) {
-                    Text(model.toolPrompt ?? "Pick what the tool needs in the viewport.").foregroundStyle(.secondary)
-                    HStack {
-                        Button("Cancel") { model.cancelTool() }
-                        Button(model.confirmTitle) { model.confirmTool() }
-                            .disabled(!model.canConfirmTool)
-                            .help(model.canConfirmTool ? "Use what is picked now (Return)" : model.toolPrompt ?? "Pick something first")
-                    }
-                }
-            }
-            .formStyle(.grouped)
+        } else if let tool = model.pendingTool, model.reselecting != nil || model.repicking != nil {
+            toolForm(tool)  // picking again for a step that is no longer selected
         } else {
             ContentUnavailableView("Nothing Selected", systemImage: "cursorarrow.click",
                                    description: Text("Click a step in the timeline to change it, or start with Sketch."))
         }
+    }
+
+    /// A tool waiting for picks has no step yet, so there is nothing to edit: say what it waits for, and how to finish.
+    private func toolForm(_ tool: DesignTool) -> some View {
+        Form {
+            Section(tool.rawValue) {
+                Text(model.toolPrompt ?? "Pick what the tool needs in the viewport.").foregroundStyle(.secondary)
+                HStack {
+                    Button("Cancel") { model.cancelTool() }
+                    Button(model.confirmTitle) { model.confirmTool() }
+                        .disabled(!model.canConfirmTool)
+                        .help(model.canConfirmTool ? "Use what is picked now (Return)" : model.toolPrompt ?? "Pick something first")
+                }
+            }
+        }
+        .formStyle(.grouped)
     }
 }
 
@@ -178,7 +194,7 @@ struct SketchInspector: View {
             }
             if let solve = model.result?.sketches[id]?.solve {
                 LabeledContent("Status", value: SketchStatusWords.text(failed: solve.status != .solved,
-                                                                      freedom: solve.degreesOfFreedom, repeated: 0))
+                                                                      freedom: solve.degreesOfFreedom, repeated: 0, empty: sketch.sketch == Sketch()))
             }
             LabeledContent("Curves", value: "\(sketch.sketch.curves.count)")
             LabeledContent("Constraints", value: "\(sketch.sketch.constraints.count)")
@@ -193,40 +209,50 @@ struct SketchInspector: View {
                     }
                 }
             }
-            Section("Constraints") {
-                ForEach(session.sketch.constraints) { c in
-                    HStack {
-                        Button { model.sketchCommand { $0.selectConstrained(by: c.id) } } label: {
-                            Text(describe(c.kind)).font(.caption)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Click to select what this constraint holds")
-                        ruleMark(c.id, in: session.diagnosis)
-                        Spacer()
-                        Button { model.sketchCommand { $0.deleteConstraint(c.id) } } label: { Image(systemName: "minus.circle") }
-                            .buttonStyle(.borderless)
-                            .help("Delete this constraint")
-                            .accessibilityLabel("Delete constraint: \(describe(c.kind))")
+            if !session.sketch.constraints.isEmpty { constraintRows(session) }
+        }
+        if !sketch.sketch.texts.isEmpty { textRows }
+        if !sketch.sketch.dimensions.isEmpty { dimensionRows }
+    }
+
+    private func constraintRows(_ session: SketchSession) -> some View {
+        Section("Constraints") {
+            ForEach(session.sketch.constraints) { c in
+                HStack {
+                    Button { model.sketchCommand { $0.selectConstrained(by: c.id) } } label: {
+                        Text(describe(c.kind)).font(.caption)
                     }
+                    .buttonStyle(.plain)
+                    .help("Click to select what this constraint holds")
+                    ruleMark(c.id, in: session.diagnosis)
+                    Spacer()
+                    Button { model.sketchCommand { $0.deleteConstraint(c.id) } } label: { Image(systemName: "minus.circle") }
+                        .buttonStyle(.borderless)
+                        .help("Delete this constraint")
+                        .accessibilityLabel("Delete constraint: \(describe(c.kind))")
                 }
             }
         }
-        if !sketch.sketch.texts.isEmpty {
-            Section("Text") {
-                ForEach(sketch.sketch.texts) { t in
-                    LabeledContent("Text") {
-                        ExpressionField(text: t.text, completes: false) { v in updateText(t.id) { $0.text = v } }
-                    }
-                    LabeledContent("Height") {
-                        ExpressionField(text: t.height) { v in updateText(t.id) { $0.height = v } }
-                    }
-                    Picker("Font", selection: Binding(get: { t.font }, set: { f in updateText(t.id) { $0.font = f } })) {
-                        ForEach(Self.fonts, id: \.name) { Text($0.title).tag($0.name) }
-                        if !Self.fonts.contains(where: { $0.name == t.font }) { Text(t.font).tag(t.font) }
-                    }
+    }
+
+    private var textRows: some View {
+        Section("Text") {
+            ForEach(sketch.sketch.texts) { t in
+                LabeledContent("Text") {
+                    ExpressionField(text: t.text, completes: false) { v in updateText(t.id) { $0.text = v } }
+                }
+                LabeledContent("Height") {
+                    ExpressionField(text: t.height) { v in updateText(t.id) { $0.height = v } }
+                }
+                Picker("Font", selection: Binding(get: { t.font }, set: { f in updateText(t.id) { $0.font = f } })) {
+                    ForEach(Self.fonts, id: \.name) { Text($0.title).tag($0.name) }
+                    if !Self.fonts.contains(where: { $0.name == t.font }) { Text(t.font).tag(t.font) }
                 }
             }
         }
+    }
+
+    private var dimensionRows: some View {
         Section("Dimensions") {
             ForEach(Array(sketch.sketch.dimensions.enumerated()), id: \.element.id) { i, d in
                 LabeledContent(label(d)) {
