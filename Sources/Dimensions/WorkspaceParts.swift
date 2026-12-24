@@ -1,8 +1,11 @@
 // What the workspaces about the finished part (Test, Print) are built from: one frame with what you have at the left and the job at the
 // right, one way to give a result, one message, one empty state and one place for the main button. The part stays clear between them.
+// The messages and the footer are the iPad's too (Split and Mold use them there); the two columns are the Mac's.
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
 #if os(macOS)
+import AppKit
+#endif
 import CADCore
 import CADKernel
 import SwiftUI
@@ -108,6 +111,43 @@ struct PanelFooter<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(DS.Spacing.space5)
             .overlay(alignment: .top) { Divider() }
+    }
+}
+
+/// Split's and Mold's footer: Export in the same place as in Print, the reason when it can't, and where the files went.
+struct PiecesFooter: View {
+    let model: DocumentModel
+    let title: String
+    let help: String
+    /// Why there is nothing to export yet; nil when there is.
+    let missing: String?
+    let action: () -> Void
+
+    var body: some View {
+        PanelFooter {
+            #if os(macOS)
+            if let saved = model.savedFiles { SavedFilesNote(model: model, files: saved) }
+            #endif
+            if let missing { Text(missing).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            Button(action: action) { Text(title).frame(maxWidth: .infinity) }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(missing != nil)
+                .help(help)
+        }
+    }
+}
+
+#if os(macOS)
+/// Where an export went, and the way there.
+struct SavedFilesNote: View {
+    let model: DocumentModel
+    let files: [URL]
+
+    var body: some View {
+        PanelMessage(model.savedFilesWords(files), tone: .good) {
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(files) }
+        }
     }
 }
 

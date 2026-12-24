@@ -79,6 +79,30 @@ extension DocumentModel {
         }
     }
 
+    /// Writes the pieces of a split or a mold, already laid out for printing, as one file or one each. The panel then says where they went.
+    func exportPieces(_ placed: [BodyResult], name: String, noun: String) {
+        guard !placed.isEmpty, let choice = Self.askExportChoice(bodyCount: placed.count, noun: noun) else { return }
+        choice.remember()
+        switch choice.grouping {
+        case .onePart:
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = "\(CADService.safeFileName(name)).\(choice.fileExtension)"
+            panel.canCreateDirectories = true
+            guard panel.runModal() == .OK, let url = panel.url, write(placed, format: choice.format, to: url) else { return }
+            lastExport = (documentRevision, [url])
+        case .individualParts:
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.canCreateDirectories = true
+            panel.prompt = "Export"
+            panel.message = "Choose where to put the \(placed.count) \(noun) of \(name), one file each."
+            guard panel.runModal() == .OK, let folder = panel.url else { return }
+            let written = writeIndividually(placed, format: choice.format, into: folder)
+            if written.count == placed.count { lastExport = (documentRevision, written) }
+        }
+    }
+
     /// The part's name: its file's, without the ending.
     var partName: String { fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled" }
 
