@@ -148,6 +148,9 @@ extension DocumentModel {
             detail: state(motionOpen)) {
             self.openTest(.motion)
         }
+        if !bodies.isEmpty {
+            add("Make It Move", "Test", keywords: "motion slide press button travel piece moving animate") { self.openTest(.motion); self.startMakingMove() }
+        }
 #endif
         add("Export Picture…", "File", keywords: "save image render screenshot png jpeg transparent") { self.exportImageWithDialog() }
         add("Import STEP…", "File", keywords: "open", shortcut: .importSTEP) { self.importSTEP() }

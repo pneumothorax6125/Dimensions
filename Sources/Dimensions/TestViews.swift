@@ -248,6 +248,38 @@ private struct StrengthFooter: View {
     }
 }
 
+/// What was tried to make it hold, best first.
+private struct FixRows: View {
+    let model: DocumentModel
+    let fixes: StressFixes
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.space4) {
+            ForEach(fixes.tried) { fix in
+                let helps = fix.margin.map { StressFix.helps($0, over: fixes.now) } ?? false
+                VStack(alignment: .leading, spacing: DS.Spacing.space1) {
+                    Text(fix.title).fontWeight(helps ? .semibold : .regular)
+                    Text(StressPanel.fixWords(fix, now: fixes.now)).foregroundStyle(.secondary)
+                    if helps {
+                        if let how = StressPanel.fixHow(fix) { Text(how).foregroundStyle(.secondary) }
+                        if case .side = fix.kind {
+                            Button("Use This Side") { model.useStressFix(fix) }
+                                .controlSize(.small)
+                                .help("Put that side on the bed in Print. The design doesn't change")
+                        }
+                    }
+                }
+            }
+            if !fixes.tried.contains(where: { $0.margin.map { StressFix.helps($0, over: fixes.now) } ?? false }) {
+                Text(StressPanel.nothingHelpsLine)
+            }
+            Text(StressPanel.fixEstimateLine).font(.caption).foregroundStyle(.secondary)
+        }
+        .font(.callout)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 /// What the run found: the answer, what to do about it, the colours' meaning, and the rest for who wants it.
 private struct StrengthResult: View {
     let model: DocumentModel
@@ -275,6 +307,17 @@ private struct StrengthResult: View {
                 }
             }
             .font(.callout)
+            HStack {
+                Button("Show Weakest Spot") { model.showWeakestSpot() }
+                    .disabled(o.weakestNode == nil)
+                    .help("Turn the view to where the part gives way first")
+                if StressPanel.tone(worst) != .good {
+                    Button("What Would Fix It") { model.tryStressFixes() }
+                        .disabled(model.stressRunning)
+                        .help("Try another filament, more walls and another side down, and compare. The part isn't changed")
+                }
+            }
+            if let fixes = model.activeStressFixes { FixRows(model: model, fixes: fixes) }
             legend
             Text(StressPanel.estimateLine(o)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }

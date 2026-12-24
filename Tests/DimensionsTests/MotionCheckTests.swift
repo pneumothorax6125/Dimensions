@@ -80,6 +80,10 @@ import simd
         var still = button()
         still.features.removeLast(2)
         still.parameters = []
+        let pieces = DocumentModel(document: still)
+        try await settle(pieces)
+        #expect(pieces.offersMotion, "one of several pieces can be made to move there")
+        still.features.removeLast()
         let model = DocumentModel(document: still)
         try await settle(model)
         model.setWorkspace(.test)

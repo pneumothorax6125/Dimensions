@@ -352,6 +352,8 @@ final class DocumentModel {
     /// Counts the runs; each outcome keeps its number, so the colours are built (and sent to the GPU) once per outcome.
     var stressRun = 0
     var stressRunNumbers: [String: Int] = [:]
+    /// What Would Fix It's answers, by test, each good for the run it was worked out from (StrengthFix.swift).
+    var stressFixes: [String: StressFixes] = [:]
     @ObservationIgnored var stressVertexCache: (run: Int, vertices: [StressVertex])?
 
     /// Section analysis (Inspect ▸ Section Analysis): the plane the bodies are cut by, and whether the cut shows. Not saved.
@@ -469,6 +471,8 @@ final class DocumentModel {
     var pickingRenderFocus = false
     /// Print ▸ This Side Down is waiting for a click on a face (SideDown.swift), and what was wrong with the last one.
     var pickingSideDown = false
+    /// Test ▸ Motion ▸ Make It Move is asking which piece, which way and how far (MakeItMove.swift).
+    var makingMove: MoveInMaking?
     var sideDownNote: String?
 
     /// Starts or cancels picking the focus point: the next click on the part (or the floor) sets it.
@@ -1940,6 +1944,7 @@ final class DocumentModel {
             return
         }
         if pickingSideDown { return pickSideDown(pick) }
+        if makingMove != nil { return pickPieceToMove(pick) }
         if let tool = pendingTool {
             toolClick(tool, pick, additive: additive, single: single)
             return
@@ -2093,7 +2098,8 @@ final class DocumentModel {
     /// Instruction shown next to the cursor while the app waits for a pick.
     /// Where the cursor is in the viewport (window coordinates) while that prompt is showing.
     var cursorPromptAt: CGPoint?
-    var cursorPrompt: String? { isPickingSketchPlane ? Self.sketchPlanePrompt : pickingSideDown ? sideDownPrompt : toolPrompt }
+    var cursorPrompt: String? { isPickingSketchPlane ? Self.sketchPlanePrompt : pickingSideDown ? sideDownPrompt
+        : makingMove.map { $0.body == nil } == true ? makingMovePrompt : toolPrompt }
     /// The one way the app asks for somewhere to draw, next to the cursor and in the hint line.
     static let sketchPlanePrompt = "Click the floor, front or side plane, or a flat face, to draw on"
 
