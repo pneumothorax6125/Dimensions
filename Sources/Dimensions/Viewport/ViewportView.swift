@@ -743,6 +743,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     }
 
     private func requestPick(at p: NSPoint) {
+        renderer?.edgesPickable = model?.edgesCanBePicked ?? true
         renderer?.pickRequest = pickPixel(p)
         needsDisplay = true
     }

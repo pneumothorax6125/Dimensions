@@ -499,6 +499,8 @@ final class Renderer {
     private let regionLookThroughPipeline: MTLRenderPipelineState
     /// ⇧ or ⌘ is held: the fills can be clicked to add or take away profiles, whatever they are otherwise.
     var regionsPickableNow = false
+    /// False where only faces can be used (a strength test): a click on a body's edge goes to the face beside it.
+    var edgesPickable = true
     private let planePipeline: MTLRenderPipelineState
     private let imagePipeline: MTLRenderPipelineState
     /// The Render view's floor: colour only, so it never hides what is picked.
@@ -2741,7 +2743,7 @@ final class Renderer {
         // First an unseen, wider band around each edge, in the ID buffer only (no depth either, so
         // it hides nothing): a click or hover a few pixels off an edge still finds it.
         enc.setDepthStencilState(cuttingShaded ? noWriteCutState : noWriteDepthState)
-        for b in bodies {
+        for b in bodies where edgesPickable {
             segments(b.segments, b.segmentCount,
                      DrawParams(color: p.edge, hoverColor: p.hover, selectColor: p.selection, thickness: Self.bodyEdgePickWidth * scale,
                                 depthBias: 0.0004, pickable: 1, style: clipStyle), pipeline: pickBandPipeline)
@@ -2769,7 +2771,7 @@ final class Renderer {
             let quiet = style == .shaded || pointedAt.map { !$0.contains(b.pickBody) } ?? false
             segments(b.segments, b.segmentCount,
                      DrawParams(color: edgeColor, hoverColor: tints[i].edgeHover, selectColor: tints[i].edgeSelected,
-                                thickness: 0.8 * scale, depthBias: 0.0004, pickable: 1,
+                                thickness: 0.8 * scale, depthBias: 0.0004, pickable: edgesPickable ? 1 : 0,
                                 selectedThickness: Self.selectedEdgeWidth * scale,
                                 style: (quiet ? DrawStyle.highlightedOnly : 0) | clipStyle))
         }

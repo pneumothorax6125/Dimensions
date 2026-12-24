@@ -107,6 +107,7 @@ extension DocumentModel {
         if renderView, next != .render { applyRenderView(false) }
         if next == .render { applyRenderView(true) }
         workspace = next
+        dropUnusableEdges()
         // The timeline goes on the way into Split, Print, Test or Mold, and comes back (if it was open) on the way out of them.
         if next.hidesTimeline && !previous.hidesTimeline {
             timelineHiddenByWorkspace = showTimeline
@@ -133,8 +134,16 @@ extension DocumentModel {
         if next == .split { splitWorkspaceChanged(entering: true) }
     }
 
+    /// Whether a body's edges can be picked here. A strength test holds and pushes faces only.
+    var edgesCanBePicked: Bool { !(workspace == .test && testMode == .strength) }
+
+    /// Lets go of edges picked where they were of use, on the way to where they are not.
+    func dropUnusableEdges() {
+        if !edgesCanBePicked, selection.contains(where: \.isEdge) { selection.removeAll(where: \.isEdge) }
+    }
+
     #if os(macOS)
-    /// Back in Strength after a change: the tests that had run are run again, so the colours and margins are the part's.
+    /// Back in Strength after a change:the tests that had run are run again, so the colours and margins are the part's.
     func rerunStaleStressTests() {
         watchStressFacing()
         guard !stressRunning else { return }
