@@ -203,9 +203,12 @@ import simd
             return Array(bytes[i..<i + 3])
         }
         let background = Array(bytes[0..<3])
-        #expect(pixel(SIMD3(30, 20, 30) + offsets[0]) != background, "the first box is drawn at its shifted place")
-        #expect(pixel(SIMD3(100, 10, 30) + offsets[1]) != background, "the second box is drawn at its shifted place")
-        #expect(pixel(SIMD3(30, 20, 30)) == background, "and no longer where it was")
+        // The middle of each top face, where they are put together: a box is centred on its point (u, v). A place on an
+        // edge would be box or background by rounding.
+        let first = SIMD3<Float>(0, 0, 30), second = SIMD3<Float>(90, 0, 30)
+        #expect(pixel(first + offsets[0]) != background, "the first box is drawn at its shifted place")
+        #expect(pixel(second + offsets[1]) != background, "the second box is drawn at its shifted place")
+        #expect(pixel(first) == background && pixel(second) == background, "and no longer where they were")
         withExtendedLifetime(window) {}
     }
 }
