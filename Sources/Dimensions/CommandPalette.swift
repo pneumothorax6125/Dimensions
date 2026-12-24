@@ -98,6 +98,11 @@ extension DocumentModel {
         for v in StandardView.allCases { add("\(v.title) View", "View", shortcut: .view(v)) { self.show(v) } }
         add("Fit All", "View", keywords: "zoom", shortcut: .fitAll) { self.fitView() }
         add("Orthographic Projection", "View", keywords: "perspective camera", shortcut: .orthographic, detail: state(orthographic)) { self.orthographic.toggle() }
+        for object in SizeObject.allCases {
+            add("Compare Size With \(object.title)", "View", keywords: "real life scale how big reference coin card battery can", detail: state(showsSizeObject(object))) {
+                self.setSizeObject(object, !self.showsSizeObject(object))
+            }
+        }
         for style in VisualStyle.allCases { add("\(style.title) Style", "View", keywords: "visual wireframe shaded edges") { self.visualStyle = style } }
         if visualStyle.isShaded {
             add("FDM 3D Print Preview", "View", keywords: "layers slicer", detail: state(printPreview)) { self.setPrintPreview(!self.printPreview) }
@@ -139,7 +144,7 @@ extension DocumentModel {
             self.openTest(.motion)
         }
 #endif
-        add("Export Image…", "File", keywords: "save picture render screenshot png jpeg transparent") { self.exportImageWithDialog() }
+        add("Export Picture…", "File", keywords: "save image render screenshot png jpeg transparent") { self.exportImageWithDialog() }
         add("Import STEP…", "File", keywords: "open", shortcut: .importSTEP) { self.importSTEP() }
         add("Import STL…", "File", keywords: "open mesh") { self.importSTL() }
         add("Import SVG as Sketch…", "File", keywords: "open drawing vector") { self.importSVG() }
@@ -153,7 +158,7 @@ extension DocumentModel {
         }
 
         for feature in document.features {
-            add("Edit \(feature.name)", "Feature", keywords: "change open select") { self.editFeature(feature.id) }
+            add("Edit \(feature.name)", "Step", keywords: "change open select") { self.editFeature(feature.id) }
         }
         return items
     }

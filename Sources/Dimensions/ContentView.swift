@@ -69,16 +69,9 @@ struct DocumentWindow: View {
         let pins = Self.pinnedGroups.map { UserDefaults.standard.string(forKey: Preferences.toolbarPins($0)) ?? "-" }
         return "\(model.workspace.rawValue) \(model.sketchSession != nil) \(titled) \(model.isPickingSketchPlane) \(pins.joined(separator: "|"))"
     }
-    /// The widest layout that fits between the window's edges: every pinned tool, then one fewer in each group at a
-    /// time, down to one in each group, and past that one menu of everything.
+    /// The widest layout that fits between the window's edges (see `ToolbarLayout`).
     private var toolbarLayout: ToolbarLayout {
-        let room = Self.toolRoom(windowWidth: windowWidth, stripWidth: tabStrip.width)
-        var trim = 0
-        while let width = toolRowWidths[.trimmed(trim)] {
-            if room >= width { return .trimmed(trim) }
-            trim += 1
-        }
-        return .single
+        .fitting(Self.toolRoom(windowWidth: windowWidth, stripWidth: tabStrip.width), widths: toolRowWidths)
     }
     /// What the toolbar keeps clear at each side of its centred groups: the window buttons at the left, undo and redo at the right.
     static let toolbarSideRoom: CGFloat = 110
@@ -93,7 +86,7 @@ struct DocumentWindow: View {
     /// What each group adds to its tools' own width in the toolbar: its capsule's padding and the gap to the next.
     static let toolbarGroupRoom: CGFloat = 32
 
-    /// The tools in one layout, measured as the toolbar shows them (no group names), with each group's capsule added.
+    /// The tools in one layout, measured as the toolbar shows them, with each group's capsule added.
     @ViewBuilder private func toolRow(_ layout: ToolbarLayout) -> some View {
         let sections = sections(layout)
         HStack(spacing: Self.toolbarGroupRoom) {
@@ -113,6 +106,7 @@ struct DocumentWindow: View {
             widths[.trimmed(trim)] = w
             previous = w
         }
+        for trim in ToolbarLayout.namedTrims { widths[.named(trim)] = width(.named(trim)) }
         return widths
     }
 
@@ -243,7 +237,7 @@ struct DocumentWindow: View {
                              sectionPlane: model.sectionClip, explodeOffsets: model.explodeOffsets, sketchSlice: model.sketchSlicePlane,
                              showGrid: model.hasOwnGridSetting ? model.workspaceShowsGrid : showGrid, gridSetting: "\(unitSystem.rawValue)/\(gridSizeMetric)/\(gridSizeUS)", sketchPaper: sketchPaper, showAxes: showAxes && model.sketchSession == nil, showConstraints: showConstraints,
                              panelInsets: (model.showSidebar ? Panel.sidebarWidth + Panel.margin : 0,
-                                           model.showInspector ? Panel.inspectorWidth + Panel.margin : 0,
+                                           model.showsRightColumn ? Panel.inspectorWidth + Panel.margin : 0,
                                            Panel.bottomInset(timeline: model.showTimeline)),
                              chromeTop: ribbonBottom),
                        chrome: EmptyView(), topChrome: chromeTop, showsStartCard: false)
@@ -262,7 +256,7 @@ struct DocumentWindow: View {
         .overlay(alignment: .bottomTrailing) {
             if showsTools {
                 WorkspaceFab(model: model)
-                    .padding(.trailing, (model.showInspector ? Panel.inspectorWidth + Panel.margin : 0) + Panel.margin)
+                    .padding(.trailing, (model.showsRightColumn ? Panel.inspectorWidth + Panel.margin : 0) + Panel.margin)
                     .padding(.bottom, Panel.bottomInset(timeline: model.showTimeline) + Panel.margin)
                     .transition(.opacity)
             }
@@ -449,6 +443,16 @@ enum Panel {
     static func bottomInset(timeline: Bool) -> CGFloat {
         (timeline ? TimelineBar.height + inset : 0) + DS.ControlHeight.large + 2 * inset + bottomSafe
     }
+
+    /// Where a bar that belongs to the step or tool in hand sits: above the status bar, and on the Mac above the workspace
+    /// button too, which would cover its end in a small window.
+    static func barInset(timeline: Bool) -> CGFloat {
+        #if os(macOS)
+        bottomInset(timeline: timeline) + margin + WorkspaceFab.size + inset
+        #else
+        (timeline ? TimelineBar.height + 2 * inset : inset) + DS.ControlHeight.large + inset
+        #endif
+    }
 }
 
 extension View {
@@ -480,6 +484,10 @@ struct StatusBar: View {
                 if let step = model.regenProgress {
                     Text("Building \(step.feature) · \(step.done + 1) of \(step.total)").foregroundStyle(.secondary)
                 }
+                #if os(macOS)
+                // Print, Split and Mold say it beside their Export button.
+                if ![.print, .split, .mold].contains(model.workspace), let saved = model.savedFiles { Label(model.savedFilesWords(saved), systemImage: "checkmark.circle") }
+                #endif
                 if model.isRegenerating || model.isImporting {
                     ProgressView().controlSize(.small)
                 } else if model.workspace == .split {
@@ -517,7 +525,7 @@ struct StatusBar: View {
             SegmentedPicker(selection: Binding(get: { model.patternSource }, set: { model.setPatternSource($0) }), compact: true,
                             label: "Repeat") { $0.rawValue }
             SegmentedPicker(selection: Binding(get: { model.patternChoosingAxis }, set: { model.setPatternChoosingAxis($0) }),
-                            options: [false, true], compact: true, label: "Next click picks") { $0 ? "Axis or Path" : "Objects" }
+                            options: [false, true], compact: true, label: "Next click picks") { $0 ? "Axis or Path" : model.patternSource.rawValue }
         }
         .fixedSize()
     }
@@ -535,11 +543,11 @@ struct StatusBar: View {
         } else if let tool = model.pendingTool, let prompt = model.toolPrompt {
             Text(verbatim: Hint.toolText("\(tool.rawValue): \(prompt) · Esc to cancel"))
         } else if model.holeMoveStart != nil || model.hovered == .moveHandle {
-            Text(model.previewInvalid ? "The hole doesn't fit there — let go to keep it where it was"
+            Text(model.previewInvalid ? "The hole doesn't fit there · let go to keep it where it was"
                                       : "Drag the orange dot to move the hole · it snaps to the face's centre lines")
                 .foregroundStyle(model.previewInvalid ? Color.red : Color.secondary)
         } else if let h = model.dragHandle, model.hovered == nil || model.hovered?.kind == .handle {
-            Text(model.previewInvalid ? "That size doesn't fit — let go to keep the previous size"
+            Text(model.previewInvalid ? "That size doesn't fit · the previous one is kept"
                                       : model.selectedHole != nil
                                         ? "Drag the orange dot to move the hole, or an arrow to change its depth or diameter · Tab moves between the fields"
                                         : model.manipulatedFeature != nil
@@ -561,8 +569,8 @@ struct StatusBar: View {
         } else if !model.selectedProfiles.isEmpty, model.hovered == nil {
             hintText("Press E to extrude the selected profile\(model.selectedProfiles.count == 1 ? "" : "s"), or pick another tool")
                 .foregroundStyle(.secondary)
-        } else if let hovered = model.hovered, let name = model.name(of: hovered) {
-            Label(name, systemImage: hovered.isEdge ? "line.diagonal" : "square")
+        } else if let hovered = model.hovered, let title = model.title(of: hovered) {
+            Label(title,systemImage: hovered.isEdge ? "line.diagonal" : "square")
                 .truncationMode(.middle)
         } else {
             hintText(model.idleHint).foregroundStyle(.secondary)
@@ -678,8 +686,8 @@ struct PanelDivider: View {
     }
 }
 
-/// The right column: the inspector and the Appearance panel, two glass panels that each fold up to their header, like the
-/// browser and the parameters on the left. Sketching has no use for Appearance, so the inspector then has the column alone.
+/// The right column: the inspector and Colour & Filament, two glass panels that each fold up to their header, like the browser and
+/// the parameters on the left. In a sketch, or before there is a body to colour, the inspector has the column alone.
 struct InspectorColumn: View {
     @Bindable var model: DocumentModel
     @State private var split: CGFloat = 0.5
@@ -687,8 +695,8 @@ struct InspectorColumn: View {
 
     var body: some View {
         GeometryReader { geo in
-            let withAppearance = model.sketchSession == nil
-            // Appearance on top, the Inspector under it; while sketching (no Appearance) the Inspector has the whole column.
+            let withAppearance = model.canColour
+            // Colour & Filament on top, the Inspector under it; without it the Inspector has the whole column.
             let h = Sidebar.heights(total: geo.size.height, browserOpen: model.showAppearance,
                                     parametersOpen: model.inspectorOpen, split: split)
             VStack(spacing: 0) {
@@ -1365,7 +1373,7 @@ struct BrowserList: View {
         Button("Move or Rotate Body") { model.move(bodies: [id]) }.disabled(model.isLocked(id))
         Button("Scale Body") { model.scale(bodies: [id]) }.disabled(model.isLocked(id))
         Button("Rename Body") { renaming = id }
-        Button("Split into Parts") { model.splitIntoParts(bodies: [id]) }.disabled(model.isLocked(id))
+        Button(DesignTool.separateTitle) { model.splitIntoParts(bodies: [id]) }.disabled(model.isLocked(id))
         Button("Colour & Filament…") { model.openAppearance(for: id) }
         Toggle("For Reference Only", isOn: Binding(get: { model.isReference(id) }, set: { model.setReference([id], $0) }))
             .help("For a body that stands for a real thing (a pencil, a cable): it counts when looking for clashes, but is never exported or printed")
@@ -1407,8 +1415,8 @@ struct BrowserList: View {
                 Button("Repeat in a Row…") { model.repeatFeature(id, .linear) }
             }
             Divider()
-            Button(f.suppressed ? "Unsuppress" : "Suppress") {
-                model.updateFeature(id, f.suppressed ? "Unsuppress" : "Suppress") { $0.suppressed.toggle() }
+            Button(f.suppressed ? "Turn On" : "Turn Off") {  // as the timeline and the Inspector say it
+                model.updateFeature(id, f.suppressed ? "Turn On" : "Turn Off") { $0.suppressed.toggle() }
             }
             .disabled(model.isLocked(id))
             Button("Delete \(f.name)", role: .destructive) { model.deleteFeature(id) }
@@ -1423,7 +1431,7 @@ struct BrowserList: View {
             Button("Move or Rotate Bodies") { model.move(bodies: free) }.disabled(free.isEmpty)
             Button("Scale Bodies") { model.scale(bodies: free) }.disabled(free.isEmpty)
             Button("Colour & Filament…") { model.openAppearance(for: free) }.disabled(free.isEmpty)
-            Button("Split into Parts") { model.splitIntoParts(bodies: free) }.disabled(free.isEmpty)
+            Button(DesignTool.separateTitle) { model.splitIntoParts(bodies: free) }.disabled(free.isEmpty)
             Divider()
             Button("Hide Bodies") { model.setHidden(list, true) }
             Button("Show Bodies") { model.setHidden(list, false) }
@@ -1932,7 +1940,8 @@ struct SketchIcon: View {
                 } else if editing {
                     Image(systemName: "pencil").font(.system(size: 9, weight: .bold)).foregroundStyle(.orange)
                 } else if locked {
-                    Image(systemName: "lock.fill").font(.system(size: 7)).foregroundStyle(.red)
+                    // Green, like the lines of such a sketch while it is open: it is good news, not an error.
+                    Image(systemName: "lock.fill").font(.system(size: 7)).foregroundStyle(.green)
                 }
             }
             .help(failed ? "This sketch has an error" : editing ? "Being edited" : locked ? "Fully set" : "Sketch")
@@ -2510,8 +2519,11 @@ struct SketchToolbar: View {
         Group {
             switch layout {
             case .single:
-                ToolsMenu(solo: selectTool, groups: groups, trailing: finish)
-            case .trimmed(let trim):
+                HStack(spacing: DS.Spacing.space3) {
+                    ToolsMenu(solo: selectTool, groups: groups)
+                    finishButton
+                }
+            case .trimmed(let trim), .named(let trim):
                 HStack(spacing: DS.Spacing.space3) {
                     SoloTool(tool: selectTool)
                     ForEach(groups) { group in
@@ -2535,10 +2547,11 @@ struct SketchToolbar: View {
     var sections: [ToolSection] {
         switch layout {
         case .single:
-            return [ToolSection("all", systemBackground: true) { ToolsMenu(solo: selectTool, groups: groups, trailing: finish) }]
-        case .trimmed(let trim):
+            return [ToolSection("all", systemBackground: true) { ToolsMenu(solo: selectTool, groups: groups) },
+                    ToolSection("finish", systemBackground: true) { finishButton }]
+        case .trimmed, .named:
             return [ToolSection("select") { SoloTool(tool: selectTool) }]
-                + groups.map { group in ToolSection(group.id) { ToolGroup(group).environment(\.toolTrim, trim).fixedSize() } }
+                + groups.map { $0.section(layout) }
                 + [ToolSection("finish", systemBackground: true) { finishButton }]
         }
     }
@@ -2688,8 +2701,11 @@ struct DesignToolbar: View {
         Group {
             switch layout {
             case .single:
-                ToolsMenu(solo: solo, groups: groups)
-            case .trimmed(let trim):
+                HStack(spacing: DS.Spacing.space3) {
+                    SoloTool(tool: solo)
+                    ToolsMenu(groups: groups)
+                }
+            case .trimmed(let trim), .named(let trim):
                 HStack(spacing: DS.Spacing.space3) {
                     SoloTool(tool: solo)
                     ForEach(groups) { group in
@@ -2730,10 +2746,11 @@ struct DesignToolbar: View {
     var sections: [ToolSection] {
         switch layout {
         case .single:
-            return [ToolSection("all", systemBackground: true) { ToolsMenu(solo: solo, groups: groups) }]
-        case .trimmed(let trim):
+            return [ToolSection("solo") { SoloTool(tool: solo) },
+                    ToolSection("all", systemBackground: true) { ToolsMenu(groups: groups) }]
+        case .trimmed, .named:
             return [ToolSection("solo") { SoloTool(tool: solo) }]
-                + groups.map { group in ToolSection(group.id) { ToolGroup(group).environment(\.toolTrim, trim).fixedSize() } }
+                + groups.map { $0.section(layout) }
         }
     }
 }
@@ -2756,6 +2773,15 @@ struct SectionedToolbar: ToolbarContent {
     var titled = true
 
     var body: some ToolbarContent {
+        // With no tools (Mold before a body is chosen) an empty middle keeps Undo at the right, where it always is.
+        if sections.isEmpty {
+            if #available(macOS 26.0, *) {
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+            }
+        }
         slot(0); gap(1); slot(1); gap(2); slot(2); gap(3); slot(3); gap(4); slot(4); gap(5); slot(5); gap(6); slot(6); gap(7); slot(7)
         gap(8); slot(8); gap(9); slot(9)  // Mold has up to nine groups
     }

@@ -70,7 +70,7 @@ import Testing
     @Test func numbersAreUnambiguous() {
         #expect(StrengthWeight.words(2.5, .kilograms) == "2.5 kg")
         #expect(StrengthWeight.words(1000, .newtons) == "1000 N")
-        #expect(StressResultView.newtons(4.2) == "4.2 N (0.43 kg)")
+        #expect(StressPanel.newtons(4.2) == "4.2 N (0.43 kg)")
     }
 
     /// The panel says the next step, and why a hold is needed, before Run is pressed.
@@ -186,9 +186,11 @@ import Testing
         #expect(hook.verdict == "May break")
         #expect(hook.sentence == "Across the layers 0.8× (about 0.8 times the weight before the layers split apart in a short test)")
         #expect(hook.notes == ["In the solid 4.0×: printed parts split along layer lines first."])
-        #expect(StressPanel.marginColor(margin: 4, layerMargin: 0.8) == .red)
-        #expect(StressPanel.marginColor(margin: 4, layerMargin: 2) == .orange)
-        #expect(StressPanel.marginColor(margin: 4, layerMargin: 3.5) == .green)
+        // The word and its colour change at the same numbers.
+        for (worst, word, tone) in [(0.8, "May break", PanelTone.bad), (2, "Tight", .caution), (3.5, "Comfortable", .good)] {
+            #expect(StressPanel.marginLines(margin: 4, layerMargin: worst, bendsTooFar: false).verdict == word)
+            #expect(StressPanel.verdict(worst) == word && StressPanel.tone(worst) == tone)
+        }
     }
 
     /// The colours count the pull across the layers against the weaker strength there, so the spot that splits shows red.

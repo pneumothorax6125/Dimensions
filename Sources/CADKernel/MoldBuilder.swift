@@ -153,9 +153,9 @@ public enum MoldBuilder {
             normal = axis.vector; point = centre
         case .plane(let ref):
             let frame: Frame
-            do { frame = try Regenerator.resolvePlane(ref, r) } catch { throw MoldError(message: "The parting plane is missing: \(error)") }
+            do { frame = try Regenerator.resolvePlane(ref, r) } catch { throw MoldError(message: "The plane chosen for the seam is no longer in the part. Choose another under Seam.") }
             guard let axis = MoldAxis.allCases.first(where: { abs(simd_dot(frame.normal, $0.vector)) > 1 - 1e-6 }) else {
-                throw MoldError(message: "The parting plane leans. Only planes square to X, Y or Z can part a mold so far.")
+                throw MoldError(message: "The plane chosen for the seam leans. Choose one that is square to X, Y or Z.")
             }
             normal = axis.vector * (simd_dot(frame.normal, axis.vector) > 0 ? 1 : -1)
             point = frame.origin
@@ -164,7 +164,7 @@ public enum MoldBuilder {
         let axisIndex = MoldResult.axis(of: normal).index
         let planeCoordinate = point[axisIndex]
         guard planeCoordinate > bounds.min[axisIndex] + 0.2, planeCoordinate < bounds.max[axisIndex] - 0.2 else {
-            throw MoldError(message: "The parting plane does not cut through the body.")
+            throw MoldError(message: "The seam does not cut through the body.")
         }
         out.partingNormal = normal
         out.gateDiameter = gateDiameter
@@ -191,13 +191,13 @@ public enum MoldBuilder {
                 let faces = "\(analysis.undercutFaces.count) face\(analysis.undercutFaces.count == 1 ? "" : "s") (\(pct) of the surface)"
                 switch setup.casting {
                 case .resin:
-                    throw MoldError(message: "\(faces) of the body can not be released across this parting plane: a rigid cast would be stuck in the mold. Part it another way (X, Y, Z or another plane)\(four ? "" : ", split the mold into four pieces,") or turn the body so that nothing hangs back against the pull. The Check view shows where.")
+                    throw MoldError(message: "\(faces) can not be released with this seam: a rigid cast would be stuck in the mold. Choose another seam\(four ? "" : ", make the mold in four pieces,") or change the body so that nothing hooks over. Show Where It Catches shows the place.")
                 case .silicone:
-                    out.warnings.append("\(faces) lean back against the pull (undercuts). Silicone can be peeled out of a mild one, but a deep one will tear it: the Check view shows where, and another parting plane\(four ? "" : " or four pieces") may avoid it.")
+                    out.warnings.append("\(faces) will catch on the mold (undercuts). Silicone can be peeled off a mild one, but a deep one will tear it. Another seam\(four ? "" : " or four pieces") may avoid it.")
                 }
             }
             if setup.casting == .resin, analysis.noDraftShare > 0.25 {
-                out.warnings.append("\(String(format: "%.0f%%", analysis.noDraftShare * 100)) of the surface is parallel to the pull, with no draft: a rigid cast sticks. Lean those faces 1° to 2° with Draft.")
+                out.warnings.append("\(String(format: "%.0f%%", analysis.noDraftShare * 100)) of the surface is straight sides (no draft), which a rigid cast can stick to. Lean those faces 1° to 2° with Draft in Design.")
             }
         }
 
@@ -243,7 +243,7 @@ public enum MoldBuilder {
             axes.append((v.vector, ventDiameter / 2))
             out.ventPoints.append(v.vector)
         }
-        if gateDiameter / 2 + 1 > wall { out.warnings.append("The gate is wider than the wall, so it may break through the side of the mold.") }
+        if gateDiameter / 2 + 1 > wall { out.warnings.append("The pour hole is wider than the wall,so it may break through the side of the mold.") }
 
         // Does the gate meet the body? It starts just under the highest point, so it does, unless the point was placed by hand or the
         // top is narrower than the gate (a ring around a hole): then it is measured how much of its mouth is in the body. A gate that
@@ -253,12 +253,12 @@ public enum MoldBuilder {
         if setup.gatePoint != nil || (spot.margin ?? .infinity) < gateDiameter / 2 {
             let probe = try channel(gate, diameter: gateDiameter, id: "check")
             if let reach = try? part.distance(.body, to: probe, .body), reach.distance > 1e-3 {
-                out.warnings.append("The gate does not reach the body (\(String(format: "%.1f", reach.distance)) mm away).")
+                out.warnings.append("The pour hole does not reach the body (\(String(format: "%.1f", reach.distance)) mm away).")
             } else {
                 let engaged = (try? probe.boolean(part, SK_COMMON))?.volume ?? 0
                 gateEngaged = engaged
                 if engaged < mouth * 0.25 {
-                    out.warnings.append("The gate sits over a hole or an edge of the body, so almost none of it meets the body and the cavity may not fill. Move it onto solid material.")
+                    out.warnings.append("The pour hole sits over a hole or an edge of the body, so the mold may not fill. Move it onto solid material.")
                 }
             }
         }
@@ -401,9 +401,9 @@ public enum MoldBuilder {
             }
         }
         guard let built else {
-            throw MoldError(message: "The pieces could not be made at this parting plane. Move the plane a little, or pick another.")
+            throw MoldError(message: "The pieces could not be made with this seam. Move it a little, or choose another.")
         }
-        if used != 0 { out.warnings.append("The parting plane was moved \(String(format: "%.2f", abs(used))) mm: exactly there it gave a broken split.") }
+        if used != 0 { out.warnings.append("The seam was moved\(String(format: "%.2f", abs(used))) mm: exactly there it gave a broken split.") }
 
         // Names and ids: "Mold bottom half", or "Mold bottom left" in a four-piece mold.
         let ids = setup.pieceIDs

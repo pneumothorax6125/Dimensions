@@ -38,8 +38,8 @@ extension Workspace {
         switch self {
         case .start: "New Part · Open · Tutorial · Recent parts"
         case .design: "Sketch · Create · Shapes · Modify · Construct · Inspect"
-        case .test: "Strength: Fixed here · Push · Run · Filament\nMotion: Move check · Track check"
-        case .print: "Printer · Filament · Check · Preview · Lay on Floor · Split · Bambu Studio"
+        case .test: "Strength: Fixed here · Push · Run · Filament\nMotion: Move check"
+        case .print: "Printer · Filament · Check · Preview · Turn to fit · Split · Export · Bambu Studio"
         case .split: "Printer · Cuts · Connectors · Fit · Export"
         case .mold: "Type · Parting · Pour hole and vents · Keys · Check · View · Export"
         case .render: "Turntable · Colour & Filament · Options · Export image"
@@ -109,7 +109,8 @@ extension View {
     /// A menu drawn as a plain tool in a workspace's tool row (the printer, the piece counts): no button chrome and no arrow of its own.
     @ViewBuilder func ribbonMenuStyle() -> some View {
         #if os(macOS)
-        menuStyle(.borderlessButton).menuIndicator(.hidden)
+        // As a plain button: the borderless style keeps only the label's first text, in blue.
+        menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
         #else
         menuIndicator(.hidden).buttonStyle(.plain)
         #endif

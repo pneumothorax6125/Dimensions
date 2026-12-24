@@ -49,4 +49,43 @@ import Testing
         #expect(onGridLine == OriginPlane.xy.pickID.raw, "the grid line must not hide the plane from picking")
         model.cancelSketchPlanePick()
     }
+
+    /// A shape drawn on a standing plane goes below the floor, so the floor's lines pass in front of it. A click that
+    /// landed on one of those lines picked nothing, and Extrude looked as if it had not noticed the click.
+    @Test func aGridLineInFrontOfAShapeBelowTheFloorStillPicksTheShape() async throws {
+        var sketch = Sketch()
+        _ = sketch.addRectangle(-20, -40, 20, 40)
+        var document = CADDocument()
+        document.features = [Feature(id: "sk", name: "Sketch1", .sketch(SketchFeature(plane: .xz, sketch: sketch)))]
+        let model = DocumentModel(document: document)
+        for _ in 0..<400 where model.result == nil || model.isRegenerating { try await Task.sleep(for: .milliseconds(5)) }
+
+        let view = ViewportMTKView(frame: NSRect(x: 0, y: 0, width: 600, height: 400), device: nil)
+        let renderer = try #require(Renderer())
+        view.device = renderer.device
+        view.renderer = renderer
+        view.model = model
+        view.colorPixelFormat = Renderer.colorFormat
+        view.depthStencilPixelFormat = Renderer.depthFormat
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        renderer.showGrid = true
+        renderer.setOverlay(model.sketchOverlay())
+        renderer.camera.setStandard(.home)
+        renderer.camera.target = SIMD3(0, 0, 0)
+        renderer.camera.distance = 200
+
+        var picked: UInt32?
+        renderer.onPick = { id, _ in picked = id }
+        // Points of the floor's own lines, in front of the plate: from here each one covers a spot of the shape below the floor.
+        for world in [SIMD3<Float>(0, -10, 0), SIMD3(10, -10, 0), SIMD3(10, -20, 0), SIMD3(20, -20, 0)] {
+            picked = nil
+            let scale = window.backingScaleFactor
+            let p = try #require(renderer.camera.project(world, viewSize: view.bounds.size))
+            renderer.pickRequest = SIMD2(Int(p.x * scale), Int(p.y * scale))
+            view.draw(view.bounds)
+            for _ in 0..<200 where picked == nil { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(PickID(raw: picked ?? 0).kind == .region, "the grid line at \(world) must not hide the shape from picking")
+        }
+    }
 }

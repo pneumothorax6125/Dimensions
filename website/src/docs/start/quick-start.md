@@ -63,7 +63,7 @@ You now have a solid plate.
 1. Press [[H]] for **Hole** and click the top face. The hole is placed where you clicked.
 2. In the inspector on the right, set **Diameter** to `hole_d`, and **X** and **Y** to `0`.
 3. Change **Extent** to **Through all**.
-4. Press **OK**.
+4. Press **Create**.
 
 ![The finished plate.](shot:quick-done)
 

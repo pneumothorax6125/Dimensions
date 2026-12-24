@@ -13,7 +13,7 @@ description: Push a profile along a straight line while it turns, for twisted ba
 
 ![The Twist Sweep arrow with its length field, the dot that sets the turn, and the operation buttons.](shot:twist-sweep-handle)
 
-Drag the orange arrow, or type in the field beside it, to set the length. The dot on the ring at the far end sets the **End angle** the same way. The New, Join, Cut and Intersect buttons under the part set the operation; **OK** finishes.
+Drag the orange arrow, or type in the field beside it, to set the length. The dot on the ring at the far end sets the **End angle** the same way. The New, Join, Cut and Intersect buttons under the part set the operation; **Create** finishes.
 
 ## Inspector
 

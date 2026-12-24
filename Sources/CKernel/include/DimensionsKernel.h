@@ -301,6 +301,8 @@ bool sk_measure_element(SKHandle body, bool isFace, const char *name, SKMeasure 
 bool sk_measure_distance(SKHandle bodyA, bool isFaceA, const char *nameA, SKHandle bodyB, bool isFaceB, const char *nameB,
                          double out[7]);
 double sk_body_volume(SKHandle body);
+/// The same, but false when it can't be measured (`sk_body_volume` gives 0 then, as it does for a body with nothing in it).
+bool sk_body_measure_volume(SKHandle body, double *out);
 /// Whether nothing is left of a body: no faces, or a volume of at most 1e-9 mm³ (the volume is only measured for a
 /// body with up to 64 faces, as one with more is not a speck; measuring one with threads takes long).
 bool sk_body_is_empty(SKHandle body);

@@ -98,8 +98,8 @@ struct AxisButton: View {
     }
 }
 
-/// The Mold workspace's tool row: Parting · Gate & Vents · Keys · View · Export, live sections that work on the mold chosen on the
-/// left (not a wizard: any of them can be changed at any time).
+/// The Mold workspace's tool row: Type · Seam · Pour Hole & Vents · Keys · Check · View, live sections that work on the mold chosen on
+/// the left (not a wizard: any of them can be changed at any time). Export is at the bottom of the panel, as in Print.
 struct MoldToolbar: View {
     @Bindable var model: DocumentModel
 
@@ -112,12 +112,7 @@ struct MoldToolbar: View {
     /// The tools, one native toolbar group each (with a divider between each two in the ribbon).
     var sections: [ToolSection] {
         guard let mold = model.activeMold, !model.choosingWorkspaceBody else {
-            return [ToolSection("hint") {
-                Text(Hint.text(model.bodies.isEmpty ? "Model a body in Design first, then make its mold here." : "Click a body in the 3D view, or choose one on the left, to make a mold of."))
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, DS.Spacing.space5)
-            }]
+            return []  // the panel says what to do first
         }
         let built = model.activeMoldResult?.isBuilt == true
         let plaster = mold.kind == .plaster
@@ -134,11 +129,11 @@ struct MoldToolbar: View {
                 }
             },
             ToolSection("parting") {
-                MoldGroup(title: "Parting") {
+                MoldGroup(title: "Seam") {
                     ForEach(MoldAxis.allCases, id: \.self) { axis in
                         AxisButton(label: axis.rawValue.uppercased(), active: mold.parting == .middle(axis),
-                                   help: "Part the mold into \(axis.halvesWords), through the middle of the body") {
-                            model.updateMold(mold.id, "Change Parting") { $0.parting = .middle(axis); $0.partingOffset = "0 mm" }
+                                   help: "Open the mold into \(axis.halvesWords), through the middle of the body") {
+                            model.updateMold(mold.id, "Change Seam") { $0.parting = .middle(axis); $0.partingOffset = "0 mm" }
                         }
                     }
                 }
@@ -185,7 +180,7 @@ struct MoldToolbar: View {
         sections.append(ToolSection("keys") {
                 MoldGroup(title: "Keys") {
                     ToolButton(title: "Keys", icon: "pyramid", active: mold.keys,
-                               help: plaster ? "Natches: half balls on the seam that make the plaster halves register"
+                               help: plaster ? "Half balls on the seam (natches, to a potter) that line the plaster halves up"
                                    : "Cone keys on the seams make the pieces go together one way only") {
                         model.updateMold(mold.id, mold.keys ? "Remove Keys" : "Add Keys") { $0.keys.toggle() }
                     }
@@ -193,30 +188,22 @@ struct MoldToolbar: View {
         })
         sections.append(ToolSection("check") {
                 MoldGroup(title: "Check") {
-                    ToolButton(title: "Release", icon: "scan", active: model.moldCheckView,
-                               help: "Colour the body by whether the pieces can let go of it when they are pulled apart: red is an undercut") { model.toggleMoldCheck() }
+                    ToolButton(title: "Where It Catches", icon: "scan", active: model.moldCheckView,
+                               help: "Colour the body by whether the pieces can let go of it when they are pulled apart: red catches") { model.toggleMoldCheck() }
                         .disabled(model.activeMoldResult?.analysis == nil)
                 }
         })
         sections.append(ToolSection("view") {
                 MoldGroup(title: "View") {
                     if plaster {
-                        AxisButton(label: "1", active: model.moldPlasterView == .pour1, help: "The formwork for the first pour: one tray and the walls") { model.showMoldPlaster(.pour1) }
-                        AxisButton(label: "2", active: model.moldPlasterView == .pour2, help: "The formwork for the second pour: the other tray in the same walls") { model.showMoldPlaster(.pour2) }
+                        AxisButton(label: "Pour 1", active: model.moldPlasterView == .pour1, help: "The formwork for the first pour: one tray and the walls") { model.showMoldPlaster(.pour1) }
+                        AxisButton(label: "Pour 2", active: model.moldPlasterView == .pour2, help: "The formwork for the second pour: the other tray in the same walls") { model.showMoldPlaster(.pour2) }
                         AxisButton(label: "Mold", active: model.moldPlasterView == .plaster, help: "The plaster mold the two pours make, around the body") { model.showMoldPlaster(.plaster) }
                     }
                     ToolButton(title: "Pull Apart", icon: "expand", active: model.moldOpenAmount > 0,
                                help: plaster ? "Draw the walls, or the plaster halves, apart" : "Draw the pieces apart to see the cavity") {
                         model.moldOpenAmount = model.moldOpenAmount > 0 ? 0 : 0.7
                         model.sceneRevision += 0  // the offsets are read from the amount on the next update
-                    }
-                    .disabled(!built)
-                }
-        })
-        sections.append(ToolSection("export") {
-                MoldGroup(title: "Export") {
-                    ToolButton(title: "Export", icon: "download", help: "Write the pieces, laid out for printing, as STL, 3MF or STEP") {
-                        model.exportMoldHalves()
                     }
                     .disabled(!built)
                 }
@@ -256,16 +243,7 @@ private struct MoldList: View {
 
     var body: some View {
         if model.document.molds.isEmpty {
-            VStack(spacing: DS.Spacing.space3) {
-                Text("No mold yet")
-                    .font(.system(size: 13, weight: .medium))
-                Text("Make one from a body below: a printed mold to cast silicone or resin in, or the formwork for a plaster slip-casting mold.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-            .padding(Panel.inset)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            PanelEmpty(title: "No mold yet", text: model.bodies.isEmpty ? "Make a body first." : "Choose a body below.")
         } else {
             List(selection: Binding(get: { model.activeMold?.id }, set: { if let id = $0 { model.selectMold(id) } })) {
                 ForEach(model.document.molds) { mold in
@@ -292,7 +270,7 @@ private struct MoldRow: View {
             Icon("cuboid", size: 14)
             VStack(alignment: .leading, spacing: 0) {
                 Text(mold.name).lineLimit(1)
-                Text(bodyName).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                Text(bodyName).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
             if model.moldBuilding, model.activeMold?.id == mold.id {
@@ -315,12 +293,7 @@ private struct MoldBodyList: View {
     var body: some View {
         let bodies = model.bodies
         if bodies.isEmpty {
-            Text("This part has no body yet. Model one in Design, then come back.")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(Panel.inset)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            PanelEmpty(title: "No bodies yet", text: "Draw a sketch and extrude it, or add a box.")
         } else {
             List {
                 ForEach(bodies) { body in
@@ -347,7 +320,7 @@ struct MoldInspectorColumn: View {
 
     var body: some View {
         SidebarPanel(title: "Mold", open: $open, headerTrailing: PanelTouch.panelToggleRoom, accessory: { EmptyView() }) {
-            MoldInspector(model: model)
+            VStack(spacing: 0) { MoldInspector(model: model) }
         }
         .frame(width: Panel.inspectorWidth)
         .frame(maxHeight: open ? .infinity : PanelTouch.headerHeight, alignment: .top)
@@ -362,35 +335,30 @@ private struct MoldInspector: View {
             let result = model.moldResults[mold.id]
             let plaster = mold.kind == .plaster
             Form {
-                Section {
-                    LabeledContent("Name") {
-                        ExpressionField(text: mold.name, monospaced: false, completes: false) { v in
-                            model.updateMold(mold.id, "Rename Mold") { $0.name = v.isEmpty ? $0.name : v }
-                        }
-                    }
-                    LabeledContent("Body", value: model.bodies.first { $0.id == mold.body }?.name ?? "missing")
+                Section { MoldResultRows(model: model, mold: mold, result: result) }
+                if let analysis = result?.analysis { Section("Does It Let Go?") { MoldCheckRows(model: model, analysis: analysis) } }
+                Section("Mold") {
                     Picker("Type", selection: Binding(get: { mold.kind }, set: { model.setMoldKind(mold.id, $0) })) {
                         Text("Printed mold").tag(MoldKind.printed)
                         Text("Plaster mold").tag(MoldKind.plaster)
                     }
                     .help("Printed: pour silicone or resin straight into it. Plaster: print the formwork for a plaster slip-casting mold.")
-                }
-                Section("Result") { MoldResultRows(model: model, mold: mold, result: result) }
-                if let analysis = result?.analysis { Section("Check") { MoldCheckRows(model: model, analysis: analysis) } }
-                Section("Parting") {
                     if !plaster { Picker("Casting", selection: Binding(get: { mold.casting }, set: { c in model.updateMold(mold.id, "Change Casting") { $0.casting = c } })) {
                         Text("Silicone").tag(MoldCasting.silicone)
                         Text("Rigid resin").tag(MoldCasting.resin)
                     }
-                    .help("Silicone is peeled out of a mild undercut, so it only warns; a rigid resin is stuck in one, so the mold is refused") }
-                    Picker("Plane", selection: Binding(get: { partingTag(mold.parting) }, set: { tag in
+                    .help("Silicone bends, so it can be peeled off a spot that catches. Rigid resin would be stuck, so such a mold isn't made") }
+                    size(plaster ? "Plaster thickness" : "Wall thickness", mold.wall, mold, "Change Wall") { $0.wall = $1 }
+                }
+                Section("Seam · where the mold opens") {
+                    Picker("Opens", selection: Binding(get: { partingTag(mold.parting) }, set: { tag in
                         if let choice = model.moldPartingChoices.first(where: { partingTag($0.parting) == tag }) {
-                            model.updateMold(mold.id, "Change Parting") { $0.parting = choice.parting }
+                            model.updateMold(mold.id, "Change Seam") { $0.parting = choice.parting }
                         }
                     })) {
                         ForEach(model.moldPartingChoices, id: \.title) { Text($0.title).tag(partingTag($0.parting)) }
                     }
-                    size("Offset", mold.partingOffset, mold, "Move Parting Plane") { $0.partingOffset = $1 }
+                    size("Move it by", mold.partingOffset, mold, "Move Seam") { $0.partingOffset = $1 }
                     if !plaster { Picker("Pieces", selection: Binding(get: { mold.pieces }, set: { n in model.updateMold(mold.id, "Change Pieces") { $0.pieces = n } })) {
                         Text("Two halves").tag(2)
                         Text("Four pieces").tag(4)
@@ -402,16 +370,10 @@ private struct MoldInspector: View {
                         let partingAxis: MoldAxis? = result.flatMap { r in MoldAxis.allCases.first { abs(simd_dot(r.partingNormal, $0.vector)) > 0.5 } }
                         Picker("Second cut", selection: Binding(get: { mold.cross }, set: { c in model.updateMold(mold.id, "Change Second Cut") { $0.cross = c } })) {
                             Text("Automatic").tag(MoldAxis?.none)
-                            ForEach(MoldAxis.allCases.filter { $0 != partingAxis }, id: \.self) { Text("Into \($0.halvesWords) (\($0.rawValue.uppercased()))").tag(MoldAxis?.some($0)) }
+                            ForEach(MoldAxis.allCases.filter { $0 != partingAxis }, id: \.self) { Text($0.sidesWords).tag(MoldAxis?.some($0)) }
                         }
                         .help("The second plane, through the middle of the body. Automatic picks one that holds the pour direction, so the pour hole and vents are cut lengthways")
                     }
-                    Picker("Pour from", selection: Binding(get: { mold.up }, set: { d in model.updateMold(mold.id, "Change Pour Direction") { $0.up = d } })) {
-                        ForEach(MoldDirection.allCases, id: \.self) { Text($0.rawValue.uppercased()).tag($0) }
-                    }
-                    .help(plaster ? "The way up while the slip is poured: the pour hole starts at the body's highest point this way"
-                          : "The way up while the silicone is poured: the pour hole goes in at the body's highest point this way")
-                    size(plaster ? "Plaster" : "Wall", mold.wall, mold, "Change Wall") { $0.wall = $1 }
                 }
                 if plaster {
                     Section("Formwork") {
@@ -424,6 +386,11 @@ private struct MoldInspector: View {
                     }
                 }
                 Section(plaster ? "Pour hole · where the slip goes in" : "Pour hole · where you pour") {
+                    Picker("Side", selection: Binding(get: { mold.up }, set: { d in model.updateMold(mold.id, "Change Pour Direction") { $0.up = d } })) {
+                        ForEach(MoldDirection.allCases, id: \.self) { Text($0.sideWords).tag($0) }
+                    }
+                    .help(plaster ? "The side that is up while the slip is poured: the pour hole starts at the body's highest point there"
+                          : "The side that is up while the silicone is poured: the pour hole goes in at the body's highest point there")
                     size("Diameter", mold.gateDiameter, mold, "Change Pour Hole") { $0.gateDiameter = $1 }
                     LabeledContent("Position") {
                         HStack(spacing: DS.Spacing.space3) {
@@ -451,8 +418,8 @@ private struct MoldInspector: View {
                         }
                     }
                 } }
-                Section(plaster ? "Natches" : "Keys") {
-                    Toggle(plaster ? "Natches on the seam" : "Keys on the seams", isOn: Binding(get: { mold.keys }, set: { v in model.updateMold(mold.id, v ? "Add Keys" : "Remove Keys") { $0.keys = v } }))
+                Section("Keys · bumps that line the pieces up") {
+                    Toggle("Keys on the seam", isOn: Binding(get: { mold.keys }, set: { v in model.updateMold(mold.id, v ? "Add Keys" : "Remove Keys") { $0.keys = v } }))
                     if mold.keys {
                         size("Size", mold.keyDiameter, mold, "Change Keys") { $0.keyDiameter = $1 }
                         if !plaster { size("Clearance", mold.keyClearance, mold, "Change Key Clearance") { $0.keyClearance = $1 } }
@@ -471,15 +438,25 @@ private struct MoldInspector: View {
                             .disabled(result?.isBuilt != true)
                     }
                 }
+                Section("This Mold") {
+                    LabeledContent("Name") {
+                        ExpressionField(text: mold.name, monospaced: false, completes: false) { v in
+                            model.updateMold(mold.id, "Rename Mold") { $0.name = v.isEmpty ? $0.name : v }
+                        }
+                    }
+                    LabeledContent("Body", value: model.bodies.first { $0.id == mold.body }?.name ?? "missing")
+                }
             }
             .formStyle(.grouped)
+            ExportFooter(model: model, title: "Export Mold…", help: "Save the pieces, laid out for printing, as STL, 3MF or STEP",
+                         missing: result == nil || model.moldBuilding ? "Making the mold…" : result?.isBuilt == true ? nil : "The mold can't be made like this yet.") {
+                model.exportMoldHalves()
+            }
+        } else if model.bodies.isEmpty {
+            PanelEmpty(title: "Nothing to make a mold of yet", text: "Make a body first.", button: "Go to Design") { model.setWorkspace(.design) }
         } else {
-            Text("Click a body in the 3D view, and the mold's settings are here.")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(Panel.inset)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            PanelEmpty(title: "Choose what to cast",
+                       text: "Click a body in the view, or Make Mold beside its name at the left. You get a mold to print, for silicone, resin or plaster. Molds are experimental.")
         }
     }
 
@@ -502,26 +479,42 @@ private struct MoldInspector: View {
     }
 }
 
-/// Whether the halves can let go of the body: the undercut and no-draft shares, and what the colours of the Check view mean.
+extension MoldDirection {
+    /// The side of the part in words, with its axis for who works by them.
+    var sideWords: String {
+        switch self {
+        case .plusX: "Right (+X)"
+        case .minusX: "Left (-X)"
+        case .plusY: "Back (+Y)"
+        case .minusY: "Front (-Y)"
+        case .plusZ: "Top (+Z)"
+        case .minusZ: "Bottom (-Z)"
+        }
+    }
+}
+
+/// Whether the halves can let go of the body: how much of it catches or runs straight, and what the colours on the body mean.
 private struct MoldCheckRows: View {
     let model: DocumentModel
     let analysis: MoldAnalysis
 
     var body: some View {
-        LabeledContent("Undercuts") {
+        LabeledContent("Catches") {
             Text(analysis.hasUndercuts ? String(format: "%d face%@, %.0f%%", analysis.undercutFaces.count, analysis.undercutFaces.count == 1 ? "" : "s", analysis.undercutShare * 100) : "None")
                 .foregroundStyle(analysis.hasUndercuts ? Color.red : Color.secondary)
         }
-        LabeledContent("No draft", value: String(format: "%.0f%% of the surface", analysis.noDraftShare * 100))
+        .help("Faces that lean back and hold on to the mold (undercuts). Silicone can be peeled off a mild one, a rigid cast can't")
+        LabeledContent("Straight sides", value: String(format: "%.0f%% of the surface", analysis.noDraftShare * 100))
+            .help("Faces that run straight along the pull (no draft). Silicone doesn't mind, a rigid cast can stick. Lean them 1° to 2° with Draft in Design")
         if model.moldCheckView {
             HStack(spacing: DS.Spacing.space5) {
                 legend("Lets go", MoldAnalysis.Release.free)
-                legend("No draft", .noDraft)
-                legend("Undercut", .undercut)
+                legend("Straight", .noDraft)
+                legend("Catches", .undercut)
             }
-            .font(.caption)
+            .font(.callout)
         }
-        Button(model.moldCheckView ? "Back to the mold" : "Show on the body") { model.toggleMoldCheck() }
+        Button(model.moldCheckView ? "Back to the Mold" : "Show Where It Catches") { model.toggleMoldCheck() }
             .controlSize(.small)
     }
 
@@ -542,12 +535,13 @@ private struct MoldResultRows: View {
 
     var body: some View {
         if model.moldBuilding, result == nil {
-            HStack { ProgressView().controlSize(.small); Text("Building…") }
+            HStack { ProgressView().controlSize(.small); Text("Making the mold…") }
         } else if let result {
-            if let error = result.error {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.red)
-                    .textSelection(.enabled)
+            let answer = DocumentModel.moldAnswer(result)
+            PanelVerdict(words: answer.words, tone: answer.tone, line: answer.line).textSelection(.enabled)
+            ForEach(result.warnings, id: \.self) { PanelMessage($0) }
+            if result.error != nil {
+                EmptyView()
             } else if let plaster = result.plaster {
                 ForEach(Array(zip(plaster.plasterGrams, plaster.waterGrams).enumerated()), id: \.offset) { i, mix in
                     LabeledContent("Pour \(i + 1)", value: String(format: "%.0f g plaster, %.0f g water", mix.0, mix.1))
@@ -555,24 +549,18 @@ private struct MoldResultRows: View {
                 }
                 LabeledContent("Slip", value: Self.millilitres(result.cavityVolume))
                     .help("What the plaster mold holds: the body and the pour hole. You keep topping up while the plaster drinks.")
-                LabeledContent("Block", value: String(format: "%.0f × %.0f × %.0f mm", result.blockSize.x, result.blockSize.y, result.blockSize.z))
+                LabeledContent("Mold size", value:String(format: "%.0f × %.0f × %.0f mm", result.blockSize.x, result.blockSize.y, result.blockSize.z))
                 LabeledContent("To print", value: "2 trays, 2 walls")
                 if mold.shrinkage == "0" {
-                    Text("No shrinkage allowance: set it under Formwork for clay.").font(.caption).foregroundStyle(.secondary)
+                    PanelMessage("Clay shrinks as it dries and fires, and this mold makes no room for that. Set Shrinkage under Formwork.")
                 }
-                if result.seconds >= 1 { LabeledContent("Built in", value: String(format: "%.1f s", result.seconds)) }
             } else {
                 // The cavity holds the body, the gate and the vents: this is the silicone (or resin) to mix, plus a little to spare.
-                LabeledContent("Silicone", value: Self.millilitres(result.cavityVolume))
-                    .help("What the cavity holds: the body, the pour hole and the vents. Mix a little more than this.")
-                LabeledContent("Block", value: String(format: "%.0f × %.0f × %.0f mm", result.blockSize.x, result.blockSize.y, result.blockSize.z))
-                if result.seconds >= 1 { LabeledContent("Built in", value: String(format: "%.1f s", result.seconds)) }  // only a heavy body is worth saying
+                LabeledContent(mold.casting == .resin ? "Resin to mix" : "Silicone to mix", value: "About \(Self.millilitres(result.cavityVolume))")
+                    .help("What the mold holds: the body, the pour hole and the vents. Mix a little more than this.")
+                LabeledContent("Mold size", value: String(format: "%.0f × %.0f × %.0f mm", result.blockSize.x, result.blockSize.y, result.blockSize.z))
             }
-            ForEach(result.warnings, id: \.self) { w in
-                Label(w, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
-                    .font(.caption)
-            }
+            PanelMessage("Experimental. Look the pieces over before you print them, and try a small cast first.", tone: .plain)
             if model.moldBuilding {
                 HStack { ProgressView().controlSize(.small); Text("Updating…").foregroundStyle(.secondary) }
             }
@@ -597,26 +585,8 @@ extension DocumentModel {
         }
         let placed = MoldBuilder.printLayout(built)
         let noun = mold.kind == .plaster || mold.pieces == 4 ? "pieces" : "halves"
-        guard placed.count == built.pieces.count, let choice = Self.askExportChoice(bodyCount: placed.count, noun: noun) else { return }
-        choice.remember()
-        switch choice.grouping {
-        case .onePart:
-            let panel = NSSavePanel()
-            panel.nameFieldStringValue = "\(CADService.safeFileName(mold.name)).\(choice.fileExtension)"
-            panel.canCreateDirectories = true
-            guard panel.runModal() == .OK, let url = panel.url, write(placed, format: choice.format, to: url) else { return }
-            NSWorkspace.shared.activateFileViewerSelecting([url])
-        case .individualParts:
-            let panel = NSOpenPanel()
-            panel.canChooseFiles = false
-            panel.canChooseDirectories = true
-            panel.canCreateDirectories = true
-            panel.prompt = "Export"
-            panel.message = "Choose where to put the \(noun) of \(mold.name), one file each."
-            guard panel.runModal() == .OK, let folder = panel.url else { return }
-            let written = writeIndividually(placed, format: choice.format, into: folder)
-            if written.count == placed.count { NSWorkspace.shared.activateFileViewerSelecting(written) }
-        }
+        guard placed.count == built.pieces.count else { return }
+        exportPieces(placed, name: mold.name, noun: noun)
     }
 }
 #endif

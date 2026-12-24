@@ -83,7 +83,7 @@ extension MoldBuilder {
         let partingAxis = MoldResult.axis(of: normal)
         let k = partingAxis.index
         guard point[k] > bounds.min[k] + 0.2, point[k] < bounds.max[k] - 0.2 else {
-            throw MoldError(message: "The parting plane does not cut through the body.")
+            throw MoldError(message: "The seam does not cut through the body.")
         }
         // From here on the normal points up its axis, so "behind" is the low side whatever way a picked plane faces.
         let n = partingAxis.vector
@@ -99,10 +99,10 @@ extension MoldBuilder {
             out.analysis = analysis
             if analysis.hasUndercuts {
                 let count = analysis.undercutFaces.count
-                throw MoldError(message: "\(count) face\(count == 1 ? "" : "s") (\(String(format: "%.0f%%", analysis.undercutShare * 100)) of the surface) can not be released across this parting plane: the plaster would be locked onto the formwork. Part it another way (X, Y, Z or another plane) or change the body. The Check view shows where.")
+                throw MoldError(message: "\(count) face\(count == 1 ? "" : "s") (\(String(format: "%.0f%%", analysis.undercutShare * 100)) of the surface) can not be released with this seam: the plaster would be locked onto the formwork. Choose another seam or change the body. Show Where It Catches shows the place.")
             }
             if analysis.noDraftShare > 0.25 {
-                out.warnings.append("\(String(format: "%.0f%%", analysis.noDraftShare * 100)) of the surface is parallel to the pull, with no draft: plaster drags on it. Lean those faces 2° to 3° with Draft.")
+                out.warnings.append("\(String(format: "%.0f%%", analysis.noDraftShare * 100)) of the surface is straight sides (no draft), which plaster drags on. Lean those faces 2° to 3° with Draft in Design.")
             }
         }
 
@@ -264,9 +264,9 @@ extension MoldBuilder {
             break
         }
         guard trays.count == 2 else {
-            throw MoldError(message: "The formwork could not be made at this parting plane. Move the plane a little, or pick another.")
+            throw MoldError(message: "The formwork could not be made with this seam. Move it a little, or choose another.")
         }
-        if shifted != 0 { out.warnings.append("The parting plane was moved \(String(format: "%.2f", abs(shifted))) mm: exactly there it gave a broken split.") }
+        if shifted != 0 { out.warnings.append("The seam was moved\(String(format: "%.2f", abs(shifted))) mm: exactly there it gave a broken split.") }
         let at = origin[k] + shifted
 
         // The walls, built for the pour in front of the plane (the other pour uses the same pair): a tube around the plate that rises to

@@ -22,21 +22,38 @@ func shortcutHelp(_ text: String, _ command: ShortcutCommand) -> String {
     Shortcuts.label(command).map { "\(text) (\($0))" } ?? text
 }
 
-/// The tutorial's card, placed where it floats: the bottom middle on the Mac, the bottom left on the iPad (with a margin from the
-/// edge), clear of the side panels and above the status bar and the OK bar.
+/// The tutorial's card, placed where it floats: the bottom middle on the Mac (the right in a small window), the bottom left on the
+/// iPad (with a margin from the edge), above the status bar and the OK bar.
 struct TutorialCardLayer: View {
     @Bindable var model: DocumentModel
     let guide: TutorialGuide
 
-    private var alignment: Alignment { PanelTouch.panelToggleRoom == 0 ? .bottom : .bottomLeading }
-    private var inset: CGFloat { PanelTouch.panelToggleRoom == 0 ? 0 : Panel.inset + 4 }
+    private func leading(width: CGFloat) -> CGFloat {
+        let left = model.showSidebar ? Panel.sidebarWidth + Panel.margin : 0
+        guard PanelTouch.panelToggleRoom == 0 else { return left + Panel.inset + 4 }  // the iPad: at the left
+        return Self.leading(width: width, left: left, right: model.showInspector ? Panel.inspectorWidth + Panel.margin : 0)
+    }
 
     /// The card's height as it lays out, to shrink it when the window is too short to hold it.
     @State private var cardHeight: CGFloat = 0
 
-    private var bottomPadding: CGFloat {
+    var bottomPadding: CGFloat {
+        #if os(macOS)
+        // Above the workspace button as well, which covered the card's own button in a small window.
+        Panel.barInset(timeline: model.showTimeline)
+        #else
         (model.showTimeline ? TimelineBar.height + 2 * Panel.inset : Panel.inset)
             + 2 * (DS.ControlHeight.large + Panel.inset) + Panel.inset
+        #endif
+    }
+
+    /// Where the card's left edge goes in a window this wide, with this much of it under the panels at each side.
+    static func leading(width: CGFloat, left: CGFloat, right: CGFloat) -> CGFloat {
+        let free = width - left - right
+        // In the middle it would lie over what the learner is asked to click, so in a small window it goes to the right edge,
+        // over the Inspector, which few steps need.
+        guard free >= 2 * TutorialCard.width else { return max(0, width - TutorialCard.width - Panel.inset) }
+        return left + (free - TutorialCard.width) / 2
     }
 
     var body: some View {
@@ -48,12 +65,11 @@ struct TutorialCardLayer: View {
             let scale = cardHeight > 0 && room > 0 ? min(1, room / cardHeight) : 1
             Color.clear
                 .allowsHitTesting(false)
-                .overlay(alignment: alignment) {
+                .overlay(alignment: .bottomLeading) {
                     TutorialCard(model: model, guide: guide)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
                         .scaleEffect(scale, anchor: .bottom)
-                        .padding(.leading, (model.showSidebar ? Panel.sidebarWidth + Panel.margin : 0) + inset)
-                        .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : 0)
+                        .padding(.leading, leading(width: geo.size.width))
                         .padding(.bottom, bottomPadding)
                 }
         }
@@ -100,6 +116,34 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
         reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: .top))
     }
 
+    /// What there is: the design's browser and parameters, or the workspace's own list.
+    @ViewBuilder private var leftColumn: some View {
+        switch model.workspace {
+        case .split: SplitSidebar(model: model)
+        case .mold: MoldSidebar(model: model)
+        #if os(macOS)
+        case .test: TestSidebar(model: model)
+        case .print: PrintSidebar(model: model)
+        #endif
+        default: Sidebar(model: model)
+        }
+    }
+
+    /// The job: the design's inspector, or the workspace's own panel.
+    @ViewBuilder private var rightColumn: some View {
+        switch model.workspace {
+        case .split: SplitInspectorColumn(model: model)
+        case .mold: MoldInspectorColumn(model: model)
+        #if os(macOS)
+        case .test: TestColumn(model: model)
+        case .print: PrintColumn(model: model)
+        // Asked for by itself (View ▸ Show Inspector) the inspector has the column, as in Design.
+        case .render where !(model.showInspector && model.inspectorOpen): RenderColumn(model: model)
+        #endif
+        default: InspectorColumn(model: model)
+        }
+    }
+
     var body: some View {
         // The viewport fills the window, under the toolbar too; the browser and the inspector float
         // over it as glass panels, like the sidebars of current macOS apps. The toolbar has no
@@ -110,31 +154,9 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
             chrome
             VStack(spacing: Panel.inset) {
             HStack(alignment: .top, spacing: 0) {
-                if model.showSidebar {
-                    if model.workspace == .split {
-                        SplitSidebar(model: model)
-                            .transition(slide(from: .leading))
-                    } else if model.workspace == .mold {
-                        MoldSidebar(model: model)
-                            .transition(slide(from: .leading))
-                    } else {
-                        Sidebar(model: model)
-                            .transition(slide(from: .leading))
-                    }
-                }
+                if model.showSidebar { leftColumn.transition(slide(from: .leading)) }
                 Spacer(minLength: 0)  // empty: clicks go through to the viewport
-                if model.showInspector {
-                    if model.workspace == .split {
-                        SplitInspectorColumn(model: model)
-                            .transition(slide(from: .trailing))
-                    } else if model.workspace == .mold {
-                        MoldInspectorColumn(model: model)
-                            .transition(slide(from: .trailing))
-                    } else {
-                        InspectorColumn(model: model)
-                            .transition(slide(from: .trailing))
-                    }
-                }
+                if model.showsRightColumn { rightColumn.transition(slide(from: .trailing)) }
             }
             // With both panels closed the row holds only a Spacer, which has no height: without this the
             // stack would shrink to the timeline and float in the middle of the window.
@@ -223,19 +245,6 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
             .animation(fade, value: model.renderView)
             .followsPanels(model, panelSlide)
         }
-        // The Render view's load-and-heat meter sits in the bottom left corner, which the Render view leaves free (no status bar).
-        .overlay(alignment: .bottomLeading) {
-            ZStack {
-                if model.renderView, model.renderSettings.showMeter, model.sketchSession == nil {
-                    RenderMeterOverlay(meter: model.renderMeter, rayTraced: model.renderSettings.rayTraced)
-                        .padding(.leading, model.showSidebar ? Panel.sidebarWidth + Panel.margin : Panel.inset)
-                        .padding(.bottom, model.showTimeline ? TimelineBar.height + 2 * Panel.inset : Panel.inset)
-                        .transition(.opacity)
-                }
-            }
-            .animation(fade, value: model.renderView && model.renderSettings.showMeter)
-            .followsPanels(model, panelSlide)
-        }
         // The Measure tool's readout floats at the top right, beside the inspector (on the iPad it keeps clear of the inspector's
         // show/hide button, which floats at the corner while the inspector is closed).
         .overlay(alignment: .topTrailing) {
@@ -281,7 +290,7 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
             FeatureDoneBar(model: model)
                 .padding(.leading, model.showSidebar ? Panel.sidebarWidth + Panel.margin : Panel.inset)
                 .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : Panel.inset)
-                .padding(.bottom, (model.showTimeline ? TimelineBar.height + 2 * Panel.inset : Panel.inset) + DS.ControlHeight.large + Panel.inset)
+                .padding(.bottom, Panel.barInset(timeline: model.showTimeline))
                 .animation(fade, value: model.featureWithoutHandle)
                 .followsPanels(model, panelSlide)
         }
@@ -290,7 +299,7 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
             SketchMirrorBar(model: model)
                 .padding(.leading, model.showSidebar ? Panel.sidebarWidth + Panel.margin : Panel.inset)
                 .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : Panel.inset)
-                .padding(.bottom, (model.showTimeline ? TimelineBar.height + 2 * Panel.inset : Panel.inset) + DS.ControlHeight.large + Panel.inset)
+                .padding(.bottom, Panel.barInset(timeline: model.showTimeline))
                 .animation(fade, value: model.sketchSession?.isMirroring == true)
                 .followsPanels(model, panelSlide)
         }
@@ -298,14 +307,16 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
         // panel covers it rather than hiding behind it, and scrolls when the window is shorter still).
         .overlay(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: Panel.inset) {
-                if model.printPreview, model.showPrintOptions, model.visualStyle.isShaded, model.sketchSession == nil {
+                if model.printPreview, model.showPrintOptions, model.workspace != .print, model.visualStyle.isShaded, model.sketchSession == nil {
                     PrintPreviewPanel(model: model)
                         .transition(.opacity)
                 }
+                #if !os(macOS)  // the Mac has them in the right column
                 if model.renderView, model.showRenderOptions, model.sketchSession == nil, !model.viewerOnly {  // (the viewer shows them in a sheet)
                     RenderPanel(model: model)
                         .transition(.opacity)
                 }
+                #endif
                 if model.explodeOn, model.showExplodeOptions {
                     ExplodePanel(model: model)
                         .transition(.opacity)
@@ -316,16 +327,9 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
                         .transition(.opacity)
                 }
 #if os(macOS)
-                if model.showPrintCheck, model.sketchSession == nil {
+                if model.showPrintCheck, model.workspace != .print, model.sketchSession == nil {  // Print has it in its own column
                     PrintCheckPanel(model: model)
                         .transition(.opacity)
-                }
-                if model.workspace == .test, model.sketchSession == nil {  // Test's own panel, for the side it is on: open while it is
-                    if model.testMode == .motion {
-                        MotionPanel(model: model).transition(.opacity)
-                    } else {
-                        StressPanel(model: model).transition(.opacity)
-                    }
                 }
 #endif
             }
@@ -347,7 +351,6 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
             .animation(fade, value: model.showRenderOptions && model.renderView)
             .animation(fade, value: model.section != nil)
             .animation(fade, value: model.showPrintCheck)
-            .animation(fade, value: model.workspace == .test)
             .animation(fade, value: model.explodeOn && model.showExplodeOptions)
             .followsPanels(model, panelSlide)
         }

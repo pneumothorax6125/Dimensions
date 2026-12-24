@@ -3489,7 +3489,7 @@ final class SketchSession {
         }
         if let solve {
             s += " · " + SketchStatusWords.text(failed: solve.status == .failed, freedom: solve.degreesOfFreedom,
-                                                repeated: diagnosis.redundant.count)
+                                                repeated: diagnosis.redundant.count, empty: sketch == Sketch())
         }
         return s
     }

@@ -19,6 +19,8 @@ public struct MotionSetup: Codable, Hashable, Sendable {
     public var from = "0", to = "10"
     /// How many steps the range is cut into.
     public var steps = 20
+    /// How many times Play presses it. (The latch check has a count of its own.)
+    public var presses = 2
     public var pairs: [Pair] = []
     public var track = TrackSetup()
 
@@ -26,7 +28,7 @@ public struct MotionSetup: Codable, Hashable, Sendable {
 
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case parameter, from, to, steps, pairs, track }
+    private enum CodingKeys: String, CodingKey { case parameter, from, to, steps, presses, pairs, track }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -36,6 +38,7 @@ public struct MotionSetup: Codable, Hashable, Sendable {
         steps = try c.decodeIfPresent(Int.self, forKey: .steps) ?? 20
         pairs = try c.decodeIfPresent([Pair].self, forKey: .pairs) ?? []
         track = try c.decodeIfPresent(TrackSetup.self, forKey: .track) ?? TrackSetup()
+        presses = try c.decodeIfPresent(Int.self, forKey: .presses) ?? track.cycles  // a file from when the two were one
     }
 }
 

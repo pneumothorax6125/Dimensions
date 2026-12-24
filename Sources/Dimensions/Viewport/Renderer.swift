@@ -148,7 +148,7 @@ struct SketchOverlay {
     var section: [SegmentInstance] = []    // the border of the section analysis's cutting plane
     var bed: [SegmentInstance] = []        // Show Printer Bed: the bed's outline and the build volume's edges
     var bedTooBig = false                  // the part does not fit it: drawn in the invalid colour
-    var bedPlate: [FaceVertex] = []        // the bed's plate, filled (Renderer.bedNear, bedFar): two triangles
+    var bedPlate: [FaceVertex] = []        // the bed's plate, filled (ViewportPalette.bedNear, bedFar): two triangles
     var bedTop: [FaceVertex] = []          // the build volume's top, a faint layer (Renderer.bedTopFill): two triangles
     var handleInvalid = false               // the previewed size can't be built
     var fullyConstrained = false
@@ -281,6 +281,9 @@ struct ViewportPalette: Equatable {
     var plane: SIMD4<Float>
     /// Line width multiplier (thicker with Increase Contrast).
     var lineScale: Float
+    /// The printer bed's plate, at 90 %: a grey at its front edge that lightens subtly toward the back.
+    var bedNear = SIMD4<Float>(0.06, 0.06, 0.06, 0.9)
+    var bedFar = SIMD4<Float>(0.24, 0.24, 0.24, 0.9)
 
     static func == (a: ViewportPalette, b: ViewportPalette) -> Bool {
         a.background == b.background && a.face == b.face && a.lineScale == b.lineScale && a.sketch == b.sketch
@@ -314,6 +317,9 @@ struct ViewportPalette: Equatable {
                 construction: SIMD4(0.9, 0.55, 0.15, 1), preview: SIMD4(0.45, 0.45, 0.5, 1), point: SIMD4(0.15, 0.2, 0.35, 1),
                 inactiveSketch: SIMD4(0.35, 0.45, 0.7, 1), handle: SIMD4(0.95, 0.5, 0.05, 1), invalid: SIMD4(0.9, 0.12, 0.12, 1),
                 region: SIMD4(0.25, 0.5, 0.95, 0.16), plane: SIMD4(0.353, 0.502, 0.941, 0.2), lineScale: 1)  // the app's accent (DS.brand, #5A80F0)
+            // Light like the view: a black bed showed through the side panels as a dark smudge behind their text.
+            p.bedNear = SIMD4(0.78, 0.78, 0.78, 0.9)
+            p.bedFar = SIMD4(0.87, 0.87, 0.87, 0.9)
         }
         if increaseContrast {
             p.lineScale = 1.6
@@ -428,13 +434,14 @@ enum DrawStyle {
 
 /// How bodies are drawn (View ▸ Visual Style), as in Fusion.
 enum VisualStyle: String, CaseIterable, Identifiable, Sendable {
-    case shaded, shadedWithHiddenEdges, shadedWithVisibleEdges, wireframe, wireframeWithHiddenEdges, wireframeWithVisibleEdges
+    case shadedWithEdgesPointedAt, shaded, shadedWithHiddenEdges, shadedWithVisibleEdges, wireframe, wireframeWithHiddenEdges, wireframeWithVisibleEdges
 
     var id: String { rawValue }
-    static let standard = VisualStyle.shadedWithVisibleEdges
+    static let standard = VisualStyle.shadedWithEdgesPointedAt
 
     var title: String {
         switch self {
+        case .shadedWithEdgesPointedAt: return "Shaded, Edges When Pointed At"
         case .shaded: return "Shaded"
         case .shadedWithHiddenEdges: return "Shaded with Hidden Edges"
         case .shadedWithVisibleEdges: return "Shaded with Visible Edges Only"
@@ -445,7 +452,7 @@ enum VisualStyle: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// Faces are shaded (otherwise the edges are what show).
-    var isShaded: Bool { self == .shaded || self == .shadedWithHiddenEdges || self == .shadedWithVisibleEdges }
+    var isShaded: Bool { self == .shadedWithEdgesPointedAt || self == .shaded || self == .shadedWithHiddenEdges || self == .shadedWithVisibleEdges }
     /// Edges behind faces show too, dashed.
     var showsHiddenEdges: Bool { self == .shadedWithHiddenEdges || self == .wireframeWithHiddenEdges }
 }
@@ -498,6 +505,8 @@ final class Renderer {
     private let regionLookThroughPipeline: MTLRenderPipelineState
     /// ⇧ or ⌘ is held: the fills can be clicked to add or take away profiles, whatever they are otherwise.
     var regionsPickableNow = false
+    /// False where only faces can be used (a strength test): a click on a body's edge goes to the face beside it.
+    var edgesPickable = true
     private let planePipeline: MTLRenderPipelineState
     private let imagePipeline: MTLRenderPipelineState
     /// The Render view's floor: colour only, so it never hides what is picked.
@@ -766,8 +775,8 @@ final class Renderer {
     nonisolated(unsafe) private(set) var firstTracedFrameSeconds: Double?
     /// How long the GPU took over the last frame, in seconds (for timing tests).
     nonisolated(unsafe) private(set) var lastGPUSeconds: Double = 0
-    /// Where the load-and-heat meter hears of the GPU's work (set by the view to its document's); it records only while shown.
-    var meterFeed: RenderMeterFeed?
+    /// How many frames the GPU has finished (for timing tests).
+    nonisolated(unsafe) private(set) var gpuFrames = 0
     /// How many samples per pixel the view refines a still picture to (the benchmark asks for fewer, to keep its run short).
     var viewTraceTarget = Renderer.viewTraceSamples
     /// The photographed room the Render view is lit by, baked when the room changes and kept while it stays (nil: a drawn room).
@@ -865,6 +874,11 @@ final class Renderer {
     /// Sketching with the slice on: the sketch plane, which everything between it and the camera is cut away at.
     var sketchSlice: (origin: SIMD3<Float>, normal: SIMD3<Float>)?
     var hovered: UInt32 = 0
+    /// The bodies (as pick IDs number them) under the pointer or with something of theirs selected: in the standard style only
+    /// these show their edge lines.
+    var bodiesPointedAt: Set<Int> {
+        Set(([hovered] + selected).map(PickID.init(raw:)).filter { $0.kind == .face || $0.kind == .edge }.map(\.body))
+    }
     /// Other profiles that light up with the hovered one: the rest of a text whose letter is under the cursor.
     var hoverGroup: [UInt32] = []
     /// A tool is picking bodies: hovering and selecting a face lights up its whole body.
@@ -1153,9 +1167,6 @@ final class Renderer {
     /// The body at `i` in `bodies` is a stress-tested one, drawn by its colours instead.
     private func isStressed(_ i: Int) -> Bool { bodyIndices[safe: i].map(stressBodies.contains) ?? false }
 
-    /// The printer bed's plate, at 90 %: a dark grey at its front edge that lightens subtly toward the back.
-    static let bedNear = SIMD4<Float>(0.06, 0.06, 0.06, 0.9)
-    static let bedFar = SIMD4<Float>(0.24, 0.24, 0.24, 0.9)
     /// The build volume's top: white at 10 %.
     /// A mid grey, so the top shows against the light background as well as the dark one.
     static let bedTopFill = SIMD4<Float>(0.5, 0.5, 0.5, 0.18)
@@ -2615,8 +2626,10 @@ final class Renderer {
             // Seen almost edge-on the lines pile up into moiré, so the grid fades to a faint one as the view flattens, and a line for the floor takes over. Blended
             // (fadePipeline) so the opacity shows; at full opacity it is the same as drawing it solid.
             let opacity = Self.groundGridOpacity(forward: camera.forward)
-            // Under see-through bodies the grid writes no depth: a body's bottom wall lies in the grid's plane and would lose to it.
-            if gridBeforeGhosts { enc.setDepthStencilState(noWriteDepthState) }
+            // The grid writes no depth. The bottom wall of a see-through body lies in its plane and would lose to it, and a shape
+            // sketched below the floor would be cut out along every line: a click on such a line then picks nothing.
+            enc.setDepthStencilState(noWriteDepthState)
+            defer { enc.setDepthStencilState(depthState) }
             func faded(_ c: SIMD4<Float>) -> SIMD4<Float> { SIMD4(c.x, c.y, c.z, c.w * opacity) }
             // The floor's line: through the point looked at, across the view, in the floor's plane. Seen edge-on, that is
             // where the floor is. One line at the depth of the target, so it is never clipped by the near or far plane.
@@ -2658,10 +2671,10 @@ final class Renderer {
             enc.setDepthStencilState(depthState)
         }
 
-        // Show Printer Bed: the plate, dark so it stands out from the grid. Over the grid but tested against the bodies, so the
+        // Show Printer Bed: the plate, a grey that stands out from the grid. Over the grid but tested against the bodies, so the
         // part stands in front of it; it takes no clicks.
         if let plate = overlay.bedPlate, overlay.bedPlateCount > 0 {
-            var plateParams = DrawParams(color: Self.bedNear, hoverColor: Self.bedFar, selectColor: Self.bedNear,
+            var plateParams = DrawParams(color: p.bedNear, hoverColor: p.bedFar, selectColor: p.bedNear,
                                          thickness: 0, depthBias: fillBias, pickable: 0)
             enc.setRenderPipelineState(bedPipeline)
             enc.setDepthStencilState(noWriteDepthState)
@@ -2733,7 +2746,7 @@ final class Renderer {
         // First an unseen, wider band around each edge, in the ID buffer only (no depth either, so
         // it hides nothing): a click or hover a few pixels off an edge still finds it.
         enc.setDepthStencilState(cuttingShaded ? noWriteCutState : noWriteDepthState)
-        for b in bodies {
+        for b in bodies where edgesPickable {
             segments(b.segments, b.segmentCount,
                      DrawParams(color: p.edge, hoverColor: p.hover, selectColor: p.selection, thickness: Self.bodyEdgePickWidth * scale,
                                 depthBias: 0.0004, pickable: 1, style: clipStyle), pipeline: pickBandPipeline)
@@ -2755,12 +2768,15 @@ final class Renderer {
         // In the Render view without edges, a hovered or selected body shows no outline either: it would hide the very
         // material being judged. (The invisible band above still lets edges be picked.)
         let outlinesHidden = look?.showEdges == false
+        // (While sketching the edges stay: they are what a sketch is lined up with.)
+        let pointedAt = style == .shadedWithEdgesPointedAt && sketchGrid == nil && look == nil ? bodiesPointedAt : nil
         for (i, b) in bodies.enumerated() where !outlinesHidden && !isStressed(i) {
+            let quiet = style == .shaded || pointedAt.map { !$0.contains(b.pickBody) } ?? false
             segments(b.segments, b.segmentCount,
                      DrawParams(color: edgeColor, hoverColor: tints[i].edgeHover, selectColor: tints[i].edgeSelected,
-                                thickness: 0.8 * scale, depthBias: 0.0004, pickable: 1,
+                                thickness: 0.8 * scale, depthBias: 0.0004, pickable: edgesPickable ? 1 : 0,
                                 selectedThickness: Self.selectedEdgeWidth * scale,
-                                style: (style == .shaded ? DrawStyle.highlightedOnly : 0) | clipStyle))
+                                style: (quiet ? DrawStyle.highlightedOnly : 0) | clipStyle))
         }
         enc.setDepthStencilState(depthState)
         // Sketch overlay, drawn last with increasing depth bias so it sits on top of faces it lies on.
@@ -2956,10 +2972,9 @@ final class Renderer {
                 }
             }
         }
-        let feed = meterFeed
         cmd.addCompletedHandler { [weak self] c in
             self?.lastGPUSeconds = c.gpuEndTime - c.gpuStartTime
-            feed?.frameFinished(gpuSeconds: c.gpuEndTime - c.gpuStartTime, traced: tracing)
+            self?.gpuFrames += 1
         }
         cmd.present(drawable)
         cmd.commit()
@@ -2992,10 +3007,7 @@ extension Renderer {
         guard !scene.isEmpty else { return nil }
         let w = Int(size.width), h = Int(size.height)
         let frame = traceSettings(look, environment: environment, turn: turn, uniforms: uniforms, width: w, height: h)
-        // Showing or hiding the meter changes nothing in the picture, so it must not start the picture over.
-        var keySettings = look
-        keySettings.showMeter = false
-        let key = TraceKey(viewProj: uniforms.viewProj, width: w, height: h, settings: keySettings,
+        let key = TraceKey(viewProj: uniforms.viewProj, width: w, height: h, settings: look,
                            pieces: scene.map { TraceKey.Piece(vertices: ObjectIdentifier($0.vertices), indices: ObjectIdentifier($0.indices),
                                                               start: $0.start, count: $0.count, look: $0.look) },
                            matte: matte, turn: turn, focus: focusPoint, floorHeight: floorHeight, print: renderPrint, seed: frame.seed)
@@ -3037,11 +3049,8 @@ extension Renderer {
             let stoppedAt = traceProgress.changedAt
             nonisolated(unsafe) let me = self
             nonisolated(unsafe) let target = view
-            nonisolated(unsafe) let passTracer = tracer
-            let feed = meterFeed, total = (restart ? 0 : tracer.sampleCount) + n
             guard let pass = tracer.trace(frame, samples: n, fresh: restart, onDone: {
                 if restart { me.firstTracedFrameSeconds = ProcessInfo.processInfo.systemUptime - stoppedAt }
-                feed?.passFinished(gpuSeconds: passTracer.lastPassSeconds, samples: n, total: total)
                 if more { Task { @MainActor in target.needsDisplay = true } }
             }) else { return nil }
             traceProgress = after

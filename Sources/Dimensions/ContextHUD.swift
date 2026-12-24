@@ -23,6 +23,8 @@ extension View {
 /// OK / Cancel — the choices that matter while sizing it, next to where you're looking.
 struct FeatureHUD: View {
     let model: DocumentModel
+    /// Two rows instead of one, where one is wider than the room between the panels (the viewport decides).
+    var stacked = false
 
     var body: some View {
         if let id = model.dragHandle?.featureID {
@@ -49,8 +51,10 @@ struct FeatureHUD: View {
         }
     }
 
+    /// One row, or two when the room between the panels is too narrow for it: what it does to the body over the rest.
     private func controls(_ id: FeatureID) -> some View {
-        HStack(spacing: DS.Spacing.space3) {
+        let rows = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: DS.Spacing.space2)) : AnyLayout(HStackLayout(spacing: DS.Spacing.space3))
+        return rows {
             if let op = model.operation(of: id) {
                 SegmentedPicker(selection: Binding(get: { op }, set: { model.setOperation($0, of: id) }), options: Array(BodyOperation.allCases), compact: true) { o in
                     o.title
@@ -58,6 +62,12 @@ struct FeatureHUD: View {
                 .fixedSize()
                 .help("Join adds to the body, Cut removes from it, New Body makes a separate body, Keep Overlap keeps only where they overlap")
             }
+            options(id)
+        }
+    }
+
+    private func options(_ id: FeatureID) -> some View {
+        HStack(spacing: DS.Spacing.space3) {
             if model.isMoveFeature(id) {
                 SegmentedPicker(selection: Binding(get: { model.isRotating(id) }, set: { model.setRotating($0, of: id) }), options: [false, true], compact: true) { $0 ? "Rotate" : "Move" }
                 .fixedSize()
@@ -84,7 +94,7 @@ struct FeatureHUD: View {
                         Button(option.label) { model.setDraftPivot(option.face, of: id) }
                     }
                 } label: {
-                    Label("Stays put: " + (pivots.first { $0.face == now }.map { $0.label.components(separatedBy: " (").first ?? $0.label } ?? "pick"),
+                    Label("Stays put: " + (pivots.first { $0.face == now }?.label ?? "pick"),
                           systemImage: "square.dashed.inset.filled")
                 }
                 .menuStyle(.button)
@@ -114,14 +124,28 @@ struct FeatureHUD: View {
             }
             if model.newFeature == id {
                 Button("Cancel") { model.cancelNewFeature() }
-                    .help("Remove this new feature (Esc in the field only undoes the typing)")
+                    .help("Take this new step out again (Esc in the field only undoes the typing)")
             }
             // No default-button shortcut: it would take Return from the size field before the
             // field could store what was typed. Return in the field already means OK.
-            Button("OK") { model.finishFeatureEdit() }
-                .help("Done (Return)")
+            Button(FinishTitle.of(new: model.newFeature == id)) { model.finishFeatureEdit() }
+                .help(FinishTitle.help(new: model.newFeature == id))
         }
     }
+}
+
+/// What the button that ends a step says: it makes a new one, and is done with one that was there. (The iPad says OK, which is
+/// what its number pad and its tutorial say.)
+enum FinishTitle {
+    static func of(new: Bool) -> String {
+        #if os(macOS)
+        new ? "Create" : "Done"
+        #else
+        "OK"
+        #endif
+    }
+
+    static func help(new: Bool) -> String { new ? "Keep it (Return)" : "Done with it (Return)" }
 }
 
 /// The Pattern tool's options, under its fields: rectangular or circular, what is wrong with the
@@ -145,7 +169,7 @@ struct SketchPatternHUD: View {
                         model.overlayRevision += 1
                     }
                     .help("Take the offset back (Esc)")
-                    Button("OK") { model.commitSketchTyped() }
+                    Button(FinishTitle.of(new: true)) { model.commitSketchTyped() }
                         .help("Keep the offset (Return)")
                 }
             }
@@ -177,7 +201,7 @@ struct SketchPatternHUD: View {
                         model.overlayRevision += 1
                     }
                     .help("Take the pattern back (Esc)")
-                    Button("OK") { model.commitSketchTyped() }
+                    Button(FinishTitle.of(new: session.patternIsNew)) { model.commitSketchTyped() }
                         .help("Keep the pattern (Return)")
                 }
             }
@@ -217,9 +241,9 @@ struct SketchMirrorBar: View {
                     model.overlayRevision += 1
                 }
                 .help("Take the mirror back (Esc)")
-                Button("OK") { model.commitSketchTyped() }
+                Button(FinishTitle.of(new: session.mirrorIsNew)) { model.commitSketchTyped() }
                     .disabled(setup.line == "")
-                    .help("Keep the mirror (Return)")
+                    .help(setup.line == "" ? "Click the line to mirror across first" : "Keep the mirror (Return)")
             }
             .touchControls()
             .padding(.horizontal, DS.Spacing.space4)
@@ -263,10 +287,10 @@ struct FeatureDoneBar: View {
                 }
                 if model.newFeature == id {
                     Button("Cancel") { model.cancelNewFeature() }
-                        .help("Remove this new feature")
+                        .help("Take this new step out again")
                 }
-                Button("OK") { model.finishFeatureEdit() }
-                    .help("Done (Return)")
+                Button(FinishTitle.of(new: model.newFeature == id)) { model.finishFeatureEdit() }
+                    .help(FinishTitle.help(new: model.newFeature == id))
             }
             .touchControls()
             .padding(.horizontal, DS.Spacing.space4)

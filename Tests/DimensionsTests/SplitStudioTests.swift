@@ -82,6 +82,30 @@ import Testing
         }
     }
 
+    /// The answer says what is true of all the pieces, and a split cut for another printer than Print's can be brought in line.
+    @Test func theAnswerAndThePrinterMatchPrint() async throws {
+        UserDefaults.standard.set("bambu-a1-mini", forKey: Preferences.printer)
+        defer { UserDefaults.standard.removeObject(forKey: Preferences.printer) }
+        try await finishing {
+            let model = try await part()
+            model.makeSplit(of: "box")
+            try await settleSplits(model)
+            let id = try #require(model.activeSplitID)
+            #expect(!model.splitPrinterDiffers(try #require(model.activeSplit)))
+            #expect(DocumentModel.splitAnswer(try #require(model.splitResults[id]), printer: "A1 mini").tone == .good)
+            model.updateSplit(id) { $0.counts = [1, 1, 1] }
+            try await settleSplits(model)
+            for _ in 0..<2000 where model.splitBuilding || model.splitResults[id]?.pieces.count != 1 { try await Task.sleep(for: .milliseconds(5)) }
+            let whole = DocumentModel.splitAnswer(try #require(model.splitResults[id]), printer: "A1 mini")
+            #expect(whole.tone == .bad && whole.line == "It doesn't fit the A1 mini.", "\(whole)")
+            model.updateSplit(id) { $0.printer = PrinterPreset.defaultID }
+            #expect(model.splitPrinterDiffers(try #require(model.activeSplit)))
+            model.useAppPrinter(for: id)
+            let same = try #require(model.activeSplit)
+            #expect(same.printer == "bambu-a1-mini" && !model.splitPrinterDiffers(same))
+        }
+    }
+
     @Test func aSplitFollowsItsBodyWhenAParameterChanges() async throws {
         // The sizes below are for a 256 mm printer, whatever printer Bambu Studio on this Mac has picked.
         UserDefaults.standard.set(PrinterPreset.defaultID, forKey: Preferences.printer)

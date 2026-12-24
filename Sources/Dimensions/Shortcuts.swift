@@ -178,7 +178,7 @@ enum ShortcutCommand: Hashable, Identifiable, Sendable {
         case .showGrid: return "Show Grid"
         case .showAxes: return "Show Axes"
         case .snapToGrid: return "Snap to Grid"
-        case .appearance: return "Appearance"
+        case .appearance: return "Colour & Filament"
         case .browser: return "Show or Hide Browser"
         case .timeline: return "Show or Hide Timeline"
         case .inspector: return "Show or Hide Inspector"

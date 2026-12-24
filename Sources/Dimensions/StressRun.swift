@@ -19,6 +19,10 @@ struct StressOutcome: @unchecked Sendable {
         var faces: Range<UInt32>
         var margin: Double
         var layerMargin: Double
+        /// The smaller of the two: a printed part gives way at whichever comes first.
+        var leastMargin: Double { min(margin, layerMargin) }
+        /// The same, against what its filament keeps under a weight that stays on.
+        func margin(longTerm: Bool) -> Double { leastMargin * StressPanel.heldFraction(longTerm: longTerm, material: material) }
         /// The normal of its print layers, in the part as modelled: up from the bed as the export lays it (see
         /// `PrintLayout.bestDown`), unless the test is given another.
         var layersUp = SIMD3<Double>(0, 0, 1)
@@ -42,7 +46,9 @@ struct StressOutcome: @unchecked Sendable {
     /// nothing works them. Each body's layers lie as it will print (`Part.layersUp`).
     var layerMargin: Double { parts.map(\.layerMargin).min() ?? .infinity }
     /// The body with the least margin.
-    var weakest: Part? { parts.min { min($0.margin, $0.layerMargin) < min($1.margin, $1.layerMargin) } }
+    var weakest: Part? { parts.min { $0.leastMargin < $1.leastMargin } }
+    /// The margin the app says, everywhere it says one: the smaller of the two, cut for a weight that stays on.
+    func margin(longTerm: Bool) -> Double { weakest?.margin(longTerm: longTerm) ?? .infinity }
     /// The weakest body's filament.
     var material: PrintMaterial { weakest?.material ?? parts[0].material }
     /// It bends more than 5 % of its size, all bodies together or any one on its own: past where a straight-line answer

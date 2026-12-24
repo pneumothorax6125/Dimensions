@@ -38,7 +38,7 @@ import simd
     /// A parameter that moves nothing checks nothing, and says so.
     @Test func nothingMovedIsNotClear() throws {
         let o = try MotionCheck.run(button(), parameter: "Unused", from: "0", to: "8", steps: 4, pairs: [])
-        #expect(MotionCheck.verdict(o).hasPrefix("Nothing moved when Unused went from 0 to 8 mm"), "\(MotionCheck.verdict(o))")
+        #expect(MotionCheck.verdict(o).hasPrefix("Unused doesn't move any piece"), "\(MotionCheck.verdict(o))")
         #expect(!MotionCheck.isClear(o))
     }
 
@@ -46,7 +46,7 @@ import simd
         var doc = button()
         doc.referenceBodies = []; doc.hidden = ["pencil"]
         let o = try MotionCheck.run(doc, parameter: "ButtonPressed", from: "0", to: "8", steps: 8, pairs: [])
-        #expect(MotionCheck.verdict(o).contains("bodies shown"), "\(MotionCheck.verdict(o))")
+        #expect(MotionCheck.verdict(o).contains("the pieces you can see"), "\(MotionCheck.verdict(o))")
         #expect(o.skipped == ["pencil"])
     }
 
@@ -104,7 +104,7 @@ import simd
         var doc = button()
         doc.referenceBodies = []; doc.hidden = ["pencil", "wall"]
         let o = try MotionCheck.run(doc, parameter: "ButtonPressed", from: "0", to: "8", steps: 4, pairs: [])
-        #expect(!MotionCheck.isClear(o) && MotionCheck.verdict(o).hasPrefix("Nothing to compare"), "\(MotionCheck.verdict(o))")
+        #expect(!MotionCheck.isClear(o) && MotionCheck.verdict(o).hasPrefix("Nothing to check Button against"), "\(MotionCheck.verdict(o))")
         doc.hidden = ["pencil"]
         #expect(!MotionCheck.isClear(try MotionCheck.run(doc, parameter: "ButtonPressed", from: "0", to: "4", steps: 4, pairs: [])), "one was left out")
     }
@@ -162,6 +162,62 @@ import simd
         #expect(!MotionCheck.isClear(o) && MotionCheck.problemLine(o)?.contains("12.5 mm") == true, "\(MotionCheck.problemLine(o) ?? "nil")")
     }
 
+    // MARK: a measurement that fails
+
+    private struct Broken: Error {}
+
+    /// Two boxes 5 mm into each other, whose overlap can't be measured: a failure, not "apart".
+    @Test func anOverlapThatCannotBeMeasuredIsNotApart() throws {
+        var d = CADDocument()
+        d.features = [block("a", "A", height: "10 mm"), block("b", "B", u: "5 mm", height: "10 mm")]
+        let r = Regenerator.regenerate(d)
+        let a = try #require(r.body("a")), b = try #require(r.body("b"))
+        #expect(abs((try MotionCheck.overlap(a, b)?.depth ?? 0) - 5) < 1e-3)
+        #expect(throws: (any Error).self) { try MotionCheck.overlap(a, b, volume: { _ in throw Broken() }) }
+        #expect(throws: (any Error).self) { try MotionCheck.overlap(a, b, volume: { _ in .nan }) }
+    }
+
+    /// Two ribs that pass through each other between two steps, and how close they come can't be measured: said, not called clear.
+    @Test func aDistanceThatFailsBetweenStepsIsSaid() throws {
+        var d = CADDocument()
+        d.parameters = [Parameter("Up", "0 mm")]
+        d.features = [block("a", "A", height: "2 mm"), block("b", "B", height: "2 mm"),
+                      Feature(id: "m", name: "Move1", .move(MoveFeature(bodies: ["b"], dz: "12.5 mm"))),
+                      Feature(id: "p", name: "Move2", .move(MoveFeature(bodies: ["a"], dz: "Up")))]
+        d.bodyNames = ["a": "A", "b": "B"]
+        let o = try MotionCheck.run(d, parameter: "Up", from: "0", to: "100", steps: 20, pairs: [], apart: { _, _ in throw Broken() })
+        #expect(!MotionCheck.isClear(o) && MotionCheck.verdict(o).contains("some positions couldn't be checked"), "\(MotionCheck.verdict(o))")
+        #expect(MotionCheck.problemLine(o)?.contains("How close A and B come couldn't be measured") == true, "\(MotionCheck.problemLine(o) ?? "nil")")
+    }
+
+    /// Whether a slider has room in its slot can't be worked out: said, not taken for enough.
+    @Test func aRoomTestThatFailsIsSaid() throws {
+        var d = CADDocument()
+        d.parameters = [Parameter("Slide", "0 mm")]
+        d.features = [block("slider", "Slider", height: "10 mm")]
+        for (k, y) in [10, -10].enumerated() {
+            d.features += [block("w\(k)", "Wall\(k)", w: "60 mm", height: "10 mm"),
+                           Feature(id: "mw\(k)", name: "MoveW\(k)", .move(MoveFeature(bodies: ["w\(k)"], dy: "\(y) mm")))]
+        }
+        d.features += [Feature(id: "join", name: "Combine1", .combine(CombineFeature(target: "w0", tools: ["w1"], operation: .join))),
+                       Feature(id: "m", name: "Move1", .move(MoveFeature(bodies: ["slider"], dx: "Slide")))]
+        let o = try MotionCheck.run(d, parameter: "Slide", from: "0", to: "8", steps: 4, pairs: [], overlap: { a, b in
+            // Only the room test nudges a body off the 5 mm everything here stands on.
+            for low in [a, b].compactMap({ $0.bounds?.min }) where abs(low.z) > 0.1 || abs((low.y / 5).rounded() * 5 - low.y) > 0.1 { throw Broken() }
+            return try MotionCheck.overlap(a, b)
+        })
+        #expect(!o.clashes && !MotionCheck.isClear(o), "\(MotionCheck.verdict(o))")
+        #expect(MotionCheck.problemLine(o)?.contains("couldn't be measured") == true, "\(MotionCheck.problemLine(o) ?? "nil")")
+    }
+
+    /// A gap the user asked to watch is never just missing from the answer.
+    @Test func aWatchedGapThatCannotBeMeasuredIsSaid() throws {
+        let o = try MotionCheck.run(button(wall: "60 mm"), parameter: "ButtonPressed", from: "0", to: "4", steps: 4,
+                                    pairs: [.init("button", "wall")], apart: { _, _ in throw Broken() })
+        #expect(o.closest.isEmpty && !MotionCheck.isClear(o))
+        #expect(MotionCheck.problemLine(o)?.contains("Wall") == true, "\(MotionCheck.problemLine(o) ?? "nil")")
+    }
+
     /// Caught at the last press, it was never seen to let go from there.
     @Test func aLatchSeenOnlyToCatchIsNotCalledWorking() {
         func stroke(_ n: Int, _ press: Bool, _ end: TrackOutcome.End) -> TrackOutcome.Stroke { .init(number: n, press: press, at: 5, end: end, point: .zero) }
@@ -198,7 +254,7 @@ import simd
 
     // MARK: the panel
 
-    /// The menu puts the parameters that move a piece first, also through another parameter; a typed length may name one.
+    /// The menu puts the parameters that move a piece first, also through another parameter.
     @Test func theMenuKnowsWhatMovesThePart() {
         var doc = button()
         doc.parameters = [Parameter("Wall", "2 mm"), Parameter("Pressed", "1 mm", comment: "How far it is pressed."), Parameter("ButtonPressed", "Pressed * 2"),
@@ -208,8 +264,6 @@ import simd
         let model = DocumentModel(document: doc)
         #expect(model.movingParameters.map(\.name) == ["Pressed", "ButtonPressed"])
         #expect(model.motionParameterLine("Pressed") == "Now 1 mm. How far it is pressed.")
-        #expect(model.lengthTyped("1,3") == 1.3 && model.lengthTyped("Wall") == 2 && model.lengthTyped("1.3 mm") == 1.3)
-        #expect(model.lengthTyped("thin") == nil && model.lengthTyped("0") == nil)
     }
 
     /// A clash clicked: the other bodies go faint until something else is picked. Two stretches of one pair are one line.
@@ -222,7 +276,7 @@ import simd
         await model.motion.task?.value
         model.stopMotionPlay()
         let o = try #require(model.motion.outcome, "\(model.motion.message ?? "")")
-        #expect(o.hits.count == 1 && MotionCheck.headline(o) == "2 bodies clash" && model.motion.step == o.hits[0].worst)
+        #expect(o.hits.count == 1 && MotionCheck.headline(o).hasPrefix("Button hits Pencil (reference) after ") && model.motion.step == o.hits[0].worst)
         #expect(o.steps[o.hits[0].worst].value == 15, "level with it")
         model.selectClash(o.hits[0].pair, step: o.hits[0].worst)
         #expect(model.displayOpacity(of: "wall") == 0.2 && model.displayOpacity(of: "button") == 1)

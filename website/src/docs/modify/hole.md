@@ -9,7 +9,7 @@ description: Drill simple, counterbored or countersunk holes in a flat face, wit
 
 1. Press [[H]] for **Hole**.
 2. Click a **flat face** where the hole should go. It is placed where you clicked, and snaps to the centre of the face (or of a line through it) when you click close to it.
-3. Set the size in the inspector, and press **OK**.
+3. Set the size in the inspector, and press **Create**.
 
 If a flat face is already selected, the hole goes at the face's centre.
 

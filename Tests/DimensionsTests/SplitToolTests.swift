@@ -76,7 +76,7 @@ import simd
         model.toolClick(.split, try face(model, "a.top"))
         model.confirmTool()
         #expect(model.pendingTool == .split && model.splitBodies == ["a"])
-        #expect(model.toolPrompt == "Click the face, plane or profile to split the body with", "\(model.toolPrompt ?? "")")
+        #expect(model.toolPrompt == "Click the face, plane or profile to cut the body with", "\(model.toolPrompt ?? "")")
         #expect(model.selection.allSatisfy(\.isWholeBody) && model.selection.count == 1, "the chosen body stays lit")
         // The slab's right face (x = 5) is the tool, even though the cube's own top face is lit already.
         model.toolClick(.split, try face(model, "s.right"))
@@ -108,7 +108,7 @@ import simd
         #expect(model.splitBodies == nil)
         model.selection = []
         model.run(.split)
-        #expect(model.toolPrompt?.hasPrefix("Click the bodies to split") == true, "\(model.toolPrompt ?? "")")
+        #expect(model.toolPrompt?.hasPrefix("Click the bodies to cut") == true, "\(model.toolPrompt ?? "")")
     }
 
     @Test func aFaceSelectedBeforehandStartsTheToolWithThatBody() async throws {

@@ -1,5 +1,5 @@
-// Test ▸ Motion's panel and tools: the parameter that moves the part and its range, Run, what clashes and when, a slider to go
-// back and forth through the steps, and the track check for a pin in a groove. Mac only, like the Strength side.
+// Test ▸ Motion's panel and tools: what the check found, trying the move by hand, what moves and how far, and Check for Bumps always at
+// the bottom. Built from the same parts as the Strength side (TestViews.swift). Mac only, like it.
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
@@ -15,100 +15,173 @@ struct TestModeSwitch: View {
     }
 }
 
+extension DocumentModel {
+    /// Whether Test offers its Motion side: the part has something that moves, or the user went there from the View menu.
+    var offersMotion: Bool { testMode == .motion || !motionSetup.parameter.isEmpty || !movingParameters.isEmpty }
+
+    /// Why the move can't be checked yet; nil when it can.
+    var motionMissing: String? {
+        if motionSetup.parameter.isEmpty { return "Choose what moves first." }
+        if let o = motionPositions, o.moved.isEmpty { return "\(o.parameter) doesn't move any piece. Choose another under What moves." }
+        return motion.rideMessage
+    }
+}
+
+/// The Motion side of the Test panel.
 struct MotionPanel: View {
     @Bindable var model: DocumentModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DS.Spacing.space4) {
-            TestModeSwitch(model: model)
-            moveSetup
-            run
-            if let message = model.motion.message { warning(message) }
-            result
-            if !model.document.parameters.isEmpty { pairs(model.document.motion) }
-            Divider()
-            TrackSection(model: model)
+        Group {
+            if model.document.parameters.isEmpty {
+                PanelEmpty(title: "Nothing moves in this part", text: "To press or slide a piece here, give it a Move step in Design whose distance is a parameter.",
+                           button: "Go to Design") { model.setWorkspace(.design) }
+            } else {
+                MotionForm(model: model)
+                MotionFooter(model: model)
+            }
         }
-        .padding(DS.Spacing.space6)
-        .frame(width: StressPanel.width)
-        .panelMaterial(in: .rect(cornerRadius: DS.Radius.window))
+        .onChange(of: model.motionKey, initial: true) { model.prepareMotion() }
     }
+}
 
-    private func warning(_ text: String) -> some View {
-        Text(text).font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-    }
+/// What the check found, then the move itself.
+private struct MotionForm: View {
+    @Bindable var model: DocumentModel
 
-    // MARK: the move check
+    /// The piece the words are about.
+    private var lead: String { model.motionLeadName ?? "the piece" }
 
-    @ViewBuilder private var moveSetup: some View {
-        let setup = model.document.motion
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Move check").font(.headline)
-            Text("Moves a piece along its path and finds what it bumps into.").font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        if model.document.parameters.isEmpty {
-            Text("Add a parameter that moves the part first, like ButtonPressed, and use it in a Move or a size.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        } else {
-            let movers = model.movingParameters, others = model.document.parameters.filter { p in !movers.contains { $0.name == p.name } }
-            Picker("Change", selection: Binding(get: { setup.parameter }, set: { p in model.editMotion("Motion Parameter") { $0.parameter = p } })) {
-                Text("Pick a parameter").tag("")
-                if !movers.isEmpty { Section("Move a piece") { ForEach(movers) { Text($0.name).tag($0.name) } } }
-                if !others.isEmpty { Section(movers.isEmpty ? "Parameters" : "Other sizes") { ForEach(others) { Text($0.name).tag($0.name) } } }
-                // A renamed or deleted one still shows, so it can be seen that it is gone.
-                if !setup.parameter.isEmpty, !model.document.parameters.contains(where: { $0.name == setup.parameter }) {
-                    Text("\(setup.parameter) (gone)").tag(setup.parameter)
+    var body: some View {
+        let setup = model.motionSetup
+        Form {
+            if let message = model.motion.message { Section { PanelMessage(message) } }
+            if !model.motion.running, let o = model.motion.outcome {
+                Section {
+                    if model.motionStale {
+                        PanelMessage("The part or the move changed since the last check.", tone: .plain)
+                    } else {
+                        MotionResult(model: model, outcome: o)
+                    }
                 }
             }
-            .help("The parameter that moves the part, for example how far a button is pressed")
-            if let line = model.motionParameterLine(setup.parameter) {
-                Text(line).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Section("Move") {
+                if setup.parameter.isEmpty, model.movingParameters.isEmpty {
+                    Text("No piece follows a parameter yet. Use one as the distance in a Move step, then come back.")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                whatMoves(setup)
+                if !setup.parameter.isEmpty {
+                    number("Moves by", setup.to) { t in model.editMotion("Travel") { $0.to = t } }
+                        .help("The distance of one press. A number, or a parameter like PlugTravel.")
+                    if let differs = model.motionTravelDiffers {
+                        PanelMessage("Your design moves \(differs.travel) (\(differs.parameter)), not \(differs.typed).") {
+                            Button("Use \(differs.travel)") { model.editMotion("Travel") { $0.to = differs.parameter } }
+                        }
+                    }
+                }
             }
-            HStack(spacing: DS.Spacing.space2) {
-                Text("From")
-                CommitField(title: "From", text: setup.from) { t in model.editMotion("Motion Range") { $0.from = t } }
-                Text("to")
-                CommitField(title: "To", text: setup.to) { t in model.editMotion("Motion Range") { $0.to = t } }
+            if !setup.parameter.isEmpty, model.motion.rideMessage == nil {
+                if let o = model.motionPositions {
+                    if !o.moved.isEmpty { Section("Try It") { tryIt(setup) } }
+                } else if !model.motion.running {  // the check's own progress is at the bottom
+                    Section { HStack { ProgressView().controlSize(.small); Text("Getting the pieces ready to move…").foregroundStyle(.secondary) } }
+                }
             }
-            .help("Where it starts and ends: numbers, or the name of a parameter like PlugTravel")
-            Stepper("In \(setup.steps) steps", value: Binding(get: { setup.steps }, set: { n in model.editMotion("Motion Steps") { $0.steps = n } }),
-                    in: 5...MotionSetup.mostSteps, step: 5)
-                .help("More steps find when a clash starts more exactly, and take longer")
-            references
+            if !setup.parameter.isEmpty {
+                Section { DisclosureGroup("More options") { options(setup) } }
+            }
         }
+        .formStyle(.grouped)
+    }
+
+    // MARK: trying it
+
+    @ViewBuilder private func tryIt(_ setup: MotionSetup) -> some View {
+        let presses = min(max(setup.presses, 1), MotionPlay.mostPresses)
+        Text(model.motion.pressedIn ? "Click \(lead) in the view again to let it out." : "Click \(lead) in the view to press it.")
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        MotionSlider(model: model)
+        LabeledContent("Presses") {
+            HStack(spacing: DS.Spacing.space3) {
+                CommitField(title: "Presses", text: "\(presses)") { t in
+                    if let n = Int(t) { model.editMotion("Presses") { $0.presses = min(max(n, 1), MotionPlay.mostPresses) } }
+                }
+                .labelsHidden()
+                .frame(width: 44)
+                if let playing = model.motion.playing, playing.presses > 0 {
+                    Button("Stop") { model.stopMotionPlay() }
+                        .help("Press \(model.motion.press) of \(playing.presses)")
+                } else {
+                    Button("Play") { model.playMotion() }
+                        .help("Watch \(lead) go in and out \(presses) time\(presses == 1 ? "" : "s"), up to \(MotionPlay.mostPresses). Your design doesn't change.")
+                }
+            }
+        }
+    }
+
+    // MARK: the move
+
+    /// The menu of what can move: the parameters that move pieces, by the pieces they move; the plain sizes are a menu further.
+    private func whatMoves(_ setup: MotionSetup) -> some View {
+        let movers = model.movingParameters, others = model.document.parameters.filter { p in !movers.contains { $0.name == p.name } }
+        let gone = !setup.parameter.isEmpty && !model.document.parameters.contains { $0.name == setup.parameter }
+        let picked = Binding(get: { setup.parameter }, set: { p in
+            model.editMotion("What Moves") { $0.parameter = p; $0.to = model.motionTravel(of: p) ?? $0.to }
+        })
+        return LabeledContent("What moves") {
+            Menu(gone ? "\(setup.parameter) (gone)" : setup.parameter.isEmpty ? "Choose" : model.moverTitle(setup.parameter)) {
+                Picker("What moves", selection: picked) { ForEach(movers) { Text(model.moverTitle($0.name)).tag($0.name) } }
+                    .pickerStyle(.inline).labelsHidden()
+                if !others.isEmpty {
+                    Menu("Other sizes") {
+                        Picker("Other sizes", selection: picked) { ForEach(others) { Text($0.name).tag($0.name) } }.pickerStyle(.inline).labelsHidden()
+                    }
+                }
+            }
+        }
+        .help(model.motionParameterLine(setup.parameter) ?? "The pieces that can move in your design")
+    }
+
+    /// A distance along the move, with its unit when it is a plain number.
+    private func number(_ title: String, _ text: String, commit: @escaping (String) -> Void) -> some View {
+        LabeledContent(title) {
+            HStack(spacing: DS.Spacing.space2) {
+                CommitField(title: title, text: text, commit: commit).labelsHidden()
+                if Double(text) != nil { Text(model.motionUnitName).foregroundStyle(.secondary) }
+            }
+        }
+    }
+
+    @ViewBuilder private func options(_ setup: MotionSetup) -> some View {
+        number("Starts at", setup.from) { t in model.editMotion("Motion Start") { $0.from = t } }
+        Stepper("Positions to check: \(setup.steps)", value: Binding(get: { setup.steps }, set: { n in model.editMotion("Motion Steps") { $0.steps = n } }),
+                in: 5...MotionSetup.mostSteps, step: 5)
+            .help("More positions find where a hit starts more exactly, and take longer")
+        pairs(setup)
     }
 
     /// The pairs whose gap is watched.
     @ViewBuilder private func pairs(_ setup: MotionSetup) -> some View {
         ForEach(setup.pairs, id: \.self) { pair in
             HStack {
-                Text("Gap: \(name(pair.a)) – \(name(pair.b))").font(.callout).lineLimit(1)
+                Text("Gap: \(name(pair.a)) – \(name(pair.b))").lineLimit(1)
                 Spacer()
                 Button { model.editMotion("Remove Gap") { $0.pairs.removeAll { $0 == pair } } } label: { Image(systemName: "xmark") }
                     .buttonStyle(.borderless)
-                    .accessibilityLabel("Stop watching this gap")
+                    .help("Stop measuring this gap")
+                    .accessibilityLabel("Stop measuring this gap")
             }
         }
         let picked = pickedBodies
         if picked.count == 2, !setup.pairs.contains(where: { $0.joins(picked[0], picked[1]) }) {
-            Button("Also Measure the Gap: \(name(picked[0])) – \(name(picked[1]))") {
+            Button("Measure the Gap: \(name(picked[0])) – \(name(picked[1]))") {
                 model.editMotion("Watch Gap") { $0.pairs.append(.init(picked[0], picked[1])) }
             }
-            .buttonStyle(.link)
-            .help("The next run also says how close these two come")
+            .help("The next check also says how close these two come")
         } else if setup.pairs.isEmpty {
-            Text("To also measure how close two bodies come, click one and ⇧-click the other.").font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    /// Bodies that stand for real things.
-    @ViewBuilder private var references: some View {
-        let names = model.bodies.filter { model.isReference($0.id) }.map(\.name)
-        if !names.isEmpty {
-            Text("Reference, never printed: \(names.joined(separator: ", "))").font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Text("To measure how close two bodies come, click one and ⇧-click the other.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -122,196 +195,125 @@ struct MotionPanel: View {
     }
 
     private func name(_ id: FeatureID) -> String { model.bodies.first { $0.id == id }?.name ?? "a body that is gone" }
+}
 
-    @ViewBuilder private var run: some View {
-        if model.motion.running {
-            ProgressView(value: model.motion.progress) { Text("Moving the part…").font(.caption) }
-            Button("Stop") { model.cancelMotionCheck() }
-        } else {
-            Button("Run Move Check") { model.runMotionCheck() }
-                .keyboardShortcut(.defaultAction)
-                .disabled(model.document.motion.parameter.isEmpty)
-                .help(model.document.motion.parameter.isEmpty ? "Pick the parameter that moves the part first" : "Step through the range and look for clashes")
+/// Check for Bumps, always in the same place, with the reason when it can't.
+private struct MotionFooter: View {
+    let model: DocumentModel
+
+    var body: some View {
+        PanelFooter {
+            if model.motion.running {
+                ProgressView(value: model.motion.progress) { Text("Checking \(model.motionLeadName ?? "the piece")…").font(.callout) }
+                Button { model.cancelMotionCheck() } label: { Text("Stop").frame(maxWidth: .infinity) }.controlSize(.large)
+            } else {
+                let missing = model.motionMissing
+                if let missing { Text(missing).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                Button { model.runMotionCheck() } label: { Text("Check for Bumps").frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .disabled(missing != nil)
+                    .help("Moves \(model.motionLeadName ?? "the piece") from start to end and looks for pieces that hit")
+            }
         }
     }
+}
 
-    @ViewBuilder private var result: some View {
-        if !model.motion.running, let o = model.motion.outcome {
-            if model.motionStale {
-                Text("The part or the check changed. Run again.").font(.callout).foregroundStyle(.secondary)
-            } else {
-                let ok = MotionCheck.isClear(o), hits = o.hits
-                Label(MotionCheck.headline(o), systemImage: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .foregroundStyle(o.clashes ? .red : ok ? .green : .orange)
-                    .font(.callout.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-                ForEach(hits, id: \.pair) { hit in
-                    row(MotionCheck.line(hit, o), icon: "burst.fill", color: .red) { model.selectClash(hit.pair, step: hit.worst) }
-                        .help("Click to see these two where they overlap most, with the rest drawn faint. Click empty space to see the rest again.")
+/// What the check found: the answer, each place to look at, what to do next, and how far the answer goes.
+private struct MotionResult: View {
+    let model: DocumentModel
+    let outcome: MotionOutcome
+
+    var body: some View {
+        let o = outcome, answer = MotionCheck.answer(o)
+        VStack(alignment: .leading, spacing: DS.Spacing.space5) {
+            PanelVerdict(words: answer.words, tone: answer.tone, line: MotionCheck.headline(o))
+            ForEach(o.hits, id: \.pair) { hit in
+                row(MotionCheck.line(hit, o), tone: .bad) { model.selectClash(hit.pair, step: hit.worst) }
+                    .help("Click to see these two where they overlap most, with the rest drawn faint. Click empty space to see the rest again.")
+            }
+            if let line = MotionCheck.problemLine(o) { PanelMessage(line) }
+            ForEach(Array(zip(o.tight, MotionCheck.tightLines(o))), id: \.0.pair) { tight, line in
+                row(line, tone: .caution) { model.selectClash(tight.pair) }.help("Click to pick these two")
+            }
+            if let line = MotionCheck.skippedLine(o) {
+                PanelMessage(line) {
+                    Button("Show Them and Check Again") { model.showSkippedAndCheck() }.help("Hidden pieces are left out, as they are often leftovers")
                 }
-                if let line = MotionCheck.problemLine(o) { warning(line) }
-                if let line = MotionCheck.tightLine(o) { warning(line) }
-                if let line = MotionCheck.skippedLine(o) {
-                    warning(line)
-                    Button("Show and Check Them Too") { model.showSkippedAndCheck() }
-                        .buttonStyle(.link)
-                        .help("Hidden bodies are left out, as they are often leftovers. This shows them and runs again.")
-                }
-                scrub(o)
-                ForEach(Array(o.closest.enumerated()), id: \.offset) { _, c in
-                    row(MotionCheck.gapLine(c.gap, at: o.steps[c.step].value, o), icon: "arrow.left.and.right", color: .secondary) {
-                        model.selectClash(c.gap.pair, step: c.step)
-                    }
+            }
+            ForEach(Array(o.closest.enumerated()), id: \.offset) { _, c in
+                row(MotionCheck.gapLine(c.gap, at: o.steps[c.step].value, o), tone: .plain) { model.selectClash(c.gap.pair, step: c.step) }
                     .help("Click to pick both bodies and see them at their closest")
+            }
+            HStack {
+                if answer.tone != .good {
+                    Button("Change It in Design") { model.setWorkspace(.design) }
+                }
+                if answer.tone != .bad {
+                    Button("Next: Print") { model.setWorkspace(.print) }.help("See how it lies on the bed and what may go wrong when printing it")
                 }
             }
+            .font(.callout)
+            Text(MotionCheck.assumedLine(o)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private func scrub(_ o: MotionOutcome) -> some View {
-        let last = o.steps.count - 1, at = min(model.motion.step ?? 0, last)
-        let presses = max(model.document.motion.track.cycles, 1)
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: DS.Spacing.space2) {
-                if model.motion.playing != nil {
-                    Button("Stop", systemImage: "stop.fill") { model.stopMotionPlay() }
-                    Text("Press \(model.motion.press) of \(presses)").font(.callout).monospacedDigit()
-                } else {
-                    Button("Play", systemImage: "play.fill") { model.playMotion() }
-                        .help("Watch the part go in and back out, once for every press")
-                    Stepper("\(presses) press\(presses == 1 ? "" : "es")", value: Binding(get: { presses }, set: { n in
-                        model.mutate("Presses") { $0.motion.track.cycles = n }
-                    }), in: 1...10)
-                    .font(.callout)
-                }
-            }
-            Slider(value: Binding(get: { Double(at) }, set: { model.showMotionStep(Int($0.rounded())) }), in: 0...Double(max(last, 1)), step: 1) {
-                Text("Position")
-            }
-            .labelsHidden()
-            .help("Drag to move the part through the range")
-            if model.motion.step == nil {
-                Text("Showing the part as drawn. Drag to move it.").font(.caption).foregroundStyle(.secondary)
-            } else {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Showing \(o.parameter) = \(MotionCheck.words(o.steps[at].value, o.unit))").monospacedDigit()
-                    Spacer()
-                    let count = o.steps[at].clashes.count
-                    Text(count == 0 ? "no clash here" : count == 1 ? "1 clash here" : "\(count) clashes here")
-                        .foregroundStyle(count == 0 ? Color.secondary : .red)
-                }
-                .font(.caption)
-                Button("Show the Part as Drawn") { model.showMotionStep(nil) }
-                    .buttonStyle(.link).font(.caption)
-                    .help("The slider only moves the picture; the part itself never changes")
-            }
-        }
-    }
-
-    private func row(_ text: String, icon: String, color: Color, action: @escaping () -> Void) -> some View {
+    /// A finding that shows itself in the view when clicked.
+    private func row(_ text: String, tone: PanelTone, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label { Text(text).fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading) } icon: { Image(systemName: icon).foregroundStyle(color) }
-                .font(.caption)
-                .contentShape(.rect)
+            HStack(alignment: .firstTextBaseline) {
+                PanelMessage(text, tone: tone)
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+            }
+            .multilineTextAlignment(.leading)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
     }
 }
 
-/// The track check: the groove, the pin and what happens to it.
-private struct TrackSection: View {
-    @Bindable var model: DocumentModel
-    /// What was typed that is no length.
-    @State private var notANumber: String?
+extension MotionCheck {
+    /// The answer in a word or two, with what it means. Only a check that saw everything and found room everywhere is good.
+    static func answer(_ o: MotionOutcome) -> (words: String, tone: PanelTone) {
+        if o.moved.isEmpty { return ("Nothing moved", .caution) }
+        if o.clashes { return ("It hits", .bad) }
+        if !o.compared { return ("Not checked", .caution) }
+        if !o.tight.isEmpty { return ("Too close", .caution) }  // what was found comes before what was left out
+        return o.problems || !o.skipped.isEmpty ? ("Partly checked", .caution) : ("Moves freely", .good)
+    }
+
+    /// What the answer rests on: positions are looked at one by one, and a print is never exactly what was drawn.
+    static func assumedLine(_ o: MotionOutcome) -> String {
+        "Checked at \(o.steps.count) positions, with the pieces exactly as drawn. Printed pieces come out a little different."
+    }
+}
+
+/// How far in the piece is drawn. A view of its own, as it follows every frame of the animation.
+private struct MotionSlider: View {
+    let model: DocumentModel
 
     var body: some View {
-        let setup = model.document.motion.track
-        VStack(alignment: .leading, spacing: DS.Spacing.space3) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Track check").font(.headline)
-                Text("For push-push latches: pushes a pin through a groove and lets it back, to see whether it catches and lets go.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        if let o = model.motionPositions, let first = o.steps.first, let last = o.steps.last {
+            VStack(alignment: .leading, spacing: DS.Spacing.space1) {
+                Slider(value: Binding(get: { model.motion.at }, set: { model.restMotion(at: $0) }), in: 0...1) { Text("How far in") }
+                    minimumValueLabel: { Text("Out").font(.subheadline).foregroundStyle(Color.secondary) }
+                    maximumValueLabel: { Text("In").font(.subheadline).foregroundStyle(Color.secondary) }
+                    .labelsHidden()
+                    .help("Drag to move it by hand")
+                HStack(alignment: .firstTextBaseline) {
+                    Text("In \(MotionCheck.words(abs(last.value - first.value) * model.motion.at, o.unit))").monospacedDigit().foregroundStyle(.secondary)
+                    if let step = model.shownMotionStep, !step.clashes.isEmpty {
+                        Text(step.clashes.count == 1 ? "1 hit here" : "\(step.clashes.count) hits here").foregroundStyle(.red)
+                    }
+                    Spacer()
+                    if model.motion.step != nil || model.motion.at > 0 {
+                        Button("Back to How I Drew It") { model.showMotionStep(nil) }
+                            .buttonStyle(.link)
+                            .help("Pressing only moves the picture; your design never changes")
+                    }
+                }
+                .font(.subheadline)
             }
-            HStack {
-                Text(setup.groove.map { "Groove: \(model.grooveName($0))" } ?? "Click the groove's flat floor, or pick its sketch")
-                    .font(.callout).foregroundStyle(setup.groove == nil ? .secondary : .primary).fixedSize(horizontal: false, vertical: true)
-                Spacer()
-                let picked = model.pickedGroove
-                Button("Use Picked") { if let picked { edit("Groove") { $0.groove = picked } } }
-                    .disabled(picked == nil)
-                    .help(picked == nil ? "Click the groove's flat floor, or pick its sketch, first" : "Run the pin in what is picked")
-            }
-            length("Pin thickness", setup.pinDiameter, help: "How thick the pin or wire in the groove is") { v in edit("Pin") { $0.pinDiameter = v } }
-            length("Push distance", setup.travel, help: "How far one press goes") { v in edit("Travel") { $0.travel = v } }
-            if let notANumber {
-                Text("“\(notANumber)” isn't a length above 0, so the old value was kept. Type a number like 1.3, or a parameter's name.").font(.caption).foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Picker("Pin moves",selection: Binding(get: { setup.direction }, set: { d in edit("Pin Direction") { $0.direction = d } })) {
-                ForEach(StressSetup.Down.allCases, id: \.self) { Text(Self.title(of: $0)).tag($0) }
-            }
-            .help("The way the pin goes through the groove when pressed. If the groove moves and the pin stands still, it is the other way round.")
-            Stepper("Pressed \(setup.cycles) time\(setup.cycles == 1 ? "" : "s")",value: Binding(get: { setup.cycles }, set: { n in edit("Presses") { $0.cycles = n } }), in: 1...10)
-            Button("Run Track Check") { model.runTrackCheck() }
-                .disabled(setup.groove == nil)
-                .help(setup.groove == nil ? "Pick the groove first" : "Push the pin through the groove and let it back")
-            if let message = model.motion.trackMessage {
-                Text(message).font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-            }
-            if let o = model.motion.track { result(o) }
-        }
-    }
-
-    @ViewBuilder private func result(_ o: TrackOutcome) -> some View {
-        if model.trackStale {
-            Text("The part or the check changed. Run again.").font(.callout).foregroundStyle(.secondary)
-        } else {
-            let good = TrackCheck.works(o) && model.motion.trackNote == nil && TrackCheck.riskyLine(o) == nil && !o.strokes.contains { $0.end == .grooveEnd }
-            Label(TrackCheck.verdict(o), systemImage: good ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(o.jammed ? .red : good ? .green : .orange)
-                .font(.callout.weight(.semibold))
-                .fixedSize(horizontal: false, vertical: true)
-            if let note = model.motion.trackNote {
-                Text(note).font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-            }
-            if let line = TrackCheck.riskyLine(o) {
-                Text(line).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-            }
-            ForEach(Array(o.strokes.enumerated()), id: \.offset) { _, s in
-                Text(TrackCheck.line(s)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private func edit(_ action: String, _ change: @escaping (inout TrackSetup) -> Void) {
-        model.motion.trackMessage = nil
-        model.mutate(action) { change(&$0.motion.track) }
-    }
-
-    private func length(_ title: String, _ value: Double, help: String, _ use: @escaping (Double) -> Void) -> some View {
-        HStack(spacing: DS.Spacing.space2) {
-            Text(title)
-            Spacer()
-            CommitField(title: title, text: MotionCheck.number(value), unchanged: { notANumber = nil }) { t in
-                let v = model.lengthTyped(t)
-                notANumber = v == nil ? t : nil
-                if let v { use(v) }
-            }
-            .frame(width: 80)
-            Text("mm")
-        }
-        .font(.callout)
-        .help(help + ". A number, or a parameter's name to take its value now.")
-    }
-
-    static func title(of d: StressSetup.Down) -> String {
-        switch d {
-        case .minusZ: "Down"
-        case .plusZ: "Up"
-        case .minusY: "Toward the front"
-        case .plusY: "Toward the back"
-        case .minusX: "Toward the left"
-        case .plusX: "Toward the right"
         }
     }
 }
@@ -320,8 +322,6 @@ private struct TrackSection: View {
 private struct CommitField: View {
     let title: String
     let text: String
-    /// Left as it was.
-    var unchanged: () -> Void = {}
     let commit: (String) -> Void
     @State private var draft = ""
     @FocusState private var focused: Bool
@@ -339,7 +339,7 @@ private struct CommitField: View {
 
     private func done() {
         let t = draft.trimmingCharacters(in: .whitespaces)
-        if t.isEmpty || t == text { draft = text; unchanged() } else { commit(t); draft = text }
+        if t.isEmpty || t == text { draft = text } else { commit(t); draft = text }
     }
 }
 
@@ -349,15 +349,15 @@ struct MotionToolbar {
 
     @MainActor var sections: [ToolSection] {
         [ToolSection("run", systemBackground: true) {
-            MoldGroup(title: "Run") {
-                if model.motion.running {
-                    ToolButton(title: "Stop", icon: "square", help: "Stop the check") { model.cancelMotionCheck() }
+            MoldGroup(title: "Press") {
+                if model.motion.playing?.presses ?? 0 > 0 {
+                    ToolButton(title: "Stop", icon: "square", help: "Stop pressing") { model.stopMotionPlay() }
                 } else {
-                    ToolButton(title: "Run", icon: "play",
-                               help: model.document.motion.parameter.isEmpty ? "Pick the parameter that moves the part in the panel first" : "Step through the range and look for clashes") {
-                        model.runMotionCheck()
+                    ToolButton(title: "Play", icon: "play",
+                               help: model.motionSetup.parameter.isEmpty ? "Choose what moves in the panel first" : "Watch \(model.motionLeadName ?? "the piece") go in and out") {
+                        model.playMotion()
                     }
-                    .disabled(model.document.motion.parameter.isEmpty)
+                    .disabled(model.motionPositions?.moved.isEmpty ?? true)
                 }
             }
         }]
@@ -365,10 +365,13 @@ struct MotionToolbar {
 
     /// The status bar's words on the Motion side.
     @MainActor static func statusText(_ model: DocumentModel) -> String {
-        if model.motion.running { return "Moving the part…" }
-        guard let o = model.motion.outcome else {
-            return model.document.motion.parameter.isEmpty ? "Pick the parameter that moves the part to start" : "Press Run Move Check to look for clashes"
-        }
-        return model.motionStale ? "The part changed, run again" : MotionCheck.verdict(o)
+        if model.document.parameters.isEmpty { return "" }  // the panel says what is missing
+        let lead = model.motionLeadName ?? "the piece"
+        if model.motion.running { return "Checking \(lead)…" }
+        if let playing = model.motion.playing, playing.presses > 0 { return "Press \(model.motion.press) of \(playing.presses)" }
+        if let o = model.motion.outcome, !model.motionStale { return MotionCheck.answer(o).words }
+        if model.motionSetup.parameter.isEmpty { return "Choose what moves" }
+        guard let o = model.motionPositions else { return model.motion.rideMessage ?? "Getting the pieces ready to move…" }
+        return o.moved.isEmpty ? MotionCheck.verdict(o) : model.motion.pressedIn ? "Click \(lead) to let it out" : "Click \(lead) to press it"
     }
 }

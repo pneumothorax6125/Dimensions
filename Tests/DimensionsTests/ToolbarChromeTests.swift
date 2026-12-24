@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #if os(macOS)
 import AppKit
+import CADCore
 import SwiftUI
 import Testing
 @testable import Dimensions
@@ -37,6 +38,45 @@ import Testing
             CapsuleSegmentedRow(items: [SegmentedRow.Item(title: "Fast", selected: true, action: {}), SegmentedRow.Item(title: "Studio", selected: false, action: {})])
         }))
         #expect(three.height == 34 && trace.height == 34 && picker.height == 34, "row \(three), trace \(trace), picker \(picker)")
+    }
+
+    /// The list of all of a group's tools used to open only from a right-click: its name, or at least an arrow, is always there.
+    @Test func aToolGroupShowsItsNameWhereThereIsRoomAndAnArrowWhereThereIsNot() {
+        let tools = ["Extrude", "Revolve", "Sweep"].map { GroupTool(id: $0, title: $0, icon: "extrude", help: $0) {} }
+        let spec = ToolGroupSpec(title: "Create", id: "test.create", defaults: tools.map(\.id), tools: tools)
+        let named = size(SectionedToolbar.content(spec.section(.named(0)))), bare = size(SectionedToolbar.content(spec.section(.trimmed(0))))
+        let icons = size(ToolButton(title: "A", icon: "extrude") {}.environment(\.toolGroupInline, true).environment(\.toolTitles, false)).width * 3
+        #expect(named.height == 34 && bare.height == 34, "the capsule keeps its height: \(named), \(bare)")
+        #expect(bare.width > icons + 6 + 10, "an arrow beside the icons: \(bare) for icons \(icons)")
+        #expect(named.width > bare.width + 25, "and the name where there is room: \(named), \(bare)")
+    }
+
+    @Test func namesGiveWayBeforeTheToolsRunOut() {
+        let widths: [ToolbarLayout: CGFloat] = [.named(0): 1300, .named(1): 1150, .named(2): 1000,
+                                                .trimmed(0): 1050, .trimmed(1): 900, .trimmed(2): 750, .single: 80]
+        #expect(ToolbarLayout.fitting(1400, widths: widths) == .named(0))
+        #expect(ToolbarLayout.fitting(1010, widths: widths) == .named(2))
+        #expect(ToolbarLayout.fitting(950, widths: widths) == .trimmed(1))
+        #expect(ToolbarLayout.fitting(300, widths: widths) == .single)
+    }
+
+    /// With two parts open in the smallest window the tools fold into one menu, and Sketch and Finish Sketch went in with them.
+    @Test func sketchAndFinishSketchStayOutOfTheFoldedMenu() throws {
+        let model = DocumentModel(document: CADDocument())
+        #expect(DesignToolbar(model: model, layout: .single).sections.map(\.id) == ["solo", "all"])
+        model.beginSketch(on: .xy)
+        let session = try #require(model.sketchSession)
+        #expect(SketchToolbar(model: model, session: session, layout: .single).sections.map(\.id) == ["all", "finish"])
+    }
+
+    /// An empty part showed a panel of greyed-out colours over the Inspector.
+    @Test func coloursWaitForABody() async throws {
+        #expect(!DocumentModel(document: CADDocument()).canColour)
+        let model = DocumentModel(document: .demo())
+        for _ in 0..<1000 where model.isRegenerating || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(model.canColour)
+        model.beginSketch(on: .xy)
+        #expect(!model.canColour)
     }
 }
 #endif

@@ -172,8 +172,8 @@ struct DimensionsCommands: Commands {
             Button("Start") { model?.setWorkspace(.start) }
                 .shortcut(.startPage)
                 .disabled(model == nil)
-            // The workspace button's column, with ⌘1 to ⌘5 (Sketch is in the Sketch menu, with ⌘2).
-            ForEach([Workspace.design, .split, .mold, .render], id: \.self) { workspace in
+            // The workspace button's column, with its keys (Sketch is in the Sketch menu, with ⌘2), then Split.
+            ForEach(Workspace.inWindowMenu, id: \.self) { workspace in
                 Button(workspace.rawValue) { model?.setWorkspace(workspace) }
                     .shortcut(.workspace(workspace))
                     .disabled(model == nil)
@@ -195,7 +195,7 @@ struct DimensionsCommands: Commands {
                 .disabled(model == nil)
             Button("Open in Bambu Studio") { model?.openInBambuStudio() }.disabled(model == nil)
             Button("New Fit Test") { PartWindows.open { newDocument { CADFile(document: .fitTest()) } } }
-            Button("Export Image…") { model?.exportImageWithDialog() }.disabled(model == nil)
+            Button("Export Picture…") { model?.exportImageWithDialog() }.disabled(model == nil)
         }
         CommandGroup(before: .toolbar) {
             Button("Command Palette…") { model?.showPalette.toggle() }
@@ -241,9 +241,6 @@ struct DimensionsCommands: Commands {
             Toggle("Turntable", isOn: Binding(get: { model?.renderSpinning ?? false },
                                               set: { model?.renderSpinning = $0 }))
                 .disabled(model == nil || !(model?.renderView ?? false))
-            Toggle("Load and Heat Meter", isOn: Binding(get: { model?.renderSettings.showMeter ?? false },
-                                                        set: { model?.renderSettings.showMeter = $0 }))
-                .disabled(model == nil || !(model?.renderView ?? false))
             Toggle("Section Analysis", isOn: Binding(get: { model?.sectionActive ?? false },
                                                      set: { model?.setSectionAnalysis($0) }))
                 .disabled(model == nil)
@@ -270,16 +267,22 @@ struct DimensionsCommands: Commands {
                 .disabled(model == nil)
             Button((model?.showBedTop ?? true) ? "Hide Build Volume Top" : "Show Build Volume Top") { model?.showBedTop.toggle() }
                 .disabled(!(model?.printerBedShown ?? false))
+            Menu("Compare Size With") {
+                ForEach(SizeObject.allCases) { object in
+                    Toggle(object.title, isOn: Binding(get: { model?.showsSizeObject(object) ?? false }, set: { model?.setSizeObject(object, $0) }))
+                }
+            }
+            .disabled(model == nil)
             Button((model?.showInspector ?? true) ? "Hide Inspector" : "Show Inspector") { LetterShortcut.perform(model) { model?.showInspector.toggle() } }
                 .shortcut(.inspector)
             Button((model?.uiHidden ?? false) ? "Show UI" : "Hide UI") { model?.toggleUIHidden() }
                 .shortcut(.hideUI)
                 .disabled(model == nil)
-            Button((model?.showAppearance ?? false) ? "Hide Appearance" : "Show Appearance") {
+            Button((model?.showAppearance ?? false) ? "Hide Colour & Filament" : "Show Colour & Filament") {
                 LetterShortcut.perform(model) { model?.toggleAppearance() }
             }
             .shortcut(.appearance)
-            .disabled(model == nil || model?.sketchSession != nil)  // sketching, the key belongs to the sketch tools (A draws an arc)
+            .disabled(!(model?.canColour ?? false))  // sketching, the key belongs to the sketch tools (A draws an arc)
             Divider()
         }
         CommandMenu("Sketch") {
@@ -326,7 +329,7 @@ struct DimensionsCommands: Commands {
             toolItem(.plane, title: "Construction Plane")
             toolItem(.planeAtAngle, title: "Construction Plane at Angle")
             toolItem(.planeAlongPath, title: "Construction Plane Along Path")
-            toolItem(.canvas, title: "Canvas (Reference Image)…")
+            toolItem(.canvas, title: DesignTool.canvasMenuTitle)
             Divider()
             Button("Rebuild") { LetterShortcut.perform(model) { model?.regenerate() } }
                 .shortcut(.rebuild)

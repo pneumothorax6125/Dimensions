@@ -153,7 +153,7 @@ enum ViewportSnapshot {
         view.clearColor = MTLClearColor(red: Double(background.x), green: Double(background.y), blue: Double(background.z), alpha: 1)
         renderer.showGrid = options.grid
         renderer.showAxes = axes
-        renderer.visualStyle = .standard
+        renderer.visualStyle = .shadedWithVisibleEdges  // nothing is pointed at in a picture
         renderer.printPreview = false
         renderer.renderSettings = nil
         renderer.sectionPlane = nil
