@@ -39,7 +39,7 @@ Two parts can sit side by side on the screen: right-click a tab, or use **Window
 
 ### Design mode
 
-You start in design mode. The tools sit in groups, with the group's name underneath.
+You start in design mode. The tools sit in groups, with the group's name after its tools (only **…** when the window is narrow). Click it to see every tool in the group.
 
 ![The design toolbar.](shot:toolbar-design)
 
@@ -48,7 +48,7 @@ You start in design mode. The tools sit in groups, with the group's name underne
 | **Sketch** | Starts a sketch |
 | **Create** | [Extrude](doc:create/extrude), [Revolve](doc:create/revolve), [Sweep](doc:create/sweep), [Twist Sweep](doc:create/twist-sweep), [Loft](doc:create/loft), [Rib](doc:create/rib), [Pipe](doc:create/pipe) |
 | **Shapes** | [Box, Cylinder, Sphere, Torus, Coil](doc:create/primitives) |
-| **Modify** | [Fillet and Chamfer](doc:modify/fillet-chamfer), [Hole](doc:modify/hole), [Thread](doc:modify/thread), [Shell](doc:modify/shell), [Draft](doc:modify/draft), [Project](doc:modify/project), [Move and Scale](doc:modify/move-scale), [Lay on Floor](doc:modify/lay-on-floor), [Combine](doc:modify/combine), [Split Body](doc:modify/split) |
+| **Modify** | [Fillet and Chamfer](doc:modify/fillet-chamfer), [Hole](doc:modify/hole), [Thread](doc:modify/thread), [Shell](doc:modify/shell), [Draft](doc:modify/draft), [Project](doc:modify/project), [Move and Scale](doc:modify/move-scale), [Lay on Floor](doc:modify/lay-on-floor), [Combine](doc:modify/combine), [Cut Body Apart](doc:modify/split) |
 | **Construct** | [Plane, Plane at Angle and Plane Along Path](doc:create/plane), [Mirror and Pattern](doc:modify/mirror-pattern), [Canvas](doc:create/canvas) |
 | **Inspect** | [Measure](doc:modify/measure), [Section Analysis](doc:modify/section-analysis) |
 

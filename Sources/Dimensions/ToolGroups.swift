@@ -102,11 +102,14 @@ struct ToolGroup: View {
         }
         .environment(\.toolTitles, false)
         if inline {
-            // The native toolbar: the group is its own glass capsule, with no name or arrow under it. Its full list opens from
-            // "Show All … Tools" in any of its tools' right-click menus, and hangs from the row.
-            groupPopovers(row, hidden: hidden)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("\(title) tools")
+            // The native toolbar: the group is its own glass capsule, and its name (or, on a narrow window, only "…") comes
+            // after its tools and opens the full list.
+            HStack(spacing: DS.Spacing.space1) {
+                row
+                groupButton(hidden: hidden)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("\(title) tools")
         } else {
             VStack(spacing: 0) {
                 row
@@ -115,7 +118,7 @@ struct ToolGroup: View {
         }
     }
 
-    /// The group sits in the window's native toolbar: its tools in one row, no name under them.
+    /// The group sits in the window's native toolbar: its tools and its name in one row.
     @Environment(\.toolGroupInline) private var inline
 
     /// The group's name: opens the whole group. It also carries the popovers of tools that aren't in the toolbar.
@@ -175,16 +178,52 @@ struct ToolGroupSpec: Identifiable {
     let id: String
     let defaults: [String]
     let tools: [GroupTool]
+
+    /// The group as one section of the window's toolbar.
+    @MainActor func section(_ layout: ToolbarLayout) -> ToolSection {
+        ToolSection(id) {
+            ToolGroup(self)
+                .environment(\.toolTrim, layout.trim)
+                .environment(\.toolGroupNames, layout.showsNames)
+                .fixedSize()
+        }
+    }
 }
 
-/// How much room the toolbar's tools take, widest first: the groups with their pinned tools, then
-/// with one pinned tool fewer in each group at a time (down to one in each), and last of all one menu
-/// holding everything.
+/// How much room the toolbar's tools take, widest first: the groups with their names and pinned tools, giving up a
+/// tool or two in each group to keep the names; then without the names, with one pinned tool fewer in each group at
+/// a time (down to one in each); and last of all one menu holding everything.
 enum ToolbarLayout: Hashable {
+    case named(Int)
     case trimmed(Int)
     case single
 
     static let full = ToolbarLayout.trimmed(0)
+    /// How many tools a group gives up before its name does.
+    static let namedTrims = 0...2
+
+    /// How many pinned tools each group leaves out.
+    var trim: Int {
+        switch self {
+        case .named(let n), .trimmed(let n): n
+        case .single: 0
+        }
+    }
+
+    var showsNames: Bool { if case .named = self { true } else { false } }
+
+    /// The first layout, widest first, that the measured widths say fits.
+    static func fitting(_ room: CGFloat, widths: [ToolbarLayout: CGFloat]) -> ToolbarLayout {
+        for n in namedTrims {
+            if let width = widths[.named(n)], room >= width { return .named(n) }
+        }
+        var n = 0
+        while let width = widths[.trimmed(n)] {
+            if room >= width { return .trimmed(n) }
+            n += 1
+        }
+        return .single
+    }
 }
 
 extension EnvironmentValues {
@@ -192,6 +231,8 @@ extension EnvironmentValues {
     @Entry var toolTrim = 0
     /// Tool groups sit in the window's native toolbar: one row each, no name under it (see `ToolGroup`).
     @Entry var toolGroupInline = false
+    /// The toolbar has room for the groups' names beside their tools; without it only "…" is there, which opens the same list.
+    @Entry var toolGroupNames = false
 }
 
 /// The rows of a tool menu: every tool, pinned or not. A tool with several ways of working
@@ -293,22 +334,32 @@ private struct GroupLabel: View {
     let action: () -> Void
     @Environment(\.toolsOnTint) private var onTint
     @Environment(\.toolsInk) private var toolsInk
+    @Environment(\.toolGroupInline) private var inline
+    @Environment(\.toolGroupNames) private var named
     @State private var hovering = false
 
     private var ink: Color { onTint ? toolsInk : .primary }
+    /// In the window's toolbar as high and as round as the tools beside it.
+    private var shape: RoundedRectangle {
+        inline ? RoundedRectangle(cornerRadius: DS.Chrome.item / 2) : RoundedRectangle(cornerRadius: DS.Radius.sm, style: .continuous)
+    }
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: DS.Spacing.space1) {
-                Text(title).font(.system(size: 11)).lineLimit(1).fixedSize()
-                if chevron { Icon("chevron-down", size: 9, weight: .medium) }
+                if !inline || named { Text(title).font(inline ? .body : .system(size: 11)).lineLimit(1).fixedSize() }
+                if inline && !named {
+                    Icon("ellipsis", size: 14, weight: .medium)  // "more": an arrow alone looks like the one of the tool before it
+                } else if chevron {
+                    Icon("chevron-down", size: inline ? 10 : 9, weight: .medium)
+                }
             }
-            .padding(.horizontal, ToolListMetrics.labelPadding)
-            .frame(minHeight: ToolListMetrics.labelMinHeight)
+            .padding(.horizontal, inline && named ? DS.Spacing.space3 : ToolListMetrics.labelPadding)
+            .frame(minHeight: inline ? DS.Chrome.item : ToolListMetrics.labelMinHeight)
             .foregroundStyle(highlighted && !onTint ? accent : ink.opacity(highlighted ? 1 : 0.8))
-            .background(background, in: RoundedRectangle(cornerRadius: DS.Radius.sm, style: .continuous))
+            .background(background, in: shape)
             .contentShape(Rectangle())
-            .platformFocusShape(RoundedRectangle(cornerRadius: DS.Radius.sm, style: .continuous))
+            .platformFocusShape(shape)
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
