@@ -69,13 +69,15 @@ struct TestColumn: View {
 
     var body: some View {
         WorkspaceColumn(model: model, title: "Test") {
-            TestModeSwitch(model: model)
-                .padding(.horizontal, DS.Spacing.space6)
-                .padding(.bottom, DS.Spacing.space4)
+            if model.offersMotion {
+                TestModeSwitch(model: model)
+                    .padding(.horizontal, DS.Spacing.space6)
+                    .padding(.bottom, DS.Spacing.space4)
+            }
             if model.bodies.isEmpty {
                 PanelEmpty(title: "Nothing to test yet", text: "Make a body first, then see whether it holds.", button: "Go to Design") { model.setWorkspace(.design) }
             } else if model.testMode == .motion {
-                ScrollView { MotionPanel(model: model).padding(.horizontal, DS.Spacing.space6).padding(.bottom, DS.Spacing.space6) }
+                MotionPanel(model: model)
             } else {
                 StrengthForm(model: model)
                 StrengthFooter(model: model)
