@@ -100,7 +100,7 @@ extension DocumentModel {
     }
 
     /// Fixed faces pale blue and pushed ones pale orange, so the test can be read off the part. With a result showing, the
-    /// tested bodies are drawn in its colours instead, and these faces are striped (StressVertex.tint).
+    /// tested bodies are drawn in its colours alone, since orange means close to the limit there; the marks still say which is which.
     func strengthTints(for visible: [BodyMesh]) -> [[Int: Renderer.FaceLook]]? {
         guard strengthOpen, let test = activeStressTest else { return nil }
         let held = Set(asRun(test).held), pushed = Set(test.pushes.flatMap(\.faces))

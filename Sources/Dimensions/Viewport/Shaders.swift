@@ -1406,7 +1406,6 @@ enum Shaders {
         packed_float3 displacement;
         float value;
         uint id;
-        uint tint;
     };
     struct StressOut {
         float4 position [[position]];
@@ -1414,7 +1413,6 @@ enum Shaders {
         float3 world;
         float value;
         uint id [[flat]];
-        uint tint [[flat]];
     };
 
     vertex StressOut stressVertex(uint vid [[vertex_id]],
@@ -1428,7 +1426,6 @@ enum Shaders {
         o.normal = float3(v.normal);
         o.value = v.value;
         o.id = v.id;
-        o.tint = v.tint;
         return o;
     }
 
@@ -1439,9 +1436,6 @@ enum Shaders {
         float3 ramp[5] = { float3(0, 0, 1), float3(0, 1, 1), float3(0, 1, 0), float3(1, 1, 0), float3(1, 0, 0) };
         int k = min(int(t), 3);
         float3 color = mix(ramp[k], ramp[k + 1], t - float(k));
-        // Fixed and pushed faces carry thin slanted stripes, blue and orange, with the colours showing between them.
-        if (in.tint != 0 && fract((in.position.x + in.position.y) / 18.0) < 0.28)
-            color = in.tint == 1 ? float3(0.56, 0.74, 1.0) : float3(1.0, 0.62, 0.2);
         // A picked face (or one whose panel row or mark is pointed at) and the hovered one show through the colours, paler.
         if (isSelected(in.id, sel, u.selectedCount)) color = mix(color, float3(1.0), 0.55);
         else if (in.id == u.hovered) color = mix(color, float3(1.0), 0.3);

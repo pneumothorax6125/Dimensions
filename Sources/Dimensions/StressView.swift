@@ -16,8 +16,6 @@ struct StressVertex {
     var value: Float
     /// The face it lies on, as a click finds it (PickID raw).
     var id: UInt32
-    /// 1 on a face the test fixes, 2 on one it pushes: striped blue or orange over the colours, so both can be read.
-    var tint: UInt32 = 0
 }
 
 /// What the renderer draws in place of the tested bodies.
@@ -44,8 +42,6 @@ enum StressView {
             let id = pick(tri.face)
             let part = o.parts.first { $0.faces.contains(tri.face) } ?? o.parts[0]
             let material = part.material
-            let ref = FaceRef(body: part.id, face: o.mesh.faceNames[safe: Int(tri.face)] ?? "")
-            let tint: UInt32 = o.held.contains(ref) ? 1 : o.pushed.contains(ref) ? 2 : 0
             // Corners 0 1 2, midpoints 3 (0-1), 4 (1-2), 5 (2-0); all four keep the outward winding.
             for (a, b, c) in [(n[0], n[3], n[5]), (n[3], n[1], n[4]), (n[5], n[4], n[2]), (n[3], n[4], n[5])] {
                 let normal = simd_normalize(simd_cross(nodes[b] - nodes[a], nodes[c] - nodes[a]))
@@ -54,7 +50,7 @@ enum StressView {
                     out.append(StressVertex(px: Float(p.x), py: Float(p.y), pz: Float(p.z),
                                             nx: Float(normal.x), ny: Float(normal.y), nz: Float(normal.z),
                                             dx: Float(d.x), dy: Float(d.y), dz: Float(d.z),
-                                            value: Float(work(o.result.nodeStress[k], material, up: part.layersUp)), id: id, tint: tint))
+                                            value: Float(work(o.result.nodeStress[k], material, up: part.layersUp)), id: id))
                 }
             }
         }
