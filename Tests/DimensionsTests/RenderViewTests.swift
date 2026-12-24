@@ -319,15 +319,19 @@ import simd
         #expect(!model.makingPicture)
     }
 
-    /// The Ray Traced progress was cut off by the toolbar: the room kept for it was for a shorter wording.
-    @Test func theRayTracedProgressFitsItsRoom() {
+    /// The Ray Traced progress was cut off by the toolbar, and pushed the tools after it out of a small window.
+    @Test func theRayTracedProgressTakesOneButtonsRoom() {
         for samples in [0, 99, 100] {
             let status = TraceStatus()
             (status.active, status.samples, status.target) = (true, samples, 100)
-            let words = NSHostingView(rootView: Text(TraceIndicator.title(status)).font(.callout).monospacedDigit().fixedSize())
-            let whole = NSHostingView(rootView: TraceIndicator(status: status).fixedSize())
-            #expect(whole.fittingSize.width >= words.fittingSize.width + 2 * DS.Spacing.space5, "\(TraceIndicator.title(status))")
+            #expect(NSHostingView(rootView: TraceIndicator(status: status).fixedSize()).fittingSize == NSSize(width: 28, height: 28))
         }
+    }
+
+    /// An empty part was a white screen with a full set of tools.
+    @Test func anEmptyPartHasNoRenderTools() async throws {
+        #expect(RenderToolbar(model: DocumentModel(document: CADDocument())).sections.isEmpty)
+        #expect(try await RenderToolbar(model: loaded()).sections.map(\.id).contains("quality"))
     }
 
     /// Transparent export: the backdrop and floor are see-through, the body is solid and keeps the colour it has in the opaque picture.

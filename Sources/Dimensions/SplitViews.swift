@@ -141,7 +141,7 @@ private struct SplitList: View {
 
     var body: some View {
         if model.document.printSplits.isEmpty {
-            PanelEmpty(title: "No split yet", text: "Choose a body below.")
+            PanelEmpty(title: "No split yet", text: model.bodies.isEmpty ? "Make a body first." : "Choose a body below.")
         } else {
             List(selection: Binding(get: { model.activeSplit?.id }, set: { if let id = $0 { model.selectSplit(id) } })) {
                 ForEach(model.document.printSplits) { split in
@@ -334,7 +334,7 @@ private struct PrintSplitInspector: View {
                 }
             }
             .formStyle(.grouped)
-            PiecesFooter(model: model, title: "Export Pieces…", help: "Save the pieces, laid out for printing, as STL, 3MF or STEP",
+            ExportFooter(model: model, title: "Export Pieces…", help: "Save the pieces, laid out for printing, as STL, 3MF or STEP",
                          missing: result == nil || model.splitBuilding ? "Cutting…" : result?.isBuilt == true ? nil : "It can't be split like this yet.") {
                 model.exportSplitPieces()
             }

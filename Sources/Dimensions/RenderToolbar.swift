@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
 
-/// The Render view's tool row: the quality segments · View (turntable, options panel) · Export. What is tuned value by value (floor, light,
-/// shadows, the Advanced tab) stays in `RenderPanel`.
+/// The Render view's tool row: the quality segments · View (turntable, colours, options panel). What is tuned value by value (floor,
+/// light, shadows, the Advanced tab) and Export are in `RenderPanel`. Without a body there is nothing to look at, and no tools.
 struct RenderToolbar: View {
     @Bindable var model: DocumentModel
 
@@ -18,7 +18,7 @@ struct RenderToolbar: View {
     var sections: [ToolSection] {
         // Its own glass track, tight round the picker, instead of the toolbar's capsule (whose padding left the chosen segment
         // small in a wide band): the chosen capsule fills the track, as in Apple's segmented control.
-        [ToolSection("quality", ownBackground: true) {
+        model.bodies.isEmpty ? [] : [ToolSection("quality", ownBackground: true) {
             CapsuleSegmentedRow(items: RenderSettings.Quality.allCases.map { q in
                 SegmentedRow.Item(title: q.title, selected: model.renderQualityShown == q) { model.chooseRenderQuality(q) }
             } + [SegmentedRow.Item(title: "Custom", selected: model.renderQualityShown == nil) {
@@ -41,24 +41,18 @@ struct RenderToolbar: View {
                     model.showRenderOptions.toggle()
                 }
             }
-        },
-        ToolSection("export") {
-            MoldGroup(title: "Export") {
-                ToolButton(title: "Save Picture", icon: "download", help: "Save what the view shows as a picture, with or without the background") {
-                    model.exportImageWithDialog()
-                }
-            }
         }]
     }
 }
 
 /// How far the Ray Traced picture is: refining (with its samples so far) while the view is still, finished, or the quick raster
-/// picture standing in while the view moves. A fixed width, so the toolbar does not shift as the count grows.
+/// picture standing in while the view moves. A ring that fills, with the words in its tooltip: beside two open parts the words
+/// pushed the tools after them out of the smallest window's toolbar.
 struct TraceIndicator: View {
     let status: TraceStatus
 
     var body: some View {
-        HStack(spacing: 6) {
+        Group {
             if status.refining && status.samples > 0 {
                 ProgressView(value: Double(status.samples), total: Double(max(status.target, 1)))
                     .progressViewStyle(.circular)
@@ -67,30 +61,16 @@ struct TraceIndicator: View {
                 Image(systemName: status.samples > 0 ? "checkmark.circle" : "circle.dashed")
                     .foregroundStyle(.secondary)
             }
-            // As wide as its longest wording and no wider, so the toolbar does not shift as the figure grows.
-            Text(Self.sharpening(100))
-                .hidden()
-                .overlay(alignment: .leading) { Text(Self.title(status)).fixedSize() }
-                .font(.callout)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, DS.Spacing.space5)  // the text clear of the group's round ends
+        .frame(width: 28, height: 28)  // as a tool's button, whichever of the three it shows
         .help(help)
-        .accessibilityElement(children: .combine)
-    }
-
-    private static func sharpening(_ percent: Int) -> String { "Sharpening… \(percent)%" }
-
-    static func title(_ status: TraceStatus) -> String {
-        if status.samples == 0 { return "Live preview" }
-        if status.refining { return sharpening(min(99, status.samples * 100 / max(status.target, 1))) }
-        return "Finished"
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(help)
     }
 
     private var help: String {
         if status.samples == 0 { return "A quick picture while the view moves; the sharp one starts once it is still" }
-        if status.refining { return "The picture gets sharper the longer the view stays still" }
-        return "The picture is as sharp as it gets; move the view to start again"
+        if status.refining { return "Sharpening the picture: hold the view still until the ring is full" }
+        return "Finished: the picture is as sharp as it gets"
     }
 }

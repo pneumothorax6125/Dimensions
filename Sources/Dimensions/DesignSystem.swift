@@ -105,6 +105,9 @@ extension EnvironmentValues {
     /// The highlight colour of the app's own UI (active tools, selections, small details of icons); see
     /// `AccentScope`.
     @Entry var accent: Color = DS.brand
+    /// The panel lies over Render's floor, which can be white in dark mode too. The glass takes that on and turns mid-grey, where
+    /// blue and grey text can't be read, so it is darkened (see `PanelMaterialBackground`).
+    @Entry var overStudioFloor = false
 }
 
 extension Preferences {
@@ -203,10 +206,12 @@ struct PanelMaterialBackground<S: Shape>: ViewModifier {
     @AppStorage(Preferences.panelMaterial) private var thickness = Preferences.defaultPanelMaterial
     @AppStorage(Preferences.panelStyle) private var style = Preferences.defaultPanelStyle
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.overStudioFloor) private var overStudioFloor
 
     @ViewBuilder func body(content: Content) -> some View {
         if style == .glass, #available(macOS 26.0, iOS 26.0, *) {
             content
+                .background(shape.fill(.black.opacity(overStudioFloor && colorScheme == .dark ? 0.45 : 0)))
                 .glassEffect(thickness.glass, in: shape)
         } else {
             content
