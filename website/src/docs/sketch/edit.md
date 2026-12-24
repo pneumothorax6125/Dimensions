@@ -55,7 +55,7 @@ Offset draws a copy of curves at a set distance from them.
 1. Select the curves. Lines, arcs, circles and splines all work.
 2. Press **Offset**. The offset shows live beside the originals, with an arrow on it.
 3. Drag the arrow to set the distance, or type a number or expression in the field next to it. Drag back through the curve, or type a negative number, to go to the other side.
-4. Press [[Return]] or **OK** to keep it. [[Esc]] or **Cancel** takes it back.
+4. Press [[Return]] or **Create** to keep it. [[Esc]] or **Cancel** takes it back.
 
 A positive distance goes outward on a closed shape, and to the left of an open chain's direction.
 

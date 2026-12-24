@@ -62,7 +62,7 @@ Sketches that a feature uses (an extrusion, say) are hidden automatically so the
 
 Double-click the sketch in the timeline or the browser, or choose **Edit Sketch** in its inspector. The model is rolled back to that point while you edit, and rebuilds when you finish.
 
-Right-click a sketch in the browser for more: **Hide Sketch**, **Move or Rotate Sketch**, **Scale Sketch**, **Rename Sketch**, **Suppress** and **Delete**.
+Right-click a sketch in the browser for more: **Hide Sketch**, **Move or Rotate Sketch**, **Scale Sketch**, **Rename Sketch**, **Turn Off** and **Delete**.
 
 ## Straighten the axes
 

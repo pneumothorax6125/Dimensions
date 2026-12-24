@@ -54,7 +54,7 @@ extension DocumentModel {
                 self.selection = [pick]
                 self.run(.extrude)
             },
-            .action("Insert Image…", symbol: "photo", enabled: flat) {
+            .action(DesignTool.canvasMenuTitle, symbol: "photo", enabled: flat) {
                 self.selection = [pick]
                 self.run(.canvas)
             },
@@ -79,8 +79,8 @@ extension DocumentModel {
             .action("Move or Rotate Body", symbol: "arrow.up.and.down.and.arrow.left.and.right") { self.selection = [pick]; self.run(.move) },
             .action("Scale Body", symbol: DesignTool.scale.symbol) { self.selection = [pick]; self.run(.scale) },
             .action("Lay Face on Floor", symbol: DesignTool.layOnFloor.symbol, enabled: flat) { self.selection = [pick]; self.run(.layOnFloor) },
-            .action("Cut Body Apart…", symbol: DesignTool.split.symbol) { self.selection = [pick]; self.run(.split) },
-            .action("Split into Parts", symbol: DesignTool.split.symbol) { self.splitIntoParts(bodies: [ref.body]) },
+            .action("\(DesignTool.split.rawValue)…", symbol: DesignTool.split.symbol) { self.selection = [pick]; self.run(.split) },
+            .action(DesignTool.separateTitle, symbol: DesignTool.split.symbol) { self.splitIntoParts(bodies: [ref.body]) },
             .action("Combine with Other Bodies…", symbol: "square.on.square.intersection.dashed") {
                 self.selection = [pick]
                 self.run(.combine)
@@ -175,7 +175,7 @@ extension DocumentModel {
             .action("New Plane from \(name)", symbol: DesignTool.plane.symbol) {
                 self.add(Feature(name: self.document.nextName("Plane"), .plane(PlaneFeature(base: .plane(id)))))
             },
-            .action("Insert Image…", symbol: "photo") { self.selection = [pick]; self.run(.canvas) },
+            .action(DesignTool.canvasMenuTitle, symbol: "photo") { self.selection = [pick]; self.run(.canvas) },
             .separator,
             .action("Edit \(name)", symbol: "pencil") { self.editFeature(id) },
             .action("Hide \(name)", symbol: "eye.slash") { self.setHidden([id], true) },
@@ -441,7 +441,7 @@ extension DocumentModel {
 
     // MARK: Draft: the face that stays put
 
-    /// The faces a draft could pivot about, best first, each named for a menu ("Left side (b.left)"). Empty for other features.
+    /// The faces a draft could pivot about, best first, each named for a menu ("Left side"). Empty for other features.
     func draftPivotOptions(_ id: FeatureID) -> [(face: FaceRef, label: String)] {
         guard case .draft(let d)? = document.features.first(where: { $0.id == id })?.kind else { return [] }
         var options = draftFixedCandidates(for: d.faces, of: id)

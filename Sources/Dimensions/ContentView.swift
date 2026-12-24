@@ -515,7 +515,7 @@ struct StatusBar: View {
             SegmentedPicker(selection: Binding(get: { model.patternSource }, set: { model.setPatternSource($0) }), compact: true,
                             label: "Repeat") { $0.rawValue }
             SegmentedPicker(selection: Binding(get: { model.patternChoosingAxis }, set: { model.setPatternChoosingAxis($0) }),
-                            options: [false, true], compact: true, label: "Next click picks") { $0 ? "Axis or Path" : "Objects" }
+                            options: [false, true], compact: true, label: "Next click picks") { $0 ? "Axis or Path" : model.patternSource.rawValue }
         }
         .fixedSize()
     }
@@ -1363,7 +1363,7 @@ struct BrowserList: View {
         Button("Move or Rotate Body") { model.move(bodies: [id]) }.disabled(model.isLocked(id))
         Button("Scale Body") { model.scale(bodies: [id]) }.disabled(model.isLocked(id))
         Button("Rename Body") { renaming = id }
-        Button("Split into Parts") { model.splitIntoParts(bodies: [id]) }.disabled(model.isLocked(id))
+        Button(DesignTool.separateTitle) { model.splitIntoParts(bodies: [id]) }.disabled(model.isLocked(id))
         Button("Colour & Filament…") { model.openAppearance(for: id) }
         Toggle("For Reference Only", isOn: Binding(get: { model.isReference(id) }, set: { model.setReference([id], $0) }))
             .help("For a body that stands for a real thing (a pencil, a cable): it counts when looking for clashes, but is never exported or printed")
@@ -1405,8 +1405,8 @@ struct BrowserList: View {
                 Button("Repeat in a Row…") { model.repeatFeature(id, .linear) }
             }
             Divider()
-            Button(f.suppressed ? "Unsuppress" : "Suppress") {
-                model.updateFeature(id, f.suppressed ? "Unsuppress" : "Suppress") { $0.suppressed.toggle() }
+            Button(f.suppressed ? "Turn On" : "Turn Off") {  // as the timeline and the Inspector say it
+                model.updateFeature(id, f.suppressed ? "Turn On" : "Turn Off") { $0.suppressed.toggle() }
             }
             .disabled(model.isLocked(id))
             Button("Delete \(f.name)", role: .destructive) { model.deleteFeature(id) }
@@ -1421,7 +1421,7 @@ struct BrowserList: View {
             Button("Move or Rotate Bodies") { model.move(bodies: free) }.disabled(free.isEmpty)
             Button("Scale Bodies") { model.scale(bodies: free) }.disabled(free.isEmpty)
             Button("Colour & Filament…") { model.openAppearance(for: free) }.disabled(free.isEmpty)
-            Button("Split into Parts") { model.splitIntoParts(bodies: free) }.disabled(free.isEmpty)
+            Button(DesignTool.separateTitle) { model.splitIntoParts(bodies: free) }.disabled(free.isEmpty)
             Divider()
             Button("Hide Bodies") { model.setHidden(list, true) }
             Button("Show Bodies") { model.setHidden(list, false) }

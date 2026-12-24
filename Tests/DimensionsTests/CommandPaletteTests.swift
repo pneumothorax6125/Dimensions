@@ -41,7 +41,7 @@ import Testing
         #expect(extrude.group == "Create" && extrude.detail == Shortcuts.label(.tool(.extrude)))
         #expect(items.contains { $0.title == "Fillet" } && items.contains { $0.title == "Export…" } && items.contains { $0.title == "Fit All" })
         #expect(!items.contains { $0.title == "Line" }, "the sketch tools are only offered while sketching")
-        #expect(items.contains { $0.title.hasPrefix("Edit ") && $0.group == "Feature" })
+        #expect(items.contains { $0.title.hasPrefix("Edit ") && $0.group == "Step" })
         #expect(Set(items.map(\.id)).count == items.count, "no two items share an id")
     }
 

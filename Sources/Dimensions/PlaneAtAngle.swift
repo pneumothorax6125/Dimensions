@@ -231,7 +231,7 @@ struct AnglePlanePanel: View {
                     Spacer()
                     Button("Cancel") { model.cancelTool() }
                         .keyboardShortcut(.cancelAction)
-                    Button("OK") { model.commitAnglePlane() }
+                    Button(FinishTitle.of(new: true)) { model.commitAnglePlane() }
                         .keyboardShortcut(.defaultAction)
                         .buttonStyle(.borderedProminent)
                         .disabled(model.anglePlaneOutcome.frame == nil)

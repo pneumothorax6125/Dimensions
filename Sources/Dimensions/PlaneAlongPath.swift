@@ -210,7 +210,7 @@ struct PathPlanePanel: View {
                     Spacer()
                     Button("Cancel") { model.cancelTool() }
                         .keyboardShortcut(.cancelAction)
-                    Button("OK") { model.commitPathPlane() }
+                    Button(FinishTitle.of(new: true)) { model.commitPathPlane() }
                         .keyboardShortcut(.defaultAction)
                         .buttonStyle(.borderedProminent)
                         .disabled(draft.path == nil)

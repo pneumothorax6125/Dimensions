@@ -1475,7 +1475,7 @@ final class DocumentModel {
     func deleteFeature(_ id: FeatureID) {
         guard !isLocked(id) else { return }
         if sketchSession?.featureID == id { sketchSession = nil }
-        mutate("Delete Feature") { doc in
+        mutate("Delete Step") { doc in
             guard let i = doc.index(of: id) else { return }
             doc.features.remove(at: i)
             if let r = doc.rollback, i < r { doc.rollback = r - 1 }  // the marker stays after the same features
@@ -1551,7 +1551,7 @@ final class DocumentModel {
     /// Puts a new feature in the document as one undo step: at the timeline marker, hiding the sketches it uses.
     /// Nothing else changes (no selection, no handle): what the tools do on top of this is in `add`.
     func commit(_ feature: Feature) {
-        mutate("Add \(feature.typeName)") { $0.addFeature(feature) }
+        mutate("Add \(stepType(feature))") { $0.addFeature(feature) }
     }
 
     /// Adds a new feature as one undo step, hides the sketches it uses, and selects it so its
@@ -1563,7 +1563,7 @@ final class DocumentModel {
     /// Repeats a projection, cut, join or hole in a row or around an axis (the Z axis to start with; the Inspector changes it).
     func repeatFeature(_ id: FeatureID, _ kind: PatternKind) {
         guard canRepeat(id) else {
-            alert = AlertInfo(title: "This can't be repeated", message: "Only features that join, cut or project a shape into a body can be repeated, and it has to have built without an error. To repeat a whole body, use the Pattern tool.")
+            alert = AlertInfo(title: "This can't be repeated", message: "Only steps that join, cut or project a shape into a body can be repeated, and it has to have built without an error. To repeat a whole body, use the Pattern tool.")
             return
         }
         add(Feature(name: document.nextName("Pattern"),
@@ -1599,7 +1599,7 @@ final class DocumentModel {
         if let tool = pendingTool { return "using the \(tool.rawValue) tool" }
         if isPickingSketchPlane { return "choosing where to put a sketch" }
         if reselecting != nil { return "picking profiles again" }
-        if newFeature != nil { return "setting the size of a new feature" }
+        if newFeature != nil { return "setting the size of a new step" }
         if handleDragStart != nil || manipulatorStart != nil || holeMoveStart != nil { return "dragging a handle" }
         if isImporting { return "importing a file" }
         return nil
@@ -2156,7 +2156,7 @@ final class DocumentModel {
             case .yz: frame = .yz
             case .face, .plane:
                 alert = AlertInfo(title: "This sketch's face or plane is missing",
-                                  message: "Fix the features before this sketch first, then edit it again.")
+                                  message: "Fix the steps before this sketch first, then edit it again.")
                 return
             }
         }

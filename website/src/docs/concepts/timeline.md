@@ -43,13 +43,13 @@ New features are added at the marker. If you roll back and add a feature, it goe
 
 Drag an icon sideways to build it earlier or later. Or right-click and choose **Move Earlier** or **Move Later**. A feature can't move before something it needs, for example an extrusion before its own sketch. The menu items are greyed out in that case.
 
-## Suppress
+## Turn off
 
-Right-click a feature and choose **Suppress** to switch it off without deleting it. Everything built on it is rebuilt without it. Choose **Unsuppress** to bring it back. This is a good way to test what a fillet or a hole does.
+Right-click a feature and choose **Turn Off** to leave it out without deleting it. Everything built on it is rebuilt without it. Choose **Turn On** to bring it back. This is a good way to test what a fillet or a hole does.
 
 ## Delete
 
-Right-click a feature and choose **Delete**, or use **Delete Feature** at the bottom of its inspector. Features that depended on it may show an error until you fix or delete them too.
+Right-click a feature and choose **Delete**, or use **Delete Step** at the bottom of its inspector. Features that depended on it may show an error until you fix or delete them too.
 
 ## Undo and redo
 
