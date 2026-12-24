@@ -114,8 +114,8 @@ struct PanelFooter<Content: View>: View {
     }
 }
 
-/// Split's and Mold's footer: Export in the same place as in Print, the reason when it can't, and where the files went.
-struct PiecesFooter: View {
+/// Split's, Mold's and Render's footer: Export in the same place as in Print, the reason when it can't, and where the files went.
+struct ExportFooter: View {
     let model: DocumentModel
     let title: String
     let help: String
@@ -221,16 +221,23 @@ struct RenderColumn: View {
 
     var body: some View {
         VStack(spacing: Panel.inset) {
-            if model.showInspector {
+            if model.showInspector, model.canColour {
                 SidebarPanel(title: "Colour & Filament", open: $model.showAppearance, accessory: { EmptyView() }) {
                     AppearancePanel(model: model)
                 }
                 .frame(maxHeight: model.showAppearance ? .infinity : PanelTouch.headerHeight)
             }
-            if model.showRenderOptions { RenderPanel(model: model) }
+            if model.bodies.isEmpty {
+                SidebarPanel(title: "Render", open: .constant(true), accessory: { EmptyView() }) {
+                    PanelEmpty(title: "Nothing to render yet", text: "Make a body first, then see how it looks.", button: "Go to Design") { model.setWorkspace(.design) }
+                }
+            } else if model.showRenderOptions {
+                RenderPanel(model: model)
+            }
         }
         .frame(width: Panel.inspectorWidth)
         .frame(maxHeight: .infinity, alignment: .top)
+        .environment(\.overStudioFloor, true)
     }
 }
 

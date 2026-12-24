@@ -243,7 +243,7 @@ private struct MoldList: View {
 
     var body: some View {
         if model.document.molds.isEmpty {
-            PanelEmpty(title: "No mold yet", text: "Choose a body below.")
+            PanelEmpty(title: "No mold yet", text: model.bodies.isEmpty ? "Make a body first." : "Choose a body below.")
         } else {
             List(selection: Binding(get: { model.activeMold?.id }, set: { if let id = $0 { model.selectMold(id) } })) {
                 ForEach(model.document.molds) { mold in
@@ -448,7 +448,7 @@ private struct MoldInspector: View {
                 }
             }
             .formStyle(.grouped)
-            PiecesFooter(model: model, title: "Export Mold…", help: "Save the pieces, laid out for printing, as STL, 3MF or STEP",
+            ExportFooter(model: model, title: "Export Mold…", help: "Save the pieces, laid out for printing, as STL, 3MF or STEP",
                          missing: result == nil || model.moldBuilding ? "Making the mold…" : result?.isBuilt == true ? nil : "The mold can't be made like this yet.") {
                 model.exportMoldHalves()
             }

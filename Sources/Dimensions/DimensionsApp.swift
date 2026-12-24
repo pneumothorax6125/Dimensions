@@ -195,7 +195,7 @@ struct DimensionsCommands: Commands {
                 .disabled(model == nil)
             Button("Open in Bambu Studio") { model?.openInBambuStudio() }.disabled(model == nil)
             Button("New Fit Test") { PartWindows.open { newDocument { CADFile(document: .fitTest()) } } }
-            Button("Export Image…") { model?.exportImageWithDialog() }.disabled(model == nil)
+            Button("Export Picture…") { model?.exportImageWithDialog() }.disabled(model == nil)
         }
         CommandGroup(before: .toolbar) {
             Button("Command Palette…") { model?.showPalette.toggle() }

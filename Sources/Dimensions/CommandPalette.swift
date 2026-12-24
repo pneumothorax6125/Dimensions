@@ -144,7 +144,7 @@ extension DocumentModel {
             self.openTest(.motion)
         }
 #endif
-        add("Export Image…", "File", keywords: "save picture render screenshot png jpeg transparent") { self.exportImageWithDialog() }
+        add("Export Picture…", "File", keywords: "save image render screenshot png jpeg transparent") { self.exportImageWithDialog() }
         add("Import STEP…", "File", keywords: "open", shortcut: .importSTEP) { self.importSTEP() }
         add("Import STL…", "File", keywords: "open mesh") { self.importSTL() }
         add("Import SVG as Sketch…", "File", keywords: "open drawing vector") { self.importSVG() }

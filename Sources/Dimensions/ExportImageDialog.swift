@@ -41,6 +41,7 @@ extension DocumentModel {
     func saveImage(format: PictureFormat, transparent: Bool, to url: URL) async {
         guard let view = viewportView, !makingPicture else { return }
         makingPicture = true
+        lastExport = nil  // "Saved…" is about the one before
         defer { makingPicture = false }
         guard let data = await view.exportImage(format, transparent: transparent, frames: renderView ? renderSettings.exportQuality.frames : 1) else {
             alert = AlertInfo(title: "The picture could not be saved", message: "The picture of the view could not be made. Try again.")
@@ -82,7 +83,7 @@ struct ExportImageDialog: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.space6) {
-            Text("Export Image")
+            Text("Export Picture")
                 .font(.headline)
             ZStack {
                 if transparent { Checkerboard() } else { Color(nsColor: .underPageBackgroundColor) }
