@@ -75,12 +75,12 @@ import Testing
         let model = try await loaded(CADDocument())
         for tool in [DesignTool.fillet, .chamfer, .hole, .shell, .combine, .mirror, .split, .pattern, .project, .rib, .measure, .layOnFloor] {
             model.run(tool)
-            #expect(model.toolPrompt == "Make a body first.", "\(tool.rawValue): \(model.toolPrompt ?? "")")
+            #expect(model.toolPrompt == "Make a body first", "\(tool.rawValue): \(model.toolPrompt ?? "")")
             model.cancelTool()
         }
         for tool in [DesignTool.extrude, .revolve, .sweep, .loft, .pipe, .move, .scale] {
             model.run(tool)
-            #expect(model.toolPrompt == "Draw a shape with Sketch first.", "\(tool.rawValue): \(model.toolPrompt ?? "")")
+            #expect(model.toolPrompt == "Draw a shape with Sketch first", "\(tool.rawValue): \(model.toolPrompt ?? "")")
             model.cancelTool()
         }
         for tool in [DesignTool.box, .plane] {
@@ -95,6 +95,6 @@ import Testing
         sketched.run(.extrude)
         #expect(sketched.toolPrompt?.hasPrefix("Select a profile") == true, "\(sketched.toolPrompt ?? "")")
         sketched.run(.fillet)
-        #expect(sketched.toolPrompt == "Make a body first.", "\(sketched.toolPrompt ?? "")")
+        #expect(sketched.toolPrompt == "Make a body first", "\(sketched.toolPrompt ?? "")")
     }
 }
