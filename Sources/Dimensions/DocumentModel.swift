@@ -159,8 +159,6 @@ final class DocumentModel {
     /// entered with nothing made yet (or by "Pick in 3D View"); a body clicked, or a mold or split chosen in the list, ends it, and
     /// the other bodies are then left out of the scene. Not saved.
     var choosingWorkspaceBody = false
-    /// The timeline was open when the Mold workspace hid it (it has none).
-    @ObservationIgnored var timelineHiddenByMold = false
     // The Split workspace's state (see SplitStudio.swift). Nothing here is saved: the splits themselves are `document.printSplits`.
     /// What each split built to, by the split's id, and the meshes the viewport draws for it (its pieces).
     var splitResults: [String: PrintSplitResult] = [:]
@@ -176,7 +174,7 @@ final class DocumentModel {
     /// The pieces are out of date: the body or a setting changed while another workspace was showing.
     @ObservationIgnored var splitsStale = true
     @ObservationIgnored var splitGeneration = 0
-    /// The timeline was open when Split, Print or Strength put it away (see Workspace.hidesTimeline).
+    /// The timeline was open when Split, Print, Test or Mold put it away (see Workspace.hidesTimeline).
     @ObservationIgnored var timelineHiddenByWorkspace = false
     /// The sketch being edited, if any.
     private(set) var sketchSession: SketchSession?

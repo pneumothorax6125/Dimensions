@@ -61,6 +61,34 @@ import Testing
         #expect(!model.showTimeline, "it was closed before, so it stays closed")
     }
 
+    /// Mold used to put the timeline away by itself, and brought it back into Test and Print when it was left.
+    @Test func theTimelineStaysAwayFromMoldToTestAndPrint() {
+        withMold {
+            for next in [Workspace.test, .print] {
+                let model = part()
+                model.showTimeline = true
+                model.setWorkspace(.mold)
+                #expect(!model.showTimeline)
+                model.setWorkspace(next)
+                #expect(!model.showTimeline, "\(next) has no timeline, wherever it is entered from")
+                model.setWorkspace(.mold)
+                #expect(!model.showTimeline)
+                model.setWorkspace(.design)
+                #expect(model.showTimeline, "it was open before, so it is open again")
+            }
+        }
+    }
+
+    /// "Saved Hook.stl" is about the screen it was exported from; it used to follow into every other one.
+    @Test func theSavedNoteStaysWhereItWasExported() {
+        let model = part()
+        model.setWorkspace(.print)
+        model.lastExport = (model.documentRevision, [URL(fileURLWithPath: "/tmp/hook.stl")])
+        #expect(model.savedFiles != nil)
+        model.setWorkspace(.test)
+        #expect(model.savedFiles == nil)
+    }
+
     @Test func everyWorkspaceButStartHasToolRows() {
         #expect(Workspace.allCases.filter(\.hasTools) == [.design, .test, .print, .render, .mold, .split])
     }
