@@ -23,6 +23,15 @@ enum SizeObject: String, CaseIterable, Identifiable {
         }
     }
 
+    var icon: String {
+        switch self {
+        case .coin: "circle-dot"
+        case .card: "square-rounded"
+        case .battery: "battery"
+        case .can: "cylinder"
+        }
+    }
+
     /// mm, standing (the card and the coin lie flat).
     var size: SIMD3<Double> {
         switch self {

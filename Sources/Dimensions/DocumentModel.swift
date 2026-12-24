@@ -191,12 +191,15 @@ final class DocumentModel {
     var pendingTool: DesignTool? {
         didSet {
             if pendingTool == nil { reselecting = nil; repicking = nil; splitBodies = nil }  // cancelling the tool ends a re-pick too
+            if oldValue == .hole, pendingTool != .hole { holePreset = nil }
             if pendingTool != .pattern { resetPatternPicks() }
             if pendingTool != oldValue { toolMissed = false }
             if pendingTool != .planeAlongPath { pathPlane = nil; pathPlaneTrack = [] }
             if pendingTool != .planeAtAngle { anglePlane = nil }
         }
     }
+    /// The ready-made hole (a screw's, an insert's, a magnet's) the next click with the Hole tool places; nil: a plain one.
+    var holePreset: HolePreset?
     /// The Split tool has its bodies and waits for the face, plane or profile to split them with.
     var splitBodies: [FeatureID]?
     /// What the Pattern tool repeats: whole bodies, or features (a projection, cut, join or hole).

@@ -2462,7 +2462,7 @@ struct SketchToolbar: View {
                       menu("References", SketchTool.references.map(tool) + [cleanUpProjections, cleanUpStaleProjections, canvas]),
                       menu("Sketch Dimension", [tool(.dimension), tool(.distance)])]
         return [ToolGroupSpec(title: "Create", id: "sketch.create",
-                              defaults: ["Lines", "Point", "Rectangles", "Circles", "Arcs", "Sketch Dimension"], tools: create),
+                              defaults: ["Lines", "Point", "Rectangles", "Circles", "Arcs", "Text", "Patterns", "Sketch Dimension"], tools: create),
                 ToolGroupSpec(title: "Modify", id: "sketch.modify", defaults: ["Round Corner", "Trim", "Extend", "Offset"],
                               tools: SketchTool.modify.map(tool) + [offset]),
                 ToolGroupSpec(title: "Transform", id: "sketch.transform", defaults: [SketchTransformTool.move.rawValue, SketchTransformTool.scale.rawValue],
@@ -2687,13 +2687,60 @@ struct DesignToolbar: View {
         }
     }
 
-    private var groups: [ToolGroupSpec] {
+    var groups: [ToolGroupSpec] {
         let modify = DesignTool.modifiers
-        return [group("Create", id: "design.create", DesignTool.shapes, defaults: [.extrude, .revolve, .sweep, .loft]),
+        return [group("Create", id: "design.create", DesignTool.shapes, defaults: [.extrude, .revolve, .sweep, .loft], more: [importFile]),
                 group("Shapes", id: "design.shapes", DesignTool.primitives, defaults: [.box, .cylinder, .sphere]),
-                group("Modify", id: "design.modify", modify, defaults: modify),
+                group("Modify", id: "design.modify", modify, defaults: modify.filter { $0 != .draft && $0 != .project }),
                 group("Construct", id: "design.construct", DesignTool.construct, defaults: [.plane, .mirror, .pattern, .canvas]),
-                group("Inspect", id: "design.inspect", DesignTool.inspect, defaults: DesignTool.inspect)]
+                group("Inspect", id: "design.inspect", DesignTool.inspect, defaults: DesignTool.inspect, more: [explodedView, compareSize])]
+    }
+
+    /// File ▸ Import, as a button: a body from a file, or a drawing as a sketch.
+    private var importFile: GroupTool {
+        func kind(_ title: String, _ icon: String, _ help: String, _ action: @escaping () -> Void) -> GroupTool {
+            GroupTool(id: "Import \(title)", title: title, icon: icon, help: help, enabled: !model.isImporting, action: action)
+        }
+        return GroupTool(id: "Import", title: "Import", icon: "download", help: "Bring in a file: STEP or STL as a body, SVG or DXF as a sketch",
+                         enabled: !model.isImporting,
+                         modes: [kind("STEP…", "file-box", "A model from another CAD program, as a body") { model.importSTEP() },
+                                 kind("STL…", "triangle", "A model made of triangles, as from Printables, as a body") { model.importSTL() },
+                                 kind("SVG as Sketch…", "pen-tool", "A drawing's outlines, as a sketch") { model.importSVG() },
+                                 kind("DXF as Sketch…", "drafting-compass", "A flat CAD drawing, as a sketch") { model.importDXF() }],
+                         modesAsMenu: true, opensModes: true, arrowHelp: "Choose the kind of file") {}
+    }
+
+    /// View ▸ Exploded View.
+    private var explodedView: GroupTool {
+        let on = model.explodeOn, can = model.canExplode || on
+        return GroupTool(id: "Exploded View", title: "Exploded View", icon: "expand",
+                         help: on ? "Put the bodies back together" : can ? "Pull the bodies apart to see how they fit together; the design stays as it is"
+                             : "Pull the bodies apart: it takes at least two that are shown",
+                         active: on, enabled: can) { model.setExplodedView(!on) }
+    }
+
+    /// View ▸ Compare Size With.
+    private var compareSize: GroupTool {
+        let modes = SizeObject.allCases.map { object in
+            let on = model.showsSizeObject(object)
+            return GroupTool(id: "Compare \(object.rawValue)", title: object.title, icon: object.icon,
+                             help: on ? "Take it away again" : "Stand it beside the part at its real size; it is never printed", active: on) {
+                model.setSizeObject(object, !on)
+            }
+        }
+        return GroupTool(id: "Compare Size", title: "Compare Size", icon: "battery", help: "Stand a coin, a bank card, a battery or a can beside the part, to see how big it really is",
+                         active: modes.contains { $0.active }, modes: modes, modesAsMenu: true, opensModes: true, arrowHelp: "Choose what to compare it with") {}
+    }
+
+    /// The holes for common hardware, for the arrow beside Hole.
+    private var holePresets: some View {
+        ForEach(HolePreset.groups, id: \.self) { group in
+            Section(group) {
+                ForEach(HolePreset.all(fit: Preferences.fitClearanceValue).filter { $0.group == group }) { preset in
+                    Button(preset.title) { model.startHole(preset) }
+                }
+            }
+        }
     }
 
     var body: some View {
@@ -2719,8 +2766,9 @@ struct DesignToolbar: View {
         .fixedSize()
     }
 
-    private func group(_ title: String, id: String, _ tools: [DesignTool], defaults: [DesignTool]) -> ToolGroupSpec {
-        ToolGroupSpec(title: title, id: id, defaults: defaults.map(\.id), tools: tools.map { tool in
+    /// `more`: buttons that are no tool of the design's own, after the tools and pinned like them.
+    private func group(_ title: String, id: String, _ tools: [DesignTool], defaults: [DesignTool], more: [GroupTool] = []) -> ToolGroupSpec {
+        ToolGroupSpec(title: title, id: id, defaults: defaults.map(\.id) + more.map(\.id), tools: tools.map { tool in
             // Chamfer and Extrude have three ways each: the button works the way chosen last, and the arrow beside it chooses.
             var modes: [GroupTool] = [], icon = tool.symbol, help = tool.help
             if tool == .chamfer {
@@ -2737,8 +2785,9 @@ struct DesignToolbar: View {
                 }
             }
             return GroupTool(id: tool.id, title: tool.rawValue, icon: icon, help: help, shortcut: Shortcuts.label(.tool(tool)),
-                             active: model.pendingTool == tool, modes: modes) { model.run(tool) }
-        })
+                             active: model.pendingTool == tool, modes: modes, menu: tool == .hole ? AnyView(holePresets) : nil,
+                             arrowHelp: tool == .hole ? "Ready-made holes for screws, heat-set inserts and magnets" : nil) { model.run(tool) }
+        } + more)
     }
 
     /// The row split into its sections, one native toolbar group each: the Sketch button, then Create, Shapes, Modify, Construct,

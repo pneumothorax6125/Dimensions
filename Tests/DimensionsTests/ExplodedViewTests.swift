@@ -93,32 +93,22 @@ import simd
         for _ in 0..<1000 where model.isRegenerating || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
     }
 
-    /// The button under the cube's home button: hidden with nothing to pull apart, and a click asks for the view.
-    @Test func theCubesButtonTurnsTheViewOnAndOff() {
-        let cube = ViewCubeView(frame: NSRect(origin: .zero, size: ViewCubeView.size))
-        var clicks = 0
-        cube.explode = { clicks += 1 }
-        #expect(cube.explodeButton.isHidden)
-        cube.explodeAvailable = true
-        #expect(!cube.explodeButton.isHidden)
-        cube.explodeButton.performClick(nil)
-        #expect(clicks == 1)
-        cube.exploded = true
-        #expect(cube.explodeButton.toolTip == "Put the bodies back together")
-    }
-
-    /// The viewport says there is something to pull apart before it has made its cube: the button still shows once the cube is there.
-    @Test func theButtonShowsWhenTheCubeIsMadeAfterward() throws {
-        let view = ViewportMTKView(frame: NSRect(x: 0, y: 0, width: 800, height: 560), device: nil)
-        let renderer = try #require(Renderer())
-        view.device = renderer.device
-        view.renderer = renderer
-        view.showExplodeButton(available: true, on: false)
-        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
-        window.contentView = view
-        view.draw(view.bounds)  // the cube is made on the first draw
-        let cube = try #require(view.viewCube)
-        #expect(!cube.explodeButton.isHidden)
+    /// Its button is in Design's Inspect group, beside Section Analysis: greyed out with nothing to pull apart, lit while it is on.
+    @Test func theInspectButtonTurnsTheViewOnAndOff() async throws {
+        func button(_ model: DocumentModel) throws -> GroupTool {
+            try #require(DesignToolbar(model: model).groups.first { $0.id == "design.inspect" }?.tools.first { $0.id == "Exploded View" })
+        }
+        #expect(try !button(DocumentModel(document: CADDocument())).enabled)
+        var d = CADDocument()
+        d.features = ["0 mm", "90 mm"].enumerated().map { i, u in
+            Feature(id: "b\(i)", name: "Box\(i)", .primitive(PrimitiveFeature(kind: .box, plane: .xy, u: u, width: "20 mm", length: "20 mm", height: "20 mm")))
+        }
+        let model = DocumentModel(document: d)
+        try await settle(model)
+        #expect(try button(model).enabled && !button(model).active)
+        try button(model).action()
+        #expect(model.explodeOn)
+        #expect(try button(model).active)
     }
 
     /// Turned on, the bodies slide apart over a moment rather than jump; turned off, they slide back together.

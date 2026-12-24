@@ -438,14 +438,6 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     // MARK: view cube
 
     private(set) var viewCube: ViewCubeView?
-    /// The exploded view button under the cube's home button: shown when there are bodies to pull apart, lit while they are.
-    func showExplodeButton(available: Bool, on: Bool) {
-        explodeButtonState = (available, on)
-        viewCube?.explodeAvailable = available
-        viewCube?.exploded = on
-    }
-    /// Kept for the cube, which is only made on the first draw.
-    private var explodeButtonState = (available: false, on: false)
     /// The top bar's height as last seen, kept for the cube while the bar is hidden.
     private var toolbarInset: CGFloat = 52
     private var cameraAnimation: Task<Void, Never>?
@@ -501,10 +493,6 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
                 self?.needsDisplay = true
             }
             c.home = { [weak self] in self?.model?.show(.home) }
-            c.explode = { [weak self] in
-                guard let model = self?.model else { return }
-                model.setExplodedView(!model.explodeOn)
-            }
             c.turn = { [weak self] direction in
                 guard let self, let renderer = self.renderer else { return }
                 var goal = renderer.camera.pose
@@ -512,8 +500,6 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
                 self.animateCamera(to: goal, duration: 0.25)
             }
             c.accent = { [weak self] in Preferences.nsAccent(sketching: self?.model?.sketchSession != nil) }
-            c.explodeAvailable = explodeButtonState.available
-            c.exploded = explodeButtonState.on
             addSubview(c)
             viewCube = c
             return c
@@ -2854,7 +2840,6 @@ struct ViewportView: NSViewRepresentable {
         view.panelInsets = panelInsets  // before any fit below
         view.chromeTop = chromeTop
         let c = context.coordinator
-        view.showExplodeButton(available: model.canExplode || model.explodeOn, on: model.explodeOn)
         // Closing a sketch turns the flat view back to the one it was opened from. Noted before any camera
         // command below, which moves the camera to the new sketch.
         let before = c.sketchCamera.update(sketching: model.sketchSession != nil, camera: renderer.camera.pose)
