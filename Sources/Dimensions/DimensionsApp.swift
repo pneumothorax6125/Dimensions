@@ -370,11 +370,11 @@ struct DimensionsCommands: Commands {
 extension EditCommands {
     /// Edit ▸ Delete. A bare ⌫ goes back to the text field being typed in, or to the sketch, which have their own ⌫. Chosen
     /// from the menu it is `delete:` down the responder chain (the viewport takes it while sketching, as ⌫); with nobody to
-    /// take it, an open sketch still deletes what is selected.
+    /// take it, what is selected in an open sketch or the selected step still goes.
     @MainActor static func delete(_ model: DocumentModel?) {
         LetterShortcut.perform(model) {
             if NSApp.sendAction(#selector(NSText.delete(_:)), to: nil, from: nil) { return }
-            if model?.deleteInSketch() != true { NSSound.beep() }
+            if model?.deleteSelected() != true { NSSound.beep() }
         }
     }
 }

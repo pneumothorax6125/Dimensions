@@ -375,9 +375,9 @@ extension DocumentModel {
     /// The bodies that are part of the print: all but the references.
     var ownBodies: [BodyResult] { bodies.filter { !isReference($0.id) } }
 
-    /// What goes into a file when these bodies (nil: all) are exported: never a reference.
+    /// What goes into a file when these bodies (nil: all that are shown) are exported: never a reference.
     func bodiesToExport(_ ids: [FeatureID]?) -> [BodyResult] {
-        (result?.bodies ?? []).filter { ids?.contains($0.id) ?? true && !isReference($0.id) }
+        (result?.bodies ?? []).filter { !isReference($0.id) && (ids?.contains($0.id) ?? !isHidden($0.id)) }
     }
 
     /// Why there is nothing to export, when all that was asked for are references; nil when it is something else.

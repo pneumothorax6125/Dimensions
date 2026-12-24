@@ -192,7 +192,7 @@ struct DocumentWindow: View {
         guard let url = model.pendingImport else { return }
         model.pendingImport = nil
         Task {
-            if await model.importSTEP(from: url) { chrome.nameUnsavedPart(url.deletingPathExtension().lastPathComponent) }
+            if await model.importSTEP(from: url) { model.namePart(url.deletingPathExtension().lastPathComponent) }
         }
     }
     #endif
@@ -861,6 +861,7 @@ struct ParametersList: View {
                 .selectionDisabled()
                 .contextMenu {
                     Button("Rename") { renaming = p.name }
+                    Toggle("Still to Measure", isOn: Binding(get: { p.toMeasure }, set: { model.setToMeasure(p.name, $0) }))
                     moveMenu([p.name])
                     Divider()
                     Button("Delete", role: .destructive) { model.removeParameter(p.name) }
@@ -2093,6 +2094,17 @@ struct ParameterRow: View {
             }
             ExpressionField(text: scrub?.expression ?? parameter.expression, excluding: parameter.name, nudges: true,
                             focusRequest: $valueFocused, tabbed: tabbed) { model.setParameter(parameter.name, expression: $0) }
+            if parameter.toMeasure {
+                HStack(spacing: DS.Spacing.space2) {
+                    Label("Still to measure", systemImage: "ruler").foregroundStyle(.orange)
+                    Spacer()
+                    Button("Measured") { model.setToMeasure(parameter.name, false) }
+                        .buttonStyle(.borderless)
+                        .help("The value is right now: take the mark off")
+                }
+                .font(.caption)
+                .help("This size is a guess. You are told before you export or open the part in Bambu Studio")
+            }
             let users = model.document.features(using: parameter.name).map(\.name)
             Text(users.isEmpty ? "Not used yet · type \(parameter.name) in any size field" : "Used by \(users.joined(separator: ", "))")
                 .font(.caption)

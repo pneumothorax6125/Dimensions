@@ -107,6 +107,10 @@ public struct RegenResult: Sendable {
     public var bodies: [BodyResult] = []
     /// Per-feature errors; a failed feature is skipped and later features keep going.
     public var errors: [FeatureID: String] = [:]
+    /// Cuts that built but took nothing away: they reach no body. Not errors, so a part with one opens and rebuilds as before.
+    public internal(set) var idleCuts: Set<FeatureID> = []
+    /// The cuts that did take something away. A step can cut several times (each face it pulls, each copy of a pattern).
+    var workingCuts: Set<FeatureID> = []
     /// For fillets/chamfers: the bodies as they were just before the feature (keyed by body id),
     /// so drag handles can sit on edges that the feature itself rounds away.
     public var edgeFeatureInputs: [FeatureID: [FeatureID: KBody]] = [:]
@@ -1280,10 +1284,15 @@ public enum Regenerator {
             guard let tb = tool.bounds else { return }
             chosen = chosen.filter { i in r.bodies[i].body.bounds.map { overlaps($0, tb) } ?? false }
             for i in chosen {
-                let cut = try r.bodies[i].body.boolean(tool, SK_CUT)
+                let whole = r.bodies[i].body
+                let cut = try whole.boolean(tool, SK_CUT)
                 if cut.isEmpty { throw KernelError(message: "the cut removes all of \(r.bodies[i].name)") }
+                // A tool that only touches the body leaves it as it was. The volume takes long on a threaded body, so it is
+                // measured only when the faces don't tell.
+                if cut.faceNames.count != whole.faceNames.count || cut.volume < whole.volume - 1e-6 { r.workingCuts.insert(feature.id) }
                 r.bodies[i].body = cut
             }
+            if r.workingCuts.contains(feature.id) { r.idleCuts.remove(feature.id) } else { r.idleCuts.insert(feature.id) }
             r.affectedBodies[feature.id] = chosen.map { r.bodies[$0].id }
         case .intersect:
             for i in chosen {

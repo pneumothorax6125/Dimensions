@@ -22,7 +22,7 @@ extension CADService {
         PartWindows.open { NSDocumentController.shared.newDocument(nil) }
         for _ in 0..<200 {
             if let made = registry.documents.first(where: { !before.contains($0.id) }), made.model.hostDocument() != nil {
-                if let name, !name.trimmingCharacters(in: .whitespaces).isEmpty { made.model.nameHostDocument(name) }
+                if let name, !name.trimmingCharacters(in: .whitespaces).isEmpty { made.model.namePart(name) }
                 registry.activate(made.model)
                 return DocumentFileResult(documentId: made.id, message: "A new part is open" + (name.map { " as \"\($0)\"" } ?? "")
                                           + ". Build in it with document_id \(made.id); save it with save_document.", path: nil)

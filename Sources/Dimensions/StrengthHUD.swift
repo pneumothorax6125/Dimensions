@@ -226,10 +226,22 @@ struct StrengthWeightControls: View {
     }
 }
 
+extension DocumentModel {
+    /// The bar over the picked faces shows its Add button, which has the Return key then. (The panel's Run has it otherwise: with
+    /// two buttons asking for it, Return did either.)
+    var settingStressPush: Bool {
+        guard stressPushOpen, strengthPickedFaces != nil else { return false }
+        switch strengthPickedRole {
+        case .free, .mixed: return true
+        default: return false
+        }
+    }
+}
+
 /// The bar over the picked faces.
 struct StrengthFaceBar: View {
     @Bindable var model: DocumentModel
-    @State private var pushing = false
+    private var pushing: Bool { model.stressPushOpen }
 
     var body: some View {
         if let faces = model.strengthPickedFaces {
@@ -285,14 +297,14 @@ struct StrengthFaceBar: View {
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
                     .help("Put this weight on the picked faces")
-                Button { pushing = false } label: { Image(systemName: "xmark") }
+                Button { model.stressPushOpen = false } label: { Image(systemName: "xmark") }
                     .buttonStyle(.borderless)
                     .help("Back")
                     .accessibilityLabel("Back")
             } else {
                 Button { model.holdSelectedFaces() } label: { Label("Fixed here", systemImage: "lock.fill") }
                     .help("Where it is screwed, glued or taped on, and cannot move. (Just standing on the desk needs nothing fixed.)")
-                Button { pushing = true } label: { Label("Push", systemImage: "arrow.down.to.line") }
+                Button { model.stressPushOpen = true } label: { Label("Push", systemImage: "arrow.down.to.line") }
                     .help("A weight or force on these faces")
                 if model.strengthPickedRole == .mixed { free }
             }

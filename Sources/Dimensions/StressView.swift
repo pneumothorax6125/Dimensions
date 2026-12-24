@@ -38,13 +38,14 @@ enum StressView {
     /// `pick` gives a boundary face's click id (its body's mesh and face there); each spot is worked against its own body's
     /// filament.
     /// With the weight left on (`longTerm`) that is against the share of its strength the filament keeps, as the verdict goes.
-    static func vertices(_ o: StressOutcome, longTerm: Bool, pick: (UInt32) -> UInt32) -> [StressVertex] {
+    /// A face `pick` has no id for (its body is hidden) is left out.
+    static func vertices(_ o: StressOutcome, longTerm: Bool, pick: (UInt32) -> UInt32?) -> [StressVertex] {
         let nodes = o.mesh.nodes
         var out: [StressVertex] = []
         out.reserveCapacity(o.mesh.boundary.count * 12)
         for tri in o.mesh.boundary {
+            guard let id = pick(tri.face) else { continue }
             let n = tri.n.map(Int.init)
-            let id = pick(tri.face)
             let part = o.parts.first { $0.faces.contains(tri.face) } ?? o.parts[0]
             let material = part.material, kept = StressPanel.heldFraction(longTerm: longTerm, material: material)
             // Corners 0 1 2, midpoints 3 (0-1), 4 (1-2), 5 (2-0); all four keep the outward winding.
@@ -87,27 +88,41 @@ enum StressView {
     }
 }
 
+/// What the drawn colours of a test depend on.
+struct StressDrawKey: Equatable {
+    var number: Int
+    var longTerm: Bool
+    /// The shown bodies of the test, by their place in the part.
+    var bodies: [Int]
+}
+
 extension DocumentModel {
     /// The active test's colours to draw, or nil: not in Strength, it has not run, or the part changed since.
     func stressOverlay() -> StressOverlay? {
         guard strengthOpen, let test = activeStressTest, let o = stressOutcomes[test.id], !stressStale(test.id),
               let number = stressRunNumbers[test.id] else { return nil }
-        // The same run is coloured anew when the weight is said to stay on, or not to.
-        let run = number * 2 + (test.longTerm ? 1 : 0)
-        let shown = o.parts.compactMap { part in meshes.first { $0.id == part.id }.map { (part, $0) } }
-        guard shown.count == o.parts.count else { return nil }
-        let vertices: [StressVertex]
-        if let cache = stressVertexCache, cache.run == run {
-            vertices = cache.vertices
+        let tested = o.parts.compactMap { part in meshes.first { $0.id == part.id }.map { (part, $0) } }
+        guard tested.count == o.parts.count else { return nil }
+        let shown = tested.filter { !isHidden($0.1.id) }
+        guard !shown.isEmpty else { return nil }
+        // The same run is coloured anew when the weight is said to stay on (or not to), when one of its bodies is hidden or shown,
+        // and when a body's place in the part changes, which its click ids are made from.
+        let key = StressDrawKey(number: number, longTerm: test.longTerm, bodies: shown.map(\.1.index))
+        let vertices: [StressVertex], run: Int
+        if let cache = stressVertexCache, cache.key == key {
+            (run, vertices) = (cache.run, cache.vertices)
         } else {
             // Each body's face names to its face index in the drawn mesh.
             let names = shown.map { _, mesh in Dictionary(mesh.mesh.faceNames.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a }) }
             vertices = StressView.vertices(o, longTerm: test.longTerm) { f in
-                guard let k = shown.firstIndex(where: { $0.0.faces.contains(f) }) else { return 0 }
+                guard let k = shown.firstIndex(where: { $0.0.faces.contains(f) }) else {
+                    return tested.contains { $0.0.faces.contains(f) } ? nil : 0
+                }
                 let face = o.mesh.faceNames[safe: Int(f)].flatMap { names[k][$0] } ?? 0
                 return PickID(body: shown[k].1.index, face: face).raw
             }
-            stressVertexCache = (run, vertices)
+            run = (stressVertexCache?.run ?? 0) + 1
+            stressVertexCache = (key, run, vertices)
         }
         return StressOverlay(vertices: vertices, bodyIndices: Set(shown.map(\.1.index)),
                              bendScale: showStressBend ? Float(StressView.bendScale(o)) : 0, run: run)

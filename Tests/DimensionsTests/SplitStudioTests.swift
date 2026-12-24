@@ -84,9 +84,8 @@ import Testing
 
     /// The answer says what is true of all the pieces, and a split cut for another printer than Print's can be brought in line.
     @Test func theAnswerAndThePrinterMatchPrint() async throws {
-        UserDefaults.standard.set("bambu-a1-mini", forKey: Preferences.printer)
-        defer { UserDefaults.standard.removeObject(forKey: Preferences.printer) }
-        try await finishing {
+        try await withOwnPrinterSettings { settings in try await finishing {
+            settings.set("bambu-a1-mini", forKey: Preferences.printer)
             let model = try await part()
             model.makeSplit(of: "box")
             try await settleSplits(model)
@@ -103,14 +102,13 @@ import Testing
             model.useAppPrinter(for: id)
             let same = try #require(model.activeSplit)
             #expect(same.printer == "bambu-a1-mini" && !model.splitPrinterDiffers(same))
-        }
+        } }
     }
 
     @Test func aSplitFollowsItsBodyWhenAParameterChanges() async throws {
         // The sizes below are for a 256 mm printer, whatever printer Bambu Studio on this Mac has picked.
-        UserDefaults.standard.set(PrinterPreset.defaultID, forKey: Preferences.printer)
-        defer { UserDefaults.standard.removeObject(forKey: Preferences.printer) }
-        try await finishing {
+        try await withOwnPrinterSettings { settings in try await finishing {
+            settings.set(PrinterPreset.defaultID, forKey: Preferences.printer)
             let model = try await part()
             model.makeSplit(of: "box")
             try await settleSplits(model)
@@ -122,7 +120,7 @@ import Testing
             try await settleSplits(model)
             for _ in 0..<2000 where model.splitResults[id]?.pieces.count != 1 { try await Task.sleep(for: .milliseconds(5)) }
             #expect(model.splitResults[id]?.pieces.count == 1)
-        }
+        } }
     }
 
     @Test func changingTheSettingsRebuildsAndIsOneUndoStep() async throws {

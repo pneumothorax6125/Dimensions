@@ -77,26 +77,25 @@ import simd
     /// DIM-41: the check stayed as it was when the fit gap in Settings changed.
     @Test func theCheckRunsAgainWhenTheFitGapChanges() async throws {
         let model = try await open([box("b", "Box1")])
-        let defaults = UserDefaults.standard, saved = defaults.object(forKey: Preferences.fitClearance)
-        defer { defaults.set(saved, forKey: Preferences.fitClearance) }
-        defaults.set(0.2, forKey: Preferences.fitClearance)
-        let before = PrintCheckMoment(model)
-        #expect(PrintCheckMoment(model) == before)
-        defaults.set(0.35, forKey: Preferences.fitClearance)
-        #expect(PrintCheckMoment(model) != before)
+        try await withOwnPrinterSettings { settings in
+            settings.set(0.2, forKey: Preferences.fitClearance)
+            let before = PrintCheckMoment(model)
+            #expect(PrintCheckMoment(model) == before)
+            settings.set(0.35, forKey: Preferences.fitClearance)
+            #expect(PrintCheckMoment(model) != before)
+        }
     }
 
     /// DIM-41: and when the size of a printer typed in by hand changed.
     @Test func theCheckRunsAgainWhenTheCustomBedChanges() async throws {
         let model = try await open([box("b", "Box1")])
-        let defaults = UserDefaults.standard
-        let keys = [Preferences.printer, Preferences.printerCustomX], saved = keys.map { defaults.object(forKey: $0) }
-        defer { for (key, value) in zip(keys, saved) { defaults.set(value, forKey: key) } }
-        defaults.set(PrinterPreset.customID, forKey: Preferences.printer)
-        defaults.set(200.0, forKey: Preferences.printerCustomX)
-        let before = PrintCheckMoment(model)
-        defaults.set(120.0, forKey: Preferences.printerCustomX)
-        #expect(PrintCheckMoment(model) != before)
+        try await withOwnPrinterSettings { settings in
+            settings.set(PrinterPreset.customID, forKey: Preferences.printer)
+            settings.set(200.0, forKey: Preferences.printerCustomX)
+            let before = PrintCheckMoment(model)
+            settings.set(120.0, forKey: Preferences.printerCustomX)
+            #expect(PrintCheckMoment(model) != before)
+        }
     }
 
     /// DIM-47: Layers always drew 0.2 mm layers, whatever the part is printed at.

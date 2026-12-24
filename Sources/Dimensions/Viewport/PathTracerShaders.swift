@@ -757,8 +757,9 @@ enum PathTracerShaders {
             r.direction = normalize(farP - nearP);
             r.min_distance = 0.0;
             r.max_distance = INFINITY;
-            if (p.eye.w < 0.5 && p.right.w > 0.0 && p.forward.w > 0.0) {
-                // A thin lens: rays through its disc meet again on the plane in focus.
+            if (p.right.w > 0.0 && p.forward.w > 0.0) {
+                // A thin lens: rays through its disc meet again on the plane in focus. In an orthographic view each pixel has a
+                // lens of its own round its ray, so what lies off that plane blurs alike everywhere in the picture.
                 float along = dot(r.direction, p.forward.xyz);
                 float3 focus = r.origin + r.direction * (p.forward.w / max(along, 1e-4));
                 float2 lens = r2(index, shiftB);

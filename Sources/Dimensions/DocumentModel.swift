@@ -87,10 +87,14 @@ final class DocumentModel {
         count > KBody.maxSTLTriangles ? .reduce(to: DocumentModel.reducedMeshSizes[1].triangles) : .importAsIs
     }
     #endif
-    /// Asks what the Export dialog asks (given the number of bodies, and whether they may be laid out for printing or not: in Print
-    /// they always are). Replaced in tests.
+    /// Asks what the Export dialog asks (given the number of bodies, whether they may be laid out for printing or not (in Print
+    /// they always are), and how many more are hidden). Replaced in tests.
     #if os(macOS)
-    @ObservationIgnored var exportChoice: @MainActor (Int, Bool) -> ExportChoice? = { DocumentModel.askExportChoice(bodyCount: $0, offersLayout: $1) }
+    @ObservationIgnored var exportChoice: @MainActor (Int, Bool, Int) -> ExportChoice? = {
+        DocumentModel.askExportChoice(bodyCount: $0, offersLayout: $1, hiddenCount: $2)
+    }
+    /// Asks whether to go on when these parameters are still to be measured. Replaced in tests.
+    @ObservationIgnored var confirmToMeasure: @MainActor ([String]) -> Bool = { DocumentModel.askToMeasure($0) }
     /// The files the last export wrote, and the part they are of (see `savedFiles`).
     var lastExport: (revision: Int, files: [URL])?
     /// A picture of the view is being made for a file (see `saveImage`).
@@ -272,6 +276,10 @@ final class DocumentModel {
     private(set) var faceRoughnessPreview: (faces: [FaceRef], roughness: Double)?
     /// An opacity being set with the slider: shown on those bodies until it is let go.
     private(set) var opacityPreview: (bodies: [FeatureID], opacity: Double)?
+    /// The turn on the printer's bed while its slider is dragged: the bed follows it, and letting go keeps it (see previewPrintTurn).
+    var printTurnPreview: Double?
+    /// How far the part is turned on the bed: what is being set, else what the part keeps.
+    var printTurn: Double { printTurnPreview ?? document.printTurn }
     /// Orthographic projection (View menu), on by default: sizes and alignments read truer than in perspective.
     var orthographic = true
     /// How bodies are drawn: shaded or wireframe, with or without edges (View ▸ Visual Style).
@@ -295,7 +303,8 @@ final class DocumentModel {
     private var pickedPrintLayer: Double?
     var printNozzle = 0.4
     var showPrintOptions = false
-    static let printLayerHeights = [0.12, 0.16, 0.2, 0.24]
+    /// The layer heights Bambu Studio has for a 0.4 mm nozzle.
+    static let printLayerHeights = [0.08, 0.12, 0.16, 0.2, 0.24, 0.28]
     static let printNozzles = [0.2, 0.4, 0.6, 0.8]
     #if os(macOS)
     /// The window's document, which saves the part, and a way to name a part that has no file yet: set by the part's window.
@@ -314,6 +323,8 @@ final class DocumentModel {
     /// The Strength workspace's state (on the Mac). Not saved: only the tests themselves are, in the document.
     /// The weight the next Push puts on the picked faces, as the panel sets it.
     var stressPushAmount = 1.0
+    /// Push was clicked in the bar over the picked faces, so it asks for the weight (see StrengthFaceBar).
+    var stressPushOpen = false
     var stressPushUnit = StressPush.Unit.kilograms
     var stressPushDirection = StressPush.Direction.down
     /// The test being worked on (CADDocument.stressTests); nil: the first.
@@ -367,7 +378,7 @@ final class DocumentModel {
     var stressRunNumbers: [String: Int] = [:]
     /// What Would Fix It's answers, by test, each good for the run it was worked out from (StrengthFix.swift).
     var stressFixes: [String: StressFixes] = [:]
-    @ObservationIgnored var stressVertexCache: (run: Int, vertices: [StressVertex])?
+    @ObservationIgnored var stressVertexCache: (key: StressDrawKey, run: Int, vertices: [StressVertex])?
 
     /// Section analysis (Inspect ▸ Section Analysis): the plane the bodies are cut by, and whether the cut shows. Not saved.
     var section: SectionCut?
@@ -599,6 +610,8 @@ final class DocumentModel {
         }
     }
     var fileURL: URL?
+    /// The name given to a part that has no file yet (see `namePart`).
+    var unsavedName: String?
     var alert: AlertInfo?
     /// What an AI client connected to Dimensions is doing to this part right now ("Creating Box1"), shown in the
     /// status bar so the user can tell the model is being changed from outside. Nil when nothing is. Not saved.
@@ -938,6 +951,13 @@ final class DocumentModel {
             var n = 1
             while doc.parameters.contains(where: { $0.name == "p\(n)" }) { n += 1 }
             doc.parameters.append(Parameter("p\(n)", "10 mm"))
+        }
+    }
+
+    /// Marks a parameter as a guess that is still to be measured, or takes the mark off.
+    func setToMeasure(_ name: String, _ on: Bool) {
+        mutate(on ? "Mark \(name) to Measure" : "Mark \(name) Measured") { doc in
+            if let i = doc.parameters.firstIndex(where: { $0.name == name }) { doc.parameters[i].toMeasure = on }
         }
     }
 
@@ -3940,9 +3960,7 @@ final class DocumentModel {
         panel.allowedContentTypes = [UTType(filenameExtension: "dxf") ?? .data]
         panel.nameFieldStringValue = "\(featureName(id)).dxf"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try DXFExport.data(solved).write(to: url, options: .atomic) } catch {
-            alert = AlertInfo(title: "The export failed", message: "\(error.localizedDescription)")
-        }
+        do { try DXFExport.data(solved).write(to: url, options: .atomic) } catch { alert = .notSaved(url) }
     }
     #endif
 
@@ -4025,7 +4043,6 @@ final class DocumentModel {
         let panel = NSSavePanel()
         let ext = format.fileExtension
         if let type = UTType(filenameExtension: ext) { panel.allowedContentTypes = [type] }
-        let partName = fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled"
         let base = name ?? (ids == nil ? partName
             : (wanted.count == 1 ? bodies.first { $0.id == wanted[0].id }?.name : nil) ?? partName)
         panel.nameFieldStringValue = "\(base).\(ext)"
@@ -4061,7 +4078,7 @@ final class DocumentModel {
             }
             return true
         } catch {
-            alert = AlertInfo(title: "The export failed", message: "\(error)")
+            alert = .notSaved(url)
             return false
         }
     }

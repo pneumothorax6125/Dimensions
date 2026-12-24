@@ -50,7 +50,7 @@ import Testing
         try await settle(model)
         var asked: Int?
         var offered: Bool?
-        model.exportChoice = { asked = $0; offered = $1; return nil }
+        model.exportChoice = { count, layOut, _ in asked = count; offered = layOut; return nil }
         model.exportWithDialog()
         #expect(asked == 2 && offered == true)
         #expect(model.alert == nil)
@@ -64,7 +64,7 @@ import Testing
         model.setHidden([model.bodies[0].id], true)
         model.setWorkspace(.print)
         var asked: (Int, Bool)?
-        model.exportChoice = { asked = ($0, $1); return nil }
+        model.exportChoice = { count, layOut, _ in asked = (count, layOut); return nil }
         model.exportWithDialog()
         #expect(asked?.0 == 1 && asked?.1 == false)
 
@@ -91,7 +91,7 @@ import Testing
         let model = DocumentModel(document: CADDocument())
         try await settle(model)
         var asked = false
-        model.exportChoice = { _, _ in asked = true; return nil }
+        model.exportChoice = { _, _, _ in asked = true; return nil }
         model.exportWithDialog()
         #expect(!asked && model.alert?.title == "There's nothing to export")
     }

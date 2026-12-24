@@ -37,7 +37,7 @@ final class CADService {
     }
 
     static func name(of model: DocumentModel) -> String {
-        model.fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled"
+        model.partName
     }
 
     // MARK: documents
@@ -133,7 +133,7 @@ final class CADService {
             }
             return ParameterInfo(name: p.name, expression: p.expression, unit: unit, value: value,
                                  comment: p.comment.isEmpty ? nil : p.comment, error: values.errors[p.name],
-                                 usedBy: model.document.features(using: p.name).map(\.id))
+                                 usedBy: model.document.features(using: p.name).map(\.id), toMeasure: p.toMeasure ? true : nil)
         }
     }
 
@@ -161,7 +161,7 @@ final class CADService {
             id: f.id, type: f.typeName, name: f.name, index: index, suppressed: f.suppressed, status: status, error: error,
             createsBody: f.createsBody, parameters: describer.fields(of: f),
             dependencies: inTimelineOrder(f.references.filter { order[$0] != nil }),
-            children: doc.features.filter { $0.references.contains(f.id) }.map(\.id))
+            children: doc.features.filter { $0.references.contains(f.id) }.map(\.id), warning: model.warningText(of: f.id))
     }
 
     func sketchInfo(_ id: FeatureID, in model: DocumentModel, describer: FeatureDescriber) -> SketchInfo? {

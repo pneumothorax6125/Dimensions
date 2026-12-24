@@ -70,7 +70,7 @@ import simd
         looking(SIMD3(0, 0, -1), model)
         model.beginSection(from: try face(model, "a.top"))
         let cut = try #require(model.section)
-        #expect(cut.title == "Face of \(try #require(model.meshes.first { $0.id == "a" }).name)")
+        #expect(cut.title == "Top face of \(try #require(model.meshes.first { $0.id == "a" }).name)")
         guard case .face(let ref) = cut.source else { Issue.record("a face"); return }
         #expect(ref == FaceRef(body: "a", face: "a.top"))
         let clip = try #require(model.sectionClip)

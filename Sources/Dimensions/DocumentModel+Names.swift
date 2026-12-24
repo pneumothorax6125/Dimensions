@@ -11,9 +11,48 @@ extension DocumentModel {
     /// A body as the browser lists it.
     func bodyName(_ id: FeatureID) -> String { meshes.first { $0.id == id }?.name ?? featureName(id) }
 
-    /// A face or an edge has only the kernel's name, which says nothing to a person: the body it is on does.
-    func faceName(_ face: FaceRef) -> String { "Face of \(bodyName(face.body))" }
-    func edgeName(_ edge: EdgeRef) -> String { "Edge of \(bodyName(edge.body))" }
+    /// The part's name: its file's, without the ending, else the one it was given before it had a file.
+    var partName: String { fileURL?.deletingPathExtension().lastPathComponent ?? unsavedName ?? "Untitled" }
+
+    #if os(macOS)
+    /// Names a part that has no file yet, for its tab, the Save panel and its exports.
+    func namePart(_ name: String) {
+        unsavedName = name
+        nameHostDocument(name)
+    }
+    #endif
+
+    static let everyBodyHidden = AlertInfo(title: "Every body is hidden", message: "Show the bodies you want, then try again.")
+
+    /// A face by where it is: "Top face of Box1", "Round face of Peg". The kernel's own name says nothing to a person. With
+    /// `before`, as that step found it (a shell takes the faces it opens away). One that is gone is only "Face of Box1".
+    func faceName(_ face: FaceRef, before step: FeatureID? = nil) -> String {
+        let body = step.flatMap { result?.featureInputs[$0]?[face.body] } ?? result?.body(face.body)
+        let place = body.flatMap { Self.facePlace(face.face, of: $0) }
+        return (place.map { "\($0) face" } ?? "Face") + " of \(bodyName(face.body))"
+    }
+
+    /// Where a face of a body is: which way it looks, or that it is round. Nil when the body has no such face.
+    private static func facePlace(_ face: String, of body: KBody) -> String? {
+        if let n = (try? body.faceFrame(face))?.normal {
+            if n.z > 0.999 { return "Top" }
+            if n.z < -0.999 { return "Bottom" }
+            if n.x > 0.999 { return "Right" }
+            if n.x < -0.999 { return "Left" }
+            if n.y > 0.999 { return "Back" }
+            if n.y < -0.999 { return "Front" }
+            return "Slanted"
+        }
+        if (try? body.faceCylinder(face)) != nil { return "Round" }
+        return body.faceNames.contains(face) ? "Curved" : nil
+    }
+
+    /// An edge by its number on the body: "Edge 3 of Box1". One that is gone is only "Edge of Box1".
+    func edgeName(_ edge: EdgeRef, before step: FeatureID? = nil) -> String {
+        let body = step.flatMap { result?.edgeFeatureInputs[$0]?[edge.body] ?? result?.featureInputs[$0]?[edge.body] } ?? result?.body(edge.body)
+        let number = body?.edgeNames.firstIndex(of: edge.edge).map { " \($0 + 1)" } ?? ""
+        return "Edge\(number) of \(bodyName(edge.body))"
+    }
 
     /// What kind of step this is, called what its tool is called.
     func stepType(_ feature: Feature) -> String {
@@ -24,7 +63,7 @@ extension DocumentModel {
     /// What the pointer is over, for the status bar.
     func title(of pick: PickID) -> String? {
         if let id = constructionPlane(of: pick) { return featureName(id) }
-        return faceRef(pick).map(faceName) ?? edgeRef(of: pick).map(edgeName)
+        return faceRef(pick).map { faceName($0) } ?? edgeRef(of: pick).map { edgeName($0) }
     }
 
     /// An axis a plane turns about, as the Inspector and the tool's panel say it.

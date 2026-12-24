@@ -50,14 +50,20 @@ extension CADService {
                           reason: "It stands for a real thing. If it should be printed after all, set_body with reference: false first.")
         }
         if let bodyIDs {
-            guard !bodyIDs.isEmpty else { throw AIError(.invalidArguments, "bodies is empty.", reason: "Leave it out to export every body.") }
+            guard !bodyIDs.isEmpty else { throw AIError(.invalidArguments, "bodies is empty.", reason: "Leave it out to export every body that is shown.") }
             for id in bodyIDs where !all.contains(where: { $0.id == id }) {
                 throw AIError(.featureNotFound, "There is no body with the id \(id).", reason: "The bodies are: \(all.map(\.id).joined(separator: ", ")).")
             }
             chosen = all.filter { bodyIDs.contains($0.id) }
+        } else {
+            chosen = model.bodiesToExport(nil)
+            guard !chosen.isEmpty else {
+                throw AIError(.invalidArguments, "Every body is hidden.", reason: "Show one with set_visibility, or name the bodies to export with bodies.")
+            }
         }
+        let leftOut = bodyIDs == nil ? model.ownBodies.filter { model.isHidden($0.id) }.map(\.id) : []
         let directory = folder ?? Self.exportFolder
-        let base = Self.safeFileName(fileName.map { ($0 as NSString).deletingPathExtension } ?? model.fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled")
+        let base = Self.safeFileName(fileName.map { ($0 as NSString).deletingPathExtension } ?? model.partName)
         let fm = FileManager.default
         do { try fm.createDirectory(at: directory, withIntermediateDirectories: true) } catch {
             throw AIError(.invalidArguments, "The export folder could not be made: \(error.localizedDescription)")
@@ -80,7 +86,10 @@ extension CADService {
             throw AIError(.invalidArguments, "The export failed: \(error).", reason: "Check that the bodies are valid with get_body.")
         }
         let size = (try? fm.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
-        let note = model.standsAnotherWay(chosen, format: kind).map { " " + $0 } ?? ""
+        var note = model.standsAnotherWay(chosen, format: kind).map { " " + $0 } ?? ""
+        if !leftOut.isEmpty { note += " Left out, because hidden: \(leftOut.joined(separator: ", ")). Name them in bodies to export them too." }
+        let guesses = model.document.parameters.filter(\.toMeasure).map(\.name)
+        if !guesses.isEmpty { note += " Still to be measured by the user: \(guesses.joined(separator: ", ")). Say so before they print it." }
         return ExportResult(documentId: docID, message: "Exported \(chosen.count) bod\(chosen.count == 1 ? "y" : "ies") to \(url.path)." + note,
                             path: url.path, format: format, bytes: size, bodies: chosen.map(\.id))
     }

@@ -128,6 +128,8 @@ struct SetParameterOperation: AIOperation {
     let value: JSONValue
     let unit: UnitKind?
     let comment: String?
+    /// Marks the value as a guess that is still to be measured, or as measured; nil leaves the mark as it is.
+    var toMeasure: Bool? = nil
     var toolName: String { "set_parameter" }
     var label: String { "Set \(name)" }
     var activity: String { "Setting \(name)" }
@@ -154,6 +156,7 @@ struct SetParameterOperation: AIOperation {
             if let unit, let i = trial.parameters.firstIndex(where: { $0.name == name }) { trial.parameters[i].unit = unit }
         }
         if let comment, existing != nil, let i = trial.parameters.firstIndex(where: { $0.name == name }) { trial.parameters[i].comment = comment }
+        if let toMeasure, let i = trial.parameters.firstIndex(where: { $0.name == name }) { trial.parameters[i].toMeasure = toMeasure }
         let after = ParameterEvaluator.evaluate(trial.parameters)
         if let problem = after.errors[name] {
             throw AIError(.invalidValue, "\"\(expression)\" is not a valid value for \(name): \(problem).",

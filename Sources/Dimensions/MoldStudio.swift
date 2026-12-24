@@ -131,7 +131,7 @@ extension DocumentModel {
         switch moldPicking {
         case .vent?: return "Click on the body where an air vent goes (the top of a pocket the air would be trapped in) · Esc when done"
         case .gate?: return activeMold?.kind == .plaster ? "Click on the body where the slip goes in · Esc to cancel"
-            : "Click on the body where the silicone goes in · Esc to cancel"
+            : "Click on the body where the \((activeMold?.casting ?? .silicone).pourWord) goes in · Esc to cancel"
         case nil: break
         }
         if let note = moldNote { return note }
