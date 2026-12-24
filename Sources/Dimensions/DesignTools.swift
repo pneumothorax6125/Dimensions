@@ -404,10 +404,10 @@ extension DocumentModel {
         // These work on a body whatever else they take.
         let worksOnABody = [DesignTool.mirror, .split, .pattern, .project, .rib].contains(tool)
         if worksOnABody || !usesSketches && !tool.showsPlanes {
-            return meshes.isEmpty ? "Make a body first." : nil
+            return meshes.isEmpty ? "Make a body first" : nil
         }
         if usesSketches, !tool.showsPlanes, result?.sketches.isEmpty != false, meshes.isEmpty || !tool.accepts(.face) {
-            return "Draw a shape with Sketch first."
+            return "Draw a shape with Sketch first"
         }
         return nil
     }
