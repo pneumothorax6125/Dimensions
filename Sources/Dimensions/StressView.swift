@@ -25,15 +25,20 @@ struct StressOverlay {
     var bodyIndices: Set<Int>
     /// The bend drawn this many times bigger than it is (0: not drawn).
     var bendScale: Float
-    /// Which run the vertices are from; a new one is uploaded again.
+    /// Which run the vertices are from, and whether the weight stays on; new ones are uploaded again.
     var run: Int
 }
 
 enum StressView {
+    /// The colours from barely worked to at its limit (red, green, blue: 0 to 1), for the part and for the scale in the panel.
+    static let ramp: [SIMD3<Float>] = [SIMD3(0.15, 0.42, 1), SIMD3(0.2, 0.8, 0.95), SIMD3(0.2, 0.8, 0.35), SIMD3(1, 0.82, 0.1),
+                                       SIMD3(1, 0.22, 0.18)]
+
     /// The outer triangles, each split at its midpoints into four so the stress, which varies across an element, shows.
     /// `pick` gives a boundary face's click id (its body's mesh and face there); each spot is worked against its own body's
     /// filament.
-    static func vertices(_ o: StressOutcome, pick: (UInt32) -> UInt32) -> [StressVertex] {
+    /// With the weight left on (`longTerm`) that is against the share of its strength the filament keeps, as the verdict goes.
+    static func vertices(_ o: StressOutcome, longTerm: Bool, pick: (UInt32) -> UInt32) -> [StressVertex] {
         let nodes = o.mesh.nodes
         var out: [StressVertex] = []
         out.reserveCapacity(o.mesh.boundary.count * 12)
@@ -41,7 +46,7 @@ enum StressView {
             let n = tri.n.map(Int.init)
             let id = pick(tri.face)
             let part = o.parts.first { $0.faces.contains(tri.face) } ?? o.parts[0]
-            let material = part.material
+            let material = part.material, kept = StressPanel.heldFraction(longTerm: longTerm, material: material)
             // Corners 0 1 2, midpoints 3 (0-1), 4 (1-2), 5 (2-0); all four keep the outward winding.
             for (a, b, c) in [(n[0], n[3], n[5]), (n[3], n[1], n[4]), (n[5], n[4], n[2]), (n[3], n[4], n[5])] {
                 let normal = simd_normalize(simd_cross(nodes[b] - nodes[a], nodes[c] - nodes[a]))
@@ -50,7 +55,7 @@ enum StressView {
                     out.append(StressVertex(px: Float(p.x), py: Float(p.y), pz: Float(p.z),
                                             nx: Float(normal.x), ny: Float(normal.y), nz: Float(normal.z),
                                             dx: Float(d.x), dy: Float(d.y), dz: Float(d.z),
-                                            value: Float(work(o.result.nodeStress[k], material, up: part.layersUp)), id: id))
+                                            value: Float(work(o.result.nodeStress[k], material, up: part.layersUp) / kept), id: id))
                 }
             }
         }
@@ -86,7 +91,9 @@ extension DocumentModel {
     /// The active test's colours to draw, or nil: not in Strength, it has not run, or the part changed since.
     func stressOverlay() -> StressOverlay? {
         guard strengthOpen, let test = activeStressTest, let o = stressOutcomes[test.id], !stressStale(test.id),
-              let run = stressRunNumbers[test.id] else { return nil }
+              let number = stressRunNumbers[test.id] else { return nil }
+        // The same run is coloured anew when the weight is said to stay on, or not to.
+        let run = number * 2 + (test.longTerm ? 1 : 0)
         let shown = o.parts.compactMap { part in meshes.first { $0.id == part.id }.map { (part, $0) } }
         guard shown.count == o.parts.count else { return nil }
         let vertices: [StressVertex]
@@ -95,7 +102,7 @@ extension DocumentModel {
         } else {
             // Each body's face names to its face index in the drawn mesh.
             let names = shown.map { _, mesh in Dictionary(mesh.mesh.faceNames.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a }) }
-            vertices = StressView.vertices(o) { f in
+            vertices = StressView.vertices(o, longTerm: test.longTerm) { f in
                 guard let k = shown.firstIndex(where: { $0.0.faces.contains(f) }) else { return 0 }
                 let face = o.mesh.faceNames[safe: Int(f)].flatMap { names[k][$0] } ?? 0
                 return PickID(body: shown[k].1.index, face: face).raw
