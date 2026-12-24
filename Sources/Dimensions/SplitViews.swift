@@ -40,7 +40,7 @@ private struct PrinterMenu: View {
             HStack(spacing: DS.Spacing.space3) {
                 Icon("printer", size: 16, renderedStroke: Icon.toolStroke)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(preset?.title ?? "Custom volume").font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    Text(preset?.title ?? model.splitPrinterName(split)).font(.system(size: 12, weight: .medium)).lineLimit(1)
                     Text(preset?.sizeText ?? split.customVolume.joined(separator: " × ")).font(.system(size: 10)).opacity(0.7).lineLimit(1)
                 }
                 Icon("chevron-down", size: 8, weight: .medium).opacity(0.7)
@@ -92,8 +92,8 @@ private struct CountMenu: View {
     }
 }
 
-/// The Split workspace's tool row: Printer · Pieces · Connector · Fit · View · Export, live sections that work on the split chosen on the
-/// left (not a wizard: any of them can be changed at any time).
+/// The Split workspace's tool row: Printer · Pieces · Connector · View, live sections that work on the split chosen on the left (not a
+/// wizard: any of them can be changed at any time). The fit is in the panel, in words, and so is Export.
 struct SplitToolbar: View {
     @Bindable var model: DocumentModel
 
@@ -115,12 +115,7 @@ struct SplitToolbar: View {
 
     private var tools: [ToolSection] {
         guard let split = model.activeSplit, !model.choosingWorkspaceBody else {
-            return [ToolSection("hint") {
-                Text(Hint.text(model.bodies.isEmpty ? "Model a body in Design first, then split it here." : "Click a body in the 3D view, or choose one on the left, to split."))
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, DS.Spacing.space5)
-            }]
+            return []  // the panel says what to do first
         }
         let built = model.activeSplitResult?.isBuilt == true
         return [
@@ -144,16 +139,6 @@ struct SplitToolbar: View {
                     .disabled(!split.connector.canBeSeparate)
                 }
             },
-            ToolSection("fit") {
-                MoldGroup(title: "Fit") {
-                    ForEach([SplitFit.tight, .standard, .loose], id: \.self) { fit in
-                        AxisButton(label: String(format: "%.1f", fit.clearance ?? 0), active: split.fit == fit, help: "\(fit.title): \(fit.help)") {
-                            model.updateSplit(split.id, "Change Fit") { $0.fit = fit }
-                        }
-                    }
-                }
-                .disabled(split.connector == .none)
-            },
             ToolSection("view") {
                 MoldGroup(title: "View") {
                     ToolButton(title: "Pull Apart", icon: "expand", active: model.splitOpenAmount > 0, help: "Draw the pieces apart") {
@@ -161,14 +146,6 @@ struct SplitToolbar: View {
                         model.sceneRevision += 1
                     }
                     .disabled(!built || (model.activeSplitResult?.pieces.count ?? 0) < 2)
-                }
-            },
-            ToolSection("export") {
-                MoldGroup(title: "Export") {
-                    ToolButton(title: "Export", icon: "download", help: "Write the pieces, laid out for printing, as STL, 3MF or STEP") {
-                        model.exportSplitPieces()
-                    }
-                    .disabled(!built)
                 }
             },
         ]
@@ -206,16 +183,7 @@ private struct SplitList: View {
 
     var body: some View {
         if model.document.printSplits.isEmpty {
-            VStack(spacing: DS.Spacing.space3) {
-                Text("No split yet")
-                    .font(.system(size: 13, weight: .medium))
-                Text("Make one from a body below: it is cut into pieces that fit your printer, with connectors to put them back together.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-            .padding(Panel.inset)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            PanelEmpty(title: "No split yet", text: "Choose a body below.")
         } else {
             List(selection: Binding(get: { model.activeSplit?.id }, set: { if let id = $0 { model.selectSplit(id) } })) {
                 ForEach(model.document.printSplits) { split in
@@ -243,7 +211,7 @@ private struct SplitRow: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(split.name).lineLimit(1)
                 Text(result.map { $0.isBuilt ? "\(bodyName) · \($0.pieces.count) \($0.pieces.count == 1 ? "piece" : "pieces")" : bodyName } ?? bodyName)
-                    .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
             if model.splitBuilding, model.activeSplit?.id == split.id {
@@ -266,12 +234,7 @@ private struct SplitBodyList: View {
     var body: some View {
         let bodies = model.bodies
         if bodies.isEmpty {
-            Text("This part has no body yet. Model one in Design, then come back.")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(Panel.inset)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            PanelEmpty(title: "No bodies yet", text: "Draw a sketch and extrude it, or add a box.")
         } else {
             List {
                 ForEach(bodies) { body in
@@ -298,7 +261,7 @@ struct SplitInspectorColumn: View {
 
     var body: some View {
         SidebarPanel(title: "Split", open: $open, headerTrailing: PanelTouch.panelToggleRoom, accessory: { EmptyView() }) {
-            PrintSplitInspector(model: model)
+            VStack(spacing: 0) { PrintSplitInspector(model: model) }
         }
         .frame(width: Panel.inspectorWidth)
         .frame(maxHeight: open ? .infinity : PanelTouch.headerHeight, alignment: .top)
@@ -312,15 +275,7 @@ private struct PrintSplitInspector: View {
         if let split = model.activeSplit, !model.choosingWorkspaceBody {
             let result = model.splitResults[split.id]
             Form {
-                Section {
-                    LabeledContent("Name") {
-                        ExpressionField(text: split.name, monospaced: false, completes: false) { v in
-                            model.updateSplit(split.id, "Rename Split") { $0.name = v.isEmpty ? $0.name : v }
-                        }
-                    }
-                    LabeledContent("Body", value: model.bodies.first { $0.id == split.body }?.name ?? "missing")
-                }
-                Section("Result") { SplitResultRows(model: model, split: split, result: result) }
+                Section { SplitResultRows(model: model, split: split, result: result) }
                 if let result, result.isBuilt, result.pieces.count > 1 || !result.allFit {
                     Section("Pieces") { SplitPieceRows(result: result) }
                 }
@@ -333,6 +288,13 @@ private struct PrintSplitInspector: View {
                         }
                         Section { Text("Custom volume").tag(PrinterPreset.customID) }
                     }
+                    #if os(macOS)
+                    if model.splitPrinterDiffers(split) {
+                        PanelMessage("Print is set to \(Preferences.printerTitle).", tone: .plain) {
+                            Button("Use the Same Here") { model.useAppPrinter(for: split.id) }
+                        }
+                    }
+                    #endif
                     if let preset = PrinterPreset.preset(split.printer) {
                         LabeledContent("Build volume", value: preset.sizeText)
                     } else {
@@ -397,20 +359,29 @@ private struct PrintSplitInspector: View {
                     }
                 }
                 Section("View") {
-                    LabeledContent("Apart") {
+                    LabeledContent("Pull apart") {
                         Slider(value: $model.splitOpenAmount, in: 0...1)
                             .disabled(result?.isBuilt != true)
                     }
                 }
+                Section("This Split") {
+                    LabeledContent("Name") {
+                        ExpressionField(text: split.name, monospaced: false, completes: false) { v in
+                            model.updateSplit(split.id, "Rename Split") { $0.name = v.isEmpty ? $0.name : v }
+                        }
+                    }
+                    LabeledContent("Body", value: model.bodies.first { $0.id == split.body }?.name ?? "missing")
+                }
             }
             .formStyle(.grouped)
+            PiecesFooter(model: model, title: "Export Pieces…", help: "Save the pieces, laid out for printing, as STL, 3MF or STEP",
+                         missing: result == nil || model.splitBuilding ? "Cutting…" : result?.isBuilt == true ? nil : "It can't be split like this yet.") {
+                model.exportSplitPieces()
+            }
+        } else if model.bodies.isEmpty {
+            PanelEmpty(title: "Nothing to split yet", text: "Make a body first, then cut it to fit your printer.", button: "Go to Design") { model.setWorkspace(.design) }
         } else {
-            Text("Click a body in the 3D view, and the split's settings are here.")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(Panel.inset)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            PanelEmpty(title: "Choose what to split", text: "Click a body in the view, or Split beside its name at the left. It is cut into pieces that fit your printer.")
         }
     }
 
@@ -468,10 +439,10 @@ private struct SplitPieceRows: View {
     var body: some View {
         ForEach(result.pieces) { piece in
             HStack(spacing: DS.Spacing.space3) {
-                Text(piece.name.components(separatedBy: " part ").last.map { "Part \($0)" } ?? piece.name).lineLimit(1)
+                Text(piece.name.components(separatedBy: " part ").last.map { "Piece \($0)" } ?? piece.name).lineLimit(1)
                 Spacer(minLength: 0)
-                Text(String(format: "%.0f × %.0f × %.0f", piece.size.x, piece.size.y, piece.size.z))
-                    .font(.caption.monospacedDigit())
+                Text(String(format: "%.0f × %.0f × %.0f mm", piece.size.x, piece.size.y, piece.size.z))
+                    .font(.callout.monospacedDigit())
                     .foregroundStyle(.secondary)
                 Icon(piece.fits ? "check" : "triangle-alert", size: 12)
                     .foregroundStyle(piece.fits ? Color.green : Color.red)
@@ -493,26 +464,21 @@ private struct SplitResultRows: View {
         if model.splitBuilding, result == nil {
             HStack { ProgressView().controlSize(.small); Text("Cutting…") }
         } else if let result {
-            if let error = result.error {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.red)
-                    .textSelection(.enabled)
-            } else {
-                LabeledContent("Pieces", value: "\(result.pieces.count)")
-                LabeledContent("Body", value: String(format: "%.0f × %.0f × %.0f mm", result.bodySize.x, result.bodySize.y, result.bodySize.z))
+            let answer = DocumentModel.splitAnswer(result, printer: model.splitPrinterName(split))
+            PanelVerdict(words: answer.words, tone: answer.tone, line: answer.line).textSelection(.enabled)
+            ForEach(result.warnings, id: \.self) { PanelMessage($0) }
+            if result.isBuilt {
                 if result.connectorCount > 0 { LabeledContent("Connectors", value: "\(result.connectorCount)") }
                 if !result.dowels.isEmpty {
                     LabeledContent("\(split.looseName.capitalized)s to print", value: "\(result.dowels.count)")
                         .help("Each one joins two pieces: they are exported with the pieces")
                 }
                 LabeledContent("Plates", value: "\(result.plates)")
-                    .help("How many builds the pieces take, packed in rows on the bed")
-                if result.seconds >= 1 { LabeledContent("Built in", value: String(format: "%.1f s", result.seconds)) }
-            }
-            ForEach(result.warnings, id: \.self) { w in
-                Label(w, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
-                    .font(.caption)
+                    .help("How many times you print: the pieces packed in rows on the bed")
+                if result.connectorCount > 0 {
+                    Text("Fits is about size only. Print two small pieces first to try how the connectors go together.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
             if model.splitBuilding {
                 HStack { ProgressView().controlSize(.small); Text("Updating…").foregroundStyle(.secondary) }
@@ -532,28 +498,7 @@ extension DocumentModel {
             alert = AlertInfo(title: "There is nothing to export", message: "The split has not been built. Fix what the Split panel says first.")
             return
         }
-        let layout = PrintSplitBuilder.printLayout(built)
-        let placed = layout.bodies
-        guard !placed.isEmpty, let choice = Self.askExportChoice(bodyCount: placed.count, noun: "pieces") else { return }
-        choice.remember()
-        switch choice.grouping {
-        case .onePart:
-            let panel = NSSavePanel()
-            panel.nameFieldStringValue = "\(CADService.safeFileName(split.name)).\(choice.fileExtension)"
-            panel.canCreateDirectories = true
-            guard panel.runModal() == .OK, let url = panel.url, write(placed, format: choice.format, to: url) else { return }
-            NSWorkspace.shared.activateFileViewerSelecting([url])
-        case .individualParts:
-            let panel = NSOpenPanel()
-            panel.canChooseFiles = false
-            panel.canChooseDirectories = true
-            panel.canCreateDirectories = true
-            panel.prompt = "Export"
-            panel.message = "Choose where to put the \(placed.count) pieces of \(split.name), one file each."
-            guard panel.runModal() == .OK, let folder = panel.url else { return }
-            let written = writeIndividually(placed, format: choice.format, into: folder)
-            if written.count == placed.count { NSWorkspace.shared.activateFileViewerSelecting(written) }
-        }
+        exportPieces(PrintSplitBuilder.printLayout(built).bodies, name: split.name, noun: "pieces")
     }
 }
 #endif

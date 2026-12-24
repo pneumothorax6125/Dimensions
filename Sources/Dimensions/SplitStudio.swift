@@ -66,8 +66,45 @@ extension DocumentModel {
         guard let r = splitResults[split.id] else { return "" }
         if let error = r.error { return error }
         let pieces = "\(r.pieces.count) \(r.pieces.count == 1 ? "piece" : "pieces")"
-        let state = r.allFit ? "all fit \(split.printerTitle)" : "\(r.pieces.filter { !$0.fits }.count) too big for \(split.printerTitle)"
-        return "\(split.name) · \(pieces), \(state) · drag to orbit"
+        let printer = splitPrinterName(split), state = r.allFit ? "all fit the \(printer)" : "\(r.pieces.filter { !$0.fits }.count) too big for the \(printer)"
+        return "\(split.name) · \(pieces), \(state)"
+    }
+
+    /// The answer the panel gives first. Green only when every piece fits and nothing was left out.
+    static func splitAnswer(_ r: PrintSplitResult, printer: String) -> (words: String, tone: PanelTone, line: String) {
+        if let error = r.error { return ("Can't be split", .bad, error) }
+        let n = r.pieces.count, big = r.pieces.count { !$0.fits }
+        if big > 0 { return ("Too big", .bad, n == 1 ? "It doesn't fit the \(printer)." : "\(big) of \(n) pieces \(big == 1 ? "doesn't" : "don't") fit the \(printer).") }
+        if n == 1 { return ("Fits whole", r.warnings.isEmpty ? .good : .caution, "It fits the \(printer) in one piece, so it needs no split.") }
+        let line = "\(n) pieces, and each fits the \(printer)."
+        return r.warnings.isEmpty ? ("Fits", .good, line) : ("Check it first", .caution, line)
+    }
+
+    // MARK: the printer
+
+    /// The printer Print is set to, as a split keeps it. Bambu Studio's goes in the file as its size, since the file must say the same
+    /// thing on any Mac.
+    private static var appPrinter: (id: String, volume: [String]) {
+        let fromBambu = Preferences.printerID == Preferences.bambuStudioPrinterID
+        let v = fromBambu ? Preferences.printerVolume : Preferences.printerCustomVolume
+        return (fromBambu ? PrinterPreset.customID : Preferences.printerID, [v.x, v.y, v.z].map { String(format: "%g mm", $0) })
+    }
+
+    /// Whether the split is cut for another printer than the one Print is set to.
+    func splitPrinterDiffers(_ split: PrintSplit) -> Bool {
+        let app = Self.appPrinter
+        return split.printer != app.id || (app.id == PrinterPreset.customID && split.customVolume != app.volume)
+    }
+
+    /// The split's printer by its name, also when the file has only its size.
+    func splitPrinterName(_ split: PrintSplit) -> String {
+        PrinterPreset.preset(split.printer)?.title
+            ?? (!splitPrinterDiffers(split) && Preferences.printerID == Preferences.bambuStudioPrinterID ? Preferences.printerTitle : "custom printer")
+    }
+
+    func useAppPrinter(for id: String) {
+        let app = Self.appPrinter
+        updateSplit(id, "Change Printer") { $0.printer = app.id; $0.customVolume = app.volume }
     }
 
     // MARK: building
@@ -166,15 +203,10 @@ extension DocumentModel {
         let taken = Set(document.printSplits.map(\.name))
         var title = "\(name) split", n = 2
         while taken.contains(title) { title = "\(name) split \(n)"; n += 1 }
-        // Made for the printer chosen in the Settings.
-        // Bambu Studio's printer goes in the file as its size, since the file must say the same thing on any Mac.
-        let fromBambu = Preferences.printerID == Preferences.bambuStudioPrinterID
-        let custom = fromBambu ? Preferences.printerVolume : Preferences.printerCustomVolume
+        let app = Self.appPrinter
         // The connectors fit by the gap the fit test found.
         let fit = SplitFit.matching(Preferences.fitClearanceValue)
-        let setup = PrintSplit(name: title, body: bodyID, printer: fromBambu ? PrinterPreset.customID : Preferences.printerID,
-                               customVolume: [custom.x, custom.y, custom.z].map { String(format: "%g mm", $0) },
-                               fit: fit.fit, customClearance: fit.custom ?? "0.2 mm")
+        let setup = PrintSplit(name: title, body: bodyID, printer: app.id, customVolume: app.volume, fit: fit.fit, customClearance: fit.custom ?? "0.2 mm")
         choosingWorkspaceBody = false
         mutate("Make Split") { $0.printSplits.append(setup) }
         activeSplitID = setup.id

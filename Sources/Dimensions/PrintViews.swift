@@ -98,9 +98,7 @@ private struct PrintFooter: View {
         let nothing = model.printBodies.isEmpty
         PanelFooter {
             if let saved = model.savedFiles {
-                PanelMessage(model.savedFilesWords(saved), tone: .good) {
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(saved) }
-                }
+                SavedFilesNote(model: model, files: saved)
             } else if nothing {
                 Text("Show a body first: hidden ones aren't printed.").font(.callout).foregroundStyle(.secondary)
             }
