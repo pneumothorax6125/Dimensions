@@ -334,7 +334,8 @@ private struct StrengthResult: View {
     /// The colours the part is drawn in, from barely worked to the filament's strength, and how much its bend is blown up.
     private var legend: some View {
         VStack(alignment: .leading, spacing: DS.Spacing.space1) {
-            LinearGradient(colors: [.blue, .cyan, .green, .yellow, .red], startPoint: .leading, endPoint: .trailing)
+            LinearGradient(colors: StressView.ramp.map { Color(red: Double($0.x), green: Double($0.y), blue: Double($0.z)) },
+                           startPoint: .leading, endPoint: .trailing)
                 .frame(height: 8)
                 .clipShape(.capsule)
             HStack {

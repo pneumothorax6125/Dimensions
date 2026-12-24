@@ -1433,7 +1433,7 @@ enum Shaders {
                                     constant Uniforms& u [[buffer(1)]],
                                     constant uint* sel [[buffer(2)]]) {
         float t = clamp(in.value, 0.0, 1.0) * 4.0;
-        float3 ramp[5] = { float3(0, 0, 1), float3(0, 1, 1), float3(0, 1, 0), float3(1, 1, 0), float3(1, 0, 0) };
+        float3 ramp[5] = { \(StressView.ramp.map { "float3(\($0.x), \($0.y), \($0.z))" }.joined(separator: ", ")) };
         int k = min(int(t), 3);
         float3 color = mix(ramp[k], ramp[k + 1], t - float(k));
         // A picked face (or one whose panel row or mark is pointed at) and the hovered one show through the colours, paler.

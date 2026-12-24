@@ -106,6 +106,25 @@ import Testing
         #expect(free.z > free.x, "blue, not red, at the free end: \(free)")
     }
 
+    /// The colours and the verdict go by the same limit: a weight left on for months counts a share of the strength in both.
+    /// The colours went by the whole strength, so a part that "May break" was drawn no hotter than green.
+    @Test func theColoursGoByTheVerdictsLimit() async throws {
+        let model = try await testedBar()
+        let o = try #require(model.stressOutcome), part = try #require(o.parts.first)
+        // The hottest spot away from where it is held, which the margin leaves out.
+        let b = try #require(model.sceneBounds), hold = b.min.x + 25
+        func hottest() throws -> Float {
+            let overlay = try #require(model.stressOverlay())
+            return try #require(overlay.vertices.filter { $0.px > hold }.map(\.value).max())
+        }
+        model.mutate("Short Push") { $0.stressTests[0].longTerm = false }
+        let short = try hottest(), shortRun = try #require(model.stressOverlay()).run
+        model.mutate("Weight Stays On") { $0.stressTests[0].longTerm = true }
+        let long = try hottest()
+        #expect(abs(long - short / Float(part.material.heldFraction)) < 0.01, "short \(short), long \(long)")
+        #expect(try #require(model.stressOverlay()).run != shortRun, "the renderer is told that the colours changed")
+    }
+
     @Test func theBendMovesTheFreeEndDown() async throws {
         let model = try await testedBar()
         let b = try #require(model.sceneBounds)
