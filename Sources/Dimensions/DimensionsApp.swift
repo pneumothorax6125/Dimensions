@@ -278,11 +278,11 @@ struct DimensionsCommands: Commands {
             Button((model?.uiHidden ?? false) ? "Show UI" : "Hide UI") { model?.toggleUIHidden() }
                 .shortcut(.hideUI)
                 .disabled(model == nil)
-            Button((model?.showAppearance ?? false) ? "Hide Appearance" : "Show Appearance") {
+            Button((model?.showAppearance ?? false) ? "Hide Colour & Filament" : "Show Colour & Filament") {
                 LetterShortcut.perform(model) { model?.toggleAppearance() }
             }
             .shortcut(.appearance)
-            .disabled(model == nil || model?.sketchSession != nil)  // sketching, the key belongs to the sketch tools (A draws an arc)
+            .disabled(!(model?.canColour ?? false))  // sketching, the key belongs to the sketch tools (A draws an arc)
             Divider()
         }
         CommandMenu("Sketch") {

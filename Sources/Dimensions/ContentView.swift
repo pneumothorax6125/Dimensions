@@ -686,8 +686,8 @@ struct PanelDivider: View {
     }
 }
 
-/// The right column: the inspector and the Appearance panel, two glass panels that each fold up to their header, like the
-/// browser and the parameters on the left. Sketching has no use for Appearance, so the inspector then has the column alone.
+/// The right column: the inspector and Colour & Filament, two glass panels that each fold up to their header, like the browser and
+/// the parameters on the left. In a sketch, or before there is a body to colour, the inspector has the column alone.
 struct InspectorColumn: View {
     @Bindable var model: DocumentModel
     @State private var split: CGFloat = 0.5
@@ -695,8 +695,8 @@ struct InspectorColumn: View {
 
     var body: some View {
         GeometryReader { geo in
-            let withAppearance = model.sketchSession == nil
-            // Appearance on top, the Inspector under it; while sketching (no Appearance) the Inspector has the whole column.
+            let withAppearance = model.canColour
+            // Colour & Filament on top, the Inspector under it; without it the Inspector has the whole column.
             let h = Sidebar.heights(total: geo.size.height, browserOpen: model.showAppearance,
                                     parametersOpen: model.inspectorOpen, split: split)
             VStack(spacing: 0) {
@@ -2518,7 +2518,10 @@ struct SketchToolbar: View {
         Group {
             switch layout {
             case .single:
-                ToolsMenu(solo: selectTool, groups: groups, trailing: finish)
+                HStack(spacing: DS.Spacing.space3) {
+                    ToolsMenu(solo: selectTool, groups: groups)
+                    finishButton
+                }
             case .trimmed(let trim), .named(let trim):
                 HStack(spacing: DS.Spacing.space3) {
                     SoloTool(tool: selectTool)
@@ -2543,7 +2546,8 @@ struct SketchToolbar: View {
     var sections: [ToolSection] {
         switch layout {
         case .single:
-            return [ToolSection("all", systemBackground: true) { ToolsMenu(solo: selectTool, groups: groups, trailing: finish) }]
+            return [ToolSection("all", systemBackground: true) { ToolsMenu(solo: selectTool, groups: groups) },
+                    ToolSection("finish", systemBackground: true) { finishButton }]
         case .trimmed, .named:
             return [ToolSection("select") { SoloTool(tool: selectTool) }]
                 + groups.map { $0.section(layout) }
@@ -2696,7 +2700,10 @@ struct DesignToolbar: View {
         Group {
             switch layout {
             case .single:
-                ToolsMenu(solo: solo, groups: groups)
+                HStack(spacing: DS.Spacing.space3) {
+                    SoloTool(tool: solo)
+                    ToolsMenu(groups: groups)
+                }
             case .trimmed(let trim), .named(let trim):
                 HStack(spacing: DS.Spacing.space3) {
                     SoloTool(tool: solo)
@@ -2738,7 +2745,8 @@ struct DesignToolbar: View {
     var sections: [ToolSection] {
         switch layout {
         case .single:
-            return [ToolSection("all", systemBackground: true) { ToolsMenu(solo: solo, groups: groups) }]
+            return [ToolSection("solo") { SoloTool(tool: solo) },
+                    ToolSection("all", systemBackground: true) { ToolsMenu(groups: groups) }]
         case .trimmed, .named:
             return [ToolSection("solo") { SoloTool(tool: solo) }]
                 + groups.map { $0.section(layout) }

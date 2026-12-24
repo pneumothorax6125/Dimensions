@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #if os(macOS)
 import AppKit
+import CADCore
 import SwiftUI
 import Testing
 @testable import Dimensions
@@ -57,6 +58,25 @@ import Testing
         #expect(ToolbarLayout.fitting(1010, widths: widths) == .named(2))
         #expect(ToolbarLayout.fitting(950, widths: widths) == .trimmed(1))
         #expect(ToolbarLayout.fitting(300, widths: widths) == .single)
+    }
+
+    /// With two parts open in the smallest window the tools fold into one menu, and Sketch and Finish Sketch went in with them.
+    @Test func sketchAndFinishSketchStayOutOfTheFoldedMenu() throws {
+        let model = DocumentModel(document: CADDocument())
+        #expect(DesignToolbar(model: model, layout: .single).sections.map(\.id) == ["solo", "all"])
+        model.beginSketch(on: .xy)
+        let session = try #require(model.sketchSession)
+        #expect(SketchToolbar(model: model, session: session, layout: .single).sections.map(\.id) == ["all", "finish"])
+    }
+
+    /// An empty part showed a panel of greyed-out colours over the Inspector.
+    @Test func coloursWaitForABody() async throws {
+        #expect(!DocumentModel(document: CADDocument()).canColour)
+        let model = DocumentModel(document: .demo())
+        for _ in 0..<1000 where model.isRegenerating || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(model.canColour)
+        model.beginSketch(on: .xy)
+        #expect(!model.canColour)
     }
 }
 #endif

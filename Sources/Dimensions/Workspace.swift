@@ -96,6 +96,7 @@ extension DocumentModel {
             return
         }
         guard Workspace.available.contains(next) else { return }
+        alert = nil  // a message still open is about the screen being left
         if sketchSession != nil { finishSketch() }
         if isPickingSketchPlane { cancelSketchPlanePick() }
         if pendingTool != nil { cancelTool() }
@@ -119,8 +120,7 @@ extension DocumentModel {
         if next.hasJobPanel, !previous.hasJobPanel { jobPanelChanged(entering: true) }
         if next.hidesTimeline { selectedFeature = nil }  // a step can't be seen or changed there, nor its arrows
         #if os(macOS)
-        lastExport = nil  // "Saved…" is about the screen it was exported from
-        // The bodies lie on the bed in Print, and go back to where they are drawn after it.
+        lastExport = nil  // "Saved…" is about the screen it was exported from        // The bodies lie on the bed in Print, and go back to where they are drawn after it.
         if next == .print || previous == .print { sceneRevision += 1; overlayRevision += 1; fitRevision += 1 }
         if next == .test, testMode == .strength { rerunStaleStressTests() }
         // A step of the move check is drawn in place of the part: only there.

@@ -68,9 +68,9 @@ struct TraceIndicator: View {
                     .foregroundStyle(.secondary)
             }
             // As wide as its longest wording and no wider, so the toolbar does not shift as the figure grows.
-            Text("Refining… 100%")
+            Text(Self.sharpening(100))
                 .hidden()
-                .overlay(alignment: .leading) { Text(title).fixedSize() }
+                .overlay(alignment: .leading) { Text(Self.title(status)).fixedSize() }
                 .font(.callout)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
@@ -80,9 +80,11 @@ struct TraceIndicator: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var title: String {
+    private static func sharpening(_ percent: Int) -> String { "Sharpening… \(percent)%" }
+
+    static func title(_ status: TraceStatus) -> String {
         if status.samples == 0 { return "Live preview" }
-        if status.refining { return "Sharpening the picture… \(min(99, status.samples * 100 / max(status.target, 1)))%" }
+        if status.refining { return sharpening(min(99, status.samples * 100 / max(status.target, 1))) }
         return "Finished"
     }
 

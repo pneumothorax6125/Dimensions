@@ -153,9 +153,9 @@ public enum MoldBuilder {
             normal = axis.vector; point = centre
         case .plane(let ref):
             let frame: Frame
-            do { frame = try Regenerator.resolvePlane(ref, r) } catch { throw MoldError(message: "The parting plane is missing: \(error)") }
+            do { frame = try Regenerator.resolvePlane(ref, r) } catch { throw MoldError(message: "The plane chosen for the seam is no longer in the part. Choose another under Seam.") }
             guard let axis = MoldAxis.allCases.first(where: { abs(simd_dot(frame.normal, $0.vector)) > 1 - 1e-6 }) else {
-                throw MoldError(message: "The parting plane leans. Only planes square to X, Y or Z can part a mold so far.")
+                throw MoldError(message: "The plane chosen for the seam leans. Choose one that is square to X, Y or Z.")
             }
             normal = axis.vector * (simd_dot(frame.normal, axis.vector) > 0 ? 1 : -1)
             point = frame.origin

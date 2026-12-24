@@ -66,6 +66,22 @@ struct RenderPanel: View {
                 tabContent
                 ScrollView { tabContent }.scrollBounceBehavior(.basedOnSize)
             }
+            #if os(macOS)
+            if model.makingPicture || model.savedFiles != nil {
+                Divider()
+                Group {
+                    if model.makingPicture {
+                        HStack(spacing: DS.Spacing.space4) {
+                            ProgressView().controlSize(.small)
+                            Text("Making the picture…")
+                        }
+                    } else if let saved = model.savedFiles {
+                        SavedFilesNote(model: model, files: saved)
+                    }
+                }
+                .padding(DS.Spacing.space6)
+            }
+            #endif
         }
         .frame(width: inSheet ? nil : Self.width)
         .modifier(RenderPanelCard(inSheet: inSheet))
@@ -464,12 +480,15 @@ struct DirectionDial: View {
 /// The panel's card: rounded glass over the view, or nothing in a sheet (the sheet is the card).
 private struct RenderPanelCard: ViewModifier {
     let inSheet: Bool
+    @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
         if inSheet {
             content
         } else {
             content
+                // In dark mode the glass takes on the pale studio floor and turns mid-grey, where the blue text can't be read.
+                .background(Color.black.opacity(colorScheme == .dark ? 0.45 : 0))
                 .clipShape(RoundedRectangle(cornerRadius: DS.Radius.window, style: .continuous))  // what scrolls ends at the panel's edge
                 .panelMaterial(in: .rect(cornerRadius: DS.Radius.window))
         }
