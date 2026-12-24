@@ -23,6 +23,8 @@ extension View {
 /// OK / Cancel — the choices that matter while sizing it, next to where you're looking.
 struct FeatureHUD: View {
     let model: DocumentModel
+    /// Two rows instead of one, where one is wider than the room between the panels (the viewport decides).
+    var stacked = false
 
     var body: some View {
         if let id = model.dragHandle?.featureID {
@@ -49,8 +51,10 @@ struct FeatureHUD: View {
         }
     }
 
+    /// One row, or two when the room between the panels is too narrow for it: what it does to the body over the rest.
     private func controls(_ id: FeatureID) -> some View {
-        HStack(spacing: DS.Spacing.space3) {
+        let rows = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: DS.Spacing.space2)) : AnyLayout(HStackLayout(spacing: DS.Spacing.space3))
+        return rows {
             if let op = model.operation(of: id) {
                 SegmentedPicker(selection: Binding(get: { op }, set: { model.setOperation($0, of: id) }), options: Array(BodyOperation.allCases), compact: true) { o in
                     o.title
@@ -58,6 +62,12 @@ struct FeatureHUD: View {
                 .fixedSize()
                 .help("Join adds to the body, Cut removes from it, New Body makes a separate body, Keep Overlap keeps only where they overlap")
             }
+            options(id)
+        }
+    }
+
+    private func options(_ id: FeatureID) -> some View {
+        HStack(spacing: DS.Spacing.space3) {
             if model.isMoveFeature(id) {
                 SegmentedPicker(selection: Binding(get: { model.isRotating(id) }, set: { model.setRotating($0, of: id) }), options: [false, true], compact: true) { $0 ? "Rotate" : "Move" }
                 .fixedSize()
