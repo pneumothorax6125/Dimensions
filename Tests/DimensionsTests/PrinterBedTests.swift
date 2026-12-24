@@ -50,9 +50,19 @@ import Testing
         #expect(o.bedPlate.allSatisfy { abs($0.pz - b.min.z) < 0.01 }, "flat, under the part")
         let outline = o.bed.flatMap { [$0.ax, $0.bx] }
         #expect(o.bedPlate.map(\.px).min() == outline.min() && o.bedPlate.map(\.px).max() == outline.max(), "the whole bed")
-        #expect(Renderer.bedNear.w == 0.9 && Renderer.bedFar.w == 0.9, "90 % opaque")
-        #expect(Renderer.bedNear.x < Renderer.bedFar.x, "dark grey, lighter where it catches the light")
-        #expect(Renderer.bedNear.x == Renderer.bedNear.y && Renderer.bedFar.x == Renderer.bedFar.z, "greys, not colours")
+        for dark in [true, false] {
+            let p = ViewportPalette.make(dark: dark, increaseContrast: false)
+            #expect(p.bedNear.w == 0.9 && p.bedFar.w == 0.9, "90 % opaque")
+            #expect(p.bedNear.x < p.bedFar.x, "lighter where it catches the light")
+            #expect(p.bedNear.x == p.bedNear.y && p.bedFar.x == p.bedFar.z, "greys, not colours")
+        }
+    }
+
+    /// A black bed on the light background showed through the side panels as a dark smudge behind their text.
+    @Test func theBedIsLightOnALightBackground() {
+        let p = ViewportPalette.make(dark: false, increaseContrast: false)
+        #expect(p.background.x - p.bedNear.x < 0.25, "about as light as the view")
+        #expect(p.background.x - p.bedFar.x > 0.05, "but still told apart from it")
     }
 
     /// The top layer can be turned off on its own: the plate and the outline stay, and the choice is kept between launches.
