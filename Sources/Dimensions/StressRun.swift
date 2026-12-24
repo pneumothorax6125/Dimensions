@@ -69,6 +69,10 @@ struct StressOutcome: @unchecked Sendable {
     var fill: PrintFill?
     /// They came from Bambu Studio, rather than being the usual ones.
     var fillKnown = true
+    /// The mesh node worked hardest in the weakest body, away from where it is held fast: where it gives way first.
+    var weakestNode: Int?
+    /// The layer directions the user chose in Print (This Side Down), as the run was given them.
+    var pickedUps: [FeatureID: SIMD3<Double>] = [:]
     /// The faces it was fixed at and pushed on, and whether it was taken to stand on the desk (see DeskHold).
     var held: Set<FaceRef> = [], pushed: Set<FaceRef> = []
     var onDesk = false
@@ -145,22 +149,30 @@ enum StressRun {
                                                triangles: tris)
             }
         }
+        // The one spot the result is about, as the colours show it.
+        let weakestNode = parts.min { $0.leastMargin < $1.leastMargin }.flatMap { part -> Int? in
+            let away = part.nodes.filter { !zone.contains($0) }
+            return (away.isEmpty ? Array(part.nodes) : away).map { ($0, StressView.work(result.nodeStress[$0], part.material, up: part.layersUp)) }
+                .max { $0.1 < $1.1 }?.0
+        }
         var deskRoom: Double?
         if onDesk, let f = try model.footings(down: setup.down.vector).min(by: { $0.room / $0.width < $1.room / $1.width }),
            f.room < max(1, 0.1 * f.width) { deskRoom = max(f.room, 0) }
-        return StressOutcome(result: result, mesh: model.mesh, parts: parts,
+        var outcome = StressOutcome(result: result, mesh: model.mesh, parts: parts,
                              bendsTooFar: result.maxDisplacement > 0.05 * prepared.diagonal
                                 || parts.contains { bendsTooFar($0, result, model.mesh) },
                              missingFaces: prepared.missing, diagonal: prepared.diagonal, glued: model.ties.count,
                              threadsStraight: straightThreads, pulledApart: pulledApart(result, prepared), fill: fill,
                              held: Set(setup.held), pushed: Set(setup.pushes.flatMap(\.faces)), deskRoom: deskRoom)
+        outcome.weakestNode = weakestNode
+        return outcome
     }
 
     /// The test on the part as `document` draws it, `bodies` being what it built (with their filaments): any twisted thread
     /// is untwisted first, on a rebuilt copy of the document (the part itself is not touched), and threads are glued into
     /// their bores.
     static func run(_ setup: StressSetup, document: CADDocument, bodies: [(body: BodyResult, filament: String?)],
-                    fill: PrintFill? = nil, onDesk: Bool = false, ticket: MeshTicket? = nil,
+                    layersUp: [FeatureID: SIMD3<Double>] = [:], fill: PrintFill? = nil, onDesk: Bool = false, ticket: MeshTicket? = nil,
                     progress: ((Double) -> Void)? = nil) throws -> StressOutcome {
         var tested = bodies, straight = false
         if let copy = straightThreads(document) {
@@ -170,8 +182,10 @@ enum StressRun {
             straight = true
         }
         if ticket?.isCancelled == true { throw CancellationError() }
-        return try run(setup, bodies: tested, threads: threadFeatures(document), straightThreads: straight, fill: fill,
-                       onDesk: onDesk, ticket: ticket, progress: progress)
+        var outcome = try run(setup, bodies: tested, threads: threadFeatures(document), straightThreads: straight, layersUp: layersUp,
+                              fill: fill, onDesk: onDesk, ticket: ticket, progress: progress)
+        outcome.pickedUps = layersUp
+        return outcome
     }
 
     /// MPa, how hard the print layers (normal `up`) are worked: the pull across them and the slide along them together,

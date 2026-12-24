@@ -1,5 +1,5 @@
-// The Print workspace's tools: the printer (Settings ▸ Printing's), the filament, the layers, and Split for a part too big for the bed.
-// The check, the turn on the bed and the export are in the panel at the right (PrintViews.swift).
+// The Print workspace's tools: the printer (Settings ▸ Printing's), the filament, the layers, Split for a part too big for the bed, the
+// side that lies on the bed (SideDown.swift), and the Fit and Order Summary panels (PrintTools.swift). The check, the turn on the bed and the export are in the panel at the right (PrintViews.swift).
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
@@ -15,6 +15,45 @@ struct PrintToolbar: View {
     }
 
     var sections: [ToolSection] {
+        #if os(macOS)
+        return shared + own
+        #else
+        return shared
+        #endif
+    }
+
+    #if os(macOS)
+    private var own: [ToolSection] {
+        let nothing = model.printBodies.isEmpty
+        return [
+            ToolSection("side") {
+                MoldGroup(title: "This Side Down") {
+                    ToolButton(title: "This Side Down", icon: "lay-on-floor", active: model.pickingSideDown,
+                               help: nothing ? "Show a body first: there is nothing to put on the bed"
+                                   : "Click the flat face that should lie on the bed. The design doesn't change") { model.toggleSideDownPick() }
+                        .disabled(nothing)
+                }
+            },
+            ToolSection("fit") {
+                MoldGroup(title: "Fit") {
+                    PopoverToolButton(title: "Fit", icon: "ruler", help: "How much room your printer needs between parts that slide together") {
+                        FitPanel(close: $0)
+                    }
+                }
+            },
+            ToolSection("order") {
+                MoldGroup(title: "Order Summary") {
+                    PopoverToolButton(title: "Order Summary", icon: "file-text",
+                                      help: nothing ? "Show a body first: there is nothing to order"
+                                          : "Material, colour, settings and weight, to send to a print service") { _ in OrderPanel(model: model) }
+                        .disabled(nothing)
+                }
+            },
+        ]
+    }
+    #endif
+
+    private var shared: [ToolSection] {
         [ToolSection("printer", systemBackground: true) { MoldGroup(title: "Printer") { AppPrinterMenu(model: model) } },
          ToolSection("filament") {
              MoldGroup(title: "Colour & Filament") {
@@ -74,26 +113,42 @@ private struct AppPrinterMenu: View {
             .pickerStyle(.inline)
             .labelsHidden()
         } label: {
-            HStack(spacing: DS.Spacing.space3) {
-                Icon("printer", size: 16, renderedStroke: Icon.toolStroke)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(Preferences.printerTitle).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                    if Preferences.printerIsFallback {
-                        // Bambu Studio couldn't be read: the size is a stand-in, said in orange so it isn't taken for the real printer.
-                        Text("\(Int(v.x)) × \(Int(v.y)) × \(Int(v.z)) mm?").font(.system(size: 10)).foregroundStyle(.orange).lineLimit(1)
-                    } else {
-                        Text("\(Int(v.x)) × \(Int(v.y)) × \(Int(v.z)) mm").font(.system(size: 10)).opacity(0.7).lineLimit(1)
-                    }
-                }
-                Icon("chevron-down", size: 8, weight: .medium).opacity(0.7)
-            }
-            .foregroundStyle(ink)
-            .frame(maxWidth: 190, minHeight: ToolListMetrics.toolMinHeight)
-            .padding(.horizontal, DS.Spacing.space3)
-            .id(printerID)  // its name and size follow a change made in Settings too
+            PrinterMenuLabel(title: Preferences.printerTitle, size: "\(Int(v.x)) × \(Int(v.y)) × \(Int(v.z)) mm", isGuess: Preferences.printerIsFallback)
+                .foregroundStyle(ink)
+                .id(printerID)  // its name and size follow a change made in Settings too
         }
         .ribbonMenuStyle()
         .fixedSize()
         .toolTip("The printer the part has to fit, the same as in Settings ▸ Printing")
+    }
+}
+
+/// The printer's button in Print and in Split: its name without the maker's, and the bed's size under it.
+struct PrinterMenuLabel: View {
+    let title: String
+    let size: String
+    /// Bambu Studio couldn't be read: the size is a stand-in, said in orange so it isn't taken for the real printer.
+    var isGuess = false
+
+    static func shortName(_ title: String) -> String {
+        guard let maker = PrinterPreset.makers.first(where: { title.hasPrefix($0 + " ") }) else { return title }
+        return String(title.dropFirst(maker.count + 1))
+    }
+
+    var body: some View {
+        HStack(spacing: DS.Spacing.space3) {
+            Icon("printer", size: 16, renderedStroke: Icon.toolStroke)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(Self.shortName(title)).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                if isGuess {
+                    Text(size + "?").font(.system(size: 10)).foregroundStyle(.orange).lineLimit(1)
+                } else {
+                    Text(size).font(.system(size: 10)).opacity(0.7).lineLimit(1)
+                }
+            }
+            Icon("chevron-down", size: 8, weight: .medium).opacity(0.7)
+        }
+        .frame(maxWidth: 260, minHeight: ToolListMetrics.toolMinHeight)  // no printer's name is this long; a typed one could be
+        .padding(.horizontal, DS.Spacing.space5)
     }
 }

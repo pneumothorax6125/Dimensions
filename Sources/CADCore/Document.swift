@@ -1151,12 +1151,15 @@ public struct CADDocument: Codable, Hashable, Sendable {
     /// Print ▸ Turn on bed: how far the part is turned about the vertical on the printer's bed (degrees, anticlockwise seen from
     /// above). Print placement only, like a slicer's: the model is not changed, and nothing is rebuilt.
     public var printTurn: Double = 0
+    /// Print ▸ This Side Down: the flat face of a body the user put on the bed, by the body. A body without one is put down on its
+    /// best side. Print placement only, too.
+    public var printDown: [FeatureID: String] = [:]
 
     public init(parameters: [Parameter] = [], features: [Feature] = []) {
         self.parameters = parameters; self.features = features
     }
 
-    private enum CodingKeys: String, CodingKey { case version, parameters, features, rollback, hidden, locked, bodyNames, bodyColors, bodyMaterials, bodyFilaments, bodyRoughness, bodyOpacity, faceAppearance, folders, folderOf, browserOrder, parameterFolders, parameterFolderOf, molds, printSplits, variants, stressTests, motion, referenceBodies, printedPieces, printTurn, thumbnail }
+    private enum CodingKeys: String, CodingKey { case version, parameters, features, rollback, hidden, locked, bodyNames, bodyColors, bodyMaterials, bodyFilaments, bodyRoughness, bodyOpacity, faceAppearance, folders, folderOf, browserOrder, parameterFolders, parameterFolderOf, molds, printSplits, variants, stressTests, motion, referenceBodies, printedPieces, printTurn, printDown, thumbnail }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -1186,6 +1189,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         referenceBodies = try c.decodeIfPresent(Set<FeatureID>.self, forKey: .referenceBodies) ?? []
         printedPieces = try c.decodeIfPresent(Set<FeatureID>.self, forKey: .printedPieces) ?? []
         printTurn = try c.decodeIfPresent(Double.self, forKey: .printTurn) ?? 0
+        printDown = try c.decodeIfPresent([FeatureID: String].self, forKey: .printDown) ?? [:]
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1216,6 +1220,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         if !referenceBodies.isEmpty { try c.encode(referenceBodies.sorted(), forKey: .referenceBodies) }
         if !printedPieces.isEmpty { try c.encode(printedPieces.sorted(), forKey: .printedPieces) }
         if printTurn != 0 { try c.encode(printTurn, forKey: .printTurn) }
+        if !printDown.isEmpty { try c.encode(printDown, forKey: .printDown) }
         // A picture of the part for Finder's Quick Look; given when saving, never part of the design itself.
         if let png = encoder.userInfo[.cadThumbnail] as? Data { try c.encode(png, forKey: .thumbnail) }
     }
@@ -1244,6 +1249,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         d.referenceBodies = []
         d.printedPieces = []
         d.printTurn = 0  // where it sits on the bed is only for printing
+        d.printDown = [:]
         d.variants = []  // a version only matters once applied, as parameter values
         for i in d.features.indices {
             d.features[i].name = ""

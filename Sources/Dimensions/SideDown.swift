@@ -1,0 +1,72 @@
+// Print ▸ This Side Down: click the flat face that should lie on the bed. Print placement only: the design and its timeline stay as
+// they are. The view, the check, the layers, the export and the strength test's layers all take the side from `pickedDown`.
+// Copyright © 2026 pneumothorax6125
+// SPDX-License-Identifier: GPL-3.0-or-later
+import CADCore
+import CADKernel
+import Foundation
+import simd
+
+extension DocumentModel {
+    /// The direction, in the body as drawn, that the user put on the bed. Nil when none was picked, or that face is gone or no longer
+    /// flat: the body is then put down on its best side again.
+    func pickedDown(of body: BodyResult) -> SIMD3<Double>? {
+        guard let face = document.printDown[body.id], let frame = try? body.body.faceFrame(face) else { return nil }
+        return simd_normalize(frame.normal)
+    }
+
+    /// Which way the layers of each body with a picked side are stacked, for the strength test.
+    var pickedLayersUp: [FeatureID: SIMD3<Double>] {
+        guard !document.printDown.isEmpty else { return [:] }
+        return Dictionary(bodies.compactMap { b in pickedDown(of: b).map { (b.id, -$0) } }, uniquingKeysWith: { a, _ in a })
+    }
+
+    static let sideDownPrompt = "Click the flat face that should lie on the bed"
+    /// What the hint line says while a side is being picked: the question, or why the last click didn't answer it.
+    var sideDownPrompt: String { sideDownNote ?? Self.sideDownPrompt }
+
+    func toggleSideDownPick() {
+        if pickingSideDown { return endSideDownPick() }
+        if pendingTool != nil { cancelTool() }
+        selection = []
+        sideDownNote = nil
+        pickingSideDown = true
+        overlayRevision += 1
+    }
+
+    func endSideDownPick() {
+        guard pickingSideDown else { return }
+        pickingSideDown = false
+        sideDownNote = nil
+        overlayRevision += 1
+    }
+
+    /// A click while a side is being picked. Anything but a flat face keeps asking.
+    func pickSideDown(_ pick: PickID?) {
+        guard let pick else { return }
+        guard let ref = faceRef(pick), let body = result?.body(ref.body), (try? body.faceFrame(ref.face)) != nil else {
+            sideDownNote = "That isn't a flat face, so it can't lie on the bed. Click a flat one"
+            return
+        }
+        endSideDownPick()
+        mutate("This Side Down") { $0.printDown[ref.body] = ref.face }
+        sideDownChanged()
+    }
+
+    /// The shown bodies lying on a side the user picked.
+    var pickedSides: [FeatureID] { ownBodies.filter { !isHidden($0.id) && pickedDown(of: $0) != nil }.map(\.id) }
+
+    /// Back to each shown body's best side.
+    func clearPickedSides() {
+        let ids = Set(ownBodies.filter { !isHidden($0.id) }.map(\.id)).intersection(document.printDown.keys)
+        guard !ids.isEmpty else { return }
+        mutate("Automatic Side Down") { doc in for id in ids { doc.printDown[id] = nil } }
+        sideDownChanged()
+    }
+
+    private func sideDownChanged() {
+        #if os(macOS)
+        printLayoutChanged()
+        #endif
+    }
+}

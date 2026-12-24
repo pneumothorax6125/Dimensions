@@ -25,6 +25,25 @@ struct ToolPins: Equatable {
     mutating func toggle(_ id: String) {
         if let i = ids.firstIndex(of: id) { ids.remove(at: i) } else { ids.append(id) }
     }
+
+    /// The groups whose defaults changed, with what they were. A group saved exactly as it came was never really chosen, so once
+    /// (`adoptedKey`) it is given the new defaults; after that whatever is saved is the user's own, even when it is the same.
+    static let formerDefaults: [String: [String]] = [
+        "design.create": ["Extrude", "Revolve", "Sweep", "Loft"],
+        "design.modify": ["Fillet", "Chamfer", "Hole", "Thread", "Shell", "Draft", "Project", "Move", "Scale", "Lay on Floor", "Combine", "Split Body"],
+        "design.inspect": ["Measure", "Section Analysis"],
+        "sketch.create": ["Lines", "Point", "Rectangles", "Circles", "Arcs", "Sketch Dimension"],
+    ]
+    static let adoptedKey = "toolbarDefaults2"
+
+    static func adoptNewDefaults(_ store: UserDefaults = .standard) {
+        guard !store.bool(forKey: adoptedKey) else { return }
+        store.set(true, forKey: adoptedKey)
+        for (group, former) in formerDefaults {
+            let key = Preferences.toolbarPins(group)
+            if let saved = store.string(forKey: key), Set(saved.split(separator: ",").map(String.init)) == Set(former) { store.removeObject(forKey: key) }
+        }
+    }
 }
 
 /// A tool in a toolbar group: its button when pinned, and its row in the group's list.
@@ -49,6 +68,12 @@ struct GroupTool: Identifiable {
     /// The modes are a submenu: the arrow beside the button and the row in the group's list open a list of them by name,
     /// rather than showing them as small icons.
     var modesAsMenu = false
+    /// The button has nothing of its own to do: it opens the list of its modes (Import, Compare Size).
+    var opensModes = false
+    /// A menu beside the button, for more ways than a list of modes can hold (Hole's screws, inserts and magnets).
+    var menu: AnyView?
+    /// What the arrow says on hover; nil: "Choose how to draw the …".
+    var arrowHelp: String?
     /// A popover the tool asks for (the offset distance, the list of constraints). It opens on the
     /// tool's button, or on the group's name while the tool isn't in the toolbar.
     var popover: ToolPopover?
@@ -243,7 +268,13 @@ private struct ToolMenuRows: View {
 
     var body: some View {
         ForEach(tools) { tool in
-            if tool.modes.isEmpty {
+            if let menu = tool.menu {
+                Menu(tool.title) {
+                    Button(tool.title) { run(tool) }
+                    menu
+                }
+                .disabled(!tool.enabled)
+            } else if tool.modes.isEmpty {
                 Toggle(tool.title, isOn: Binding(get: { tool.active }, set: { _ in run(tool) }))
                     .disabled(!tool.enabled)
             } else {
@@ -390,7 +421,16 @@ private struct PinnedTool: View {
     }
 
     var body: some View {
-        if tool.modes.isEmpty {
+        if let menu = tool.menu {
+            HStack(spacing: 0) {
+                button(bare: inline)
+                ToolMenuArrow(tool: tool, menu: menu)
+                    .foregroundStyle(onTint ? toolsInk : Color.primary)
+            }
+            .padding(.trailing, inline ? DS.Spacing.space2 : 0)
+            .background(fill, in: Capsule())
+            .onHover { hovering = $0 }
+        } else if tool.modes.isEmpty {
             button(bare: false)
         } else {
             HStack(spacing: 0) {
@@ -402,7 +442,7 @@ private struct PinnedTool: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(onTint ? toolsInk : Color.primary)
-                .toolTip("Choose how to draw the \(tool.title.lowercased())")
+                .toolTip(tool.arrowHelp ?? "Choose how to draw the \(tool.title.lowercased())")
                 .accessibilityLabel("\(tool.title) options")
                 .popover(isPresented: $modesOpen, arrowEdge: ToolListMetrics.arrowEdge) {
                     if tool.modesAsMenu {
@@ -429,9 +469,30 @@ private struct PinnedTool: View {
     }
 
     private func button(bare: Bool) -> some View {
-        ToolButton(title: tool.title, icon: tool.icon, active: tool.active, help: tool.tooltip, bare: bare, action: tool.action)
-            .disabled(!tool.enabled)
-            .toolPopover(tool.popover)
+        ToolButton(title: tool.title, icon: tool.icon, active: tool.active, help: tool.tooltip, bare: bare) {
+            if tool.opensModes { modesOpen = true } else { tool.action() }
+        }
+        .disabled(!tool.enabled)
+        .toolPopover(tool.popover)
+    }
+}
+
+/// The small arrow beside a tool that opens its menu.
+private struct ToolMenuArrow: View {
+    let tool: GroupTool
+    let menu: AnyView
+
+    var body: some View {
+        Menu { menu } label: {
+            Icon("chevron-down", size: 10)
+                .frame(width: ToolListMetrics.arrowSize.width, height: ToolListMetrics.arrowSize.height)
+                .contentShape(Rectangle())
+        }
+        .ribbonMenuStyle()
+        .fixedSize()
+        .disabled(!tool.enabled)
+        .toolTip(tool.arrowHelp ?? "More ways to use \(tool.title)")
+        .accessibilityLabel("\(tool.title) options")
     }
 }
 
@@ -665,6 +726,7 @@ private struct ToolGroupRow: View {
             ForEach(tool.modes) { mode in
                 ModeChip(tool: tool, mode: mode) { run(mode) }
             }
+            if let menu = tool.menu { ToolMenuArrow(tool: tool, menu: menu) }
             Text(tool.shortcut ?? "")
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 16)

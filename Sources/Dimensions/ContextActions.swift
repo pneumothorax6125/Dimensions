@@ -264,7 +264,8 @@ extension DocumentModel {
 
     /// Looks straight at a face and frames it: the camera comes to stand on the face's outward side, so the face fills the view.
     /// A face that curves (a cylinder) has no one direction, so it is looked at from outside the body, through the face's middle.
-    func zoomToFace(_ pick: PickID) {
+    /// `aslant`: from beside and above (or below) it instead, so that what is next to the face shows too.
+    func zoomToFace(_ pick: PickID, aslant: Bool = false) {
         guard pick.isFace, let m = meshes[safe: pick.body], pick.element < m.mesh.faceNames.count else { return }
         let mesh = m.mesh
         var lo = SIMD3<Float>(repeating: .infinity), hi = SIMD3<Float>(repeating: -.infinity)
@@ -288,6 +289,10 @@ extension DocumentModel {
             // Curved: from the body's middle out through the face's.
             let out = (lo + hi) / 2 - (bodyLo + bodyHi) / 2
             normal = simd_length(out) > 1e-4 ? out : SIMD3(0, 0, 1)
+        }
+        if aslant {
+            let n = simd_normalize(normal)
+            normal = n + (abs(n.z) > 0.9 ? SIMD3(0.5, -0.7, 0) : SIMD3(-n.y, n.x, 0) * 0.7 + SIMD3(0, 0, 0.5))
         }
         // A small face is framed as if it were a few millimetres across, so it isn't zoomed to a speck.
         let mid = (lo + hi) / 2
