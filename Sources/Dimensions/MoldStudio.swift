@@ -161,15 +161,8 @@ extension DocumentModel {
         choosingWorkspaceBody = entering && document.molds.isEmpty  // nothing made yet: the bodies are there to click
         if entering {
             if activeMoldID == nil || !document.molds.contains(where: { $0.id == activeMoldID }) { activeMoldID = document.molds.first?.id }
-            // The Mold workspace has no timeline: it goes while the workspace is on, and comes back after it (if it was open).
-            timelineHiddenByMold = showTimeline
-            showTimeline = false
             if moldsStale || moldResults.isEmpty { rebuildMolds(fit: true) } else { sceneRevision += 1; fitRevision += 1 }
         } else {
-            if timelineHiddenByMold {
-                if renderView { panelsHiddenByRender.timeline = true } else { showTimeline = true }  // Render keeps its panels away until it is left
-            }
-            timelineHiddenByMold = false
             sceneRevision += 1
             fitRevision += 1
         }

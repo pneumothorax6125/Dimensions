@@ -40,7 +40,7 @@ enum Workspace: String, CaseIterable, Identifiable, Sendable {
     static var inWindowMenu: [Workspace] { switchable + [.split] }
 
     /// Workspaces about the finished part rather than its making: the timeline is put away while one is open.
-    var hidesTimeline: Bool { self == .split || self == .print || self == .test }
+    var hidesTimeline: Bool { self == .split || self == .print || self == .test || self == .mold }
 
     /// Workspaces whose right column is the job itself, not the design's inspector: it opens with them.
     var hasJobPanel: Bool { self == .print || self == .test }
@@ -97,7 +97,7 @@ extension DocumentModel {
         if renderView, next != .render { applyRenderView(false) }
         if next == .render { applyRenderView(true) }
         workspace = next
-        // The timeline goes on the way into Split, Print or Test, and comes back (if it was open) on the way out of them.
+        // The timeline goes on the way into Split, Print, Test or Mold, and comes back (if it was open) on the way out of them.
         if next.hidesTimeline && !previous.hidesTimeline {
             timelineHiddenByWorkspace = showTimeline
             showTimeline = false
@@ -110,6 +110,7 @@ extension DocumentModel {
         if next.hasJobPanel, !previous.hasJobPanel { jobPanelChanged(entering: true) }
         if next.hidesTimeline { selectedFeature = nil }  // a step can't be seen or changed there, nor its arrows
         #if os(macOS)
+        lastExport = nil  // "Saved…" is about the screen it was exported from
         // The bodies lie on the bed in Print, and go back to where they are drawn after it.
         if next == .print || previous == .print { sceneRevision += 1; overlayRevision += 1; fitRevision += 1 }
         if next == .test, testMode == .strength { rerunStaleStressTests() }
