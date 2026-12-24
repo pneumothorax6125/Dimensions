@@ -95,6 +95,7 @@ extension DocumentModel {
     func setTestMode(_ mode: TestMode) {
         guard mode != testMode else { return }
         testMode = mode
+        dropUnusableEdges()
         strengthPeek = nil
         sceneRevision += 1  // the Motion side shows a step of its own
         overlayRevision += 1
