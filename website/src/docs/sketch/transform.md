@@ -42,7 +42,7 @@ The copies show live and stay **linked**. They are rebuilt from the originals, s
 
 Counts, spacings and the spread can be expressions or parameters (`n`, `width / 2`). Dragging replaces the expression with a number.
 
-Press [[Return]] or **OK** to keep the pattern as one undo step. [[Esc]] or **Cancel** takes it back.
+Press [[Return]] or **Create** to keep the pattern as one undo step. [[Esc]] or **Cancel** takes it back.
 
 ### Change or remove a pattern
 
@@ -57,7 +57,7 @@ Press **Mirror** to copy the selected curves to the other side of a line. Like a
 1. Select the curves to mirror, or select nothing to mirror the whole sketch.
 2. Press **Mirror**.
 3. Click the **line** to mirror across: a drawn line, a **construction line**, or a **projected edge** from the model. Or press **X Axis** or **Y Axis** in the bar at the bottom to mirror across the sketch's own axes.
-4. Press [[Return]] or **OK** to keep it. [[Esc]] or **Cancel** takes it back.
+4. Press [[Return]] or **Create** to keep it. [[Esc]] or **Cancel** takes it back.
 
 Click another line, or an axis button, to change the line before you keep it.
 
@@ -71,7 +71,7 @@ Each mirror has a **Mirror button** (the two-triangle icon) at the top right of 
 
 The image is read-only like a pattern's copies: you can't draw to it, constrain it or drag it, but you can extrude its profiles. A mirror copies what other mirrors and patterns made, so a shape you have mirrored once can be mirrored again, image and all, across a second line. Mirrors are made in order: change an earlier one and the later ones that copy its image follow. Curves added to the sketch later are not part of a mirror; press **Mirror** again for them.
 
-If you leave the sketch while the mirror bar is open and a line is chosen, the mirror is kept, as if you had pressed **OK**.
+If you leave the sketch while the mirror bar is open and a line is chosen, the mirror is kept, as if you had pressed **Create**.
 
 Mirroring bodies, not sketches, is in [Mirror and pattern](doc:modify/mirror-pattern).
 

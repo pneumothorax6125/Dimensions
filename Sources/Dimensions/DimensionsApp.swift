@@ -329,7 +329,7 @@ struct DimensionsCommands: Commands {
             toolItem(.plane, title: "Construction Plane")
             toolItem(.planeAtAngle, title: "Construction Plane at Angle")
             toolItem(.planeAlongPath, title: "Construction Plane Along Path")
-            toolItem(.canvas, title: "Canvas (Reference Image)…")
+            toolItem(.canvas, title: DesignTool.canvasMenuTitle)
             Divider()
             Button("Rebuild") { LetterShortcut.perform(model) { model?.regenerate() } }
                 .shortcut(.rebuild)

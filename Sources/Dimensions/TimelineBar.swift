@@ -145,7 +145,7 @@ struct TimelineBar: View {
                 }
             }
             if model.document.features.isEmpty {
-                Text("Features you add appear here, in the order they're built.")
+                Text("The steps you take appear here, in the order they're built.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
@@ -165,9 +165,9 @@ struct TimelineBar: View {
             Button { model.setMarker(0) } label: { Image(systemName: "backward.end.fill") }
                 .help("Roll back to the start").accessibilityLabel("Start").disabled(at == 0)
             Button { model.setMarker(at - 1) } label: { Image(systemName: "backward.frame.fill") }
-                .help("Step back one feature").accessibilityLabel("Back one").disabled(at == 0)
+                .help("Go back one step").accessibilityLabel("Back one").disabled(at == 0)
             Button { model.setMarker(at + 1) } label: { Image(systemName: "forward.frame.fill") }
-                .help("Step forward one feature").accessibilityLabel("Forward one").disabled(at >= count)
+                .help("Go forward one step").accessibilityLabel("Forward one").disabled(at >= count)
             Button { model.setMarker(count) } label: { Image(systemName: "forward.end.fill") }
                 .help("Roll forward to the end").accessibilityLabel("End").disabled(at >= count)
         }
@@ -275,8 +275,8 @@ struct TimelineBar: View {
     /// Where the marker is, for VoiceOver.
     private var markerDescription: String {
         let features = model.document.features, at = min(marker, features.count)
-        if at >= features.count { return "At the end, after all \(features.count) features" }
-        if at == 0 { return "At the start, before \(features.first?.name ?? "the first feature")" }
+        if at >= features.count { return "At the end, after all \(features.count) steps" }
+        if at == 0 { return "At the start, before \(features.first?.name ?? "the first step")" }
         return "After \(features[at - 1].name), \(at) of \(features.count)"
     }
 }

@@ -158,7 +158,7 @@ extension DocumentModel {
         }
 
         for feature in document.features {
-            add("Edit \(feature.name)", "Feature", keywords: "change open select") { self.editFeature(feature.id) }
+            add("Edit \(feature.name)", "Step", keywords: "change open select") { self.editFeature(feature.id) }
         }
         return items
     }

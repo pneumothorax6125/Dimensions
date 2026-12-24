@@ -1,14 +1,14 @@
 ---
-title: Split Body
+title: Cut Body Apart
 description: Divide bodies into new bodies along a plane, a face or a sketch profile.
 ---
 
-**Split Body** cuts a body in two (or more) along a plane, a face or a sketch profile, and keeps every piece as a body of its own. Key: [[⇧S]] (every plain letter was already taken; you can change it in Settings). It is in the **Modify** group.
+**Cut Body Apart** cuts a body in two (or more) along a plane, a face or a sketch profile, and keeps every piece as a body of its own. Key: [[⇧S]] (every plain letter was already taken; you can change it in Settings). It is in the **Modify** group.
 
 ## Use it
 
-1. Press [[⇧S]] for **Split Body**, or right-click a face and choose **Split Body…**.
-2. Click the **bodies to split**. Click any face of a body, or pick it in the browser. Each click adds a body, and clicking it again takes it out. With only one body in the model you can skip this step.
+1. Press [[⇧S]] for **Cut Body Apart**, or right-click a face and choose **Cut Body Apart…**.
+2. Click the **bodies to cut**. Click any face of a body, or pick it in the browser. Each click adds a body, and clicking it again takes it out. With only one body in the model you can skip this step.
 3. Click what divides them:
    - an **origin plane** or a **construction plane**,
    - a **profile** in a visible sketch (it splits along the plane the sketch lies on), or
@@ -26,9 +26,9 @@ A plane, a flat face or a profile cuts **all the way through**, as if it had no 
 
 | Field | What it does |
 |---|---|
-| **Bodies** | The bodies that are split |
-| **Split with** | The plane, face or profile that divides them |
-| **Split the selected bodies too** | Adds the bodies you have selected to the split |
+| **Bodies** | The bodies that are cut |
+| **Cut with** | The plane, face or profile that divides them |
+| **Cut the selected bodies too** | Adds the bodies you have selected to the cut |
 
 To split along a different place, move the construction plane or sketch that the split uses; the pieces follow.
 
@@ -41,10 +41,10 @@ To split along a different place, move the construction plane or sketch that the
 
 Cutting a part that is too big for your printer? The [Split to Print](doc:print/split-to-print) workspace does the sums for you and adds connectors.
 
-## Split into Parts
+## Separate Loose Pieces
 
-A body can be several loose pieces that were joined into one body without ever touching (two blocks extruded from one sketch, say). **Split into Parts** turns each piece into a body of its own, like the "split to parts" button in a slicer. No cutting plane is needed.
+A body can be several loose pieces that were joined into one body without ever touching (two blocks extruded from one sketch, say). **Separate Loose Pieces** turns each piece into a body of its own, like the "split to parts" button in a slicer. No cutting plane is needed.
 
-Right-click a body in the browser (or a face in the viewport) and choose **Split into Parts**, or use the button in the Inspector. With several bodies selected it works on all of them. The biggest piece keeps the body's name and identity; the others become Body2, Body3 and so on. A body that is all in one piece says so and changes nothing.
+Right-click a body in the browser (or a face in the viewport) and choose **Separate Loose Pieces**, or use the button in the Inspector. With several bodies selected it works on all of them. The biggest piece keeps the body's name and identity; the others become Body2, Body3 and so on. A body that is all in one piece says so and changes nothing.
 
 Splitting along a plane now does the same for loose pieces: if a plane cuts one part, any part it never touches becomes its own body too, instead of staying tied to the original.

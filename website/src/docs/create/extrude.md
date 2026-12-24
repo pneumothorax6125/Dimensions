@@ -22,7 +22,7 @@ Beside the field are buttons for what to do with the result:
 | **Cut** | Removes material from the body |
 | **Intersect** | Keeps only where the new shape and the body overlap |
 
-There is also a flip button to reverse the direction, then **Cancel** and **OK**.
+There is also a flip button to reverse the direction, then **Cancel** and **Create** (**Done** when you change one you made before).
 
 ## Ways to extrude
 

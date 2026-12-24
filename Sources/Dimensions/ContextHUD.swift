@@ -84,7 +84,7 @@ struct FeatureHUD: View {
                         Button(option.label) { model.setDraftPivot(option.face, of: id) }
                     }
                 } label: {
-                    Label("Stays put: " + (pivots.first { $0.face == now }.map { $0.label.components(separatedBy: " (").first ?? $0.label } ?? "pick"),
+                    Label("Stays put: " + (pivots.first { $0.face == now }?.label ?? "pick"),
                           systemImage: "square.dashed.inset.filled")
                 }
                 .menuStyle(.button)
@@ -114,14 +114,28 @@ struct FeatureHUD: View {
             }
             if model.newFeature == id {
                 Button("Cancel") { model.cancelNewFeature() }
-                    .help("Remove this new feature (Esc in the field only undoes the typing)")
+                    .help("Take this new step out again (Esc in the field only undoes the typing)")
             }
             // No default-button shortcut: it would take Return from the size field before the
             // field could store what was typed. Return in the field already means OK.
-            Button("OK") { model.finishFeatureEdit() }
-                .help("Done (Return)")
+            Button(FinishTitle.of(new: model.newFeature == id)) { model.finishFeatureEdit() }
+                .help(FinishTitle.help(new: model.newFeature == id))
         }
     }
+}
+
+/// What the button that ends a step says: it makes a new one, and is done with one that was there. (The iPad says OK, which is
+/// what its number pad and its tutorial say.)
+enum FinishTitle {
+    static func of(new: Bool) -> String {
+        #if os(macOS)
+        new ? "Create" : "Done"
+        #else
+        "OK"
+        #endif
+    }
+
+    static func help(new: Bool) -> String { new ? "Keep it (Return)" : "Done with it (Return)" }
 }
 
 /// The Pattern tool's options, under its fields: rectangular or circular, what is wrong with the
@@ -145,7 +159,7 @@ struct SketchPatternHUD: View {
                         model.overlayRevision += 1
                     }
                     .help("Take the offset back (Esc)")
-                    Button("OK") { model.commitSketchTyped() }
+                    Button(FinishTitle.of(new: true)) { model.commitSketchTyped() }
                         .help("Keep the offset (Return)")
                 }
             }
@@ -177,7 +191,7 @@ struct SketchPatternHUD: View {
                         model.overlayRevision += 1
                     }
                     .help("Take the pattern back (Esc)")
-                    Button("OK") { model.commitSketchTyped() }
+                    Button(FinishTitle.of(new: session.patternIsNew)) { model.commitSketchTyped() }
                         .help("Keep the pattern (Return)")
                 }
             }
@@ -217,9 +231,9 @@ struct SketchMirrorBar: View {
                     model.overlayRevision += 1
                 }
                 .help("Take the mirror back (Esc)")
-                Button("OK") { model.commitSketchTyped() }
+                Button(FinishTitle.of(new: session.mirrorIsNew)) { model.commitSketchTyped() }
                     .disabled(setup.line == "")
-                    .help("Keep the mirror (Return)")
+                    .help(setup.line == "" ? "Click the line to mirror across first" : "Keep the mirror (Return)")
             }
             .touchControls()
             .padding(.horizontal, DS.Spacing.space4)
@@ -263,10 +277,10 @@ struct FeatureDoneBar: View {
                 }
                 if model.newFeature == id {
                     Button("Cancel") { model.cancelNewFeature() }
-                        .help("Remove this new feature")
+                        .help("Take this new step out again")
                 }
-                Button("OK") { model.finishFeatureEdit() }
-                    .help("Done (Return)")
+                Button(FinishTitle.of(new: model.newFeature == id)) { model.finishFeatureEdit() }
+                    .help(FinishTitle.help(new: model.newFeature == id))
             }
             .touchControls()
             .padding(.horizontal, DS.Spacing.space4)

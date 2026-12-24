@@ -35,7 +35,7 @@ In the inspector, **Across** switches between the plane and the X, Y or Z axis, 
 
 **Pattern** repeats bodies, or features, in a row, around an axis or along a path. Key: [[T]].
 
-The bar at the bottom has two switches while the tool waits: **Bodies | Features** (what to repeat) and **Objects | Axis or Path** (what the next click picks).
+The bar at the bottom has two switches while the tool waits: **Bodies | Steps** (what to repeat) and **Bodies (or Steps) | Axis or Path** (what the next click picks).
 
 1. Press [[T]] for **Pattern**.
 2. Pick what to repeat:

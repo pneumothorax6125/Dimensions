@@ -9,7 +9,7 @@ description: Model a metric or inch screw thread on a shaft or in a hole, with a
 
 1. Press [[D]] for **Thread**, or right-click a round face and choose **Thread…**.
 2. Click the **side of a shaft** or the **wall of a hole**. If you click a flat face, the round face next to it is used.
-3. The thread appears in the size that suits the face. Adjust it in the inspector and press **OK**.
+3. The thread appears in the size that suits the face. Adjust it in the inspector and press **Create**.
 
 [[⇧]]-click to pick several faces and thread them together with [[Return]]. Holes and shafts of different sizes can be picked together: they are made as one step, and the inspector shows a **Standard** and **Size** for each of them. The tolerance offset, length and direction are shared by all.
 

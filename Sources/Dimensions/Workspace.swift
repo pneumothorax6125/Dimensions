@@ -51,7 +51,7 @@ enum Workspace: String, CaseIterable, Identifiable, Sendable {
     var help: String {
         switch self {
         case .start: "The start page: new and recent parts, and the ways to begin"
-        case .design: "Model the part: sketches, features and the timeline"
+        case .design: "Draw the part: sketches, shapes and the timeline of steps"
         case .test: "Test the part before you print it: whether it holds a weight, and whether its moving pieces run without hitting anything"
         case .print: "Get the part ready to print: the bed, its weight, the print check and the hand-off to Bambu Studio"
         case .split: "Cut a part that is too big for the bed into pieces, with connectors (from Print)"

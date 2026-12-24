@@ -15,6 +15,12 @@ extension DocumentModel {
     func faceName(_ face: FaceRef) -> String { "Face of \(bodyName(face.body))" }
     func edgeName(_ edge: EdgeRef) -> String { "Edge of \(bodyName(edge.body))" }
 
+    /// What kind of step this is, called what its tool is called.
+    func stepType(_ feature: Feature) -> String {
+        if case .split(let s) = feature.kind { return s.stepTitle }
+        return feature.typeName
+    }
+
     /// What the pointer is over, for the status bar.
     func title(of pick: PickID) -> String? {
         if let id = constructionPlane(of: pick) { return featureName(id) }
@@ -42,4 +48,9 @@ extension DocumentModel {
         case .plane(let id): return featureName(id)
         }
     }
+}
+
+extension SplitFeature {
+    /// The name of the tool that made this step: one kind of step does both.
+    var stepTitle: String { tool == .parts ? DesignTool.separateTitle : DesignTool.split.rawValue }
 }
