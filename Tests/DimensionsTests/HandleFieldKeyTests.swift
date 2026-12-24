@@ -57,6 +57,42 @@ import Testing
         try await settle(model)
     }
 
+    /// With the arrow's tip above the window, the field was put at the very top, over the toolbar's buttons.
+    @Test func aFieldStaysOffTheToolbar() async throws {
+        var document = CADDocument()
+        document.features = [Feature(id: "b", name: "Box1", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "10", length: "10", height: "150")))]
+        let model = DocumentModel(document: document)
+        try await settle(model)
+        model.selectedFeature = "b"
+
+        let view = ViewportMTKView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), device: nil)
+        let renderer = try #require(Renderer())
+        view.device = renderer.device
+        view.renderer = renderer
+        view.model = model
+        view.chromeTop = 52
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        view.draw(view.bounds)
+        let handle = try #require(model.dragHandles.first)
+        let tip = SIMD3<Float>(Float(handle.anchor.x), Float(handle.anchor.y), Float(handle.anchor.z))
+        let at = try #require(renderer.camera.project(tip, viewSize: view.bounds.size))
+        #expect(at.y < 52, "the arrow is above the view's clear part, or this tests nothing: \(at)")
+        let frameView = try #require(window.contentView?.superview)
+        let field = try #require(allSubviews(of: frameView).compactMap { $0 as? ValueField }.first { $0.input == nil && !$0.isHidden })
+        #expect(field.frame.minY >= 52, "\(field.frame)")
+
+        // And off the timeline, with its buttons, when the arrow is below the window.
+        view.panelInsets = (0, 0, 100)
+        renderer.camera.target.z += 400
+        view.draw(view.bounds)
+        let low = try #require(renderer.camera.project(tip, viewSize: view.bounds.size))
+        #expect(low.y > 500, "\(low)")
+        #expect(field.frame.maxY <= 500, "\(field.frame)")
+        let bar = try #require(allSubviews(of: frameView).first { $0 is SelfSizingHostingView<FeatureHUD> })
+        #expect(bar.frame.maxY <= 500 && !bar.frame.intersects(field.frame), "\(bar.frame), field \(field.frame)")
+    }
+
     /// A hole shows two fields side by side. They held only numbers, so there was no telling the depth from the diameter.
     @Test func eachOfAHolesFieldsSaysWhatItSets() async throws {
         var document = CADDocument()

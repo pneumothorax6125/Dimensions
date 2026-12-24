@@ -274,7 +274,7 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
             FeatureDoneBar(model: model)
                 .padding(.leading, model.showSidebar ? Panel.sidebarWidth + Panel.margin : Panel.inset)
                 .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : Panel.inset)
-                .padding(.bottom, (model.showTimeline ? TimelineBar.height + 2 * Panel.inset : Panel.inset) + DS.ControlHeight.large + Panel.inset)
+                .padding(.bottom, Panel.barInset(timeline: model.showTimeline))
                 .animation(fade, value: model.featureWithoutHandle)
                 .followsPanels(model, panelSlide)
         }
@@ -283,7 +283,7 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
             SketchMirrorBar(model: model)
                 .padding(.leading, model.showSidebar ? Panel.sidebarWidth + Panel.margin : Panel.inset)
                 .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : Panel.inset)
-                .padding(.bottom, (model.showTimeline ? TimelineBar.height + 2 * Panel.inset : Panel.inset) + DS.ControlHeight.large + Panel.inset)
+                .padding(.bottom, Panel.barInset(timeline: model.showTimeline))
                 .animation(fade, value: model.sketchSession?.isMirroring == true)
                 .followsPanels(model, panelSlide)
         }
