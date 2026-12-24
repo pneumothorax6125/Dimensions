@@ -124,7 +124,7 @@ extension DocumentModel {
 
     static let bambuStudioID = "com.bambulab.bambu-studio"
 
-    /// The Export dialog. Nil if the user cancels. With one body there is nothing to group, so that choice is disabled.
+    /// The Export dialog. Nil if the user cancels. With one body there is nothing to group, so that choice isn't there.
     /// `offersLayout` adds the choice to lay the bodies out for printing (the part's own export; split pieces and mold halves
     /// are laid out by their workspace already).
     static func askExportChoice(bodyCount: Int, noun: String = "bodies", offersLayout: Bool = false) -> ExportChoice? {
@@ -132,7 +132,8 @@ extension DocumentModel {
 
         let alert = NSAlert()
         alert.messageText = "Export"
-        alert.informativeText = "Choose a file format and how the \(noun) are put into files."
+        let single = bodyCount == 1
+        alert.informativeText = single ? "Choose a file format." : "Choose a file format, and one file or several."
 
         let format = NSPopUpButton(frame: .zero, pullsDown: false)
         let formats: [ExportFormat] = [.stl, .threeMF, .step]
@@ -144,18 +145,11 @@ extension DocumentModel {
         formatRow.spacing = 8
 
         let target = RadioTarget()
-        let one = NSButton(radioButtonWithTitle: "All \(noun) as one single part", target: target, action: #selector(RadioTarget.chosen))
-        let many = NSButton(radioButtonWithTitle: "All \(noun) as individual parts", target: target, action: #selector(RadioTarget.chosen))
-        let individual = bodyCount > 1 && last.grouping == .individualParts
+        let one = NSButton(radioButtonWithTitle: "All \(bodyCount) \(noun) in one file", target: target, action: #selector(RadioTarget.chosen))
+        let many = NSButton(radioButtonWithTitle: "\(bodyCount) files, one for each, in a folder you choose", target: target, action: #selector(RadioTarget.chosen))
+        let individual = !single && last.grouping == .individualParts
         one.state = individual ? .off : .on
         many.state = individual ? .on : .off
-        let single = bodyCount == 1
-        one.isEnabled = !single
-        many.isEnabled = !single
-        let note = NSTextField(labelWithString: single ? "The part has one body."
-            : "Individual parts: one file for each of the \(bodyCount) \(noun), in a folder you choose.")
-        note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        note.textColor = .secondaryLabelColor
 
         let layOut = NSButton(checkboxWithTitle: "Lay out for printing (STL and 3MF)", target: nil, action: nil)
         layOut.state = last.layOut ? .on : .off
@@ -176,12 +170,12 @@ extension DocumentModel {
         format.action = #selector(FormatTarget.chosen(_:))
         updateLayOut()
 
-        let column = NSStackView(views: [formatRow, one, many, note] + (offersLayout ? [layOut, layOutNote] : []))
+        let column = NSStackView(views: [formatRow] + (single ? [] : [one, many]) + (offersLayout ? [layOut, layOutNote] : []))
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 8
         column.setCustomSpacing(14, after: formatRow)
-        column.setCustomSpacing(14, after: note)
+        if !single { column.setCustomSpacing(14, after: many) }
         column.frame = NSRect(origin: .zero, size: column.fittingSize)
         alert.accessoryView = column
         alert.addButton(withTitle: "Export…")
