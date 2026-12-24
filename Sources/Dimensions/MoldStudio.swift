@@ -136,7 +136,7 @@ extension DocumentModel {
         }
         if let note = moldNote { return note }
         if moldCheckView, activeMoldResult?.analysis != nil {
-            return "Green: lets go · amber: parallel to the pull · red: undercut"
+            return "Green: lets go · amber: straight sides · red: catches on the mold"
         }
         guard let mold = activeMold else {
             return document.molds.isEmpty ? "Make a mold from a body on the left" : "Choose a mold on the left"
@@ -148,7 +148,17 @@ extension DocumentModel {
             let what = ["Formwork for the first pour", "Formwork for the second pour", "The plaster mold"][moldPlasterView.rawValue]
             return "\(mold.name) · \(what)\(r.warnings.isEmpty ? "" : " · \(r.warnings.count) \(r.warnings.count == 1 ? "warning" : "warnings")")"
         }
-        return "\(mold.name) · \(r.warnings.isEmpty ? "ready to print" : "\(r.warnings.count) \(r.warnings.count == 1 ? "warning" : "warnings")") · drag to orbit"
+        return "\(mold.name) · \(Self.moldAnswer(r).words)"
+    }
+
+    /// The answer the panel gives first. A mold is experimental, so the best it says is that nothing was found.
+    static func moldAnswer(_ r: MoldResult) -> (words: String, tone: PanelTone, line: String) {
+        if let error = r.error { return ("Can't be made", .bad, error) }
+        let n = r.warnings.count
+        if n > 0 { return ("Check it first", .caution, "The mold is made, with \(n == 1 ? "one thing" : "\(n) things") to look at.") }
+        guard let analysis = r.analysis else { return ("Made", .caution, "Whether it lets go of the body could not be checked.") }
+        if analysis.hasUndercuts { return ("Check it first", .caution, "Part of the body catches on the mold.") }
+        return ("No problems found", .good, "Nothing on the body should catch when the mold is pulled apart.")
     }
 
     // MARK: building

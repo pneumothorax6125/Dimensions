@@ -361,6 +361,11 @@ import Testing
             let r = try #require(model.moldResults[id])
             #expect(r.error?.contains("can not be released") == true, "\(r.error ?? "")")
             #expect(r.analysis?.hasUndercuts == true)
+            #expect(DocumentModel.moldAnswer(r).tone == .bad)
+            // Silicone can be peeled off it: the mold is made, but never called free of problems.
+            model.updateMold(id, "Casting") { $0.casting = .silicone }
+            for _ in 0..<2000 where model.moldBuilding || model.moldResults[id]?.isBuilt != true { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(DocumentModel.moldAnswer(try #require(model.moldResults[id])).tone == .caution)
             model.toggleMoldCheck()
             let looks = model.faceLooks(for: model.visibleMeshes)
             let red = Renderer.FaceLook(color: DocumentModel.releaseColor(.undercut), material: 0, roughness: -1)
