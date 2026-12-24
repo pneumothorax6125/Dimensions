@@ -91,6 +91,17 @@ import Testing
         #expect(field.frame.maxY <= 500, "\(field.frame)")
         let bar = try #require(allSubviews(of: frameView).first { $0 is SelfSizingHostingView<FeatureHUD> })
         #expect(bar.frame.maxY <= 500 && !bar.frame.intersects(field.frame), "\(bar.frame), field \(field.frame)")
+
+        // And between the side panels, wherever a size typed far too big sends the arrow: on the left it covered the Browser's title.
+        view.panelInsets = (250, 260, 100)
+        for side in [Float(400), -400] {
+            renderer.camera.target += renderer.camera.right * side
+            view.draw(view.bounds)
+            let off = try #require(renderer.camera.project(tip, viewSize: view.bounds.size))
+            #expect(off.x < 200 || off.x > 600, "\(off)")
+            #expect(field.frame.minX >= 250 && field.frame.maxX <= 540, "\(field.frame)")
+            renderer.camera.target -= renderer.camera.right * side
+        }
     }
 
     /// A hole shows two fields side by side. They held only numbers, so there was no telling the depth from the diameter.
@@ -157,7 +168,7 @@ import Testing
         try await settle(model)
         #expect(model.previewHandle("p1"), "13 mm is a fine length…")
         try await settle(model)
-        #expect(model.handleProblem?.hasPrefix("Can't build it at that size: fillet failed") == true, "\(model.handleProblem ?? "")")
+        #expect(model.handleProblem == "That size is too big for the faces beside it. Try a smaller one.", "\(model.handleProblem ?? "")")
     }
 }
 

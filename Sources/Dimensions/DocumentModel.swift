@@ -1829,13 +1829,10 @@ final class DocumentModel {
         }
         guard gen >= appliedGeneration else { return }  // something newer is already on screen (the same rebuild may follow its own draft)
         appliedGeneration = gen
-        if let previewFeature, let error = r.errors[previewFeature] {
+        if let previewFeature, r.errors[previewFeature] != nil {
             // Keep showing the last good model; the handle turns red instead, and says why.
             previewInvalid = true
-            // Kernel errors read "fillet: fillet failed (…)"; drop the repeated context.
-            let parts = error.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-            let reason = parts.count == 2 && parts[1].hasPrefix(parts[0]) ? parts[1] : error
-            handleProblem = "Can't build it at that size: \(reason)"
+            handleProblem = plainReason(previewFeature, r)
             overlayRevision += 1
             return
         }
