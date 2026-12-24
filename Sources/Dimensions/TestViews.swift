@@ -262,10 +262,14 @@ private struct StrengthResult: View {
             ForEach(warnings(o), id: \.self) { PanelMessage($0) }
             VStack(alignment: .leading, spacing: DS.Spacing.space3) {
                 Text(StressPanel.advice(worst, layersFirst: o.layerMargin < o.margin)).fixedSize(horizontal: false, vertical: true)
-                if StressPanel.tone(worst) == .good {
-                    Button("Next: Print") { model.setWorkspace(.print) }.help("See how it lies on the bed and what may go wrong when printing it")
-                } else {
-                    Button("Change It in Design") { model.setWorkspace(.design) }.help("The test runs again by itself when you come back")
+                HStack {
+                    if StressPanel.tone(worst) != .good {
+                        Button("Change It in Design") { model.setWorkspace(.design) }.help("The test runs again by itself when you come back")
+                    }
+                    // A tight part may be good enough for its owner; one that may break isn't sent on.
+                    if StressPanel.tone(worst) != .bad {
+                        Button("Next: Print") { model.setWorkspace(.print) }.help("See how it lies on the bed and what may go wrong when printing it")
+                    }
                 }
             }
             .font(.callout)

@@ -40,7 +40,7 @@ enum StressPanel {
     static func advice(_ worst: Double, layersFirst: Bool) -> String {
         if worst >= comfortable { return "Strong enough for this weight. Now see how it prints." }
         let layers = layersFirst ? "It would split between its printed layers first. " : ""
-        return layers + "Make it thicker where it is red, or round the inner corner there with a fillet."
+        return layers + "Make it thicker where its colour is nearest red, or round the inner corner there with a fillet."
     }
 
     /// Under every result: what kind of answer it is, and what it took for granted.
