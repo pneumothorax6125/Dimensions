@@ -42,6 +42,15 @@ import Testing
         #expect(model.idleHint.hasPrefix("Click faces or edges to select"), "\(model.idleHint)")
     }
 
+    /// Test and Print have nothing to do with outlines and edges: their panel says what to do.
+    @Test func testAndPrintDoNotTeachSelectingEdges() async throws {
+        let model = try await loaded(.demo())
+        for workspace in [Workspace.test, .print] {
+            model.setWorkspace(workspace)
+            #expect(!model.idleHint.contains("edge"), "\(workspace): \(model.idleHint)")
+        }
+    }
+
     @Test func aSketchWithOnlyALineIsNotOfferedForExtrude() async throws {
         var s = Sketch()
         let a = s.addPoint(0, 0), b = s.addPoint(10, 0)
