@@ -34,7 +34,47 @@ import Testing
         model.editSketch("sk")
         model.finishSketch()
         for _ in 0..<1000 where model.isRegenerating { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(model.idleHint.hasPrefix("Next: click inside the shape you drew, then Extrude"), "\(model.idleHint)")
+        #expect(model.idleHint.hasPrefix("Next: Extrude"), "\(model.idleHint)")
+    }
+
+    private func sketched(_ sketch: Sketch) async throws -> DocumentModel {
+        var doc = CADDocument()
+        doc.features = [Feature(id: "sk", name: "Sketch1", .sketch(SketchFeature(plane: .xy, sketch: sketch)))]
+        return try await loaded(doc)
+    }
+
+    /// Extrude waited for a click on the only shape there was.
+    @Test func extrudeTakesTheOneShapeJustDrawn() async throws {
+        let model = try await sketched(square())
+        model.editSketch("sk")
+        model.finishSketch()
+        for _ in 0..<1000 where model.isRegenerating { try await Task.sleep(for: .milliseconds(5)) }
+        model.run(.extrude)
+        #expect(model.pendingTool == nil, "nothing left to ask")
+        #expect(model.document.features.count == 2)
+        guard case .extrude? = model.document.features.last?.kind else { Issue.record("no extrude"); return }
+    }
+
+    /// With two shapes only the user knows which one is meant, so it still asks, and the hint says to click one.
+    @Test func extrudeStillAsksWhichOfTwoShapes() async throws {
+        var two = square()
+        _ = two.addRectangle(40, 0, 60, 10)
+        let model = try await sketched(two)
+        #expect(model.idleHint.hasPrefix("Next: click inside the shape you want, then Extrude"), "\(model.idleHint)")
+        model.run(.extrude)
+        #expect(model.pendingTool == .extrude && model.document.features.count == 1)
+    }
+
+    /// A sketch that already became a solid isn't extruded a second time by itself.
+    @Test func extrudeDoesNotReuseASpentSketch() async throws {
+        let model = try await sketched(square())
+        model.run(.extrude)
+        for _ in 0..<1000 where model.isRegenerating { try await Task.sleep(for: .milliseconds(5)) }
+        model.finishFeatureEdit()
+        model.selection = []
+        let steps = model.document.features.count
+        model.run(.extrude)
+        #expect(model.pendingTool == .extrude && model.document.features.count == steps)
     }
 
     @Test func aPartWithASolidKeepsTheSelectionHint() async throws {
@@ -89,9 +129,9 @@ import Testing
             model.cancelTool()
         }
 
-        var doc = CADDocument()
-        doc.features = [Feature(id: "sk", name: "Sketch1", .sketch(SketchFeature(plane: .xy, sketch: square())))]
-        let sketched = try await loaded(doc)
+        var two = square()  // with one shape Extrude has nothing to ask
+        _ = two.addRectangle(40, 0, 60, 10)
+        let sketched = try await sketched(two)
         sketched.run(.extrude)
         #expect(sketched.toolPrompt?.hasPrefix("Select a profile") == true, "\(sketched.toolPrompt ?? "")")
         sketched.run(.fillet)

@@ -111,7 +111,7 @@ enum NameTagScript {
     static let extrudeTag = TutorialStep(
         id: "extrude-tag", chapter: .tagShape,
         title: "Pull it up",
-        text: "**Extrude** turns a flat profile into a solid. Tap **Extrude**, then tap inside the rounded rectangle. An orange arrow appears: type `thick` in the box beside it and tap **OK**. Now it is a tag.",
+        text: "**Extrude** turns a flat profile into a solid. Tap **Extrude**: it takes the rounded rectangle, the only shape there is, and an orange arrow appears. Type `thick` in the box beside it and tap **OK**. Now it is a tag.",
         kind: .task(done: { model in
             guard let ex = TutorialFacts(model).baseExtrude, let size = ex.value.extent.size else { return false }
             return TutorialFacts.uses(size, "thick")
@@ -198,7 +198,7 @@ enum NameTagScript {
     static let extrudeName = TutorialStep(
         id: "extrude-name", chapter: .tagName,
         title: "Raise the letters",
-        text: "Tap **Extrude**, then tap your name: the letters light up together. Type `relief` in the box beside the orange arrow and tap **OK**. The letters join the tag, so it is one piece.",
+        text: "Tap **Extrude**: it takes all the letters of your name together. Type `relief` in the box beside the orange arrow and tap **OK**. The letters join the tag, so it is one piece.",
         kind: .task(done: { model in
             guard let ex = TutorialFacts(model).wallExtrude, ex.value.operation != .newBody, let size = ex.value.extent.size else { return false }
             return TutorialFacts.uses(size, "relief") && !ex.value.profiles.isEmpty
