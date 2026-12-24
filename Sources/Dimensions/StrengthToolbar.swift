@@ -37,6 +37,9 @@ struct StrengthToolbar: View {
                  ToolButton(title: "Bend", icon: "spline", active: tested && model.showStressBend,
                             help: tested ? "Show the bend, exaggerated so it can be seen" : "Run the test first") { model.showStressBend.toggle() }
                      .disabled(!tested)
+                 ToolButton(title: "Show Weakest Spot", icon: "crosshair",
+                            help: tested ? "Turn the view to where the part gives way first" : "Run the test first") { model.showWeakestSpot() }
+                     .disabled(!tested)
                  ToolButton(title: "Colour & Filament", icon: "palette", active: model.showInspector && model.showAppearance,
                             help: "The filament each body is printed in: its colour, and how strong and heavy it is") {
                      model.toggleAppearanceColumn()

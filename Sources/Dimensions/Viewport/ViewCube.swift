@@ -20,17 +20,6 @@ final class ViewCubeView: NSView {
             if !offersTurning { hoveredArrow = nil }
         }
     }
-    /// The exploded view button under the home button: pulls the bodies apart or puts them back.
-    var explode: () -> Void = {}
-    var explodeAvailable = false { didSet { explodeButton.isHidden = !explodeAvailable } }
-    var exploded = false {
-        didSet {
-            guard exploded != oldValue else { return }
-            explodeButton.contentTintColor = exploded ? accent() : .secondaryLabelColor
-            explodeButton.toolTip = exploded ? "Put the bodies back together" : "Exploded view: pull the bodies apart"
-            explodeButton.setAccessibilityValue(exploded ? "on" : "off")
-        }
-    }
     /// The colour of the hovered part (the accent, which while sketching is the system's).
     var accent: () -> NSColor = { .controlAccentColor }
 
@@ -44,7 +33,6 @@ final class ViewCubeView: NSView {
     private var dragFrom: NSPoint?
     private var dragged = false
     private var homeButton: NSButton!
-    private(set) var explodeButton: NSButton!
     private(set) var turnButtons: [NSButton] = []
     /// The turn arrow under the pointer (0: counter-clockwise, 1: clockwise).
     private var hoveredArrow: Int? { didSet { if hoveredArrow != oldValue { showArrowStates() } } }
@@ -75,15 +63,6 @@ final class ViewCubeView: NSView {
         button.frame = NSRect(x: 2, y: Self.size.height - 24, width: 22, height: 22)
         addSubview(button)
         homeButton = button
-        let explode = NSButton(image: NSImage(systemSymbolName: "rectangle.expand.vertical", accessibilityDescription: "Exploded view")!,
-                               target: self, action: #selector(toggleExplode))
-        explode.isBordered = false
-        explode.contentTintColor = .secondaryLabelColor
-        explode.toolTip = "Exploded view: pull the bodies apart"
-        explode.frame = NSRect(x: 2, y: Self.size.height - 48, width: 22, height: 22)
-        explode.isHidden = true
-        addSubview(explode)
-        explodeButton = explode
         // Curved arrows by the cube's top edge: the view turns a quarter about the line of sight, the way they point.
         // They sit on a ring round the cube's top-right: counter-clockwise on top, clockwise down its right side.
         let ring = [CGPoint(x: Self.size.width / 2 + 4 + 27, y: Self.size.height / 2 - 8 + 51),
@@ -162,7 +141,6 @@ final class ViewCubeView: NSView {
     }
 
     @objc private func goHome() { home() }
-    @objc func toggleExplode() { explode() }
     @objc private func turnCounterClockwise() { turn(1) }
     @objc private func turnClockwise() { turn(-1) }
 
@@ -322,7 +300,6 @@ final class ViewCubeView: NSView {
         // Only the cube and the house take clicks; the rest of the square is the viewport's.
         let local = convert(point, from: superview)
         if homeButton.frame.contains(local) { return homeButton }
-        if !explodeButton.isHidden, explodeButton.frame.contains(local) { return explodeButton }
         if offersTurning, let b = turnButtons.first(where: { $0.frame.contains(local) }) { return b }
         return region(at: local) != nil ? self : nil
     }

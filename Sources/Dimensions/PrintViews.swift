@@ -16,7 +16,7 @@ struct PrintSidebar: View {
             if model.isHidden(body.id) { return "Hidden, so not printed" }
             if model.isReference(body.id) { return "Only a reference, not printed" }
             guard let way = scene?.way(of: body.id)?.words else { return nil }
-            return way.prefix(1).uppercased() + way.dropFirst()
+            return way.prefix(1).uppercased() + way.dropFirst() + (model.pickedDown(of: body) != nil ? ", as you picked" : "")
         }) { EmptyView() } items: { EmptyView() }
     }
 }
@@ -53,6 +53,20 @@ private struct TurnOnBedRows: View {
     @State private var note: String?
 
     var body: some View {
+        let picked = model.pickedSides.count, shown = model.printBodies.count
+        LabeledContent("Side down") {
+            if picked == 0 {
+                Text("Automatic").foregroundStyle(.secondary)
+            } else {
+                HStack(spacing: DS.Spacing.space4) {
+                    Text(picked == shown ? "Picked by you" : "\(picked) of \(shown) picked by you").foregroundStyle(.secondary)
+                    Button("Automatic") { model.clearPickedSides() }
+                        .controlSize(.small)
+                        .help("Go back to the side Dimensions finds best")
+                }
+            }
+        }
+        .help("Automatic puts the biggest flat side with the least hanging in the air on the bed. Choose another with This Side Down, in the toolbar")
         LabeledContent("Turn") {
             HStack(spacing: DS.Spacing.space2) {
                 Slider(value: Binding(get: { model.document.printTurn }, set: { note = nil; model.setPrintTurn(($0 * 2).rounded() / 2) }), in: -180...180)

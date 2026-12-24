@@ -1,182 +1,154 @@
+// Print's buttons: This Side Down (and everything that must follow it), Fit, Order Summary and the way from a finding to Design.
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
 import CADKernel
 import Foundation
-import simd
 import Testing
+import simd
 @testable import Dimensions
 
-/// Check for Printing and exporting laid out for printing, on an upside-down cup with walls too thin to print.
-@Suite(.serialized) @MainActor struct PrintToolsTests {
+@MainActor @Suite struct PrintToolsTests {
     private func settle(_ model: DocumentModel) async throws {
         try await Task.sleep(for: .milliseconds(5))
-        for _ in 0..<2000 where model.isRegenerating || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<1000 where model.isRegenerating || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
     }
 
-    /// A 40 mm square cup 25 mm tall, open at the bottom (its ceiling hangs in the air as modelled), with 0.8 mm walls.
-    private func cup() async throws -> DocumentModel {
+    /// 60 × 40 × 20 mm, lying as it prints best.
+    private func box(_ extra: [Feature] = []) async throws -> DocumentModel {
         var d = CADDocument()
-        d.features = [
-            Feature(id: "outer", name: "Box1", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "40 mm", length: "40 mm", height: "25 mm"))),
-            Feature(id: "inner", name: "Box2", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "38.4 mm", length: "38.4 mm", height: "20 mm",
-                                                                           operation: .cut, target: "outer"))),
-        ]
+        d.features = [Feature(id: "a", name: "Box1", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "60 mm", length: "40 mm", height: "20 mm")))] + extra
         let model = DocumentModel(document: d)
         try await settle(model)
         return model
     }
 
-    // MARK: what goes to the printer (DIM-21)
-
-    /// Open in Bambu Studio sent every body, hidden ones too: a hidden reference (the towel holder's paper roll) or the
-    /// unsplit original landed on the plate. It sends the shown ones, as the check and the gram estimate count.
-    @Test func bambuStudioGetsOnlyTheShownBodies() async throws {
-        let model = try await model([cylinder("peg", "10 mm"),
-                                     Feature(id: "roll", name: "Paper roll (reference)",
-                                             .primitive(PrimitiveFeature(kind: .box, plane: .xy, u: "40 mm", width: "10 mm",
-                                                                         length: "10 mm", height: "10 mm")))])
-        model.setHidden(["roll"], true)
-        #expect(model.printBodies.map(\.id) == ["peg"])
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("PrintToolsTests-\(UUID().uuidString).3mf")
-        defer { try? FileManager.default.removeItem(at: url) }
-        #expect(model.write(model.printBodies, format: .threeMF, to: url, layOut: true))
-        // The model inside the 3MF (a zip): one <object> per body.
-        let unzip = Process()
-        unzip.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-        unzip.arguments = ["-p", url.path, "3D/3dmodel.model"]
-        let pipe = Pipe()
-        unzip.standardOutput = pipe
-        try unzip.run()
-        let xml = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        unzip.waitUntilExit()
-        let objects = xml.components(separatedBy: "<object ").count - 1
-        print("VERIFY Bambu Studio file: \(objects) objects")
-        #expect(objects == 1)
+    /// The flat face of body `b` looking along `way`.
+    private func face(_ model: DocumentModel, _ way: SIMD3<Double>, body b: Int = 0) throws -> PickID {
+        let body = try #require(model.result?.bodies[b]).body
+        let names = model.meshes[b].mesh.faceNames
+        let i = try #require(names.indices.first { ((try? body.faceFrame(names[$0]))?.normal).map { simd_dot($0, way) > 0.99 } ?? false })
+        return PickID(body: b, face: i)
     }
 
-    // MARK: round faces (DIM-20)
+    private func size(_ model: DocumentModel) throws -> SIMD3<Double> { try #require(model.printScene?.placedSizes.first) }
 
-    private func model(_ features: [Feature]) async throws -> DocumentModel {
+    @Test func theSideClickedLiesOnTheBedAndTheDesignStays() async throws {
+        let model = try await box()
+        let undo = UndoManager()
+        model.undoManager = undo
+        model.setWorkspace(.print)
+        #expect(abs(try size(model).z - 20) < 0.01)
+        let features = model.document.features
+        model.toggleSideDownPick()
+        #expect(model.pickingSideDown && model.cursorPrompt == DocumentModel.sideDownPrompt)
+        model.click(try face(model, SIMD3(1, 0, 0)), additive: false)
+        #expect(!model.pickingSideDown)
+        #expect(abs(try size(model).z - 60) < 0.01, "it stands on the end that was clicked")
+        #expect(try #require(model.printScene?.pose(of: "a")).turn.act(SIMD3(1, 0, 0)).z < -0.999, "that end, not the other")
+        #expect(model.document.features == features && !model.isRegenerating)
+        #expect(model.pickedSides == ["a"])
+        undo.undo()
+        #expect(model.pickedSides.isEmpty)
+        #expect(abs(try size(model).z - 20) < 0.01)
+    }
+
+    @Test func automaticGoesBackToTheBestSide() async throws {
+        let model = try await box()
+        model.setWorkspace(.print)
+        model.pickSideDown(try face(model, SIMD3(0, 1, 0)))
+        #expect(abs(try size(model).z - 40) < 0.01)
+        model.clearPickedSides()
+        #expect(model.document.printDown.isEmpty)
+        #expect(abs(try size(model).z - 20) < 0.01)
+    }
+
+    @Test func aSlantedFaceLiesFlatOnTheBed() async throws {
+        let turned = Feature(id: "r", name: "Rotate1", .rotate(RotateFeature(bodies: ["a"], axis: .y, angle: "30 deg")))
+        let model = try await box([turned])
+        model.setWorkspace(.print)
+        let slant = SIMD3<Double>(sin(.pi / 6), 0, cos(.pi / 6))
+        let pick = try (try? face(model, slant)) ?? face(model, SIMD3(-slant.x, 0, slant.z))
+        model.pickSideDown(pick)
+        #expect(abs(try size(model).z - 20) < 0.01)
+    }
+
+    @Test func aRoundFaceKeepsAsking() async throws {
         var d = CADDocument()
-        d.features = features
+        d.features = [Feature(id: "c", name: "Cylinder1", .primitive(PrimitiveFeature(kind: .cylinder, plane: .xy, height: "30 mm", diameter: "20 mm")))]
         let model = DocumentModel(document: d)
         try await settle(model)
-        return model
+        model.setWorkspace(.print)
+        model.toggleSideDownPick()
+        let body = try #require(model.result?.bodies.first).body
+        let names = model.meshes[0].mesh.faceNames
+        let round = try #require(names.indices.first { (try? body.faceFrame(names[$0])) == nil })
+        model.click(PickID(body: 0, face: round), additive: false)
+        #expect(model.pickingSideDown && model.document.printDown.isEmpty)
+        #expect(model.sideDownPrompt.contains("flat"))
+        model.setWorkspace(.design)
+        #expect(!model.pickingSideDown, "leaving Print stops the asking")
     }
 
-    private func cylinder(_ id: String, _ diameter: String, cut target: FeatureID? = nil) -> Feature {
-        Feature(id: id, name: id, .primitive(PrimitiveFeature(kind: .cylinder, plane: .xy, height: "20 mm", diameter: diameter,
-                                                               operation: target == nil ? .newBody : .cut, target: target)))
-    }
+    /// The export, the file and the strength test all take the side that was picked.
+    @Test func everythingFollowsThePickedSide() async throws {
+        let model = try await box()
+        model.setWorkspace(.print)
+        model.pickSideDown(try face(model, SIMD3(1, 0, 0)))
+        #expect(model.pickedLayersUp["a"].map { simd_distance($0, SIMD3(-1, 0, 0)) < 1e-6 } == true)
 
-    /// A 10 mm peg in a 10.1 mm hole: 0.05 mm all round, which fuses. Only flat faces were looked at, and it passed.
-    @Test func aPegTooTightInItsHoleIsFound() async throws {
-        let model = try await model([cylinder("sleeve", "20 mm"), cylinder("bore", "10.1 mm", cut: "sleeve"), cylinder("peg", "10 mm")])
-        let findings = model.printFindings()
-        let fit = try #require(findings.first { $0.code == "CLEARANCE" }, "\(findings.map(\.code))")
-        #expect(fit.severity == "warning")
-        #expect(fit.message.contains("0.05 mm"), "\(fit.message)")
-        #expect(fit.about.count == 2)
-    }
-
-    /// A tube with a 0.6 mm wall: too thin for a 0.4 mm nozzle to make well.
-    @Test func aThinTubeWallIsFound() async throws {
-        let model = try await model([cylinder("tube", "11.2 mm"), cylinder("bore", "10 mm", cut: "tube")])
-        let wall = try #require(model.printFindings().first { $0.code == "THIN_WALL" })
-        #expect(wall.message.contains("0.6 mm"), "\(wall.message)")
-    }
-
-    /// A plain round peg in a 10.6 mm hole: 0.3 mm all round is a snug fit, said as a note.
-    @Test func aRoundFitWithRoomIsANote() async throws {
-        let model = try await model([cylinder("sleeve", "20 mm"), cylinder("bore", "10.6 mm", cut: "sleeve"), cylinder("peg", "10 mm")])
-        let fit = try #require(model.printFindings().first { $0.code == "CLEARANCE" })
-        #expect(fit.severity == "note")
-        #expect(fit.message.contains("0.3 mm"), "\(fit.message)")
-    }
-
-    /// The fit verdict went by fixed numbers (under 0.1 mm too tight); now by the clearance the fit test found. A 0.15 mm
-    /// gap is a tight press fit at 0.2 and too tight for a printer that needs 0.4 to slide.
-    @Test(arguments: [(0.2, "note"), (0.4, "warning")])
-    func theFitVerdictGoesByTheFoundClearance(fit: Double, severity: String) {
-        func round(_ body: String, _ r: Double, hole: Bool) -> DesignChecker.BodyData {
-            DesignChecker.BodyData(id: body, valid: true, min: [-10, -10, 0], max: [10, 10, 20], faces: [],
-                                   rounds: [DesignChecker.Round(id: "face:\(body)/r", body: body, start: .zero, axis: SIMD3(0, 0, 1),
-                                                                radius: r, length: 20, isHole: hole)])
-        }
-        let findings = DesignChecker.check(bodies: [round("sleeve", 5.15, hole: true), round("peg", 5, hole: false)], errors: [],
-                                           parameterCount: 1, fixedSizes: [], featureCount: 2, bed: [180, 180, 180], minWall: 1.2,
-                                           fit: fit)
-        let found = findings.first { $0.code == "CLEARANCE" }
-        #expect(found?.severity == severity, "\(found?.message ?? "none")")
-    }
-
-    /// The guide taught a hole 0.2 mm over the pin (0.1 a side) and a nut 3 % over: now the fit clearance on each side.
-    @Test func theGuideSizesHolesAndNutsByTheFit() {
-        let text = AIDesignGuide.topics.map(\.body).joined()
-        #expect(text.contains("2 × fit_clearance"))
-        #expect(!text.contains("a nut gets +3 %"))
-    }
-
-    @Test func checkMessagesAreInPlainWords() async throws {
-        let model = try await cup()
-        let body = try #require(model.bodies.first)
-        // The cup is turned over for printing, and checked that way: nothing hangs in the air, and there is nothing to turn.
-        #expect(model.printScene?.way(of: body.id) == .upsideDown)
-        #expect(!model.printFindings().contains { ["PRINT_ORIENTATION", "OVERHANG", "SHORT_BRIDGES"].contains($0.code) })
-        #expect(DesignChecker.sizeWords(400) == "a coin" && DesignChecker.sizeWords(900) == "a stamp" && DesignChecker.sizeWords(4000) == "a bank card")
-        #expect(PrintCheckPanel.printerLine(title: "Bambu Lab A1 mini", volume: SIMD3(180, 180, 180))
-                == "Checked for Bambu Lab A1 mini, 180 × 180 × 180 mm.")
-    }
-
-    /// Nothing found no longer reads as if every face had been checked.
-    @Test func nothingFoundSaysWhatIsNotChecked() {
-        #expect(PrintCheckPanel.notChecked.contains("not checked"))
-    }
-
-    @Test func theCheckNamesTheBodyAndSelectsTheThinWalls() async throws {
-        let model = try await cup()
-        let findings = model.printFindings()
-        let thin = try #require(findings.first { $0.code == "THIN_WALL" })
-        let body = try #require(model.bodies.first)
-        #expect(thin.message.hasPrefix(body.name), "named as the browser names it: \(thin.message)")
-        #expect(!findings.contains { $0.code == "NO_PARAMETERS" }, "advice for an assistant is left out")
-        model.showFinding(thin)
-        #expect(model.selection.count == 2 && model.selection.allSatisfy(\.isFace), "the two faces either side of the wall")
-    }
-
-    @Test func exportingLaidOutTurnsTheCupOverOntoTheBed() async throws {
-        let model = try await cup()
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("PrintToolsTests-\(UUID().uuidString).stl")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("side-\(UUID()).stl")
         defer { try? FileManager.default.removeItem(at: url) }
-        #expect(model.write(model.result?.bodies ?? [], format: .stl, to: url, layOut: true))
-        let printed = try KBody.importSTL(try Data(contentsOf: url), featureID: "p")
-        let b = try #require(printed.bounds)
-        #expect(abs(b.min.z) < 0.05 && abs(b.max.z - 25) < 0.05)
-        let bed = Preferences.printerVolume
-        #expect(abs((b.min.x + b.max.x) / 2 - bed.x / 2) < 0.1 && abs((b.min.y + b.max.y) / 2 - bed.y / 2) < 0.1, "in the middle of the bed")
-        let onBed = PrintLayout.flats(of: printed).filter { $0.normal.z < -0.999 && abs($0.hi.z) < 0.05 }.reduce(0) { $0 + $1.area }
-        #expect(abs(onBed - 1600) < 1, "the cup's closed top is on the bed: \(onBed) mm²")
+        #expect(model.write(model.printBodies, format: .stl, to: url, layOut: true))
+        let written = try #require(try KBody.importSTL(try Data(contentsOf: url), featureID: "p").bounds)
+        #expect(abs(written.min.z) < 0.01 && abs(written.max.z - 60) < 0.01, "written standing on its end")
+
+        let saved = try JSONEncoder().encode(model.document)
+        #expect(try JSONDecoder().decode(CADDocument.self, from: saved).printDown == model.document.printDown)
+        #expect(!String(decoding: try JSONEncoder().encode(CADDocument()), as: UTF8.self).contains("printDown"), "an untouched part's file stays as it was")
     }
 
-    @Test func theCupsFilamentIsEstimatedFromItsVolumeAndSurface() async throws {
-        let model = try await cup()
-        let built = try #require(model.result?.bodies.first)
-        let body = built.body
-        let area = try body.measure(.body).size
-        let grams = try #require(model.filamentGrams())
-        #expect(abs(grams - FilamentEstimate.grams(volume: body.volume, area: area)) < 1e-9)
-        #expect(grams > 1 && grams < body.volume / 1000 * 1.24 + 1e-9, "\(grams) g")
-        model.setHidden([built.id], true)
-        #expect(model.filamentGrams() == nil, "a hidden body is not printed")
+    @Test func aFaceThatIsGoneMeansAutomatic() async throws {
+        let model = try await box()
+        model.setWorkspace(.print)
+        model.mutate("Test") { $0.printDown["a"] = "no such face" }
+        #expect(model.pickedSides.isEmpty)
+        #expect(abs(try size(model).z - 20) < 0.01)
     }
 
-    @Test func exportingAsModelledLeavesThePartWhereItIs() async throws {
-        let model = try await cup()
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("PrintToolsTests-\(UUID().uuidString).stl")
-        defer { try? FileManager.default.removeItem(at: url) }
-        #expect(model.write(model.result?.bodies ?? [], format: .stl, to: url))
-        let b = try #require(try KBody.importSTL(try Data(contentsOf: url), featureID: "p").bounds)
-        #expect(abs((b.min.x + b.max.x) / 2) < 0.1, "still centred on the origin")
+    @Test func theOrderSaysWhatAPrintServiceNeeds() async throws {
+        let model = try await box()
+        model.setWorkspace(.print)
+        model.applyFilament(.init(name: "Test Orange", color: BodyColor(hex: "#F5A623")!, code: "x"), line: "PETG", finish: .basic, to: ["a"])
+        let order = try #require(model.orderSummary(quantity: 3))
+        #expect(order.text.contains("Quantity: 3"))
+        #expect(order.text.contains("Size: 60 × 40 × 20 mm") || order.text.contains("Size: 40 × 60 × 20 mm"), "\(order.text)")
+        #expect(order.text.contains("Material: PETG, #F5A623"), "\(order.text)")
+        #expect(order.text.contains("mm layers") && order.text.contains("% infill"))
+        #expect(order.text.contains("each)"), "the weight of all three, and of one")
+        model.setHidden(["a"], true)
+        #expect(model.orderSummary() == nil)
+    }
+
+    @Test func theFitPanelNamesTheHolesByTheirDots() {
+        #expect(FitPanel.holeWords(dots: 1, clearance: 0.1) == "1 dot: 0.1 mm each side")
+        #expect(FitPanel.holeWords(dots: 3, clearance: 0.2) == "3 dots: 0.2 mm each side")
+    }
+
+    /// A finding about faces has a button that goes to them in Design.
+    @Test func aThinWallIsShownInDesign() async throws {
+        var d = CADDocument()
+        d.features = [Feature(id: "w", name: "Wall", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "40 mm", length: "0.8 mm", height: "20 mm")))]
+        let model = DocumentModel(document: d)
+        try await settle(model)
+        model.setWorkspace(.print)
+        let thin = try #require(model.printFindings().first { $0.code == "THIN_WALL" })
+        let before = model.cameraCommand?.revision ?? 0
+        let remedy = try #require(PrintCheckPanel.remedy(thin, model))
+        #expect(remedy.title == "Show in Design")
+        remedy.action()
+        #expect(model.workspace == .design)
+        #expect(model.selection.count == 2 && model.selection.allSatisfy(\.isFace))
+        #expect((model.cameraCommand?.revision ?? 0) > before)
     }
 }

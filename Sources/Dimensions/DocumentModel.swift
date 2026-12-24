@@ -191,12 +191,15 @@ final class DocumentModel {
     var pendingTool: DesignTool? {
         didSet {
             if pendingTool == nil { reselecting = nil; repicking = nil; splitBodies = nil }  // cancelling the tool ends a re-pick too
+            if oldValue == .hole, pendingTool != .hole { holePreset = nil }
             if pendingTool != .pattern { resetPatternPicks() }
             if pendingTool != oldValue { toolMissed = false }
             if pendingTool != .planeAlongPath { pathPlane = nil; pathPlaneTrack = [] }
             if pendingTool != .planeAtAngle { anglePlane = nil }
         }
     }
+    /// The ready-made hole (a screw's, an insert's, a magnet's) the next click with the Hole tool places; nil: a plain one.
+    var holePreset: HolePreset?
     /// The Split tool has its bodies and waits for the face, plane or profile to split them with.
     var splitBodies: [FeatureID]?
     /// What the Pattern tool repeats: whole bodies, or features (a projection, cut, join or hole).
@@ -349,6 +352,8 @@ final class DocumentModel {
     /// Counts the runs; each outcome keeps its number, so the colours are built (and sent to the GPU) once per outcome.
     var stressRun = 0
     var stressRunNumbers: [String: Int] = [:]
+    /// What Would Fix It's answers, by test, each good for the run it was worked out from (StrengthFix.swift).
+    var stressFixes: [String: StressFixes] = [:]
     @ObservationIgnored var stressVertexCache: (run: Int, vertices: [StressVertex])?
 
     /// Section analysis (Inspect ▸ Section Analysis): the plane the bodies are cut by, and whether the cut shows. Not saved.
@@ -464,6 +469,11 @@ final class DocumentModel {
     var renderFocusPoint: SIMD3<Double>?
     /// The next click in the view sets the focus point (Select focus point in the Render options).
     var pickingRenderFocus = false
+    /// Print ▸ This Side Down is waiting for a click on a face (SideDown.swift), and what was wrong with the last one.
+    var pickingSideDown = false
+    /// Test ▸ Motion ▸ Make It Move is asking which piece, which way and how far (MakeItMove.swift).
+    var makingMove: MoveInMaking?
+    var sideDownNote: String?
 
     /// Starts or cancels picking the focus point: the next click on the part (or the floor) sets it.
     func togglePickingRenderFocus() {
@@ -1933,6 +1943,8 @@ final class DocumentModel {
             }
             return
         }
+        if pickingSideDown { return pickSideDown(pick) }
+        if makingMove != nil { return pickPieceToMove(pick) }
         if let tool = pendingTool {
             toolClick(tool, pick, additive: additive, single: single)
             return
@@ -2086,7 +2098,8 @@ final class DocumentModel {
     /// Instruction shown next to the cursor while the app waits for a pick.
     /// Where the cursor is in the viewport (window coordinates) while that prompt is showing.
     var cursorPromptAt: CGPoint?
-    var cursorPrompt: String? { isPickingSketchPlane ? Self.sketchPlanePrompt : toolPrompt }
+    var cursorPrompt: String? { isPickingSketchPlane ? Self.sketchPlanePrompt : pickingSideDown ? sideDownPrompt
+        : makingMove.map { $0.body == nil } == true ? makingMovePrompt : toolPrompt }
     /// The one way the app asks for somewhere to draw, next to the cursor and in the hint line.
     static let sketchPlanePrompt = "Click the floor, front or side plane, or a flat face, to draw on"
 
@@ -4004,7 +4017,7 @@ final class DocumentModel {
         do {
             let source = bodies.map(\.body)
             let kernel = layOut && format != .step
-                ? try PrintLayout.arranged(source, bed: Preferences.printerVolume, turn: document.printTurn) : source
+                ? try PrintLayout.arranged(source, bed: Preferences.printerVolume, turn: document.printTurn, downs: bodies.map(pickedDown)) : source
             switch format {
             case .stl: try KBody.exportSTL(kernel, to: url)
             case .step: try KBody.exportSTEP(kernel, to: url)

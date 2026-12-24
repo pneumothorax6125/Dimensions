@@ -160,6 +160,38 @@ public enum PrintSplitBuilder {
         return result
     }
 
+    /// A small block cut in two across `axis`, joined by one connector of `setup`'s kind, size and fit: to print and try before the real
+    /// pieces. The block is only as big as the connector asks for.
+    public static func testJoint(_ setup: PrintSplit, axis: MoldAxis, in r: RegenResult) -> PrintSplitResult {
+        var joint = setup
+        joint.name = "Test joint"
+        joint.spacing = "1000 mm"  // one connector
+        joint.counts = [1, 1, 1]
+        joint.cuts = [PrintSplitCut(axis: axis, position: "0 mm")]
+        guard setup.connector != .none else { return PrintSplitResult(setup: joint, error: "Flat pieces have no joint to test. Choose a connector first.") }
+        do {
+            let size = try length(setup.connectorSize, "connector size", in: r)
+            let depth = try length(setup.connectorLength, "connector length", in: r)
+            var side = max(16, size * 2)
+            var last = PrintSplitResult(setup: joint)
+            for _ in 0..<5 {
+                var box = SIMD3(repeating: side)
+                box[axis.index] = 2 * (depth + 6)
+                let block = try KBody.primitive(.box(width: box.x, length: box.y, height: box.z),
+                                                on: Frame(origin: SIMD3(0, 0, -box.z / 2), normal: SIMD3(0, 0, 1), xAxis: SIMD3(1, 0, 0)), featureID: "joint")
+                last = build(joint, part: block, in: r)
+                if last.error != nil || last.connectorCount > 0 { return last }
+                side *= 1.4
+            }
+            last.error = "The connector doesn't fit in a small block. Make it smaller."
+            return last
+        } catch let e as SplitError {
+            return PrintSplitResult(setup: joint, error: e.message)
+        } catch {
+            return PrintSplitResult(setup: joint, error: "The test joint could not be built: \(error)")
+        }
+    }
+
     private struct Cell {
         var index: [Int]
         var body: KBody

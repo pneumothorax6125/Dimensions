@@ -16,8 +16,9 @@ struct TestModeSwitch: View {
 }
 
 extension DocumentModel {
-    /// Whether Test offers its Motion side: the part has something that moves, or the user went there from the View menu.
-    var offersMotion: Bool { testMode == .motion || !motionSetup.parameter.isEmpty || !movingParameters.isEmpty }
+    /// Whether Test offers its Motion side: the part has something that moves, or several pieces one of which can be made to, or the user
+    /// went there from the View menu.
+    var offersMotion: Bool { testMode == .motion || !motionSetup.parameter.isEmpty || !movingParameters.isEmpty || ownBodies.count > 1 }
 
     /// Why the move can't be checked yet; nil when it can.
     var motionMissing: String? {
@@ -33,15 +34,56 @@ struct MotionPanel: View {
 
     var body: some View {
         Group {
-            if model.document.parameters.isEmpty {
-                PanelEmpty(title: "Nothing moves in this part", text: "To press or slide a piece here, give it a Move step in Design whose distance is a parameter.",
-                           button: "Go to Design") { model.setWorkspace(.design) }
+            if model.makingMove != nil {
+                MakeItMoveForm(model: model)
+            } else if model.document.parameters.isEmpty {
+                PanelEmpty(title: "Nothing moves in this part yet", text: "Click a piece, say which way it goes and how far, then press it here.",
+                           button: "Make It Move") { model.startMakingMove() }
             } else {
                 MotionForm(model: model)
                 MotionFooter(model: model)
             }
         }
         .onChange(of: model.motionKey, initial: true) { model.prepareMotion() }
+    }
+}
+
+/// Make It Move: which piece, which way, how far.
+private struct MakeItMoveForm: View {
+    @Bindable var model: DocumentModel
+
+    var body: some View {
+        let making = model.makingMove ?? MoveInMaking()
+        let piece = model.bodies.first { $0.id == making.body }.map { DocumentModel.shortName($0.name) }
+        Form {
+            Section("Make It Move") {
+                LabeledContent("Piece") { Text(piece ?? "Click it in the view").foregroundStyle(piece == nil ? .secondary : .primary) }
+                Picker("Goes", selection: Binding(get: { making.way }, set: { model.makingMove?.way = $0 })) {
+                    ForEach(MoveInMaking.Way.allCases) { Text($0.rawValue).tag($0) }
+                }
+                LabeledContent("How far") {
+                    HStack(spacing: DS.Spacing.space2) {
+                        TextField("How far", text: Binding(get: { making.distance }, set: { model.makingMove?.distance = $0 }))
+                            .labelsHidden()
+                            .multilineTextAlignment(.trailing)
+                            .onSubmit { model.makeItMove() }
+                        if Double(making.distance) != nil { Text("mm").foregroundStyle(.secondary) }
+                    }
+                }
+                Text("The piece stays where it is in your design. This adds a Move step and a size for it, which Undo takes out again.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .formStyle(.grouped)
+        PanelFooter {
+            let missing = model.makingMoveMissing
+            if let missing { Text(missing).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            Button { model.makeItMove() } label: { Text("Make It Move").frame(maxWidth: .infinity) }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(missing != nil)
+            Button { model.endMakingMove() } label: { Text("Cancel").frame(maxWidth: .infinity) }.controlSize(.large)
+        }
     }
 }
 
@@ -67,8 +109,9 @@ private struct MotionForm: View {
             }
             Section("Move") {
                 if setup.parameter.isEmpty, model.movingParameters.isEmpty {
-                    Text("No piece follows a parameter yet. Use one as the distance in a Move step, then come back.")
-                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    PanelMessage("Nothing moves in this part yet.", tone: .plain) {
+                        Button("Make It Move") { model.startMakingMove() }.help("Click a piece, and say which way it goes and how far")
+                    }
                 }
                 whatMoves(setup)
                 if !setup.parameter.isEmpty {
@@ -348,7 +391,15 @@ struct MotionToolbar {
     let model: DocumentModel
 
     @MainActor var sections: [ToolSection] {
-        [ToolSection("run", systemBackground: true) {
+        [ToolSection("make", systemBackground: true) {
+            MoldGroup(title: "Move") {
+                ToolButton(title: "Make It Move", icon: "move", active: model.makingMove != nil,
+                           help: "Click a piece, and say which way it goes and how far") {
+                    if model.makingMove == nil { model.startMakingMove() } else { model.endMakingMove() }
+                }
+                .disabled(model.bodies.isEmpty || model.motion.running)
+            }
+        }, ToolSection("run", systemBackground: true) {
             MoldGroup(title: "Press") {
                 if model.motion.playing?.presses ?? 0 > 0 {
                     ToolButton(title: "Stop", icon: "square", help: "Stop pressing") { model.stopMotionPlay() }

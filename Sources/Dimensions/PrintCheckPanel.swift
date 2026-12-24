@@ -81,7 +81,7 @@ struct PrintCheckPanel: View {
         "INVALID_BODY": "Look for steps that only touch: make them overlap a little.",
         "TOO_BIG": "Cut it into pieces that fit, or make it smaller.",
         "NEEDS_ROTATING": "It fits when it is turned on the bed.",
-        "OVERHANG": "Put a 45° chamfer under it, or print with supports.",
+        "OVERHANG": "Put a 45° chamfer under it, put another side down, or print with supports.",
         "THIN_WALL": "Make it thicker, or leave it if it is only decoration.",
         "NARROW_GAP": "Open it to 0.2 mm or more, or close it if it is not meant to be a gap.",
         "CLEARANCE": "About 0.2 mm on each side slides; 0.1 mm or less fuses.",
@@ -94,6 +94,7 @@ struct PrintCheckPanel: View {
         case "FEATURE_ERROR": ("Open the Step", { model.showFinding(f) })
         case "TOO_BIG": ("Split It…", { model.setWorkspace(.split) })
         case "NEEDS_ROTATING": ("Turn to Fit", { model.fitDiagonally() })
+        case "OVERHANG", "THIN_WALL", "NARROW_GAP": ("Show in Design", { model.showInDesign(f) })
         default: nil
         }
     }
