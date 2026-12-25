@@ -238,6 +238,12 @@ int sk_body_loop_edges(SKHandle body, const char *faceName, const char *edgeName
 /// A planar face of a body as a profile, e.g. to extrude it (press-pull). Its edges are tagged with
 /// the body's edge names, so the sides are named "<featureId>.side.<edgeName>".
 SKHandle sk_body_face_profile(SKHandle body, const char *faceName);
+/// Everything inside one outline of a planar face, as a profile: its outer edge, or (`opening`) the edge of the largest hole in it, moved
+/// outwards by `offset` (negative: inwards) with its corners kept. Edges are tagged as for sk_body_face_profile. Fails when the face has
+/// no hole, or when nothing (or more than one piece) is left of the outline.
+SKHandle sk_body_face_outline(SKHandle body, const char *faceName, bool opening, double offset);
+/// The area of the largest hole in a planar face; 0 when it has none or is not planar.
+double sk_body_face_opening(SKHandle body, const char *faceName);
 /// Centre of mass of a face.
 bool sk_body_face_center(SKHandle body, const char *faceName, double out[3]);
 /// Centre of the area inside a face's outer boundary (holes in the face ignored).

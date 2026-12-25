@@ -912,6 +912,9 @@ public struct Feature: Codable, Hashable, Sendable, Identifiable {
         case rib(RibFeature)
         case hole(HoleFeature)
         case bolt(BoltFeature)
+        case snapLid(SnapLidFeature)
+        case hinge(HingeFeature)
+        case screwPost(ScrewPostFeature)
         case thread(ThreadFeature)
         case primitive(PrimitiveFeature)
         case pipe(PipeFeature)
@@ -952,6 +955,9 @@ public struct Feature: Codable, Hashable, Sendable, Identifiable {
         case .rib: return "Rib"
         case .hole: return "Hole"
         case .bolt: return "Bolt"
+        case .snapLid: return "Snap Lid"
+        case .hinge: return "Hinge"
+        case .screwPost: return "Screw Post"
         case .thread: return "Thread"
         case .primitive(let p): return p.kind.rawValue
         case .pipe: return "Pipe"
@@ -975,7 +981,7 @@ public struct Feature: Codable, Hashable, Sendable, Identifiable {
     /// Sketches this feature is built from (they are hidden once used, as in other CAD tools).
     public var sketchesUsed: [FeatureID] {
         switch kind {
-        case .sketch, .fillet, .chamfer, .hole, .bolt, .thread, .primitive, .move, .rotate, .scale, .combine, .plane, .mirror, .pattern,
+        case .sketch, .fillet, .chamfer, .hole, .bolt, .snapLid, .hinge, .screwPost, .thread, .primitive, .move, .rotate, .scale, .combine, .plane, .mirror, .pattern,
              .shell, .draft, .importBody, .image, .layOnFloor: return []
         case .split(let f): if case .profile(let sketch) = f.tool { return [sketch] } else { return [] }
         case .project(let p): return [p.sketch]
@@ -1001,8 +1007,8 @@ public struct Feature: Codable, Hashable, Sendable, Identifiable {
         case .pipe(let p): return p.operation == .newBody
         case .mirror(let m): return m.operation == .newBody
         case .pattern(let p): return p.operation == .newBody
-        case .importBody, .bolt: return true
-        case .sketch, .fillet, .chamfer, .rib, .hole, .thread, .move, .rotate, .scale, .combine, .split, .layOnFloor, .plane, .shell, .draft, .project, .image: return false
+        case .importBody, .bolt, .snapLid: return true
+        case .sketch, .fillet, .chamfer, .rib, .hole, .hinge, .screwPost, .thread, .move, .rotate, .scale, .combine, .split, .layOnFloor, .plane, .shell, .draft, .project, .image: return false
         }
     }
 }
@@ -1164,7 +1170,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
     /// Print ▸ Test Piece: the spots that have to fit, and how their test pieces fitted. They change nothing that is built.
     public var fitSpots: [FitSpot] = []
 
-    public init(parameters:[Parameter] = [], features: [Feature] = []) {
+    public init(parameters: [Parameter] = [], features: [Feature] = []) {
         self.parameters = parameters; self.features = features
     }
 

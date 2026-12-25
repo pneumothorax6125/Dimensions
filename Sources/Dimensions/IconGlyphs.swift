@@ -234,6 +234,12 @@ enum IconGlyphs {
     "thread": "<rect width=\"12\" height=\"20\" x=\"6\" y=\"2\" rx=\"1.5\" /><path d=\"m6 8.75 12-3.5\" /><path d=\"m6 14 12-3.5\" /><path d=\"m6 19.25 12-3.5\" />",
     // A bolt standing on its tip: the head over the shank, and a nut on it in the accent colour.
     "bolt-and-nut": "<rect width=\"12\" height=\"5\" x=\"6\" y=\"2.5\" rx=\"1\" /><path d=\"M9 7.5v6M15 7.5v6M9 18.5v3h6v-3\" /><path d=\"M5.5 13.5h13v5h-13ZM9.5 13.5v5M14.5 13.5v5\" stroke=\"accent\" />",
+    // An open box from the side, and its lid above it in the accent colour, with the part that goes in.
+    "snap-lid": "<path d=\"M4 13v8.5h16V13\" /><path d=\"M3 3h18v3.5H3ZM7 6.5v4M17 6.5v4\" stroke=\"accent\" />",
+    // Two leaves folded open round a pin, seen from its end.
+    "hinge": "<path d=\"M9.2 9.5 2.5 17M14.8 9.5l6.7 7.5\" /><circle cx=\"12\" cy=\"7\" r=\"4\" /><circle cx=\"12\" cy=\"7\" r=\"1.2\" fill=\"accent\" stroke=\"none\" />",
+    // A post on a floor, cut open to show the screw's hole.
+    "screw-post": "<path d=\"M2.5 21h19\" /><path d=\"M7 21V5.5h10V21\" /><path d=\"M10.5 5.5V15h3V5.5\" stroke=\"accent\" />",
     // A box grown up from its profile (shaded), with an arrow up beside it.
     "extrude": "<path d=\"M2 9.5 6.5 5H16l-4.5 4.5Z\" fill=\"currentColor\" fill-opacity=\"0.35\" stroke=\"none\" /><path d=\"M2 21V9.5L6.5 5H16v11.5L11.5 21Z\" /><path d=\"M2 9.5h9.5V21\" /><path d=\"M11.5 9.5 16 5\" /><path d=\"M20.5 20V3\" stroke=\"accent\" /><path d=\"m17.5 6 3-3 3 3\" stroke=\"accent\" />",
     // The same box with an arrow each way from a tick on the sketch plane: unequal lengths for two distances,

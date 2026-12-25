@@ -15,6 +15,9 @@ extension DocumentModel {
         return simd_normalize(frame.normal)
     }
 
+    /// Which of these bodies print together as they stand, because a hinge joins them.
+    func printGroups(_ bodies: [BodyResult]) -> [[Int]]? { result.flatMap { $0.hinges.isEmpty ? nil : $0.printGroups(of: bodies.map(\.id)) } }
+
     /// Which way the layers of each body with a picked side are stacked, for the strength test.
     var pickedLayersUp: [FeatureID: SIMD3<Double>] {
         guard !document.printDown.isEmpty else { return [:] }
@@ -50,7 +53,13 @@ extension DocumentModel {
             return
         }
         endSideDownPick()
-        mutate("This Side Down") { $0.printDown[ref.body] = ref.face }
+        // Parts on one hinge turn over together, so the side picked last is the one that counts.
+        let ids = bodies.map(\.id)
+        let mates = result?.printGroups(of: ids).first { $0.contains { ids[$0] == ref.body } }?.map { ids[$0] } ?? []
+        mutate("This Side Down") { doc in
+            for id in mates { doc.printDown[id] = nil }
+            doc.printDown[ref.body] = ref.face
+        }
         sideDownChanged()
     }
 

@@ -137,6 +137,8 @@ public struct RegenResult: Sendable {
     /// For features that join, cut or intersect a tool solid into bodies (projections, cuts, joins, holes…): the solid and
     /// how it went in, so a feature pattern can lay copies of it again.
     public var toolRecords: [FeatureID: ToolRecord] = [:]
+    /// Where each hinge came to be.
+    public internal(set) var hinges: [FeatureID: HingeInfo] = [:]
     /// What each bolt came to.
     public var bolts: [FeatureID: BoltInfo] = [:]
     /// The bodies that are bought bolts, nuts and washers: no cut or join picks one of its own accord.
@@ -250,7 +252,7 @@ public enum Regenerator {
         let features = Array(doc.activeFeatures)
         var hasher = Hasher()
         hasher.combine(doc.bodyNames)
-        if features.contains(where: { if case .bolt = $0.kind { true } else { false } }) {
+        if features.contains(where: { switch $0.kind { case .bolt, .snapLid, .hinge, .screwPost: true; default: false } }) {
             r.referenceBodies = doc.referenceBodies
             hasher.combine(doc.referenceBodies)
         }
@@ -394,6 +396,9 @@ public enum Regenerator {
                 case .rib(let f): try rib(f, feature, &r)
                 case .hole(let f): try hole(f, feature, &r)
                 case .bolt(let f): try bolt(f, feature, &r)
+                case .snapLid(let f): try snapLid(f, feature, &r)
+                case .hinge(let f): try hinge(f, feature, &r)
+                case .screwPost(let f): try screwPost(f, feature, &r)
                 case .thread(let f): try thread(f, feature, &r)
                 case .primitive(let f): try primitive(f, feature, &r)
                 case .pipe(let f): try pipe(f, feature, &r)
@@ -420,6 +425,25 @@ public enum Regenerator {
         cache?.store(snapshots)
         r.duration = Date().timeIntervalSince(start)
         return r
+    }
+
+    /// Why a new lid, hinge or post can't be made on the bodies there are, or nil when it can: asked before it goes in the design, so that a
+    /// refusal changes nothing. `doc` has the parameters it uses already.
+    public static func refusal(of feature: Feature, in doc: CADDocument, on result: RegenResult) -> String? {
+        var r = result
+        r.parameters = ParameterEvaluator.evaluate(doc.parameters)
+        r.referenceBodies = doc.referenceBodies
+        do {
+            switch feature.kind {
+            case .snapLid(let f): try snapLid(f, feature, &r)
+            case .hinge(let f): try hinge(f, feature, &r)
+            case .screwPost(let f): try screwPost(f, feature, &r)
+            default: break
+            }
+            return nil
+        } catch {
+            return "\(error)"
+        }
     }
 
     // MARK: features

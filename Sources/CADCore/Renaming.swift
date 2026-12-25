@@ -77,6 +77,16 @@ extension Feature.Kind {
         case .bolt(var f):
             f.u = change(f.u); f.v = change(f.v); f.length = f.length.map(change); f.slipGap = change(f.slipGap)
             self = .bolt(f)
+        case .snapLid(var f):
+            f.clearance = change(f.clearance); f.thickness = change(f.thickness); f.depth = change(f.depth); f.wall = change(f.wall); f.snap = change(f.snap)
+            self = .snapLid(f)
+        case .hinge(var f):
+            f.position = change(f.position); f.diameter = change(f.diameter); f.pin = change(f.pin); f.knuckle = change(f.knuckle); f.gap = change(f.gap)
+            self = .hinge(f)
+        case .screwPost(var f):
+            f.u = change(f.u); f.v = change(f.v); f.diameter = change(f.diameter); f.height = f.height.map(change); f.below = change(f.below)
+            f.hole = change(f.hole); f.depth = change(f.depth)
+            self = .screwPost(f)
         case .thread(var f): f.length = f.length.map(change); f.tolerance = f.tolerance.map(change); self = .thread(f)
         case .primitive(var f):
             f.u = change(f.u); f.v = change(f.v); f.width = change(f.width); f.length = change(f.length)
@@ -208,6 +218,9 @@ extension Feature {
         case .rib(let f): add(f.path.sketch); add(f.target)
         case .hole(let f): add(f.face.body)
         case .bolt(let f): add(f.face.body)
+        case .snapLid(let f): add(f.rim.body)
+        case .hinge(let f): add(f.face.body); add(f.other.body)
+        case .screwPost(let f): add(f.face.body)
         case .thread(let f): add(f.face.body)
         case .primitive(let f): add(f.plane.feature); add(f.target)
         case .pipe(let f): add(f.path.sketch); add(f.target)
@@ -268,6 +281,9 @@ extension Feature {
         case .rib(let f): add(f.target)
         case .hole(let f): out.insert(f.face.body)
         case .bolt(let f): out.insert(f.face.body)
+        case .snapLid(let f): out.insert(f.rim.body)
+        case .hinge(let f): out.insert(f.face.body); out.insert(f.other.body)
+        case .screwPost(let f): out.insert(f.face.body)
         case .thread(let f): out.insert(f.face.body)
         case .primitive(let f): if f.operation != .newBody { add(f.target) }
         case .pipe(let f): if f.operation != .newBody { add(f.target) }

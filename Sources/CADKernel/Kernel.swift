@@ -564,6 +564,18 @@ public final class KBody: @unchecked Sendable {
         return KProfile(handle: h)
     }
 
+    /// Everything inside a flat face's outer edge, or (`opening`) inside the largest hole in it, moved outwards by `offset` (negative: in).
+    public func faceOutline(_ name: String, opening: Bool = false, offset: Double = 0) throws -> KProfile {
+        let h = sk_body_face_outline(handle, name, opening, offset)
+        guard h != 0 else { throw KernelError.last("face outline") }
+        return KProfile(handle: h)
+    }
+
+    /// The area of the largest hole in a flat face; 0 when it has none.
+    public func faceOpening(_ name: String) -> Double {
+        (try? memoized("faceOpening \(name)") { sk_body_face_opening(handle, name) }) ?? 0
+    }
+
     public func faceCenter(_ name: String) throws -> SIMD3<Double> {
         var o = [Double](repeating: 0, count: 3)
         guard sk_body_face_center(handle, name, &o) else { throw KernelError.last("face centre") }

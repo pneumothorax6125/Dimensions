@@ -3219,7 +3219,7 @@ final class DocumentModel {
                 return h
             }
             return handle("Length", start, along, tw.distance)
-        case .sketch, .bolt, .sweep, .loft, .combine, .split, .layOnFloor, .mirror, .pattern, .importBody:
+        case .sketch, .bolt, .snapLid, .hinge, .screwPost, .sweep, .loft, .combine, .split, .layOnFloor, .mirror, .pattern, .importBody:
             return nil
         }
     }
@@ -3254,6 +3254,7 @@ final class DocumentModel {
         case .hole(let hole): return (id, hole)
         // A bolt with a hole of its own moves over its face the same way; one in a hole there already stays in it.
         case .bolt(let b) where !b.inHole: return (id, HoleFeature(face: b.face, u: b.u, v: b.v))
+        case .screwPost(let p): return (id, HoleFeature(face: p.face, u: p.u, v: p.v))
         default: return nil
         }
     }
@@ -3337,8 +3338,12 @@ final class DocumentModel {
     }
 
     func commitHoleMove(_ id: FeatureID, to uv: SIMD2<Double>) {
-        let isBolt = result?.bolts[id] != nil
-        mutate(isBolt ? "Move Bolt" : "Move Hole") { Self.setHolePosition(uv, of: id, in: &$0) }
+        let name = switch document.features.first(where: { $0.id == id })?.kind {
+        case .bolt?: "Move Bolt"
+        case .screwPost?: "Move Post"
+        default: "Move Hole"
+        }
+        mutate(name) { Self.setHolePosition(uv, of: id, in: &$0) }
     }
 
     static func setHolePosition(_ uv: SIMD2<Double>, of id: FeatureID, in doc: inout CADDocument) {
@@ -3347,6 +3352,7 @@ final class DocumentModel {
         switch doc.features[i].kind {
         case .hole(var h): h.u = u; h.v = v; doc.features[i].kind = .hole(h)
         case .bolt(var b): b.u = u; b.v = v; doc.features[i].kind = .bolt(b)
+        case .screwPost(var p): p.u = u; p.v = v; doc.features[i].kind = .screwPost(p)
         default: break
         }
     }
@@ -3765,7 +3771,7 @@ final class DocumentModel {
         case .twistSweep(var t):
             if slot == Self.taperSlot { t.endAngle = text } else { t.distance = text }
             doc.features[i].kind = .twistSweep(t)
-        case .sketch, .bolt, .sweep, .loft, .combine, .split, .layOnFloor, .mirror, .importBody:
+        case .sketch, .bolt, .snapLid, .hinge, .screwPost, .sweep, .loft, .combine, .split, .layOnFloor, .mirror, .importBody:
             break
         }
     }
@@ -4123,7 +4129,8 @@ final class DocumentModel {
         do {
             let source = bodies.map(\.body)
             let kernel = layOut && format != .step
-                ? try PrintLayout.arranged(source, bed: Preferences.printerVolume, turn: document.printTurn, downs: bodies.map(pickedDown)) : source
+                ? try PrintLayout.arranged(source, bed: Preferences.printerVolume, turn: document.printTurn, downs: bodies.map(pickedDown),
+                                           groups: printGroups(bodies)) : source
             switch format {
             case .stl: try KBody.exportSTL(kernel, to: url)
             case .step: try KBody.exportSTEP(kernel, to: url)
