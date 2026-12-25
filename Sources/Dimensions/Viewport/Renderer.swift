@@ -733,12 +733,58 @@ final class Renderer {
     struct TraceExport {
         var samples: Int
         var seed: UInt32
+        /// An export's own tracing, sent a little at a time between frames (see `TraceJob`); nil traces it all in the one frame.
+        var job: TraceJob?
+        /// The export dialog's small picture: few samples, so the denoiser cleans it.
+        var preview = false
+    }
+
+    /// A picture being traced for an export, by a tracer of its own: the one on screen stays as it is meanwhile, and whatever
+    /// changes in the view changes nothing here. The first frame drawn with it sets the scene; `run` traces it, a short pass at a
+    /// time, so that the app and the view get their turn between them; the next frame drawn with it shows the finished picture.
+    @MainActor final class TraceJob {
+        let tracer: PathTracer
+        nonisolated(unsafe) fileprivate(set) var frame: PathTracer.Frame?
+        nonisolated(unsafe) fileprivate(set) var isDone = false
+        /// How long a pass may take on the GPU, in seconds. The view on screen waits for no more than this.
+        static let passSeconds = 0.04
+
+        init(tracer: PathTracer) { self.tracer = tracer }
+
+        /// The number of samples in the next pass, from what one cost in the last.
+        static func passSamples(secondsPerSample: Double?, left: Int) -> Int {
+            guard let secondsPerSample, secondsPerSample > 0 else { return 1 }
+            return max(min(Int(passSeconds / secondsPerSample), 16, left), 1)
+        }
+
+        /// Traces the picture to its end. False when it was cancelled or could not be traced.
+        func run(samples: Int, progress: (Double) -> Void) async -> Bool {
+            guard let frame else { return false }
+            var done = 0
+            while done < samples {
+                guard !Task.isCancelled else { return false }
+                let cost = done > 0 && tracer.lastPassSamples > 0 ? tracer.lastPassSeconds / Double(tracer.lastPassSamples) : nil
+                let count = Self.passSamples(secondsPerSample: cost, left: samples - done), fresh = done == 0
+                let sent = await withCheckedContinuation { (next: CheckedContinuation<Bool, Never>) in
+                    if tracer.trace(frame, samples: count, fresh: fresh, onDone: { next.resume(returning: true) }) == nil {
+                        next.resume(returning: false)
+                    }
+                }
+                guard sent else { return false }
+                done += count
+                progress(Double(done) / Double(samples))
+            }
+            isDone = true
+            return true
+        }
     }
     /// Set around a frame that must come out traced to the end rather than refined over many frames.
     var traceExport: TraceExport?
     /// Samples per pixel of an exported picture at Ray Traced, and of the picture the view refines to while it stays still.
     static let exportTraceSamples = 1024
     static let viewTraceSamples = 512
+    /// The samples of the small picture in the export dialog.
+    static let previewTraceSamples = 32
     /// The samples of an export at the quality that averages `frames` pictures elsewhere: Standard is quick, Maximum the cleanest.
     static func exportTraceSamples(frames: Int) -> Int {
         frames <= 1 ? exportTraceSamples / 4 : frames <= 16 ? exportTraceSamples : exportTraceSamples * 2
@@ -746,6 +792,28 @@ final class Renderer {
     /// The path tracer, made the first time the Ray Traced quality is drawn (nil before, or where the GPU cannot trace rays).
     private(set) var pathTracer: PathTracer?
     private var pathTracerFailed = false
+    /// The most passes of an export that waited on the GPU at once, and the samples per pixel the last one was traced to.
+    private(set) var mostExportPassesWaiting = 0
+    private(set) var exportedSamples = 0
+    /// While an export is traced the view adds nothing to its own picture, which would only slow both down.
+    var holdsTracing = false
+
+    /// A tracer for an export; nil where the GPU cannot trace rays.
+    @MainActor func makeTraceJob(sharing tracer: PathTracer? = nil) -> TraceJob? {
+        (tracer ?? PathTracer(device: device)).map { TraceJob(tracer: $0) }
+    }
+
+    @MainActor func noteExport(_ job: TraceJob) {
+        mostExportPassesWaiting = job.tracer.mostPassesWaiting
+        exportedSamples = job.tracer.sampleCount
+    }
+
+    /// The view's size in pixels when it is still: while it moves it may be drawn smaller.
+    @MainActor func fullPixels(of view: MTKView) -> CGSize {
+        guard view === shrunkView else { return view.drawableSize }
+        let scale = CGFloat(view.screenScale)
+        return CGSize(width: (view.bounds.width * scale).rounded(), height: (view.bounds.height * scale).rounded())
+    }
     /// Whether the renderer has asked the view for another frame (to settle, or to add samples).
     private(set) var traceRedrawPending = false
     /// Everything a traced picture depends on: when it changes the picture starts over (and the raster one stands in meanwhile).
@@ -2267,7 +2335,7 @@ final class Renderer {
         if tracing {
             shadowing = false
             cameraDepth = false
-        } else if traceStatus != nil {
+        } else if traceStatus != nil, traceExport?.job == nil {
             let active = look?.rayTraced == true
             MainActor.assumeIsolated {
                 if traceStatus?.active != active || traceStatus?.samples != 0 { traceStatus?.active = active; traceStatus?.samples = 0 }
@@ -2300,7 +2368,7 @@ final class Renderer {
         let floorLuma = floorTones.lit.x * 0.3 + floorTones.lit.y * 0.59 + floorTones.lit.z * 0.11
         let glowThreshold = min(max(floorLuma + 0.03, 0.7), 0.98)  // only what is brighter than the floor glows
         if let traced, let look, let sceneColor {
-            traced.tracer.resolve(traced.frame, into: sceneColor, on: cmd, denoise: look.denoise && traceExport == nil)
+            traced.tracer.resolve(traced.frame, into: sceneColor, on: cmd, denoise: look.denoise && traceExport?.preview != false)
             if look.bloom > 0.005 { drawGlow(cmd, threshold: glowThreshold) }
             guard let main = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }
             enc = main
@@ -3021,6 +3089,20 @@ extension Renderer {
                                                               start: $0.start, count: $0.count, look: $0.look) },
                            matte: matte, turn: turn, focus: focusPoint, floorHeight: floorHeight, print: renderPrint, seed: frame.seed)
         let now = traceClock()
+        if let job = traceExport?.job {
+            if job.frame == nil {
+                prepareTraceRoom(job.tracer, look: look, environment: environment)
+                job.tracer.setScene(scene)
+                job.frame = frame
+            }
+            // Before it is traced this frame only sets the scene, and what it draws is not used.
+            guard job.isDone, let traced = job.frame else { return nil }
+            return (job.tracer, traced, nil)
+        }
+        if holdsTracing {
+            traceRedrawPending = false
+            return traceProgress.key == key && traceProgress.samples > 0 && tracer.sampleCount > 0 ? (tracer, frame, nil) : nil
+        }
         if let export = traceExport {
             // Traced to the end now, in passes of a few samples (each its own command buffer, so none runs long on the GPU).
             if traceProgress.key != key || tracer.sampleCount < export.samples {

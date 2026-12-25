@@ -492,8 +492,7 @@ import simd
         let (_, renderer, view) = try await RenderViewTests().render(model, name: "traced-standard-export", settings: traced,
                                                                      size: NSSize(width: 160, height: 112), traceSamples: 16)
         _ = try #require(await view.exportImage(.png, transparent: false, frames: RenderSettings.ExportQuality.standard.frames))
-        let tracer = try #require(renderer.pathTracer)
-        #expect(tracer.sampleCount < Renderer.exportTraceSamples, "\(tracer.sampleCount) samples")
+        #expect(renderer.exportedSamples > 0 && renderer.exportedSamples < Renderer.exportTraceSamples, "\(renderer.exportedSamples) samples")
     }
 
     /// An export at Ray Traced is traced to the end: two exports, each with its own samples, come out all but the same.
@@ -505,8 +504,7 @@ import simd
         let (_, renderer, view) = try await RenderViewTests().render(model, name: "traced-export-view", settings: traced,
                                                                      size: NSSize(width: 400, height: 280), traceSamples: 16)
         let first = try #require(await view.exportImage(.png, transparent: false, frames: traced.exportQuality.frames))
-        let tracer = try #require(renderer.pathTracer)
-        #expect(tracer.sampleCount >= Renderer.exportTraceSamples, "the export is traced to \(Renderer.exportTraceSamples) samples")
+        #expect(renderer.exportedSamples >= Renderer.exportTraceSamples, "the export is traced to \(Renderer.exportTraceSamples) samples")
         let second = try #require(await view.exportImage(.png, transparent: false, frames: traced.exportQuality.frames))
         if let dir = ProcessInfo.processInfo.environment["RENDER_DUMP_DIR"] {
             try first.write(to: URL(fileURLWithPath: dir + "/traced-export-1.png"))

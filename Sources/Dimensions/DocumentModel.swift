@@ -99,6 +99,9 @@ final class DocumentModel {
     var lastExport: (revision: Int, files: [URL])?
     /// A picture of the view is being made for a file (see `saveImage`).
     var makingPicture = false
+    /// How much of it is done, 0 to 1, and the work itself (see `cancelPicture`).
+    var pictureProgress = 0.0
+    @ObservationIgnored var pictureTask: Task<Void, Never>?
     #endif
 
     var selection: [PickID] = []
