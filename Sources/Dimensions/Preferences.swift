@@ -82,9 +82,14 @@ enum Preferences {
     /// The typed-in volume, 200 mm each way until something else is typed.
     static var printerCustomVolume: SIMD3<Double> {
         let d = printerStore
-        func read(_ key: String) -> Double { let v = d.double(forKey: key); return v > 10 && v < 5000 ? v : 200 }
+        func read(_ key: String) -> Double {
+            guard let v = d.object(forKey: key) as? Double, v.isFinite else { return 200 }
+            return min(max(v, printerCustomRange.lowerBound), printerCustomRange.upperBound)
+        }
         return SIMD3(read(printerCustomX), read(printerCustomY), read(printerCustomZ))
     }
+    /// The sizes (mm) a printer's side can have.
+    static let printerCustomRange = 10.0...5000.0
 
     /// The chosen printer's build volume (mm).
     static var printerVolume: SIMD3<Double> {

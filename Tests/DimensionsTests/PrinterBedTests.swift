@@ -120,6 +120,7 @@ import Testing
         view.depthStencilPixelFormat = Renderer.depthFormat
         view.framebufferOnly = false
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .darkAqua)  // the light plate is near white: it has little room to get lighter
         window.contentView = view
         renderer.setScene(model.visibleMeshes)
         renderer.setOverlay(overlay)

@@ -128,7 +128,7 @@ extension DocumentModel {
                 let press = play.press(at: t)
                 if self.motion.press != press { self.motion.press = press }
                 self.showMotionFrame(play.fraction(at: t))
-                try? await Task.sleep(for: .milliseconds(16))
+                await FramePace.next()
             }
         }
     }

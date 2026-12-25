@@ -132,7 +132,7 @@ extension DocumentModel {
          .action("Scale \(featureName(sketch))", symbol: "arrow.up.left.and.arrow.down.right") { self.scale(sketches: [sketch]) },
          .action("Hide \(featureName(sketch))", symbol: "eye.slash") { self.setHidden([sketch], true) },
          .action("Export \(featureName(sketch)) as DXF…", symbol: "square.and.arrow.up") { self.exportDXF(sketch: sketch) },
-         .action("Delete \(featureName(sketch))", symbol: "trash", enabled: !isLocked(sketch)) { self.deleteFeature(sketch) }]
+         .action("Delete \(featureName(sketch))", symbol: "trash", enabled: !isLocked(sketch)) { self.askThenDeleteFeature(sketch) }]
     }
 
     /// The sketch that is picked while no sketch is being edited and no tool is running: chosen in the browser or the timeline, or by

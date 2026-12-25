@@ -265,7 +265,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
                                     start.bottom + (goal.bottom - start.bottom) * e)
                 self.needsDisplay = true
                 if t >= 1 { break }
-                try? await Task.sleep(for: .milliseconds(16))
+                await FramePace.next(on: self.window?.screen)
             }
             if !Task.isCancelled { self?.insetAnimation = nil }
         }
@@ -535,7 +535,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         spinTask = Task { @MainActor [weak self] in
             var last = Date()
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(16))
+                await FramePace.next(on: self?.window?.screen)
                 guard let self, let renderer = self.renderer else { return }
                 let now = Date()
                 let dt = Float(min(now.timeIntervalSince(last), 0.1))  // a slow frame doesn't jump
@@ -622,7 +622,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
                 renderer.camera.pose = last
                 self.needsDisplay = true
                 if t >= 1 { break }
-                try? await Task.sleep(for: .milliseconds(16))
+                await FramePace.next(on: self.window?.screen)
             }
             if !Task.isCancelled { self?.cameraAnimation = nil }  // a newer animation is not ours to clear
         }
@@ -804,9 +804,14 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         return SIMD2(Int(p.x * scale), Int(p.y * scale))
     }
 
-    private func requestPick(at p: NSPoint) {
-        renderer?.edgesPickable = model?.edgesCanBePicked ?? true
-        renderer?.pickRequest = pickPixel(p)
+    func requestPick(at p: NSPoint) {
+        guard let renderer else { return }
+        renderer.edgesPickable = model?.edgesCanBePicked ?? true
+        // Nothing waiting to be drawn: the picture on screen is what the pointer is over. (While sketching or picking for a tool, what
+        // is drawn follows the pointer itself.)
+        let follows = model.map { $0.sketchSession != nil || $0.pendingTool != nil || $0.isPickingSketchPlane } ?? false
+        if !follows, !needsDisplay, renderer.pickFromShownPicture(pickPixel(p), in: self) { return }
+        renderer.pickRequest = pickPixel(p)
         needsDisplay = true
     }
 
@@ -2479,7 +2484,7 @@ extension DocumentModel {
         if deleteInSketch() { return true }
         guard !workspace.hidesTimeline, pendingTool == nil, selection.isEmpty, let step = selectedFeature, !isLocked(step),
               document.index(of: step) != nil else { return false }
-        deleteFeature(step)
+        askThenDeleteFeature(step)
         return true
     }
 }
@@ -2936,6 +2941,8 @@ struct ViewportView: NSViewRepresentable {
 
     func updateNSView(_ view: ViewportMTKView, context: Context) {
         guard let renderer = view.renderer else { return }
+        let still = model.traceStandsStill
+        if model.traceStatus.standsStill != still { Task { @MainActor in model.traceStatus.standsStill = still } }  // not while the view updates
         view.allowsFocus = context.environment.isEnabled
         if !view.allowsFocus, view.window?.firstResponder === view { view.window?.makeFirstResponder(nil) }
         view.panelInsets = panelInsets  // before any fit below
@@ -2989,7 +2996,7 @@ struct ViewportView: NSViewRepresentable {
         renderer.printNozzle = Float(printNozzle)
         // The Render view's printed look follows the print settings picked in Bambu Studio; without it, the print preview's.
         if renderSettings?.printedLook == true {
-            renderer.renderPrint = .render(process: Preferences.bambuStudioProcess, layer: printLayer, nozzle: printNozzle)
+            renderer.renderPrint = .render(process: model.printProcess, layer: printLayer, nozzle: printNozzle)
         }
         renderer.renderSettings = renderSettings
         // The printed look's real beads: sliced in the background once edits settle, drawn once ready (the drawn print look
@@ -2997,7 +3004,7 @@ struct ViewportView: NSViewRepresentable {
         let printedOn = renderSettings?.printedLook == true && model.sketchSession == nil && visualStyle.isShaded
         let shown = model.visibleMeshes
         let translucent = Set(shown.filter { model.displayMaterial(of: $0.id) == .glass }.map(\.id))
-        model.printedModel.request(shown, revision: sceneRevision, active: printedOn, insideShown: translucent)
+        model.printedModel.request(shown, revision: sceneRevision, active: printedOn, insideShown: translucent, choices: model.document.printChoices)
         renderer.printedBeads = printedOn ? model.printedModel.beads(for: shown) : []
         renderer.sceneBounds = model.explodedSceneBounds
         view.setSpinning(spinning)

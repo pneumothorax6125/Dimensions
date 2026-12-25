@@ -76,7 +76,7 @@ private struct TimelineItemMenu: View {
         Button("Move Later") { model.moveFeature(f.id, to: index + 1) }
             .disabled(index + 1 >= model.document.features.count || model.reorderProblem(f.id, to: index + 1) != nil)
         Divider()
-        Button("Delete \(f.name)", role: .destructive) { model.deleteFeature(f.id) }.disabled(locked)
+        Button("Delete \(f.name)", role: .destructive) { model.askThenDeleteFeature(f.id) }.disabled(locked)
     }
 }
 

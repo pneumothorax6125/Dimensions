@@ -49,6 +49,9 @@ struct InspectorView: View {
                             .foregroundStyle(.orange)
                             .textSelection(.enabled)
                     }
+                    if let note = model.handleNote, note.feature == id {  // what was left out when it was made
+                        Text(note.text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                     Toggle("Turned off", isOn: Binding(
                         get: { feature.suppressed },
                         set: { v in model.updateFeature(id, v ? "Turn Off" : "Turn On") { $0.suppressed = v } }))
@@ -83,7 +86,7 @@ struct InspectorView: View {
                 case .image(let f): ImageInspector(model: model, id: id, image: f)
                 }
                 Section {
-                    Button("Delete Step", role: .destructive) { model.deleteFeature(id) }
+                    Button("Delete Step", role: .destructive) { model.askThenDeleteFeature(id) }
                 }
             }
             .formStyle(.grouped)
@@ -406,7 +409,7 @@ struct ExtrudeInspector: View {
     private var size: String {
         switch extrude.extent {
         case .distance(let d), .symmetric(let d), .twoSides(let d, _): return d
-        case .throughAll, .toFace: return "10 mm"
+        case .throughAll, .toFace: return model.beforeThrough(id)
         }
     }
 
@@ -435,6 +438,8 @@ struct ExtrudeInspector: View {
     var body: some View {
         Section("Extrude") {
             Picker("Extent", selection: Binding(get: { extentKind }, set: { k in
+                let size = self.size
+                model.rememberBeforeThrough(size, of: id)
                 update("Change Extent") { e in
                     switch k {
                     case .distance: e.extent = e.extent.changed(to: .oneDirection, fallback: size)
@@ -614,7 +619,7 @@ struct EdgeInspector: View {
                 }
                 let picked = model.selection.compactMap { model.faceRef($0) }
                 if !picked.isEmpty {
-                    Button("Add \(picked.count) selected face(s)") {
+                    Button("Add \(picked.count) selected \(picked.count == 1 ? "face" : "faces")") {
                         update("Add Faces") { e in e.faces += picked.filter { !e.faces.contains($0) } }
                         model.clearSelection()
                     }
@@ -634,7 +639,7 @@ struct EdgeInspector: View {
                 }
             }
             if model.selectedEdgeCount > 0 {
-                Button("Add \(model.selectedEdgeCount) selected edge(s)") {
+                Button("Add \(model.selectedEdgeCount) selected \(model.selectedEdgeCount == 1 ? "edge" : "edges")") {
                     let refs = model.selection.compactMap { pick -> EdgeRef? in
                         guard pick.isEdge, pick.body < model.meshes.count, let name = model.name(of: pick) else { return nil }
                         return EdgeRef(body: model.meshes[pick.body].id, edge: name)
@@ -915,6 +920,19 @@ struct RibInspector: View {
 
 // MARK: - Hole, primitives, pipe
 
+extension DocumentModel {
+    /// Makes a hole go through everything, or to a depth again: the one it had.
+    func setHoleThrough(_ through: Bool, of id: FeatureID) {
+        let depth = beforeThrough(id)
+        updateFeature(id, "Change Extent") { f in
+            guard case .hole(var h) = f.kind, (h.depth == nil) != through else { return }
+            if let depth = h.depth { self.rememberBeforeThrough(depth, of: id) }
+            h.depth = through ? nil : depth
+            f.kind = .hole(h)
+        }
+    }
+}
+
 struct HoleInspector: View {
     let model: DocumentModel
     let id: FeatureID
@@ -944,7 +962,7 @@ struct HoleInspector: View {
             }
             edit.row("Diameter", hole.diameter, "Edit Diameter") { $0.diameter = $1 }
             Picker("Extent", selection: Binding(get: { hole.depth == nil }, set: { through in
-                edit.update("Change Extent") { $0.depth = through ? nil : "10 mm" }
+                model.setHoleThrough(through, of: id)
             })) {
                 Text("Distance").tag(false)
                 Text("Through all").tag(true)
@@ -1799,7 +1817,7 @@ struct ProjectInspector: View {
             LabeledContent("Faces", value: project.faces.isEmpty ? "All that face the sketch" : "\(project.faces.count)")
             let picked = model.selection.compactMap { model.faceRef($0) }.filter { $0.body == project.target }
             if !picked.isEmpty {
-                Button("Project onto the \(picked.count) Selected Face(s)") {
+                Button(picked.count == 1 ? "Project onto the Selected Face" : "Project onto the \(picked.count) Selected Faces") {
                     edit.update("Change Faces") { $0.faces = picked }
                     model.clearSelection()
                 }

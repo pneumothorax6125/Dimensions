@@ -68,7 +68,8 @@ struct TraceIndicator: View {
         .accessibilityLabel(help)
     }
 
-    private var help: String {
+    var help: String {
+        if let why = status.standsStill { return why }
         if status.samples == 0 { return "A quick picture while the view moves; the sharp one starts once it is still" }
         if status.refining { return "Sharpening the picture: hold the view still until the ring is full" }
         return "Finished: the picture is as sharp as it gets"

@@ -43,8 +43,8 @@ scripts/bundle-app.sh      # a release build, ad-hoc signed, in dist/
 ```
 
 A build you make yourself has no update feed and sends no usage statistics. Only the builds the project publishes
-(`scripts/bundle-app.sh --official`, run by `scripts/release.sh`) check for updates and, unless the user turns it off in
-**Settings → General**, send anonymous usage statistics to [TelemetryDeck](https://telemetrydeck.com). What is sent is in
+(`scripts/bundle-app.sh --official`, run by `scripts/release.sh`), given an update feed and a statistics account of their own
+(`SPARKLE_FEED_URL`, `STATISTICS_APP_ID`), check for updates and, unless the user turns it off in **Settings → General**, send anonymous usage statistics to [TelemetryDeck](https://telemetrydeck.com). What is sent is in
 `Sources/Dimensions/Telemetry.swift`; the privacy page on simplmaker.com says how it is used. If you add a signal, keep that page in step.
 
 The version comes from `VERSION`, and the build number from the commit count.

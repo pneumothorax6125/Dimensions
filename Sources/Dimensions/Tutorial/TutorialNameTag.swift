@@ -64,14 +64,14 @@ enum NameTagScript {
     static let sketchPlane = TutorialStep(
         id: "sketch-plane", chapter: .tagShape,
         title: "Start with a sketch",
-        text: "Every solid begins as a flat drawing. Tap **Sketch** in the toolbar, then tap the square labelled **XY**: that is the floor the tag will lie on.",
+        text: "Every solid begins as a flat drawing. Tap **Sketch** in the toolbar, then tap the square labelled **Floor (XY)**: that is what the tag will lie on.",
         kind: .task(done: { TutorialFacts($0).baseSketch != nil }),
         hint: { model in
             if TutorialFacts(model).misplacedSketch != nil {
-                return .problem("That sketch is on the wrong plane. Tap **Undo** at the top, tap **Sketch** again, then tap the square labelled **XY**.")
+                return .problem("That sketch is on the wrong plane. Tap **Undo** at the top, tap **Sketch** again, then tap the square labelled **Floor (XY)**.")
             }
             return model.isPickingSketchPlane
-                ? .next("Now tap the square labelled **XY**.")
+                ? .next("Now tap the square labelled **Floor (XY)**.")
                 : .next("Tap **Sketch** in the toolbar.")
         },
         spotlight: { model in model.isPickingSketchPlane || model.sketchSession != nil ? [] : ["Sketch"] },

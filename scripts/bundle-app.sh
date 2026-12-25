@@ -18,11 +18,11 @@
 #
 # Updates (Sparkle): the app only turns its updater on when the bundle names a feed and a public key.
 #   Packaging/sparkle-public-key.txt   the public EdDSA key (from Sparkle's generate_keys), committed
-#   SPARKLE_FEED_URL                   the feed (--official defaults to https://simplmaker.com/updates/v1/appcast.xml)
-# The updater is on only in an --official build, or when SPARKLE_FEED_URL names a feed (to test updates against your own
-# server; sign the archives with your own key and put its public half in the key file). Otherwise the bundle has no
-# updater (no "Check for Updates…"). The v1 in the default feed path is permanent: every copy ever released has it baked in.
-# Anonymous usage statistics (TelemetryDeck) are sent only by an --official build, and the user can turn them off.
+#   SPARKLE_FEED_URL                   the feed. There is no default: SimplMaker's own would replace Dimensions with SimplMaker.
+# The updater is on only when SPARKLE_FEED_URL names a feed (sign the archives with your own key and put its public half in the
+# key file). Otherwise the bundle has no updater (no "Check for Updates…").
+# Anonymous usage statistics (TelemetryDeck) are sent only by an --official build given an account of its own (STATISTICS_APP_ID,
+# and STATISTICS_NAMESPACE if it has one), and the user can turn them off.
 #
 # --release signs with a Developer ID Application certificate: SIGN_IDENTITY, or the only one in the keychain.
 # Then notarize and staple (scripts/release.sh):
@@ -94,6 +94,12 @@ fi
 /usr/libexec/PlistBuddy -c "Delete :SCOfficialBuild" "$PLIST" 2>/dev/null || true
 if [ "$OFFICIAL" = 1 ]; then
   /usr/libexec/PlistBuddy -c "Add :SCOfficialBuild bool true" "$PLIST"
+  if [ -n "${STATISTICS_APP_ID:-}" ]; then
+    plist_set SCStatisticsAppID "$STATISTICS_APP_ID"
+    [ -z "${STATISTICS_NAMESPACE:-}" ] || plist_set SCStatisticsNamespace "$STATISTICS_NAMESPACE"
+  else
+    echo "note: no STATISTICS_APP_ID, so this build sends no usage statistics"
+  fi
 else
   echo "note: not an --official build, so no update feed and no usage statistics"
 fi
@@ -120,10 +126,10 @@ for lib in libnglib.dylib libngcore.dylib; do
 done
 install_name_tool -delete_rpath "$NETGEN_LIB" "$APP/Contents/MacOS/Dimensions" 2>/dev/null
 KEY_FILE="$ROOT/Packaging/sparkle-public-key.txt"
-if [ "$OFFICIAL" != 1 ] && [ -z "${SPARKLE_FEED_URL:-}" ]; then
-  :  # no updater
+if [ -z "${SPARKLE_FEED_URL:-}" ]; then
+  [ "$OFFICIAL" != 1 ] || echo "note: no SPARKLE_FEED_URL, so this build has no updater"
 elif [ -s "$KEY_FILE" ]; then
-  plist_set SUFeedURL "${SPARKLE_FEED_URL:-https://simplmaker.com/updates/v1/appcast.xml}"
+  plist_set SUFeedURL "$SPARKLE_FEED_URL"
   plist_set SUPublicEDKey "$(tr -d '[:space:]' < "$KEY_FILE")"
 else
   echo "note: no Packaging/sparkle-public-key.txt, so this build has no updater"

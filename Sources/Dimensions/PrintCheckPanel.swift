@@ -29,10 +29,11 @@ struct PrintCheckPanel: View {
     }
 
     /// The infill and walls the estimate takes, and where from: "20 % infill and 3 walls, from Bambu Studio".
-    static var settingsText: String {
-        let process = Preferences.bambuStudioProcess
+    static func settingsText(of model: DocumentModel) -> String {
+        let process = model.printProcess, chosen = model.document.printChoices
         let infill = process?.infill ?? FilamentEstimate.infill, walls = process?.wallLoops ?? FilamentEstimate.walls
-        return settingsText(infill: infill, walls: walls, fromBambu: process?.infill != nil)
+        let own = chosen.infill != nil || chosen.walls != nil
+        return settingsText(infill: infill, walls: walls, fromBambu: process?.infill != nil && !own) + (own ? ", as chosen for this part" : "")
     }
 
     static func settingsText(infill: Double, walls: Int, fromBambu: Bool) -> String {
@@ -137,7 +138,7 @@ struct PrintCheckMoment: Equatable {
         printer = Preferences.printerID
         volume = Preferences.printerVolume
         fitGap = Preferences.fitClearanceValue
-        layer = Preferences.printLayerHeight
+        layer = model.printLayerHeight
     }
 }
 
@@ -225,7 +226,7 @@ extension DocumentModel {
         let names = Dictionary(bodies.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
         return DesignChecker.check(bodies: data, laidOut: laidOut, errors: errors, parameterCount: document.parameters.count, fixedSizes: [],
                                    featureCount: document.features.count, bed: [volume.x, volume.y, volume.z], minWall: 1.2,
-                                   fit: Preferences.fitClearanceValue, layer: Preferences.printLayerHeight, turn: printTurn,
+                                   fit: Preferences.fitClearanceValue, layer: printLayerHeight, turn: printTurn,
                                    names: names)
             .filter { PrintCheckPanel.printCodes.contains($0.code) }
     }
@@ -234,7 +235,7 @@ extension DocumentModel {
     /// it was given (PLA when none), at the infill and walls of the print settings picked in Bambu Studio (15 % and 2 without it).
     /// Nil with no bodies.
     func filamentGrams(infill: Double? = nil, walls: Int? = nil) -> Double? {
-        let process = infill == nil || walls == nil ? Preferences.bambuStudioProcess : nil
+        let process = infill == nil || walls == nil ? printProcess : nil
         let infill = infill ?? process?.infill ?? FilamentEstimate.infill
         let walls = walls ?? process?.wallLoops ?? FilamentEstimate.walls
         let shown = ownBodies.filter { !isHidden($0.id) }

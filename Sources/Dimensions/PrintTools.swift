@@ -117,13 +117,13 @@ extension DocumentModel {
     /// The shown bodies as an order; nil with nothing to print.
     func orderSummary(quantity: Int = 1) -> OrderSummary? {
         guard let scene = printScene, let grams = filamentGrams() else { return nil }
-        let process = Preferences.bambuStudioProcess
+        let process = printProcess
         let pieces = zip(printBodies, scene.flat).map { body, laid in
             let line = filamentLine(of: body.id)
             return OrderSummary.Piece(name: body.name, size: laid.size, filament: line ?? "PLA",
                                       color: displayColor(of: body.id).map { Self.colorName($0, line: line) })
         }
-        return OrderSummary(part: partName, pieces: pieces, layer: Preferences.printLayerHeight,
+        return OrderSummary(part: partName, pieces: pieces, layer: printLayerHeight,
                             walls: process?.wallLoops ?? FilamentEstimate.walls, infill: process?.infill ?? FilamentEstimate.infill,
                             settingsKnown: process != nil, grams: grams, quantity: max(1, quantity))
     }
@@ -160,7 +160,7 @@ struct OrderPanel: View {
                 }
                 fact("Print settings", order.settings)
                 fact("Weight", order.weight)
-                Text((order.settingsKnown ? "The settings are Bambu Studio's." : "Bambu Studio couldn't be read, so these are the usual settings.")
+                Text((!model.document.printChoices.isEmpty ? "The settings are the ones chosen for this part." : order.settingsKnown ?"The settings are Bambu Studio's." : "Bambu Studio couldn't be read, so these are the usual settings.")
                     + " A slicer's weight can differ by a fifth.")
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {

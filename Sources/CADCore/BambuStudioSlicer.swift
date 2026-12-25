@@ -43,8 +43,10 @@ public enum BambuStudioSlicer {
         public var process: String
         /// One per filament slot; a single-colour part uses the first.
         public var filaments: [String]
-        public init(machine: String, process: String, filaments: [String]) {
-            self.machine = machine; self.process = process; self.filaments = filaments
+        /// The part's own settings, over the process's.
+        public var choices: PrintChoices
+        public init(machine: String, process: String, filaments: [String], choices: PrintChoices = PrintChoices()) {
+            self.machine = machine; self.process = process; self.filaments = filaments; self.choices = choices
         }
     }
 
@@ -131,7 +133,8 @@ public enum BambuStudioSlicer {
 
         func write(_ kind: Kind, _ name: String, _ file: String) throws -> String {
             let url = folder.appendingPathComponent(file)
-            let profile = try resolvedProfile(kind, named: name, in: profiles)
+            var profile = try resolvedProfile(kind, named: name, in: profiles)
+            if kind == .process { for s in presets.choices.slicerSettings { profile[s.key] = s.value } }
             try JSONSerialization.data(withJSONObject: profile, options: [.prettyPrinted, .sortedKeys]).write(to: url)
             return url.path
         }

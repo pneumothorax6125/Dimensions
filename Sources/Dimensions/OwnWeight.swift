@@ -14,7 +14,8 @@ enum OwnWeight {
 
     /// N per mm³ of the part's outside (its whole volume): the plastic's density times the share of it that is printed
     /// (FilamentEstimate.printedVolume), times g. 1 g/cm³ is 1e-6 kg per mm³.
-    static func perVolume(volume: Double, area: Double, filament: String?) -> Double {
+    /// `infill` and `walls` are the part's own when it says.
+    static func perVolume(volume: Double, area: Double, filament: String?, infill: Double = OwnWeight.infill, walls: Int = OwnWeight.walls) -> Double {
         guard volume > 0 else { return 0 }
         let share = FilamentEstimate.printedVolume(volume: volume, area: area, infill: infill, walls: walls) / volume
         return FilamentEstimate.density(line: filament) * 1e-6 * share * StressPush.gravity

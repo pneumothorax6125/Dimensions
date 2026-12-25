@@ -141,6 +141,34 @@ extension CADDocument {
         }
     }
 
+    /// Deletes a parameter. `value`: what takes its place wherever it is used ("40 mm"); nil leaves the uses as they are, without a value.
+    public mutating func removeParameter(_ name: String, putting value: String? = nil) {
+        parameters.removeAll { $0.name == name }
+        parameterFolderOf[name] = nil
+        guard let value else { return }
+        let change = { (text: String) -> String in
+            guard Expressions.uses(text, name) else { return text }
+            // Alone it is just the number; inside a formula it is kept together ("width * 2" of -5 mm).
+            return text.trimmingCharacters(in: .whitespaces) == name ? value : Expressions.renaming(text, name, to: "(\(value))")
+        }
+        for i in parameters.indices { parameters[i].expression = change(parameters[i].expression) }
+        for i in features.indices { features[i].kind.mapExpressions(change) }
+        for i in variants.indices {
+            variants[i].values[name] = nil
+            variants[i].values = variants[i].values.mapValues(change)
+        }
+    }
+
+    /// The names of what uses a parameter: other parameters, then features.
+    public func users(ofParameter name: String) -> [String] {
+        parameters.filter { $0.name != name && Expressions.uses($0.expression, name) }.map(\.name) + features(using: name).map(\.name)
+    }
+
+    /// The names of the steps built straight from this one: they stop working when it is deleted.
+    public func users(ofFeature id: FeatureID) -> [String] {
+        features.filter { $0.id != id && $0.references.contains(id) }.map(\.name)
+    }
+
     /// The features whose expressions use a parameter.
     public func features(using parameter: String) -> [Feature] {
         features.filter { $0.kind.expressions.contains { Expressions.uses($0, parameter) } }

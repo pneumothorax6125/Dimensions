@@ -34,6 +34,7 @@ struct PrintColumn: View {
                     if model.printScene != nil {
                         Section("On the bed") { TurnOnBedRows(model: model) }
                         Section("Filament") { FilamentRows(model: model) }
+                        Section("Print settings") { PrintChoiceRows(model: model) }
                     }
                     if model.printPreview, model.visualStyle.isShaded {
                         Section("Layers") { PrintLayerRows(model: model) }
@@ -102,9 +103,52 @@ private struct FilamentRows: View {
         if let grams = model.filamentGrams() {
             LabeledContent(model.filamentLabel, value: "About \(PrintCheckPanel.gramsText(grams))")
             if let cost = PrintCheckPanel.costText(grams) { LabeledContent("Cost", value: "About \(cost)") }
-            Text("With \(PrintCheckPanel.settingsText). A slicer's number can differ by a fifth.")
+            Text("With \(PrintCheckPanel.settingsText(of: model)).A slicer's number can differ by a fifth.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// The settings kept with the part. Each says what Bambu Studio has picked until another is chosen here; the ones chosen go along in the
+/// 3MF file, so the part prints the same way next time.
+private struct PrintChoiceRows: View {
+    let model: DocumentModel
+
+    var body: some View {
+        let picked = model.printSettings(), chosen = model.document.printChoices
+        row("Walls", [1, 2, 3, 4, 5, 6, 8], \.walls, usual: picked.map { "\($0.wallLoops)" }) { "\($0)" }
+        row("Infill", [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1], \.infill, usual: picked?.infill.map(Self.percent)) { Self.percent($0) }
+        row("Layer height", DocumentModel.printLayerHeights, \.layerHeight, usual: picked.map { Self.mm($0.layerHeight) }) { Self.mm($0) }
+        row("Supports", [true, false], \.supports, usual: nil) { $0 ? "On" : "Off" }
+        Text(chosen.isEmpty ? "What you choose here is kept with the part and goes along to Bambu Studio."
+            : "Kept with the part. In Bambu Studio they are each object's own settings (Objects, in the left panel).")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    static func percent(_ v: Double) -> String { "\(Int((v * 100).rounded())) %" }
+    static func mm(_ v: Double) -> String { String(format: "%g mm", v) }
+
+    /// `usual`: what Bambu Studio has picked, when it is known. A value kept in the part that isn't among `values` is offered too.
+    private func row<V: Hashable & Sendable>(_ title: String, _ values: [V], _ field: WritableKeyPath<PrintChoices, V?> & Sendable, usual: String?,
+                                             name: @escaping (V) -> String) -> some View {
+        let now = model.document.printChoices[keyPath: field]
+        let offered = now.map { values.contains($0) ? values : values + [$0] } ?? values
+        return Picker(title, selection: Binding(get: { now }, set: { v in model.setPrintChoice(title) { $0[keyPath: field] = v } })) {
+            Text(usual.map { "As in Bambu Studio (\($0))" } ?? "As in Bambu Studio").tag(V?.none)
+            Divider()
+            ForEach(offered, id: \.self) { Text(name($0)).tag(V?.some($0)) }
+        }
+    }
+}
+
+extension DocumentModel {
+    /// Changes the print settings kept with the part, as one undo step. Nothing is rebuilt.
+    func setPrintChoice(_ title: String, _ change: (inout PrintChoices) -> Void) {
+        var c = document.printChoices
+        change(&c)
+        guard c != document.printChoices else { return }
+        mutate("Change \(title)") { $0.printChoices = c }
+        overlayRevision += 1
     }
 }
 

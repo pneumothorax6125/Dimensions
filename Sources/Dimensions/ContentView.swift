@@ -57,17 +57,18 @@ struct DocumentWindow: View {
     @State private var chrome = WindowChrome()
     /// The list of workspaces under the ribbon is open.
     @State private var workspaceListOpen = false
-    /// Bumped when a preference changes, so the pins are read again.
-    @State private var defaultsTick = 0
+    /// The tools pinned in each group, read again when a preference changes (this window is drawn again only when they differ).
+    @State private var pins = Self.readPins()
+    private static func readPins() -> String {
+        pinnedGroups.map { UserDefaults.standard.string(forKey: Preferences.toolbarPins($0)) ?? "-" }.joined(separator: "|")
+    }
 
     private static let pinnedGroups = ["design.create", "design.shapes", "design.modify", "design.construct", "design.inspect",
                                        "sketch.draw", "sketch.modify", "sketch.transform", "sketch.constraints"]
     private var titled: Bool { model.sketchSession == nil || windowWidth >= Self.titledSketchWidth }
     /// What the width of the tool row depends on, for the task that measures it.
     private var toolRowSignature: String {
-        _ = defaultsTick
-        let pins = Self.pinnedGroups.map { UserDefaults.standard.string(forKey: Preferences.toolbarPins($0)) ?? "-" }
-        return "\(model.workspace.rawValue) \(model.sketchSession != nil) \(titled) \(model.isPickingSketchPlane) \(pins.joined(separator: "|"))"
+        "\(model.workspace.rawValue) \(model.sketchSession != nil) \(titled) \(model.isPickingSketchPlane) \(pins)"
     }
     /// The widest layout that fits between the window's edges (see `ToolbarLayout`).
     private var toolbarLayout: ToolbarLayout {
@@ -146,7 +147,13 @@ struct DocumentWindow: View {
         .background(WindowChromeAttach(chrome: chrome))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
         .task(id: toolRowSignature) { toolRowWidths = measureToolRows() }
-        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in defaultsTick += 1 }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+            let now = Self.readPins()
+            if now != pins { pins = now }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.printedModel.recheckPresets()  // other presets may have been picked in Bambu Studio meanwhile
+        }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { safeTop = $0 }
         .modifier(AccentScope(sketching: model.sketchSession != nil))
         .focusedSceneValue(\.documentModel, model)
@@ -517,12 +524,12 @@ struct StatusBar: View {
                     #endif
                 } else if model.workspace == .print {
                     Text(PrintToolbar.statusText(model)).foregroundStyle(.secondary)
-                        .help("The shown bodies' estimated weight, with \(PrintCheckPanel.settingsText). A slicer's number can differ by a fifth.")
+                        .help("The shown bodies' estimated weight, with \(PrintCheckPanel.settingsText(of: model)). A slicer's number can differ by a fifth.")
                 } else if model.result != nil {
                     if let grams = model.filamentGrams() {
                         Text("about \(PrintCheckPanel.gramsText(grams)) of \(model.filamentLabel)")
                             .foregroundStyle(.secondary)
-                            .help("The shown bodies' estimated weight, with \(PrintCheckPanel.settingsText). A slicer's number can differ by a fifth.")
+                            .help("The shown bodies' estimated weight, with \(PrintCheckPanel.settingsText(of: model)). A slicer's number can differ by a fifth.")
                     }
                 }
             }
@@ -868,7 +875,7 @@ struct ParametersList: View {
                     Toggle("Still to Measure", isOn: Binding(get: { p.toMeasure }, set: { model.setToMeasure(p.name, $0) }))
                     moveMenu([p.name])
                     Divider()
-                    Button("Delete", role: .destructive) { model.removeParameter(p.name) }
+                    Button("Delete", role: .destructive) { model.askThenRemoveParameter(p.name) }
                 }
                 .listRowBackground(Color.clear)
     }
@@ -1440,7 +1447,7 @@ struct BrowserList: View {
                 model.updateFeature(id, f.suppressed ? "Turn On" : "Turn Off") { $0.suppressed.toggle() }
             }
             .disabled(model.isLocked(id))
-            Button("Delete \(f.name)", role: .destructive) { model.deleteFeature(id) }
+            Button("Delete \(f.name)", role: .destructive) { model.askThenDeleteFeature(id) }
                 .disabled(model.isLocked(id))
         } else if ids.count == 1, let id = ids.first, model.bodies.contains(where: { $0.id == id }) {
             // A body no feature of the same id made (a piece of a split): the same body menu.
@@ -2073,7 +2080,7 @@ struct ParameterRow: View {
                 }
                 if renaming { Spacer() }
                 if let error = model.result?.parameters.errors[parameter.name] {
-                    Text(error).foregroundStyle(.red).font(.caption).lineLimit(1)
+                    Text(error).foregroundStyle(.red).font(.caption).lineLimit(3).fixedSize(horizontal: false, vertical: true).help(error)
                 } else if let q = model.result?.parameters.values[parameter.name], !isPlainValue {
                     // Only a formula or another unit gets its result shown; a plain number is already in the field below.
                     Text(parameter.unit.format(q.value)).foregroundStyle(.secondary).font(.caption)

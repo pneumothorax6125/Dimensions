@@ -353,10 +353,14 @@ struct RenderSettings: Codable, Equatable {
         }
     }
 
-    /// The settings a traced picture depends on: all but the export's quality, which would start the view's picture over for nothing.
+    /// The settings a traced picture depends on: changing any other would start the view's picture over for nothing.
     var traced: RenderSettings {
         var s = self
         s.exportQuality = .standard
+        // Nor the ones a traced picture doesn't use (see `unusedReason`).
+        let d = RenderSettings()
+        s.shadows = d.shadows; s.softness = d.softness; s.noise = d.noise
+        s.occlusion = d.occlusion; s.occlusionRadius = d.occlusionRadius; s.contactShadows = d.contactShadows
         return s
     }
 
@@ -376,6 +380,25 @@ struct RenderSettings: Codable, Equatable {
         case .soft: brightness = 0.5; direction = -100; height = 65; ambient = 0.7; softness = 0.85
         case .dramatic: brightness = 1.2; direction = -130; height = 25; ambient = 0.22; softness = 0.15
         }
+        // A photographed room is the light there: it is turned to shine from the same side.
+        environmentRotation = direction - RenderSettings().direction
+    }
+
+    /// The light controls that not every picture uses.
+    enum LightControl: CaseIterable { case height, shadows, softness, noise, occlusion, reach, contact }
+
+    /// Why a control does nothing to the picture as it is set now, for its tooltip; nil when it does something.
+    func unusedReason(_ control: LightControl) -> String? {
+        if rayTraced, control != .height {
+            return control == .noise ? "A ray traced picture has no added grain"
+                : "Ray Traced works this out from the light itself. Key light, under Advanced, sets how soft the shadows are"
+        }
+        switch control {
+        case .height: return usesHDRI ? "A photographed room's light stands as high as it was photographed" : nil
+        case .softness: return shadows ? nil : "Turn on Shadows under Simple first"
+        case .reach: return occlusion == 0 ? "Turn up Occlusion first" : nil
+        case .shadows, .noise, .occlusion, .contact: return nil
+        }
     }
 
     /// The preset the light is exactly set to, if any (else it is the user's own: "Custom").
@@ -384,8 +407,10 @@ struct RenderSettings: Codable, Equatable {
             var t = self
             t.apply(preset)
             // The softness of the shadows is the shadows' own setting: it is set by a preset but leaving it is not leaving the preset.
-            return abs(t.brightness - brightness) < 0.005 && abs(t.direction - direction) < 0.5 && abs(t.height - height) < 0.5
-                && abs(t.ambient - ambient) < 0.005
+            // Where the light comes from is the room's turn in a photographed one, and its own direction and height in a drawn one.
+            let sameSide = usesHDRI ? abs(t.environmentRotation - environmentRotation) < 0.5
+                : abs(t.direction - direction) < 0.5 && abs(t.height - height) < 0.5
+            return abs(t.brightness - brightness) < 0.005 && sameSide && abs(t.ambient - ambient) < 0.005
         }
     }
 

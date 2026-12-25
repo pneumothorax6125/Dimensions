@@ -83,12 +83,15 @@ final class PrintedBeads: Sendable {
     /// Asks for the beads of these bodies (`active`: the Render view with its printed look is showing them). Cheap to call on
     /// every update of the view: nothing happens unless the scene's revision, `active` or `insideShown` changed. `insideShown`
     /// are the bodies of a translucent filament, whose inside beads are built too.
-    func request(_ meshes: [BodyMesh], revision sceneRevision: Int, active: Bool, insideShown: Set<FeatureID> = []) {
-        let asked = Asked(revision: sceneRevision, active: active, inside: insideShown)
+    /// `choices` are the print settings kept with the part.
+    func request(_ meshes: [BodyMesh], revision sceneRevision: Int, active: Bool, insideShown: Set<FeatureID> = [],
+                 choices: PrintChoices = PrintChoices()) {
+        let asked = Asked(revision: sceneRevision, active: active, inside: insideShown, choices: choices)
         guard asked != lastAsked else { return }
         lastAsked = asked
         job?.cancel()
         job = nil
+        shown = []
         guard active else {
             // Changed later, not while the view that called this is being updated.
             Task { @MainActor [weak self] in
@@ -106,7 +109,29 @@ final class PrintedBeads: Sendable {
             wanted[m.id] = mesh
             bodies.append(Wanted(id: m.id, mesh: mesh, body: m.mesh, inside: insideShown.contains(m.id)))
         }
+        shown = bodies
         job = Task { [weak self] in await self?.run(bodies) }
+    }
+
+    /// The user is back, perhaps from picking other presets in Bambu Studio: what is shown is sliced again when they differ from the
+    /// ones it was sliced with.
+    func recheckPresets() {
+        guard !shown.isEmpty, let presetKey, presetKey != Self.key(pickedPresets()) else { return }
+        job?.cancel()
+        job = Task { [weak self, shown] in await self?.run(shown) }
+    }
+
+    /// The presets picked in Bambu Studio, with the part's own settings over them.
+    private func pickedPresets() -> BambuStudioSlicer.Presets? {
+        var p = presets()
+        p?.choices = lastAsked?.choices ?? PrintChoices()
+        return p
+    }
+
+    private static func key(_ presets: BambuStudioSlicer.Presets?) -> String {
+        guard let p = presets else { return "-" }
+        return ([p.machine, p.process, p.filaments.joined(separator: ";")] + p.choices.slicerSettings.map { "\($0.key)=\($0.value)" })
+            .joined(separator: "|")
     }
 
     /// The beads ready for each of these bodies (nil: none yet, the drawn look stands in), in the same order. A body is taken
@@ -121,13 +146,15 @@ final class PrintedBeads: Sendable {
     // MARK: the work
 
     /// What `request` was last asked, to do nothing when it is asked the same again.
-    private struct Asked: Equatable { var revision: Int; var active: Bool; var inside: Set<FeatureID> }
+    private struct Asked: Equatable { var revision: Int; var active: Bool; var inside: Set<FeatureID>; var choices: PrintChoices }
     private struct Wanted: Sendable { var id: FeatureID; var mesh: Int; var body: Mesh; var inside: Bool }
     /// Beads are kept by the mesh they were sliced from and the presets they were sliced with.
     private struct Key: Hashable { var mesh: Int; var presets: String }
 
     @ObservationIgnored private var lastAsked: Asked?
     @ObservationIgnored private var job: Task<Void, Never>?
+    /// The bodies asked for while the printed look is showing (none when it isn't).
+    @ObservationIgnored private var shown: [Wanted] = []
     /// The mesh (its hash) of each body last asked for.
     @ObservationIgnored private var wanted: [FeatureID: Int] = [:]
     /// The presets of the last slice, as a key; nil until one was read.
@@ -151,12 +178,13 @@ final class PrintedBeads: Sendable {
         do { try await Task.sleep(for: debounce) } catch { return }
         // A run dropped after its pause ran out, but before it had the main actor back, wakes as if nothing happened.
         if Task.isCancelled { return }
-        let presets = presets()
-        let presetKey = presets.map { "\($0.machine)|\($0.process)|\($0.filaments.joined(separator: ";"))" } ?? "-"
+        let presets = pickedPresets()
+        let presetKey = Self.key(presets)
         if self.presetKey != presetKey {
             self.presetKey = presetKey
             revision += 1  // the beads shown follow the presets
         }
+        var failure: String?
         for body in bodies {
             let key = Key(mesh: body.mesh, presets: presetKey)
             if let kept = cache[key], kept.hasInside || !body.inside { continue }
@@ -175,12 +203,20 @@ final class PrintedBeads: Sendable {
                 return
             } catch {
                 if Task.isCancelled { return }
-                status = .failed((error as? LocalizedError)?.errorDescription ?? "\(error)")
-                revision += 1
-                return
+                failure = failure ?? (error as? LocalizedError)?.errorDescription ?? "\(error)"
+                // One body that won't slice doesn't keep the others from it; with no Bambu Studio, or no presets, none will.
+                if Self.stopsEveryBody(error) { break }
             }
         }
-        if status != .ready { status = .ready; revision += 1 }
+        let end = failure.map(Status.failed) ?? .ready
+        if status != end { status = end; revision += 1 }
+    }
+
+    private static func stopsEveryBody(_ error: any Error) -> Bool {
+        switch error as? BambuStudioSlicerError {
+        case .notInstalled, .noPickedPresets, .profileNotFound: true
+        case .failed, .timedOut, nil: false
+        }
     }
 
     /// Why a body could not be given beads, past what Bambu Studio itself says.

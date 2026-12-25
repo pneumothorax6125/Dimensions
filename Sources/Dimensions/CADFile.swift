@@ -77,6 +77,7 @@ final class CADFile: ReferenceFileDocument, @unchecked Sendable {
     @MainActor var model: DocumentModel {
         if let m = modelStorage { return m }
         let m = DocumentModel(document: initial)
+        m.renderKeeper.join(m)
         if startsInDesign { m.workspace = .design }
         m.pendingImport = importing
         m.onDocumentChange = { [weak self, latest] doc in

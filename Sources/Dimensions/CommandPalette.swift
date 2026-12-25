@@ -79,6 +79,17 @@ extension DocumentModel {
                 add(tool.menuTitle, "Sketch", keywords: Self.paletteKeywords[tool.rawValue] ?? "",
                     shortcut: tool.family[0] == tool ? .sketch(tool) : nil) { self.setSketchTool(tool) }
             }
+            for tool in SketchTransformTool.allCases {
+                add(tool.rawValue, "Sketch", keywords: tool == .pattern ? "repeat copies row circle" : tool == .move ? "rotate turn" : "") { self.beginSketchTransform(tool) }
+            }
+            add("Offset", "Sketch", keywords: "parallel copy inset outline") { self.beginSketchOffset() }
+            for constraint in ConstraintTool.allCases {
+                add(constraint.rawValue, "Constrain", keywords: "constraint lock") {
+                    guard let session = self.sketchSession else { return }
+                    // Chosen by name with the wrong things selected: say what it takes.
+                    if session.canApply(constraint) { self.sketchCommand { $0.apply(constraint) } } else { session.message = constraint.help; self.overlayRevision += 1 }
+                }
+            }
             add("Finish Sketch", "Sketch", keywords: "done exit close") { self.finishSketch() }
         } else {
             let groups: [(String, [DesignTool])] = [("Create", DesignTool.shapes + DesignTool.primitives + [.plane, .planeAtAngle, .planeAlongPath, .canvas]),
@@ -90,9 +101,11 @@ extension DocumentModel {
                 }
             }
             add("New Sketch…", "Sketch", keywords: "draw") { self.startSketch() }
-            add("New Sketch on XY Plane", "Sketch", keywords: "draw top") { self.beginSketch(on: .xy) }
-            add("New Sketch on XZ Plane", "Sketch", keywords: "draw front") { self.beginSketch(on: .xz) }
-            add("New Sketch on YZ Plane", "Sketch", keywords: "draw right side") { self.beginSketch(on: .yz) }
+            for plane in OriginPlane.allCases {
+                add("New Sketch on \(plane.label)", "Sketch", keywords: "draw plane " + ["xy top", "xz front", "yz right side"][plane.rawValue]) {
+                    self.beginSketch(on: plane.planeRef)
+                }
+            }
         }
 
         for v in StandardView.allCases { add("\(v.title) View", "View", shortcut: .view(v)) { self.show(v) } }
