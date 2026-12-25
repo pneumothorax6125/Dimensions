@@ -297,7 +297,11 @@ extension DocumentModel {
     func projectSketch(_ id: FeatureID) {
         if sketchSession != nil { finishSketch(keepingView: true) }
         let picks = allProfilePicks(of: id)
-        guard !picks.isEmpty else { toolMissed = true; return }
+        guard !picks.isEmpty else {
+            alert = AlertInfo(title: "Nothing to project in \(featureName(id))",
+                              message: "Project works with closed shapes and texts, and this sketch has none that can be used. Edit the sketch and close a shape, then try again.")
+            return
+        }
         selection = picks + selection.filter(\.isFace)  // a face picked beforehand is where they land
         run(.project)
     }
@@ -447,7 +451,7 @@ extension DocumentModel {
         case .revolve:
             return profiles == 0 ? "Select a profile to revolve" : "Select a line as the axis · Return uses the sketch's vertical axis"
         case .sweep: return profiles == 0 ? "Select the profile to sweep" : "Select the path to sweep along"
-        case .twistSweep: return "Select the profile to twist along its length · Return uses \(profiles) selected"
+        case .twistSweep: return "Select the profile to twist along its length · Return uses \(profilesOfOneSketch) selected"
         case .loft:
             if profiles < 2 { return "Select profiles in order (\(profiles) so far)" }
             return loftPath(for: selectedProfiles.map(\.sketch)) != nil ? "Press Return to loft \(profiles) profiles along the path"
@@ -493,15 +497,17 @@ extension DocumentModel {
             return result?.bodies.count == 1 ? "Click the face to project onto · Return projects onto the whole body"
                                              : "Click the face to project onto"
         case .shell:
-            let n = selection.filter(\.isFace).count
-            return n == 0 ? "Click the faces to leave open" : "Click more faces, or press Return to shell (\(n) open)"
+            let (n, left) = facesOfOneBody
+            return n == 0 ? "Click the faces to leave open"
+                : "Click more faces, or press Return to shell (\(n) open\(left > 0 ? ", \(left) on another body left out" : ""))"
         case .layOnFloor: return "Click the flat face that should lie on the floor"
         case .draft:
-            let n = selection.filter(\.isFace).count
+            let (n, left) = facesOfOneBody
+            let other = left > 0 ? " · \(left) on another body left out" : ""
             switch n {
             case 0: return "Click the faces to draft · to choose the face that stays put, click it first"
-            case 1: return "Click the faces to lean, or press Return to draft this one (1 picked) · the first face you click stays put"
-            default: return "Click more faces, or press Return to draft (\(n) picked) · the first stays put, the other \(n - 1) lean"
+            case 1: return "Click the faces to lean, or press Return to draft this one (1 picked) · the first face you click stays put\(other)"
+            default: return "Click more faces, or press Return to draft (\(n) picked) · the first stays put, the other \(n - 1) lean\(other)"
             }
         case .split:
             if let bodies = splitBodies {
@@ -520,6 +526,43 @@ extension DocumentModel {
             let picked = [n > 0 ? "\(n) edge\(n == 1 ? "" : "s")" : nil, f > 0 ? "\(f) face\(f == 1 ? "" : "s")" : nil].compactMap { $0 }
             return "Select more, or press Return (\(picked.joined(separator: ", ")))"
         }
+    }
+
+    // MARK: picks a step can't take
+
+    /// What was picked and can't go into the step about to be made, in words for its note; nil when everything goes in. A step takes
+    /// profiles of one sketch (the first one picked), and `faces` are left out of a step made from profiles.
+    func leftOutNote(profilesOf sketch: FeatureID, faces: Int = 0) -> String? {
+        let others = selectedProfiles.filter { $0.sketch != sketch }
+        var left: [String] = []
+        if !others.isEmpty {
+            let sketches = Set(others.map(\.sketch))
+            left.append("\(others.count) \(others.count == 1 ? "profile" : "profiles") of \(sketches.count == 1 ? featureName(others[0].sketch) : "other sketches")")
+        }
+        if faces > 0 { left.append("\(faces) \(faces == 1 ? "face" : "faces")") }
+        guard !left.isEmpty else { return nil }
+        return "Made from \(featureName(sketch)) only. Left out: \(left.joined(separator: " and ")). Make another step for the rest."
+    }
+
+    /// The same for a step that works on one body: the faces picked on others.
+    func leftOutNote(facesOf body: FeatureID) -> String? {
+        let n = selection.compactMap { faceRef($0) }.filter { $0.body != body }.count
+        guard n > 0 else { return nil }
+        let name = bodies.first { $0.id == body }?.name ?? "one body"
+        return "Made on \(name) only. Left out: \(n) \(n == 1 ? "face" : "faces") of another body. Make another step for the rest."
+    }
+
+    /// The faces picked that Shell and Draft will use (one body's, the first one picked), and how many they will leave out.
+    private var facesOfOneBody: (used: Int, left: Int) {
+        let faces = selection.compactMap { faceRef($0) }
+        let used = faces.filter { $0.body == faces.first?.body }.count
+        return (used, faces.count - used)
+    }
+
+    /// The profiles picked that a step of one sketch will use.
+    private var profilesOfOneSketch: Int {
+        let all = selectedProfiles
+        return all.filter { $0.sketch == all.first?.sketch }.count
     }
 
     // MARK: creating features from the selection
@@ -552,7 +595,8 @@ extension DocumentModel {
             guard let first = profiles.first else { return false }
             let refs = profiles.filter { $0.sketch == first.sketch }.map(\.ref)
             add(Feature(name: document.nextName("Extrude"), .extrude(ExtrudeFeature(
-                sketch: first.sketch, profiles: refs, extent: newExtrudeExtent, operation: noBodies ? .newBody : .join))))
+                sketch: first.sketch, profiles: refs, extent: newExtrudeExtent, operation: noBodies ? .newBody : .join))),
+                note: leftOutNote(profilesOf: first.sketch, faces: facePicks.count))
         case .revolve:
             guard let first = profiles.first else { return false }
             let line = curves.first { $0.sketch == first.sketch && isLine($0.curve, in: $0.sketch) }
@@ -560,19 +604,21 @@ extension DocumentModel {
             let refs = profiles.filter { $0.sketch == first.sketch }.map(\.ref)
             add(Feature(name: document.nextName("Revolve"), .revolve(RevolveFeature(
                 sketch: first.sketch, profiles: refs, axis: line.map { .line($0.curve) } ?? defaultAxis(first.sketch),
-                operation: noBodies ? .newBody : .join))))
+                operation: noBodies ? .newBody : .join))), note: leftOutNote(profilesOf: first.sketch))
         case .sweep:
             guard let first = profiles.first, let path = pathRef(curves.filter { $0.sketch != first.sketch } + curves) else {
                 return false
             }
             let refs = profiles.filter { $0.sketch == first.sketch }.map(\.ref)
             add(Feature(name: document.nextName("Sweep"), .sweep(SweepFeature(
-                sketch: first.sketch, profiles: refs, path: path, operation: noBodies ? .newBody : .join))))
+                sketch: first.sketch, profiles: refs, path: path, operation: noBodies ? .newBody : .join))),
+                note: leftOutNote(profilesOf: first.sketch))
         case .twistSweep:
             guard let first = profiles.first else { return false }
             let refs = profiles.filter { $0.sketch == first.sketch }.map(\.ref)
             add(Feature(name: document.nextName("Twist Sweep"), .twistSweep(TwistSweepFeature(
-                sketch: first.sketch, profiles: refs, operation: noBodies ? .newBody : .join))))
+                sketch: first.sketch, profiles: refs, operation: noBodies ? .newBody : .join))),
+                note: leftOutNote(profilesOf: first.sketch))
         case .loft:
             var seen = Set<FeatureID>()
             let sections = profiles.filter { seen.insert($0.sketch).inserted }.map { LoftSection(sketch: $0.sketch, profile: $0.ref) }
@@ -659,7 +705,8 @@ extension DocumentModel {
         case .shell:
             let faces = selection.compactMap { faceRef($0) }
             guard let body = faces.first?.body, !waiting else { return false }
-            add(Feature(name: document.nextName("Shell"), .shell(ShellFeature(body: body, faces: faces.filter { $0.body == body }))))
+            add(Feature(name: document.nextName("Shell"), .shell(ShellFeature(body: body, faces: faces.filter { $0.body == body }))),
+                note: leftOutNote(facesOf: body))
         case .layOnFloor:
             guard selection.count == 1, let pick = selection.first, pick.isFace else { return false }
             guard let ref = faceRef(pick), let body = result?.body(ref.body), (try? body.faceFrame(ref.face)) != nil else {
@@ -688,7 +735,8 @@ extension DocumentModel {
                                       + "Pick faces that stand square to one: the sides of a box, or the wall of a hole.")
                 return false
             }
-            add(Feature(name: document.nextName("Draft"), .draft(DraftFeature(body: body, faces: drafted, fixed: fixed))))
+            add(Feature(name: document.nextName("Draft"), .draft(DraftFeature(body: body, faces: drafted, fixed: fixed))),
+                note: leftOutNote(facesOf: body))
         case .project:
             guard let first = profiles.first else { return false }
             let faces = selection.compactMap { faceRef($0) }
@@ -702,7 +750,8 @@ extension DocumentModel {
             let refs = profiles.filter { $0.sketch == first.sketch }.map(\.ref)
             add(Feature(name: document.nextName("Project"), .project(ProjectFeature(
                 sketch: first.sketch, profiles: refs, target: target, faces: faces.filter { $0.body == target },
-                flipped: projectsAgainstNormal(sketch: first.sketch, onto: target, faces: faces.filter { $0.body == target }), wrap: true))))
+                flipped: projectsAgainstNormal(sketch: first.sketch, onto: target, faces: faces.filter { $0.body == target }), wrap: true))),
+                note: leftOutNote(profilesOf: first.sketch) ?? leftOutNote(facesOf: target))
         case .combine:
             // The first body picked is the target; the rest are the tools. Return combines them.
             let bodies = pickedBodies
@@ -1327,10 +1376,11 @@ extension ChamferMode {
     /// The tooltip: what it does, and how it is worked.
     var help: String {
         let how = "bevel the selected edges, or every edge around a selected face"
+        let name = Shortcuts.label(.tool(.chamfer)).map { "\(title) (\($0))" } ?? title
         switch self {
-        case .equalDistance: return "\(title) (C): \(how), the same distance on both faces"
-        case .distanceAngle: return "\(title) (C): \(how), by a distance on one face and the angle to it"
-        case .twoDistances: return "\(title) (C): \(how), with a distance on each face"
+        case .equalDistance: return "\(name): \(how), the same distance on both faces"
+        case .distanceAngle: return "\(name): \(how), by a distance on one face and the angle to it"
+        case .twoDistances: return "\(name): \(how), with a distance on each face"
         }
     }
 }
@@ -1348,10 +1398,11 @@ extension ExtrudeMode {
     /// The tooltip: what it does, and how it is worked.
     var help: String {
         let how = "push a profile or a flat face into a solid"
+        let name = Shortcuts.label(.tool(.extrude)).map { "\(title) (\($0))" } ?? title
         switch self {
-        case .oneDirection: return "\(title) (E): \(how), one distance to one side"
-        case .twoDirections: return "\(title) (E): \(how), a distance to each side of it"
-        case .mirrored: return "\(title) (E): \(how), the same distance to both sides, half each way"
+        case .oneDirection: return "\(name): \(how), one distance to one side"
+        case .twoDirections: return "\(name): \(how), a distance to each side of it"
+        case .mirrored: return "\(name): \(how), the same distance to both sides, half each way"
         }
     }
 }

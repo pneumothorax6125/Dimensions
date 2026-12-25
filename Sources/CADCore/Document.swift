@@ -1154,12 +1154,14 @@ public struct CADDocument: Codable, Hashable, Sendable {
     /// Print ▸ This Side Down: the flat face of a body the user put on the bed, by the body. A body without one is put down on its
     /// best side. Print placement only, too.
     public var printDown: [FeatureID: String] = [:]
+    /// Print ▸ Print settings: what the user chose for this part; the rest is as picked in Bambu Studio.
+    public var printChoices = PrintChoices()
 
     public init(parameters: [Parameter] = [], features: [Feature] = []) {
         self.parameters = parameters; self.features = features
     }
 
-    private enum CodingKeys: String, CodingKey { case version, parameters, features, rollback, hidden, locked, bodyNames, bodyColors, bodyMaterials, bodyFilaments, bodyRoughness, bodyOpacity, faceAppearance, folders, folderOf, browserOrder, parameterFolders, parameterFolderOf, molds, printSplits, variants, stressTests, motion, referenceBodies, printedPieces, printTurn, printDown, thumbnail }
+    private enum CodingKeys: String, CodingKey { case version, parameters, features, rollback, hidden, locked, bodyNames, bodyColors, bodyMaterials, bodyFilaments, bodyRoughness, bodyOpacity, faceAppearance, folders, folderOf, browserOrder, parameterFolders, parameterFolderOf, molds, printSplits, variants, stressTests, motion, referenceBodies, printedPieces, printTurn, printDown, printChoices, thumbnail }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -1190,6 +1192,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         printedPieces = try c.decodeIfPresent(Set<FeatureID>.self, forKey: .printedPieces) ?? []
         printTurn = try c.decodeIfPresent(Double.self, forKey: .printTurn) ?? 0
         printDown = try c.decodeIfPresent([FeatureID: String].self, forKey: .printDown) ?? [:]
+        printChoices = try c.decodeIfPresent(PrintChoices.self, forKey: .printChoices) ?? PrintChoices()
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1221,6 +1224,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         if !printedPieces.isEmpty { try c.encode(printedPieces.sorted(), forKey: .printedPieces) }
         if printTurn != 0 { try c.encode(printTurn, forKey: .printTurn) }
         if !printDown.isEmpty { try c.encode(printDown, forKey: .printDown) }
+        if !printChoices.isEmpty { try c.encode(printChoices, forKey: .printChoices) }
         // A picture of the part for Finder's Quick Look; given when saving, never part of the design itself.
         if let png = encoder.userInfo[.cadThumbnail] as? Data { try c.encode(png, forKey: .thumbnail) }
     }
@@ -1250,6 +1254,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         d.printedPieces = []
         d.printTurn = 0  // where it sits on the bed is only for printing
         d.printDown = [:]
+        d.printChoices = PrintChoices()
         d.variants = []  // a version only matters once applied, as parameter values
         for i in d.features.indices {
             d.features[i].name = ""
@@ -1303,12 +1308,18 @@ public struct CADDocument: Codable, Hashable, Sendable {
         return (try? JSONDecoder().decode(Picture.self, from: data))?.thumbnail
     }
 
+    /// A file made by a version newer than this one, in words for the alert (AppKit shows a `LocalizedError`'s own).
+    public struct NewerFileError: Error, LocalizedError, Equatable {
+        public var version: Int
+        public var errorDescription: String? { "This part was made by a newer version of Dimensions." }
+        public var recoverySuggestion: String? { "Update Dimensions, then open it again. Nothing in the file was changed." }
+    }
+
     public static func decode(_ data: Data) throws -> CADDocument {
-        let doc = try JSONDecoder().decode(CADDocument.self, from: data)
-        guard doc.version <= formatVersion else {
-            throw ExpressionError("this file was made by a newer Dimensions (format \(doc.version))")
-        }
-        return doc
+        // The version is read first, by itself: a step this version doesn't know would otherwise fail before it was looked at.
+        struct Version: Decodable { var version: Int }
+        if let v = try? JSONDecoder().decode(Version.self, from: data).version, v > formatVersion { throw NewerFileError(version: v) }
+        return try JSONDecoder().decode(CADDocument.self, from: data)
     }
 }
 

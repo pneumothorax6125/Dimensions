@@ -223,7 +223,7 @@ extension DocumentModel {
                     if !on { self.explodeOn = false; self.explodeProgress = 1 }
                     return
                 }
-                try? await Task.sleep(for: .milliseconds(16))
+                await FramePace.next()
             }
         }
     }

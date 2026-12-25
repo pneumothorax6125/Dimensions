@@ -10,6 +10,7 @@ import UIKit
 #endif
 import CADCore
 import CADKernel
+import simd
 
 #if os(macOS)
 typealias BodyPasteboard = NSPasteboard
@@ -46,6 +47,10 @@ struct CopiedBody: Codable {
     var opacity: Double?
     /// It stands for a real thing and is never printed (absent: part of the print).
     var reference: Bool?
+    /// The filament chosen for it (absent: none).
+    var filament: String?
+    /// The looks of its own faces, by the face's place in the STEP file: the copy's faces have names of their own.
+    var faces: [Int: FaceAppearance]?
     /// The body as a STEP file.
     var step: Data
 }
@@ -74,8 +79,10 @@ extension DocumentModel {
         guard !wanted.isEmpty else { return false }
         do {
             let copied = try wanted.map { b in
-                CopiedBody(name: b.name, color: document.bodyColors[b.id], material: document.bodyMaterials[b.id], roughness: document.bodyRoughness[b.id], opacity: document.bodyOpacity[b.id],
-                           reference: isReference(b.id) ? true : nil, step: try Self.stepData(of: b.body))
+                let step = try Self.stepData(of: b.body)
+                return CopiedBody(name: b.name, color: document.bodyColors[b.id], material: document.bodyMaterials[b.id], roughness: document.bodyRoughness[b.id], opacity: document.bodyOpacity[b.id],
+                                  reference: isReference(b.id) ? true : nil, filament: filamentLine(of: b.id),
+                                  faces: Self.faceLooks(document.faceAppearance[b.id] ?? [:], of: b.body, in: step), step: step)
             }
             pasteboard.setBodiesData(try JSONEncoder().encode(copied))
             return true
@@ -116,9 +123,27 @@ extension DocumentModel {
                 if let roughness = body.roughness { doc.bodyRoughness[id] = roughness }
                 if let opacity = body.opacity { doc.bodyOpacity[id] = opacity }
                 if body.reference == true { doc.referenceBodies.insert(id) }
+                if let filament = body.filament { doc.bodyFilaments[id] = filament }
+                if let faces = body.faces, let names = (try? Regenerator.importedBody(body.step, featureID: id))?.faceNames {
+                    for (i, look) in faces { if let name = names[safe: i] { doc.faceAppearance[id, default: [:]][name] = look } }
+                }
             }
         }
         return document.index(of: move.id) != nil
+    }
+
+    /// The looks of a body's faces, by the place each face has in the body's STEP file: found by where the face lies, as its name isn't
+    /// in the file. Nil when there are none.
+    private static func faceLooks(_ looks: [String: FaceAppearance], of body: KBody, in step: Data) -> [Int: FaceAppearance]? {
+        guard !looks.isEmpty, let copy = try? Regenerator.importedBody(step, featureID: "copied") else { return nil }
+        let places = copy.faceNames.map { try? copy.faceCenter($0) }
+        var out: [Int: FaceAppearance] = [:]
+        for (name, look) in looks {
+            guard let here = try? body.faceCenter(name) else { continue }
+            let far = places.map { $0.map { simd_distance($0, here) } ?? .infinity }
+            if let i = far.indices.min(by: { far[$0] < far[$1] }), far[i] < 0.01 { out[i] = look }
+        }
+        return out.isEmpty ? nil : out
     }
 
     /// A body written out as STEP and read back as bytes.
@@ -145,7 +170,15 @@ enum EditCommands {
         if typingInText { send("paste:") } else if model?.pasteBodies() != true { NSSound.beep() }
     }
 
-    static func send(_ action: String) {
+    /// Cut is for text. A body is made by its step in the timeline, which other steps build on, so it isn't taken out this way: the
+    /// beep says that nothing was cut.
+    static func cut() {
+        if !send("cut:") { NSSound.beep() }
+    }
+
+    /// False when nobody took it.
+    @discardableResult
+    static func send(_ action: String) -> Bool {
         NSApp.sendAction(Selector(action), to: nil, from: nil)
     }
 }

@@ -89,7 +89,8 @@ struct RenderPanel: View {
                 Divider()
                 lightingGroup
                 Divider()
-                switchRow("Shadows", isOn: $model.renderSettings.shadows, help: "The bodies cast shadows on the floor and on each other")
+                switchRow("Shadows", isOn: $model.renderSettings.shadows, help: model.renderSettings.unusedReason(.shadows) ?? "The bodies cast shadows on the floor and on each other")
+                    .modifier(offIfUnused(.shadows))
                 switchRow("Show edges", isOn: $model.renderSettings.showEdges, help: "Draw the lines along the edges of the bodies")
                 switchRow("Printed look", isOn: $model.renderSettings.printedLook,
                           help: "Show the bodies as Bambu Studio would print them, with layer lines. Needs Bambu Studio.")
@@ -137,7 +138,8 @@ struct RenderPanel: View {
             Divider()
             VStack(alignment: .leading, spacing: DS.Spacing.space6) {
                 sliderRow("Noise", value: $model.renderSettings.noise, range: 0...1, reset: defaults.noise, show: percent)
-                    .help("A little grain over the backdrop, the floor and the bodies")
+                    .modifier(offIfUnused(.noise))
+                    .help(model.renderSettings.unusedReason(.noise) ?? "A little grain over the backdrop, the floor and the bodies")
                 Text("Double-click a slider to reset it.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -242,16 +244,24 @@ struct RenderPanel: View {
                     .help("How bright the photographed room is")
             }
             sliderRow("Height", value: $model.renderSettings.height, range: 5...90, reset: defaults.height) { "\(Int($0.rounded()))°" }
-                .disabled(photographedRoom)
-                .opacity(photographedRoom ? DS.opacityDisabled : 1)
-                .help(photographedRoom ? "A photographed room's light stands as high as it was photographed" : "How high the main light stands")
+                .modifier(offIfUnused(.height))
+                .help(model.renderSettings.unusedReason(.height) ?? "How high the main light stands")
             sliderRow("Ambient", value: $model.renderSettings.ambient, range: 0...1, reset: defaults.ambient, show: percent)
                 .help("How much light reaches the shaded sides")
             sliderRow("Soft shadows", value: $model.renderSettings.softness, range: 0...1, reset: defaults.softness, show: percent)
-                .disabled(!model.renderSettings.shadows)
-                .opacity(model.renderSettings.shadows ? 1 : DS.opacityDisabled)
-                .help(model.renderSettings.shadows ? "How soft the edges of the shadows are" : "Turn on Shadows under Simple first")
+                .modifier(offIfUnused(.softness))
+                .help(model.renderSettings.unusedReason(.softness) ?? "How soft the edges of the shadows are")
         }
+    }
+
+    /// Greys out a control that does nothing to the picture as it is set now.
+    private func offIfUnused(_ control: RenderSettings.LightControl) -> OffIfUnused {
+        OffIfUnused(off: model.renderSettings.unusedReason(control) != nil)
+    }
+
+    private struct OffIfUnused: ViewModifier {
+        let off: Bool
+        func body(content: Content) -> some View { content.disabled(off).opacity(off ? DS.opacityDisabled : 1) }
     }
 
     /// A photographed room lights the view (it needs physical light).
@@ -308,13 +318,14 @@ struct RenderPanel: View {
         VStack(alignment: .leading, spacing: DS.Spacing.space5) {
             header("Corners and contact")
             sliderRow("Occlusion", value: $model.renderSettings.occlusion, range: 0...1, reset: defaults.occlusion, show: percent)
-                .help("Corners, gaps and the foot of the part get darker, as they do where light can hardly reach")
+                .modifier(offIfUnused(.occlusion))
+                .help(model.renderSettings.unusedReason(.occlusion) ?? "Corners, gaps and the foot of the part get darker, as they do where light can hardly reach")
             sliderRow("Reach", value: $model.renderSettings.occlusionRadius, range: 0.1...1, reset: defaults.occlusionRadius, show: percent)
-                .disabled(model.renderSettings.occlusion == 0)
-                .opacity(model.renderSettings.occlusion == 0 ? DS.opacityDisabled : 1)
-                .help("How far from a corner the darkening reaches")
+                .modifier(offIfUnused(.reach))
+                .help(model.renderSettings.unusedReason(.reach) ?? "How far from a corner the darkening reaches")
             sliderRow("Contact", value: $model.renderSettings.contactShadows, range: 0...1, reset: defaults.contactShadows, show: percent)
-                .help("Short, sharp shadows where bodies touch the floor and each other")
+                .modifier(offIfUnused(.contact))
+                .help(model.renderSettings.unusedReason(.contact) ?? "Short, sharp shadows where bodies touch the floor and each other")
         }
     }
 

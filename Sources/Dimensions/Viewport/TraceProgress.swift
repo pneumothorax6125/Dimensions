@@ -94,5 +94,7 @@ struct TraceProgress<Key: Equatable> {
     /// Samples per pixel in the picture shown (0 while the raster picture stands in), and how many make it finished.
     var samples = 0
     var target = 0
+    /// Why no picture will be traced as the view is, however long it stands still (a section, nothing shown); nil when one will.
+    var standsStill: String?
     var refining: Bool { active && samples < target }
 }

@@ -12,10 +12,11 @@ import TelemetryDeck
 #if os(macOS)
 @MainActor
 enum Telemetry {
-    private static let appID = "8B60A0C4-139C-49FE-83AD-F72B32D9500D"
-    /// The organization namespace shown next to the app ID in TelemetryDeck; without it the SDK posts to the default
-    /// namespace and the signals never reach this account's dashboard.
-    private static let namespace = "simpl.shot"
+    /// The TelemetryDeck account the statistics go to, and its namespace: named when the app is bundled (STATISTICS_APP_ID and
+    /// STATISTICS_NAMESPACE, see scripts/bundle-app.sh). SimplMaker's own account, which was here, is not Dimensions' to send to.
+    /// Without them nothing is sent.
+    private static let appID = Bundle.main.object(forInfoDictionaryKey: "SCStatisticsAppID") as? String
+    private static let namespace = Bundle.main.object(forInfoDictionaryKey: "SCStatisticsNamespace") as? String
     private static var isStarted = false
 
     /// Whether this is an official Dimensions build (scripts/bundle-app.sh --official writes `SCOfficialBuild` into
@@ -27,7 +28,7 @@ enum Telemetry {
 
     /// Starts the SDK once the app has launched. Does nothing when the user has turned statistics off.
     static func start() {
-        guard isOfficialBuild, isEnabled, !isStarted else { return }
+        guard isOfficialBuild, isEnabled, !isStarted, let appID else { return }
         isStarted = true
         TelemetryDeck.initialize(config: .init(appID: appID, namespace: namespace))
     }

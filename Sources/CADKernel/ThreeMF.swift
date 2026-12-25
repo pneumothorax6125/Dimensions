@@ -23,7 +23,8 @@ public enum ThreeMF {
     }
 
     /// The bytes of a 3MF file holding these objects, in millimetres. Throws if there is no triangle to write.
-    public static func data(_ objects: [Object]) throws -> Data {
+    /// `choices` are the print settings kept with the part: each object carries them, for Bambu Studio.
+    public static func data(_ objects: [Object], choices: PrintChoices = PrintChoices()) throws -> Data {
         let usable = objects.filter { !$0.mesh.indices.isEmpty }
         guard !usable.isEmpty else { throw KernelError(message: "3MF export: there is no surface to write") }
         let model = Data(modelXML(usable).utf8)
@@ -31,20 +32,48 @@ public enum ThreeMF {
         zip.add("[Content_Types].xml", Data(contentTypes.utf8))
         zip.add("_rels/.rels", Data(rels.utf8))
         zip.add("3D/3dmodel.model", model)
+        if !choices.isEmpty { zip.add("Metadata/model_settings.config", Data(settingsXML(usable, choices).utf8)) }
         return zip.finish()
     }
 
-    public static func write(_ objects: [Object], to url: URL) throws {
-        try data(objects).write(to: url, options: .atomic)
+    public static func write(_ objects: [Object], to url: URL, choices: PrintChoices = PrintChoices()) throws {
+        try data(objects, choices: choices).write(to: url, options: .atomic)
+    }
+
+    /// Each object's own print settings, in the file and by the names Bambu Studio keeps them. It reads this file from any app's 3MF, and
+    /// then takes the name, the colour's filament and the list of the object's meshes from here too, so they are all repeated.
+    static func settingsXML(_ objects: [Object], _ choices: PrintChoices) -> String {
+        func entry(_ key: String, _ value: String) -> String { "<metadata key=\"\(key)\" value=\"\(escape(value))\"/>\n" }
+        let colors = colorList(objects)
+        var xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<config>\n"
+        for (n, object) in objects.enumerated() {
+            xml += "<object id=\"\(n + 2)\">\n" + entry("name", object.name)
+            if let color = object.color, let index = colors.firstIndex(of: color) { xml += entry("extruder", String(index + 1)) }
+            for s in choices.slicerSettings { xml += entry(s.key, s.value) }
+            xml += "<part id=\"\(n + 2)\" subtype=\"normal_part\">\n" + entry("name", object.name) + "</part>\n</object>\n"
+        }
+        return xml + "</config>\n"
+    }
+
+    /// The colours in the file, in the order they are first used.
+    private static func colorList(_ objects: [Object]) -> [BodyColor] {
+        var colors: [BodyColor] = []
+        var seen = Set<BodyColor>()
+        for object in objects {
+            for c in (object.color.map { [$0] } ?? []) + object.faceColors.keys.sorted().map({ object.faceColors[$0]! }) where seen.insert(c).inserted {
+                colors.append(c)
+            }
+        }
+        return colors
     }
 
     /// Tessellates the bodies and writes them as one 3MF file. `deflection` is the chord error in mm.
     public static func write(_ bodies: [(name: String, body: KBody, color: BodyColor?, faceColors: [String: BodyColor])], to url: URL,
-                             deflection: Double = 0.02) throws {
+                             deflection: Double = 0.02, choices: PrintChoices = PrintChoices()) throws {
         let objects = try bodies.map {
             Object(name: $0.name, mesh: try $0.body.tessellate(linearDeflection: deflection), color: $0.color, faceColors: $0.faceColors)
         }
-        try write(objects, to: url)
+        try write(objects, to: url, choices: choices)
     }
 
     // MARK: Parts
@@ -54,6 +83,7 @@ public enum ThreeMF {
         <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">\
         <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>\
         <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>\
+        <Default Extension="config" ContentType="text/xml"/>\
         </Types>
         """
 
@@ -71,17 +101,8 @@ public enum ThreeMF {
 
         // Colours go in one colour group of the Materials extension (resource 1); objects point at their entry. Slicers
         // (Bambu Studio, OrcaSlicer) read these and ignore the core spec's base materials.
-        var colors: [BodyColor] = []
-        var colorIndex: [BodyColor: Int] = [:]
-        func register(_ color: BodyColor) {
-            guard colorIndex[color] == nil else { return }
-            colorIndex[color] = colors.count
-            colors.append(color)
-        }
-        for object in objects {
-            if let color = object.color { register(color) }
-            for name in object.faceColors.keys.sorted() { register(object.faceColors[name]!) }
-        }
+        let colors = colorList(objects)
+        let colorIndex = Dictionary(uniqueKeysWithValues: colors.enumerated().map { ($0.element, $0.offset) })
         if !colors.isEmpty {
             xml += "<m:colorgroup id=\"1\">\n"
             for c in colors { xml += "<m:color color=\"\(c.hex)FF\"/>\n" }

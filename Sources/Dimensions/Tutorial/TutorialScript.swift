@@ -72,14 +72,14 @@ enum TutorialScript {
     static let sketchPlane = TutorialStep(
         id: "sketch-plane", chapter: .floor,
         title: "Start with a sketch",
-        text: "Every solid begins as a flat drawing. Click **Sketch** in the toolbar, then choose where to draw: the square labelled **XY** is the floor.",
+        text: "Every solid begins as a flat drawing. Click **Sketch** in the toolbar, then choose where to draw: the square labelled **Floor (XY)**.",
         kind: .task(done: { TutorialFacts($0).baseSketch != nil }),
         hint: { model in
             if TutorialFacts(model).misplacedSketch != nil {
-                return .problem("That sketch is on the wrong plane. Press ⌘Z to undo it, then pick the square labelled **XY**.")
+                return .problem("That sketch is on the wrong plane. Press ⌘Z to undo it, then pick the square labelled **Floor (XY)**.")
             }
             return model.isPickingSketchPlane
-                ? .next("Now click the square labelled **XY**.")
+                ? .next("Now click the square labelled **Floor (XY)**.")
                 : .next("Click **Sketch** in the toolbar.")
         },
         spotlight: { model in model.isPickingSketchPlane || model.sketchSession != nil ? [] : ["Sketch"] },

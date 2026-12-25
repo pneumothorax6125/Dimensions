@@ -155,7 +155,7 @@ struct DimensionsCommands: Commands {
                 .disabled(model?.fileURL == nil)  // there is no file to rename until it is saved
         }
         CommandGroup(replacing: .pasteboard) {
-            Button("Cut") { EditCommands.send("cut:") }
+            Button("Cut") { EditCommands.cut() }
                 .keyboardShortcut("x")
             Button("Copy") { EditCommands.copy(model) }
                 .keyboardShortcut("c")
@@ -297,9 +297,9 @@ struct DimensionsCommands: Commands {
                 .shortcut(.newSketch)
                 .disabled(model == nil)
             Menu("New Sketch On") {
-                Button("XY Plane") { model?.beginSketch(on: .xy) }
-                Button("XZ Plane") { model?.beginSketch(on: .xz) }
-                Button("YZ Plane") { model?.beginSketch(on: .yz) }
+                ForEach(OriginPlane.allCases, id: \.rawValue) { plane in
+                    Button(plane.label) { model?.beginSketch(on: plane.planeRef) }
+                }
                 Button("Selected Face") { if let p = model?.selectedFacePlane { model?.beginSketch(on: p) } }
                     .disabled(model?.selectedFacePlane == nil)
             }

@@ -104,6 +104,19 @@ final class DocumentModel {
     @ObservationIgnored var pictureTask: Task<Void, Never>?
     #endif
 
+    /// What the user made visible again: a plane among them isn't hidden when its sketch is left (see `constructionPlaneDrawnOn`).
+    @ObservationIgnored private var shownAgain: Set<FeatureID> = []
+    /// The box round a strength test's bodies, for its marks (see `extent(of:)`).
+    @ObservationIgnored var markExtent: (scene: Int, bodies: Set<FeatureID>, lo: SIMD3<Double>, hi: SIMD3<Double>)?
+    /// Asks before something in use is deleted. Replaced in tests.
+    @ObservationIgnored var confirmDelete: @MainActor (DeleteQuestion) -> DeleteQuestion.Answer = { DocumentModel.askToDelete($0) }
+    /// The size a step had before it was set to go through everything, to give it back (see `beforeThrough`).
+    @ObservationIgnored private var sizeBeforeThrough: [FeatureID: String] = [:]
+
+    /// The size to go back to from Through All: the one the step had, or 10 mm when it never had one.
+    func beforeThrough(_ id: FeatureID) -> String { sizeBeforeThrough[id] ?? "10 mm" }
+    func rememberBeforeThrough(_ size: String, of id: FeatureID) { sizeBeforeThrough[id] = size }
+
     var selection: [PickID] = []
     private(set) var hovered: PickID?
     private var selectedFeatureStorage: FeatureID?
@@ -300,7 +313,7 @@ final class DocumentModel {
     /// The print preview's layer height and nozzle width, in mm, and whether its options panel is open. The height is the one the
     /// part is printed at (Bambu Studio's) until another is picked.
     var printLayer: Double {
-        get { pickedPrintLayer ?? printSettings().map(\.layerHeight).flatMap { $0 > 0.04 && $0 < 1 ? $0 : nil } ?? 0.2 }
+        get { pickedPrintLayer ?? printLayerHeight }
         set { pickedPrintLayer = newValue }
     }
     private var pickedPrintLayer: Double?
@@ -361,6 +374,11 @@ final class DocumentModel {
     @ObservationIgnored var deskFacesCache: (revision: Int, test: StressSetup, references: Set<FeatureID>, faces: [FaceRef])?
     /// The print settings the strength test goes by: Bambu Studio's.
     @ObservationIgnored var printSettings: () -> BambuStudioProcess? = { Preferences.bambuStudioProcess }
+    /// What the part is really printed with: those, with the settings chosen for this part over them. The weight, the strength, the
+    /// layers, the order summary and the printed look all go by this one.
+    var printProcess: BambuStudioProcess? { .effective(printSettings(), document.printChoices) }
+    /// The layer height the part is printed at (0.2 mm when nothing says).
+    var printLayerHeight: Double { printProcess.map(\.layerHeight).flatMap { $0 > 0.04 && $0 < 1 ? $0 : nil } ?? 0.2 }
     #if os(macOS)
     /// Opens parts dropped on the window, each in a window of its own (the tests only note them).
     @ObservationIgnored var openParts: ([URL]) -> Void = { OpenedFiles.open($0) }
@@ -468,16 +486,23 @@ final class DocumentModel {
         }
         uiHidden.toggle()
     }
-    /// Its floor and light, kept between launches, and whether its options panel is open.
+    /// Its floor and light, kept between launches and shared by the open parts, and whether its options panel is open.
     var renderSettings = RenderSettings.load() {
-        didSet { renderSettings.save() }
+        didSet { if renderSettings != oldValue { renderKeeper.changed(renderSettings, by: self) } }
     }
+    @ObservationIgnored var renderKeeper = RenderSettingsKeeper.shared
     #if os(macOS)
     /// The printed look's real beads: the shown bodies sliced by Bambu Studio (the viewport asks for them while it shows the look).
     let printedModel = PrintedModel()
     #endif
     /// How far the Ray Traced quality's picture is refined (the viewport's renderer reports it; the Render toolbar shows it).
     @ObservationIgnored let traceStatus = TraceStatus()
+    /// Why Ray Traced shows the quick picture for good, in words for its indicator; nil when it will trace one.
+    var traceStandsStill: String? {
+        if visibleMeshes.isEmpty { return "Nothing to trace: show a body first" }
+        if sectionClip != nil { return "The quick picture: a part cut open by Section Analysis can't be ray traced" }
+        return nil
+    }
     var showRenderOptions = false
     /// Whether Custom was clicked in the Render toolbar since the last preset: it stays marked even while the settings still
     /// match a preset (they are about to be changed in the options it opens).
@@ -668,7 +693,7 @@ final class DocumentModel {
 
     private func replace(with doc: CADDocument, actionName: String) {
         let old = document
-        document = doc
+        keepingSelection { document = doc }  // sketches and planes are picked by their place in the timeline
         documentRevision += 1
         onDocumentChange?(doc)
         syncSession()
@@ -722,6 +747,7 @@ final class DocumentModel {
 
     /// Shows or hides bodies and sketches (by the id of the feature that made them), as one undo step.
     func setHidden(_ ids: [FeatureID], _ hidden: Bool) {
+        if hidden { shownAgain.subtract(ids) } else { shownAgain.formUnion(ids) }
         let noun = ids.count == 1 ? (document.features.first { $0.id == ids[0] }.map { f -> String in
             switch f.kind {
             case .sketch: return "Sketch"
@@ -1459,11 +1485,16 @@ final class DocumentModel {
         showInspector = true
     }
 
-    func removeParameter(_ name: String) {
-        mutate("Delete \(name)") {
-            $0.parameters.removeAll { $0.name == name }
-            $0.parameterFolderOf[name] = nil
-        }
+    /// Deletes a parameter. `keepingValue`: what uses it gets the number it has now in its place.
+    func removeParameter(_ name: String, keepingValue: Bool = false) {
+        let value = keepingValue ? parameterNumber(name) : nil
+        mutate("Delete \(name)") { $0.removeParameter(name, putting: value) }
+    }
+
+    /// A parameter's value now, as it is typed; nil when it has none (its formula is wrong).
+    func parameterNumber(_ name: String) -> String? {
+        guard let p = document.parameters.first(where: { $0.name == name }), let q = parameterValues.values[name] else { return nil }
+        return formatDimension(q.value, kind: p.unit)
     }
 
     /// Makes a folder in the Parameters list (inside `parent`, or at the top), with these parameters in it.
@@ -1633,12 +1664,13 @@ final class DocumentModel {
     }
 
     /// `bringing`: bodies that come in with the feature in the same undo step (pasted ones), put in by `prepare`; Cancel takes
-    /// them out with it. `action` names that step.
-    func add(_ feature: Feature, action: String? = nil, bringing: [FeatureID] = [], prepare: (inout CADDocument) -> Void = { _ in }) {
+    /// them out with it. `action` names that step. `note`: something to say about it, shown with its size and in the Inspector.
+    func add(_ feature: Feature, action: String? = nil, bringing: [FeatureID] = [], note: String? = nil,
+             prepare: (inout CADDocument) -> Void = { _ in }) {
         documentBeforeNewFeature = document
         newFeatureBrought = bringing
         newFeatureShrink = nil
-        handleNote = nil
+        handleNote = note.map { (feature.id, $0) }
         let alreadyHidden = document.hidden
         mutate(action ?? "Add \(stepType(feature))") { prepare(&$0); $0.addFeature(feature) }
         if isRegenerating {
@@ -1909,18 +1941,12 @@ final class DocumentModel {
         }
         previewInvalid = false
         handleProblem = nil
-        result = r
+        keepingSelection {
+            result = r
+            self.meshes = meshes
+        }
         if final, previewFeature == nil { moldBodyChanged(); splitBodyChanged() }  // the molds and splits follow their bodies
         roundNeighbors = [:]
-        self.meshes = meshes
-        selection = selection.filter { pick in
-            switch pick.kind {
-            case .face, .edge: return pick.body < meshes.count
-            case .region: return profile(of: pick) != nil
-            case .sketchCurve: return curve(of: pick) != nil
-            default: return true
-            }
-        }
         sceneRevision += 1
         overlayRevision += 1
         if fit { fitRevision += 1 }
@@ -2409,16 +2435,22 @@ final class DocumentModel {
         let spentPlane = sketchSession.flatMap(constructionPlaneDrawnOn)
         sketchSession = nil
         overlayRevision += 1
-        if let spentPlane { setHidden([spentPlane], true) }
+        if let spentPlane {
+            // Part of drawing the sketch, not a step of its own: undoing the last thing drawn shows the plane again.
+            document.hidden.insert(spentPlane)
+            documentRevision += 1
+            onDocumentChange?(document)
+        }
         regenerate()
     }
 
     /// The construction plane a sketch was drawn on, when it has something drawn and the plane is still showing: once the user
-    /// leaves the sketch the plane has done its job, so it is hidden (its eye in the browser brings it back).
+    /// leaves the sketch the plane has done its job, so it is hidden (its eye in the browser brings it back). Only the first time: a
+    /// plane shown again later, on purpose, stays.
     private func constructionPlaneDrawnOn(_ session: SketchSession) -> FeatureID? {
         guard case .plane(let id)? = document.features.first(where: { $0.id == session.featureID }).flatMap({ f -> PlaneRef? in
             if case .sketch(let sf) = f.kind { return sf.plane } else { return nil }
-        }), !document.hidden.contains(id), planeFeatures.contains(where: { $0.id == id }) else { return nil }
+        }), !document.hidden.contains(id), !shownAgain.contains(id), planeFeatures.contains(where: { $0.id == id }) else { return nil }
         let drawn = session.sketch
         guard !drawn.curves.isEmpty || !drawn.texts.isEmpty else { return nil }
         return id
@@ -4077,7 +4109,7 @@ final class DocumentModel {
             case .threeMF:
                 try ThreeMF.write(zip(bodies, kernel).map { b, body in
                     (name: b.name, body: body, color: document.bodyColors[b.id], faceColors: faceColors(of: b.id))
-                }, to: url)
+                }, to: url, choices: document.printChoices)
             }
             return true
         } catch {

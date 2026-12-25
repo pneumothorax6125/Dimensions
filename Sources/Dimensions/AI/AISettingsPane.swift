@@ -35,7 +35,7 @@ struct AISettingsPane: View {
             Section {
                 Toggle(isOn: Binding(get: { ai.isEnabled }, set: { ai.setEnabled($0) })) {
                     Text("Let AI assistants work with Dimensions")
-                    Text("An assistant such as Claude can see the parts you have open and change them while you watch. Each change is one step in Undo, and the status bar says when it is working. It can't see anything else on your Mac.")
+                    Text("An assistant such as Claude can see the parts you have open and change them while you watch. Each change is one step in Undo, and the status bar says when it is working. It can also ask Dimensions to open, import, save and export files anywhere your account can.")
                 }
                 statusRow
             }

@@ -257,11 +257,23 @@ struct RecentCard: View {
     private static var busy = false
     private static var waiting: [CheckedContinuation<Void, Never>] = []
 
+    /// Whether a kept dark picture older than its file still shows the part as it is in the file. An ordinary save makes the file newer
+    /// than its pictures, which were drawn as it was changed; the light one drawn with the dark one is then the picture in the file.
+    nonisolated static func isCurrent(dark: URL, light: URL, file: URL) -> Bool {
+        func date(_ url: URL) -> Date? { (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate }
+        guard let darkDate = date(dark), let lightDate = date(light), darkDate >= lightDate, let drawn = try? Data(contentsOf: light),
+              let own = (try? Data(contentsOf: file)).flatMap({ CADDocument.thumbnail(in: $0) }) else { return false }
+        return own == drawn
+    }
+
     /// Draws the part's dark picture now when it has none (or the file is newer than it): a part not opened since dark pictures began.
     /// Builds the part without a window, as the part's own window would. Returns true when a new picture was kept.
     static func makeDarkIfNeeded(for url: URL) async -> Bool {
         guard let kept = keptFile(for: url, dark: true) else { return false }
         if let keptDate = modified(kept), keptDate >= (modified(url) ?? .distantPast) { return false }
+        if let light = keptFile(for: url), await Task.detached(priority: .utility, operation: { isCurrent(dark: kept, light: light, file: url) }).value {
+            return false
+        }
         guard attempted.insert(url).inserted else { return false }
         // Unstructured, so leaving the Start page (which cancels the card's task) does not leave a half-made picture.
         return await Task { @MainActor () -> Bool in

@@ -599,7 +599,8 @@ enum StressRun {
             let pull = included.map { id -> SIMD3<Double> in
                 guard let entry = all.first(where: { $0.body.id == id }) else { return .zero }
                 let area = (try? entry.body.body.measure(.body))?.size ?? 0
-                return setup.down.vector * OwnWeight.perVolume(volume: entry.body.body.volume, area: area, filament: entry.filament)
+                return setup.down.vector * OwnWeight.perVolume(volume: entry.body.body.volume, area: area, filament: entry.filament,
+                                                               infill: fill?.infill ?? OwnWeight.infill, walls: fill?.wallLoops ?? OwnWeight.walls)
             }
             return .weight(perVolume: elementMaterial.map { pull[$0] })
         }

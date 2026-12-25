@@ -347,7 +347,11 @@ struct SettingsView: View {
     }
 
     private func volumeField(_ title: String, _ value: Binding<Double>) -> some View {
-        TextField(title, value: value, format: .number.precision(.fractionLength(0...1)))
+        // A size no printer has goes to the nearest one that is used, so the field never shows another size than the checks take.
+        let range = Preferences.printerCustomRange
+        return TextField(title, value: Binding(get: { value.wrappedValue }, set: { value.wrappedValue = min(max($0, range.lowerBound), range.upperBound) }),
+                         format: .number.precision(.fractionLength(0...1)))
+            .help(String(format: "%g to %g mm", range.lowerBound, range.upperBound))
             .frame(width: 64)
             .multilineTextAlignment(.trailing)
             .labelsHidden()

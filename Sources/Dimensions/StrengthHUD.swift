@@ -91,6 +91,14 @@ extension DocumentModel {
     /// The point of the test's bodies furthest up (against its down), over their middle: where the down arrow sits.
     private func topOfTest(_ test: StressSetup) -> SIMD3<Double>? {
         let ids = Set(test.bodies.isEmpty ? [test.body] : test.bodies)  // with its own weight alone it names no face yet
+        guard let (lo, hi) = extent(of: ids) else { return nil }
+        let middle = (lo + hi) / 2, d = test.down.vector
+        return middle - d * abs(simd_dot(hi - lo, d)) / 2
+    }
+
+    /// The box round these bodies, kept until the part changes: the marks are placed again at every frame.
+    private func extent(of ids: Set<FeatureID>) -> (SIMD3<Double>, SIMD3<Double>)? {
+        if let kept = markExtent, kept.scene == sceneRevision, kept.bodies == ids { return (kept.lo, kept.hi) }
         var lo = SIMD3<Double>(repeating: .infinity), hi = SIMD3<Double>(repeating: -.infinity)
         for body in meshes where ids.contains(body.id) {
             let p = body.mesh.positions
@@ -100,8 +108,8 @@ extension DocumentModel {
             }
         }
         guard lo.x <= hi.x else { return nil }
-        let middle = (lo + hi) / 2, d = test.down.vector
-        return middle - d * abs(simd_dot(hi - lo, d)) / 2
+        markExtent = (sceneRevision, ids, lo, hi)
+        return (lo, hi)
     }
 
     /// Picks the faces of a mark, so the bar over them shows what they are and can change it.

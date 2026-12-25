@@ -333,13 +333,13 @@ extension CADService {
         while fm.fileExists(atPath: url.path) { url = directory.appendingPathComponent("\(base) \(n).\(format)"); n += 1 }
         let kernelBodies = placed.map(\.body)
         let named = placed.map { (name: $0.name, body: $0.body, color: model.document.bodyColors[$0.id], faceColors: [String: BodyColor]()) }
-        let target = url
+        let target = url, choices = model.document.printChoices
         do {
             try await Task.detached(priority: .userInitiated) {
                 switch kind {
                 case .stl: try KBody.exportSTL(kernelBodies, to: target)
                 case .step: try KBody.exportSTEP(kernelBodies, to: target)
-                case .threeMF: try ThreeMF.write(named, to: target)
+                case .threeMF: try ThreeMF.write(named, to: target, choices: choices)
                 }
             }.value
         } catch {

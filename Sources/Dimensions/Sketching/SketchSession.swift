@@ -3014,7 +3014,10 @@ final class SketchSession {
         let removedMirrors = sketch.mirrors.filter { images.contains($0.id) }.map(\.id)
         let removedOffsets = sketch.offsets.filter { images.contains($0.id) }.map(\.id)  // an offset that follows its curves goes the same way
         let drawn = selection.filter { !Sketch.isGenerated($0) }
-        guard !removedMirrors.isEmpty || !removedOffsets.isEmpty || !drawn.isEmpty else { return nil }
+        guard !removedMirrors.isEmpty || !removedOffsets.isEmpty || !drawn.isEmpty else {
+            message = "A pattern's copies can't be deleted one by one: click the pattern's button to change how many there are or to delete it"
+            return nil
+        }
         sketch.mirrors.removeAll { removedMirrors.contains($0.id) }
         sketch.offsets.removeAll { removedOffsets.contains($0.id) }
         sketch.delete(Set(drawn))

@@ -77,12 +77,12 @@ extension DocumentModel {
         }
     }
 
-    /// "XY plane", "Plane1" (a construction plane) or "Face of Body1".
+    /// "Floor (XY)" (as the view labels it), "Plane1" (a construction plane) or "Face of Body1".
     func planeName(_ plane: PlaneRef) -> String {
         switch plane {
-        case .xy: return "XY plane"
-        case .xz: return "XZ plane"
-        case .yz: return "YZ plane"
+        case .xy: return OriginPlane.xy.label
+        case .xz: return OriginPlane.xz.label
+        case .yz: return OriginPlane.yz.label
         case .face(let f): return faceName(f)
         case .plane(let id): return featureName(id)
         }

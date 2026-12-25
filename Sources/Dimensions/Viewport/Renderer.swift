@@ -921,7 +921,8 @@ final class Renderer {
     private var imageTextures: [FeatureID: (data: Data, texture: MTLTexture)] = [:]
 
     private var idTexture: MTLTexture?
-    private let pickBuffer: MTLBuffer
+    /// What the IDs of the last frame were drawn for, when that frame kept them (see `pickFromShownPicture`).
+    private var keptIDs: (view: ObjectIdentifier, pose: CameraPose, edges: Bool)?
 
     var camera = Camera()
     var palette = ViewportPalette.make(dark: false, increaseContrast: false)
@@ -989,7 +990,6 @@ final class Renderer {
         emptyDescriptor.usage = .shaderRead
         emptyDescriptor.storageMode = .private
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(),
-              let pickBuffer = device.makeBuffer(length: 16, options: .storageModeShared),
               let empty = device.makeTexture(descriptor: emptyDescriptor) else { return nil }
         self.emptyShadowMap = empty
         let emptyOcclusionDescriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: 1, height: 1, mipmapped: false)
@@ -1007,7 +1007,6 @@ final class Renderer {
         self.sampleCount = samples
         self.device = device
         self.queue = queue
-        self.pickBuffer = pickBuffer
         do {
             let library = try device.makeLibrary(source: Shaders.source, options: nil)
             func pipeline(_ vertex: String, _ fragment: String, blend: Bool = false, premultiplied: Bool = false,
@@ -2994,33 +2993,11 @@ final class Renderer {
                             thickness: 12 * scale, depthBias: 0, pickable: 1))
         enc.endEncoding()
 
+        keptIDs = pass.colorAttachments[1].storeAction == .store ? (ObjectIdentifier(view), camera.pose, edgesPickable) : nil
         if let pick = pickRequest, let idTexture,
            pick.x >= 0, pick.y >= 0, pick.x < idTexture.width, pick.y < idTexture.height {
-            if let kernel = pickSamplePipeline, let compute = cmd.makeComputeCommandEncoder() {
-                var pixel = SIMD2<UInt32>(UInt32(pick.x), UInt32(pick.y))
-                compute.setComputePipelineState(kernel)
-                compute.setTexture(idTexture, index: 0)
-                compute.setBytes(&pixel, length: MemoryLayout<SIMD2<UInt32>>.stride, index: 0)
-                compute.setBuffer(pickBuffer, offset: 0, index: 1)
-                compute.dispatchThreads(MTLSize(width: 1, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
-                compute.endEncoding()
-            } else if let blit = cmd.makeBlitCommandEncoder() {
-                blit.copy(from: idTexture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: pick.x, y: pick.y, z: 0),
-                          sourceSize: MTLSize(width: 1, height: 1, depth: 1), to: pickBuffer, destinationOffset: 0,
-                          destinationBytesPerRow: 4, destinationBytesPerImage: 4)
-                blit.endEncoding()
-            }
+            readPick(pick, from: idTexture, in: cmd)
             pickRequest = nil
-            nonisolated(unsafe) let buffer = pickBuffer
-            let callback = onPick, pose = camera.pose
-            cmd.addCompletedHandler { [weak self] _ in
-                let id = buffer.contents().load(as: UInt32.self)
-                Task { @MainActor in
-                    self?.pickedPose = pose
-                    callback?(id, pick)
-                    self?.pickedPose = nil
-                }
-            }
         }
         if captureHandler != nil || rawCaptureHandler != nil {
             let handler = captureHandler, raw = rawCaptureHandler
@@ -3055,6 +3032,52 @@ final class Renderer {
         }
         cmd.present(drawable)
         cmd.commit()
+    }
+}
+
+// MARK: - picking
+
+extension Renderer {
+    /// Reads the ID under a pixel from the picture's IDs and hands it to `onPick`.
+    fileprivate func readPick(_ pick: SIMD2<Int>, from ids: MTLTexture, in cmd: MTLCommandBuffer) {
+        // Its own buffer: several can be on their way at once.
+        guard let into = device.makeBuffer(length: 16, options: .storageModeShared) else { return }
+        if let kernel = pickSamplePipeline, let compute = cmd.makeComputeCommandEncoder() {
+            var pixel = SIMD2<UInt32>(UInt32(pick.x), UInt32(pick.y))
+            compute.setComputePipelineState(kernel)
+            compute.setTexture(ids, index: 0)
+            compute.setBytes(&pixel, length: MemoryLayout<SIMD2<UInt32>>.stride, index: 0)
+            compute.setBuffer(into, offset: 0, index: 1)
+            compute.dispatchThreads(MTLSize(width: 1, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
+            compute.endEncoding()
+        } else if let blit = cmd.makeBlitCommandEncoder() {
+            blit.copy(from: ids, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: pick.x, y: pick.y, z: 0),
+                      sourceSize: MTLSize(width: 1, height: 1, depth: 1), to: into, destinationOffset: 0,
+                      destinationBytesPerRow: 4, destinationBytesPerImage: 4)
+            blit.endEncoding()
+        }
+        nonisolated(unsafe) let buffer = into
+        let callback = onPick, pose = camera.pose
+        cmd.addCompletedHandler { [weak self] _ in
+            let id = buffer.contents().load(as: UInt32.self)
+            Task { @MainActor in
+                self?.pickedPose = pose
+                callback?(id, pick)
+                self?.pickedPose = nil
+            }
+        }
+    }
+
+    /// Reads a pick from the picture the view already shows, so that a pointer moving over a still view draws nothing. False when that
+    /// picture's IDs weren't kept or something has changed since: the pick then goes with the next frame. (The caller sees to it that
+    /// no frame is waiting to be drawn.)
+    func pickFromShownPicture(_ pick: SIMD2<Int>, in view: MTKView) -> Bool {
+        guard let kept = keptIDs, kept.view == ObjectIdentifier(view), kept.pose == camera.pose, kept.edges == edgesPickable, pickRequest == nil,
+              let idTexture, idTexture.width == Int(view.drawableSize.width), idTexture.height == Int(view.drawableSize.height),
+              pick.x >= 0, pick.y >= 0, pick.x < idTexture.width, pick.y < idTexture.height, let cmd = queue.makeCommandBuffer() else { return false }
+        readPick(pick, from: idTexture, in: cmd)
+        cmd.commit()
+        return true
     }
 }
 

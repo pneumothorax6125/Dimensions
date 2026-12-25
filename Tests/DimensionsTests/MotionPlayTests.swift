@@ -165,7 +165,11 @@ import Testing
         for _ in 0..<2000 where model.motion.running { try await Task.sleep(for: .milliseconds(5)) }
         #expect(model.motion.playing?.presses == 10)
         var seen: Set<Int> = []
-        for _ in 0..<40 { try await Task.sleep(for: .milliseconds(20)); if let z = bottom(model, "button") { seen.insert(Int(z * 100)) } }
+        // For as long as it plays: with the other tests keeping the Mac busy, few frames come in a second.
+        while model.motion.playing != nil, seen.count <= 5 {
+            try await Task.sleep(for: .milliseconds(20))
+            if let z = bottom(model, "button") { seen.insert(Int(z * 100)) }
+        }
         #expect(seen.count > 5, "it moves")
         model.stopMotionPlay()
         #expect(model.motion.playing == nil && model.motion.step == model.motion.outcome?.hits.first?.worst)

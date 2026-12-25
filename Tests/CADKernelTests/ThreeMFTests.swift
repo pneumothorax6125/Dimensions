@@ -17,6 +17,37 @@ import Testing
         return try #require(Regenerator.regenerate(d).body("e"))
     }
 
+    /// DIM-92: the print settings kept with a part go into the file as each object's own, by Bambu Studio's names.
+    @Test func thePartsPrintSettingsAreWrittenForBambuStudio() throws {
+        let objects: [ThreeMF.Object] = [.init(name: "Box", mesh: try block().tessellate(linearDeflection: 0.02))]
+        let choices = PrintChoices(walls: 4, infill: 0.4, layerHeight: 0.28, supports: true)
+        let xml = ThreeMF.settingsXML(objects, choices)
+        for (key, value) in [("wall_loops", "4"), ("sparse_infill_density", "40%"), ("layer_height", "0.28"), ("enable_support", "1")] {
+            #expect(xml.contains("key=\"\(key)\" value=\"\(value)\""), "\(xml)")
+        }
+        #expect((try? XMLDocument(xmlString: xml)) != nil)
+        let name = Data("Metadata/model_settings.config".utf8)
+        #expect(try ThreeMF.data(objects, choices: choices).range(of: name) != nil)
+        #expect(try ThreeMF.data(objects).range(of: name) == nil, "nothing chosen, nothing written")
+    }
+
+    /// The same 3MF sliced by the real Bambu Studio: the layers come out as high as the part says.
+    @Test(.enabled(if: FileManager.default.fileExists(atPath: "/Applications/BambuStudio.app")))
+    func bambuStudioSlicesWithThePartsSettings() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("choices-\(UUID().uuidString).3mf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let picked = try #require(BambuStudioSlicer.selectedPresets())
+        let usual = try #require(BambuStudioProcess.read()?.layerHeight)
+        let own = abs(usual - 0.12) < 0.01 ? 0.16 : 0.12
+        try ThreeMF.write([(name: "Box", body: try block(), color: nil, faceColors: [:])], to: url, choices: PrintChoices(layerHeight: own))
+        let out = try await BambuStudioSlicer.slice(stl: url, presets: picked)
+        defer { try? FileManager.default.removeItem(at: out.folder) }
+        let t = try GCodeToolpaths(contentsOf: out.gcode)
+        var tally: [Float: Int] = [:]
+        for h in t.heights { tally[h, default: 0] += 1 }
+        #expect(abs(Double(tally.max { $0.value < $1.value }?.key ?? 0) - own) < 0.005)
+    }
+
     @Test func crcMatchesTheStandardCheckValue() {
         #expect(ZipWriter.crc32(Data("123456789".utf8)) == 0xCBF4_3926)
     }

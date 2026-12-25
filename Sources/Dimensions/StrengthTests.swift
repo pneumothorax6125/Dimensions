@@ -84,7 +84,7 @@ extension DocumentModel {
     var strengthOpen: Bool { workspace == .test && testMode == .strength }
 
     /// The walls and infill the part prints with, as set in Bambu Studio (usual values for what it can't say).
-    var printFill: PrintFill { PrintFill(printSettings()) }
+    var printFill: PrintFill { PrintFill(printProcess) }
 
     /// Whether any face is picked: Fixed here and Push wait for one.
     var hasPickedFaces: Bool { selection.contains { faceRef($0) != nil } }
@@ -286,7 +286,7 @@ extension DocumentModel {
             let document: CADDocument; let bodies: [(body: BodyResult, filament: String?)]
         }
         let all = bodies.map { (body: $0, filament: filamentLine(of: $0.id)) }
-        let fill = printFill, fillKnown = printSettings() != nil, layersUp = pickedLayersUp
+        let fill = printFill, fillKnown = printProcess != nil, layersUp = pickedLayersUp
         let bed = Preferences.printerVolume
         let jobs = tests.map { test in
             let run = asRun(test), named = Set(run.bodies)
