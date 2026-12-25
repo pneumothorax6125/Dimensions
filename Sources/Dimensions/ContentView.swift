@@ -2776,8 +2776,8 @@ struct DesignToolbar: View {
     private var holePresets: some View {
         ForEach(HolePreset.groups, id: \.self) { group in
             Section(group) {
-                ForEach(HolePreset.all(fit: Preferences.fitClearanceValue).filter { $0.group == group }) { preset in
-                    Button(preset.title) { model.startHole(preset) }
+                ForEach(Preferences.holePresets.filter { $0.group == group }) { preset in
+                    Button(preset.menuTitle) { model.startHole(preset) }
                 }
             }
         }

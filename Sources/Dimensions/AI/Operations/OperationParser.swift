@@ -131,7 +131,7 @@ enum AIOperationParser {
             // A preset fills in the type and sizes; anything sent as well overrides it.
             var preset: HolePreset?
             if let presetID = try a.string("preset") {
-                guard let found = HolePreset.preset(presetID, fit: Preferences.fitClearanceValue) else {
+                guard let found = Preferences.holePresets.first(where: { $0.id == presetID.lowercased() }) else {
                     throw AIError(.invalidArguments, "preset \"\(presetID)\" is not a hole preset.", reason: "The presets are: \(HolePreset.all.map(\.id).joined(separator: ", ")).")
                 }
                 preset = found
@@ -165,7 +165,7 @@ enum AIOperationParser {
                                        headDiameter: try a.quantity("head_diameter", kind: .length) ?? preset?.headDiameter,
                                        headDepth: try a.quantity("head_depth", kind: .length) ?? preset?.headDepth,
                                        headAngle: try a.quantity("head_angle", kind: .angle) ?? preset?.headAngle,
-                                       name: try a.string("name"), id: try a.string("id"))
+                                       name: try a.string("name"), id: try a.string("id"), screw: preset?.screw)
 
         case "create_shell":
             try a.rejectUnknown(["document_id", "body", "open_faces", "thickness", "inside", "name", "id", "expected_revision"], in: tool)

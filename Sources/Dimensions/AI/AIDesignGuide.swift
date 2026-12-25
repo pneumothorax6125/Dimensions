@@ -365,6 +365,7 @@ enum AIDesignGuide {
         id: "holes_and_fasteners", title: "Holes, screws, inserts, magnets",
         summary: "Hole sizes for screws and inserts when printing.",
         body: """
+        Sizes in printing.tested_bolt_holes (list_documents), when it is there, were found on the user's own printer: they go before those below.
         Printed hole diameters (mm), clearance for a screw to pass freely / counterbore for the head (diameter × depth):
         M2: 2.4 / 4.4 × 2 · M2.5: 2.9 / 5.2 × 2.5 · M3: 3.4 / 6.5 × 3.5 · M4: 4.5 / 8 × 4.5 · M5: 5.5 / 9.5 × 5.5 · M6: 6.6 / 11.5 × 6 · M8: 9 / 15 × 8 \
         (M3–M5 as the app's hole presets).
