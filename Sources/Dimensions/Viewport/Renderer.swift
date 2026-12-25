@@ -780,6 +780,8 @@ final class Renderer {
     }
     /// Set around a frame that must come out traced to the end rather than refined over many frames.
     var traceExport: TraceExport?
+    /// Set around a frame drawn smaller than the picture it stands for: its width over that picture's (see `drawGlow`).
+    var glowReach: Float = 1
     /// Samples per pixel of an exported picture at Ray Traced, and of the picture the view refines to while it stays still.
     static let exportTraceSamples = 1024
     static let viewTraceSamples = 512
@@ -795,6 +797,8 @@ final class Renderer {
     /// The most passes of an export that waited on the GPU at once, and the samples per pixel the last one was traced to.
     private(set) var mostExportPassesWaiting = 0
     private(set) var exportedSamples = 0
+    /// The rooms the last export worked out itself, instead of taking the view's.
+    private(set) var exportRoomsMade = 0
     /// While an export is traced the view adds nothing to its own picture, which would only slow both down.
     var holdsTracing = false
 
@@ -806,6 +810,7 @@ final class Renderer {
     @MainActor func noteExport(_ job: TraceJob) {
         mostExportPassesWaiting = job.tracer.mostPassesWaiting
         exportedSamples = job.tracer.sampleCount
+        exportRoomsMade = job.tracer.roomsMade
     }
 
     /// The view's size in pixels when it is still: while it moves it may be drawn smaller.
@@ -2005,7 +2010,8 @@ final class Renderer {
         return d
     }
 
-    /// The glow: what is brighter than `threshold` in the picture, blurred wide at a quarter and an eighth of its size.
+    /// The glow: what is brighter than `threshold` in the picture, blurred wide at a quarter and an eighth of its size. The blur is
+    /// counted in pixels, so a picture made smaller takes shorter steps (`glowReach`) to glow as wide as the large one.
     private func drawGlow(_ cmd: MTLCommandBuffer, threshold: Float) {
         guard glow.count == 4, let sceneColor else { return }
         func run(_ pipeline: MTLRenderPipelineState, from: MTLTexture, to: MTLTexture, direction: SIMD2<Float> = .zero) {
@@ -2016,7 +2022,7 @@ final class Renderer {
             guard let enc = cmd.makeRenderCommandEncoder(descriptor: d) else { return }
             var pp = PostParams()
             pp.scene.z = threshold
-            pp.step = SIMD4(direction.x, direction.y, 1 / Float(to.width), 1 / Float(to.height))
+            pp.step = SIMD4(direction.x * glowReach, direction.y * glowReach, 1 / Float(to.width), 1 / Float(to.height))
             enc.setRenderPipelineState(pipeline)
             enc.setFragmentTexture(from, index: 0)
             enc.setFragmentBytes(&pp, length: MemoryLayout<PostParams>.stride, index: 3)
@@ -3322,11 +3328,12 @@ extension Renderer {
                                             irradiance: irradiance)
     }
 
-    /// Hands the tracer the room: the photograph (its key marked, as the bake finds it), or the drawn room made into one.
+    /// Hands the tracer the room: the photograph (its key marked, as the bake finds it), or the drawn room made into one. An export's
+    /// tracer takes the view's when that has the same: working it out holds the main thread.
     private func prepareTraceRoom(_ tracer: PathTracer, look: RenderSettings, environment: EnvironmentLight?) {
         if let environment, let image = HDRILibrary.image(environment.file) {
             let id = "hdri:" + environment.file
-            guard tracer.environmentID != id else { return }
+            guard tracer.environmentID != id, !tracer.takeRoom(id, from: pathTracer) else { return }
             let guess = EnvironmentBaker.guessKey(image)
             var key: [Bool]?
             if guess.found {
@@ -3344,7 +3351,7 @@ extension Renderer {
             tracer.setEnvironment(id: id, width: image.width, height: image.height, pixels: image.pixels, key: key, upperOnly: true)
         } else {
             let id = "drawn:\(look.environment.rawValue):\(look.brightness):\(look.direction):\(look.height):\(look.softbox):\(look.ambient)"
-            guard tracer.environmentID != id else { return }
+            guard tracer.environmentID != id, !tracer.takeRoom(id, from: pathTracer) else { return }
             let (w, h) = (512, 256)
             tracer.setEnvironment(id: id, width: w, height: h, pixels: Self.drawnRoom(look, width: w, height: h), upperOnly: true)
         }

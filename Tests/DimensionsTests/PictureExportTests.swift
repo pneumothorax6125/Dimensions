@@ -69,4 +69,53 @@ import Testing
         #expect(await task.value == nil, "stopped, there is no picture")
         #expect(await view.exportImage(.png, transparent: false, frames: 1) != nil, "and the next one is made")
     }
+
+    /// DIM-80: opening the dialog at Ray Traced traced the whole picture, millions of pixels for one shown a few hundred wide.
+    @Test(arguments: [false, true]) func theDialogsPreviewIsTracedNoLargerThanItIsShown(_ transparent: Bool) async throws {
+        let (renderer, view) = try await view(.rayTraced, size: NSSize(width: 1000, height: 700))
+        let full = view.exportPixels
+        let data = try #require(await view.exportImage(.png, transparent: transparent, frames: 1, preview: true))
+        let made = try #require(NSBitmapImageRep(data: data))
+        #expect(made.pixelsWide <= 760 && made.pixelsHigh <= 440, "\(made.pixelsWide) × \(made.pixelsHigh) of \(full)")
+        #expect(renderer.exportedSamples == Renderer.previewTraceSamples)
+        // The same shape as the picture, to within the pixel it is rounded to.
+        #expect(abs(Double(made.pixelsWide) / Double(made.pixelsHigh) - full.width / full.height) < 0.01)
+        #expect(view.exportPixels == full, "the exported picture stays as large as it was")
+    }
+
+    /// DIM-80: every preview and export worked the room's light out anew on the main thread, which the view had done already.
+    @Test(arguments: [true, false]) func anExportTakesTheRoomFromTheView(_ preview: Bool) async throws {
+        let (renderer, view) = try await view(.rayTraced)
+        _ = try #require(await view.exportImage(.png, transparent: false, frames: 1, preview: preview))
+        #expect(renderer.pathTracer?.roomsMade == 1)
+        #expect(renderer.exportRoomsMade == 0)
+    }
+
+    /// The small preview shows what the export will: the part in the same place, the same background and light.
+    @Test(arguments: [false, true]) func theDialogsPreviewLooksLikeThePicture(_ transparent: Bool) async throws {
+        let (renderer, view) = try await view(.rayTraced, size: NSSize(width: 900, height: 500))
+        // A bright part glowing on a dark floor: the glow is counted in pixels, and spread too wide in a small picture.
+        renderer.renderSettings?.floor = .custom
+        renderer.renderSettings?.customFloor = BodyColor(red: 0.05, green: 0.05, blue: 0.05)
+        renderer.renderSettings?.exposure = 2
+        renderer.renderSettings?.bloom = 1
+        let preview = try #require(await view.exportImage(.png, transparent: transparent, frames: 1, preview: true))
+        let picture = try #require(await view.exportImage(.png, transparent: transparent, frames: 1))
+        #expect(NSBitmapImageRep(data: picture).map { CGSize(width: $0.pixelsWide, height: $0.pixelsHigh) } == view.exportPixels)
+        let (a, b) = try (thumbnail(preview), thumbnail(picture))
+        let apart = zip(a, b).map { abs(Int($0) - Int($1)) }
+        let average = Double(apart.reduce(0, +)) / Double(apart.count)
+        #expect(average < 0.8, "\(average) levels apart on average, \(apart.max() ?? 0) at most")
+        #expect(Set(b).count > 20, "there is a part in the picture")
+    }
+
+    /// A picture drawn 90 × 50 pixels large, as RGBA.
+    private func thumbnail(_ data: Data) throws -> [UInt8] {
+        let image = try #require(NSBitmapImageRep(data: data)?.cgImage)
+        let context = try #require(CGContext(data: nil, width: 90, height: 50, bitsPerComponent: 8, bytesPerRow: 360,
+                                             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: 90, height: 50))
+        return Array(UnsafeBufferPointer(start: try #require(context.data).assumingMemoryBound(to: UInt8.self), count: 360 * 50))
+    }
 }

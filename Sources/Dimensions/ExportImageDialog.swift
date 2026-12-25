@@ -100,7 +100,7 @@ struct ExportImageDialog: View {
                     ProgressView().controlSize(.small)
                 }
             }
-            .frame(height: 220)
+            .frame(height: ViewportMTKView.previewRoom.height)
             .clipShape(RoundedRectangle(cornerRadius: DS.Radius.lg))
             .overlay(RoundedRectangle(cornerRadius: DS.Radius.lg).strokeBorder(.separator))
             .task(id: transparent) {
