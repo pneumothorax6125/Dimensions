@@ -19,6 +19,7 @@ extension Feature {
         case .twistSweep: return DesignTool.twistSweep.symbol
         case .rib: return DesignTool.rib.symbol
         case .hole: return DesignTool.hole.symbol
+        case .bolt: return DesignTool.bolt.symbol
         case .thread: return DesignTool.thread.symbol
         case .pipe: return DesignTool.pipe.symbol
         case .move: return DesignTool.move.symbol

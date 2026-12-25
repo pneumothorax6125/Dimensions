@@ -370,7 +370,7 @@ extension DocumentModel {
     func isReference(_ id: FeatureID) -> Bool { document.isReference(id) }
 
     /// Every body there is that stands for a real thing.
-    var referenceIDs: Set<FeatureID> { document.referenceBodies.isEmpty ? [] : Set(bodies.map(\.id).filter(isReference)) }
+    var referenceIDs: Set<FeatureID> { document.referenceBodies.isEmpty && !hasBolts ? [] : Set(bodies.map(\.id).filter(isReference)) }
 
     /// The bodies that are part of the print: all but the references.
     var ownBodies: [BodyResult] { bodies.filter { !isReference($0.id) } }

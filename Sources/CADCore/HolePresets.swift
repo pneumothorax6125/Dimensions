@@ -59,25 +59,32 @@ public struct HolePreset: Identifiable, Hashable, Sendable {
     private static let fixed: [HolePreset] = {
         func mm(_ v: Double) -> String { String(format: "%g mm", v) }
         var out: [HolePreset] = []
-        for (m, d) in [("M2", 2.4), ("M2.5", 2.9), ("M3", 3.4), ("M4", 4.5), ("M5", 5.5)] {
+        // The bolts' own sizes are in Bolts.swift, for Add Bolt too.
+        func sizes(_ names: String...) -> [(name: String, size: BoltSize)] { names.compactMap { n in BoltSize.named(n).map { (n, $0) } } }
+        for (m, s) in sizes("M2", "M2.5", "M3", "M4", "M5") {
             out.append(HolePreset(id: "\(m.lowercased())-clearance", group: "Screw goes through", title: "\(m) clearance hole", kind: .simple,
-                                  diameter: mm(d), depth: nil, tipAngle: "118 deg"))
+                                  diameter: mm(s.clearance), depth: nil, tipAngle: "118 deg"))
         }
-        for (m, d, head, deep) in [("M3", 3.4, 6.5, 3.5), ("M4", 4.5, 8.0, 4.5), ("M5", 5.5, 9.5, 5.5)] {
+        for (m, s) in sizes("M3", "M4", "M5") {
+            guard let recess = s.recess(.socket, washer: false) else { continue }
             out.append(HolePreset(id: "\(m.lowercased())-socket-head", group: "Screw goes through", title: "\(m) socket head, counterbored",
-                                  kind: .counterbore, diameter: mm(d), depth: nil, tipAngle: "118 deg", headDiameter: mm(head), headDepth: mm(deep)))
+                                  kind: .counterbore, diameter: mm(s.clearance), depth: nil, tipAngle: "118 deg",
+                                  headDiameter: mm(recess.diameter), headDepth: mm(recess.depth)))
         }
-        for (m, d, head) in [("M3", 3.4, 6.6), ("M4", 4.5, 8.8), ("M5", 5.5, 10.8)] {
+        for (m, s) in sizes("M3", "M4", "M5") {
+            guard let countersink = s.countersink else { continue }
             out.append(HolePreset(id: "\(m.lowercased())-flat-head", group: "Screw goes through", title: "\(m) flat head, countersunk",
-                                  kind: .countersink, diameter: mm(d), depth: nil, tipAngle: "118 deg", headDiameter: mm(head), headAngle: "90 deg"))
+                                  kind: .countersink, diameter: mm(s.clearance), depth: nil, tipAngle: "118 deg", headDiameter: mm(countersink), headAngle: "90 deg"))
         }
-        for (m, d, deep) in [("M2", 1.7, 8.0), ("M2.5", 2.1, 8.0), ("M3", 2.6, 10.0), ("M4", 3.5, 12.0)] {
+        for (m, s) in sizes("M2", "M2.5", "M3", "M4") {
+            let deep = s.diameter < 3 ? 8.0 : s.diameter < 4 ? 10 : 12
             out.append(HolePreset(id: "\(m.lowercased())-into-plastic", group: "Screw cuts into the plastic", title: "\(m) screw into plastic",
-                                  kind: .simple, diameter: mm(d), depth: mm(deep), tipAngle: "118 deg"))
+                                  kind: .simple, diameter: mm(s.pilot), depth: mm(deep), tipAngle: "118 deg"))
         }
-        for (m, d, length) in [("M2", 3.2, 4.0), ("M2.5", 3.6, 5.7), ("M3", 4.0, 5.7), ("M4", 5.6, 8.1), ("M5", 6.4, 9.5)] {
+        for (m, s) in sizes("M2", "M2.5", "M3", "M4", "M5") {
+            guard let insert = s.insert else { continue }
             out.append(HolePreset(id: "\(m.lowercased())-insert", group: "Heat-set insert", title: "\(m) heat-set insert",
-                                  kind: .simple, diameter: mm(d), depth: mm(length + 1), tipAngle: "0 deg"))
+                                  kind: .simple, diameter: mm(insert.diameter), depth: mm(insert.length + 1), tipAngle: "0 deg"))
         }
         for (d, h) in [(5.0, 2.0), (6.0, 2.0), (6.0, 3.0), (8.0, 2.0), (8.0, 3.0), (10.0, 2.0), (10.0, 3.0), (12.0, 3.0)] {
             out.append(HolePreset(id: "magnet-\(Int(d))x\(Int(h))", group: magnetGroup, title: "\(Int(d)) × \(Int(h)) mm magnet",

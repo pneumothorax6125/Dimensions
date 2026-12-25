@@ -1404,7 +1404,8 @@ struct BrowserList: View {
         Button(DesignTool.separateTitle) { model.splitIntoParts(bodies: [id]) }.disabled(model.isLocked(id))
         Button("Colour & Filament…") { model.openAppearance(for: id) }
         Toggle("For Reference Only", isOn: Binding(get: { model.isReference(id) }, set: { model.setReference([id], $0) }))
-            .help("For a body that stands for a real thing (a pencil, a cable): it counts when looking for clashes, but is never exported or printed")
+            .disabled(model.document.isBoltPart(id))
+            .help(DocumentModel.referenceHelp(bolt: model.document.isBoltPart(id)))
         moveMenu([id])
         Menu("Export Body") {
             Button("STL…") { model.export(bodies: [id], format: .stl) }

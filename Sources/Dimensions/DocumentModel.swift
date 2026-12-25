@@ -242,6 +242,8 @@ final class DocumentModel {
     @ObservationIgnored var hoverRay: (origin: SIMD3<Double>, direction: SIMD3<Double>)?
     /// Round faces next to each face, found once per rebuild (see roundFace).
     @ObservationIgnored var roundNeighbors: [FaceRef: [(face: String, cylinder: KCylinder)]] = [:]
+    /// The walls of each body's holes, for Add Bolt.
+    @ObservationIgnored var boltHoleWalls: [FeatureID: [(face: FaceRef, cylinder: KCylinder)]] = [:]
     /// An extrude, revolve or sweep whose profiles are being picked again (its tool waits for picks).
     var reselecting: FeatureID?
     /// The fillet or chamfer whose edges or faces are being picked again (Pick Again), while its tool waits.
@@ -1132,7 +1134,7 @@ final class DocumentModel {
         if workspace == .mold, let tint = moldTint(of: id) { return tint }
         if workspace == .split, let tint = splitTint(of: id) { return tint }
         // A piece of a split body looks like the body it came from until it is given a colour of its own.
-        return document.bodyColors[id] ?? document.bodyColors[Regenerator.rootBody(id)]
+        return document.bodyColors[id] ?? document.bodyColors[Regenerator.rootBody(id)] ?? (document.isBoltPart(id) ? Self.steel : nil)
     }
 
     /// Gives bodies a colour (nil goes back to the default), as one undo step. Needs no rebuild.
@@ -1148,7 +1150,7 @@ final class DocumentModel {
 
     /// The material a body is drawn in (in the Render view); a piece of a split body has its parent's until given its own.
     func displayMaterial(of id: FeatureID) -> BodyMaterial? {
-        document.bodyMaterials[id] ?? document.bodyMaterials[Regenerator.rootBody(id)]
+        document.bodyMaterials[id] ?? document.bodyMaterials[Regenerator.rootBody(id)] ?? (document.isBoltPart(id) ? .metal : nil)
     }
 
     /// How rough a body is drawn (0 polished to 1 matte): what is being set, else its own, else its material's. Nil for a
@@ -1650,7 +1652,7 @@ final class DocumentModel {
     /// drag handle and size field appear.
     /// Whether a pattern can repeat this feature: it joined, cut or intersected a solid into a body (a projection, cut,
     /// join or hole) and built without error.
-    func canRepeat(_ id: FeatureID) -> Bool { result?.toolRecords[id] != nil }
+    func canRepeat(_ id: FeatureID) -> Bool { result?.toolRecords[id] != nil || result?.bolts[id] != nil }
 
     /// Repeats a projection, cut, join or hole in a row or around an axis (the Z axis to start with; the Inspector changes it).
     func repeatFeature(_ id: FeatureID, _ kind: PatternKind) {
@@ -1947,6 +1949,7 @@ final class DocumentModel {
         }
         if final, previewFeature == nil { moldBodyChanged(); splitBodyChanged() }  // the molds and splits follow their bodies
         roundNeighbors = [:]
+        boltHoleWalls = [:]
         sceneRevision += 1
         overlayRevision += 1
         if fit { fitRevision += 1 }
@@ -3207,7 +3210,7 @@ final class DocumentModel {
                 return h
             }
             return handle("Length", start, along, tw.distance)
-        case .sketch, .sweep, .loft, .combine, .split, .layOnFloor, .mirror, .pattern, .importBody:
+        case .sketch, .bolt, .sweep, .loft, .combine, .split, .layOnFloor, .mirror, .pattern, .importBody:
             return nil
         }
     }
@@ -3237,8 +3240,13 @@ final class DocumentModel {
     /// The selected hole, when its move dot shows (as with the drag handle: no sketch, no tool waiting).
     var selectedHole: (id: FeatureID, hole: HoleFeature)? {
         guard sketchSession == nil, pendingTool == nil, let id = selectedFeature,
-              let f = document.features.first(where: { $0.id == id }), !f.suppressed, case .hole(let hole) = f.kind else { return nil }
-        return (id, hole)
+              let f = document.features.first(where: { $0.id == id }), !f.suppressed else { return nil }
+        switch f.kind {
+        case .hole(let hole): return (id, hole)
+        // A bolt with a hole of its own moves over its face the same way; one in a hole there already stays in it.
+        case .bolt(let b) where !b.inHole: return (id, HoleFeature(face: b.face, u: b.u, v: b.v))
+        default: return nil
+        }
     }
 
     /// The plane of a hole's face; the hole's (u, v) are in it.
@@ -3320,14 +3328,18 @@ final class DocumentModel {
     }
 
     func commitHoleMove(_ id: FeatureID, to uv: SIMD2<Double>) {
-        mutate("Move Hole") { Self.setHolePosition(uv, of: id, in: &$0) }
+        let isBolt = result?.bolts[id] != nil
+        mutate(isBolt ? "Move Bolt" : "Move Hole") { Self.setHolePosition(uv, of: id, in: &$0) }
     }
 
     static func setHolePosition(_ uv: SIMD2<Double>, of id: FeatureID, in doc: inout CADDocument) {
-        guard let i = doc.index(of: id), case .hole(var h) = doc.features[i].kind else { return }
-        h.u = formatDimension(uv.x, kind: .length)
-        h.v = formatDimension(uv.y, kind: .length)
-        doc.features[i].kind = .hole(h)
+        guard let i = doc.index(of: id) else { return }
+        let u = formatDimension(uv.x, kind: .length), v = formatDimension(uv.y, kind: .length)
+        switch doc.features[i].kind {
+        case .hole(var h): h.u = u; h.v = v; doc.features[i].kind = .hole(h)
+        case .bolt(var b): b.u = u; b.v = v; doc.features[i].kind = .bolt(b)
+        default: break
+        }
     }
 
     /// Moves each coordinate onto the centre's when it's within `tolerance` of it: the point lands on
@@ -3744,7 +3756,7 @@ final class DocumentModel {
         case .twistSweep(var t):
             if slot == Self.taperSlot { t.endAngle = text } else { t.distance = text }
             doc.features[i].kind = .twistSweep(t)
-        case .sketch, .sweep, .loft, .combine, .split, .layOnFloor, .mirror, .importBody:
+        case .sketch, .bolt, .sweep, .loft, .combine, .split, .layOnFloor, .mirror, .importBody:
             break
         }
     }

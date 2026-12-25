@@ -181,7 +181,7 @@ private struct SplitBodyList: View {
     let model: DocumentModel
 
     var body: some View {
-        let bodies = model.bodies
+        let bodies = model.workableBodies
         if bodies.isEmpty {
             PanelEmpty(title: "No bodies yet", text: "Draw a sketch and extrude it, or add a box.")
         } else {

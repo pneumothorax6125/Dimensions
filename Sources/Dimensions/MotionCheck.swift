@@ -151,10 +151,14 @@ enum MotionCheck {
         var names: [FeatureID: String] = [:], hidden: [FeatureID] = []
         /// The bodies that are checked at one position, and how each is drawn.
         struct Look { var step: MotionOutcome.Step; var bodies: [BodyResult]; var drawn: [FeatureID: Mesh] }
-        /// Two real things in each other (the cable's plug in the pencil's socket) are not the part's doing.
+        /// The parts as last built, for which bolt goes into which part.
+        var built = RegenResult()
+        /// Two real things in each other (the cable's plug in the pencil's socket) are not the part's doing, and a bolt belongs in its part.
         func pairsToCheck(_ bodies: [BodyResult]) -> [(BodyResult, BodyResult)] {
             bodies.indices.flatMap { i in
-                bodies[(i + 1)...].filter { !(document.isReference(bodies[i].id) && document.isReference($0.id)) }.map { (bodies[i], $0) }
+                bodies[(i + 1)...].filter {
+                    !(document.isReference(bodies[i].id) && document.isReference($0.id)) && !built.fastened(bodies[i].id, $0.id)
+                }.map { (bodies[i], $0) }
             }
         }
         /// The part with the parameter at `v`. `only`: look at just these pairs.
@@ -163,6 +167,7 @@ enum MotionCheck {
             var copy = document
             copy.parameters[index].expression = expression(v, unit)
             let r = Regenerator.regenerate(copy, cache: cache)
+            built = r
             // A hidden body is left out (and said), unless it is there to be bumped into.
             // What stands beside the part to compare sizes with is not in its way.
             let bodies = r.bodies.filter { (!document.hidden.contains($0.id) || document.isReference($0.id)) && !SizeObject.isOne($0.id) }
