@@ -1,0 +1,247 @@
+// Add Bolt: a click on a hole puts in the bolt that fits it; a click on a flat face puts one there with its hole. The bolt is then
+// changed in the Inspector (BoltInspector). Bolts, nuts and washers are bought, so they are never part of the print.
+// Copyright © 2026 pneumothorax6125
+// SPDX-License-Identifier: GPL-3.0-or-later
+import CADCore
+import CADKernel
+import SwiftUI
+import simd
+
+extension DocumentModel {
+    /// The colour of a bolt that has not been given one.
+    static let steel = BodyColor(red: UInt8(168), green: UInt8(172), blue: UInt8(178))
+
+    /// What "For reference only" says, and why it can't be changed on a bolt.
+    static func referenceHelp(bolt: Bool) -> String {
+        bolt ? "Bolts, nuts and washers are bought, so they are always for reference only: never exported for printing or printed"
+            : "For a body that stands for a real thing (a pencil, a cable): it counts when looking for clashes, but is never exported or printed"
+    }
+
+    /// The bodies a tool can work on: all but the bought bolts, nuts and washers.
+    var workableBodies: [BodyResult] { bodies.filter { !document.isBoltPart($0.id) } }
+
+    /// The body, when there is only one to choose from.
+    var onlyBody: BodyResult? {
+        let all = workableBodies
+        return all.count == 1 ? all[0] : nil
+    }
+
+    /// A hole that a bolt can go in, and whether the end the user looks into is the far one of `KBody.faceCylinder`.
+    struct BoltHole {
+        var face: FaceRef
+        var cylinder: KCylinder
+        var flipped: Bool
+    }
+
+    /// The hole under the pointer: its wall, or the opening the pointer is over, even when what is seen through it is something else (or
+    /// nothing, looking straight down a hole that goes through).
+    func boltHole(_ pick: PickID?, ray: (origin: SIMD3<Double>, direction: SIMD3<Double>)?) -> BoltHole? {
+        let picked = pick.flatMap(faceRef)
+        var found: (hole: (face: FaceRef, cylinder: KCylinder), far: Bool)?
+        if let picked, let wall = holeWalls(of: picked.body).first(where: { $0.face == picked }) {
+            found = (wall, false)
+        } else if let ray {
+            // How far along the ray the surface that was hit is; the openings beyond it are hidden.
+            var limit = Double.infinity
+            if let picked, let p = result?.body(picked.body)?.faceHit(picked.face, origin: ray.origin, direction: ray.direction) {
+                limit = simd_dot(p - ray.origin, ray.direction) / simd_length_squared(ray.direction)
+            }
+            var nearest = Double.infinity
+            for mesh in visibleMeshes where !isReference(mesh.id) {
+                for wall in holeWalls(of: mesh.id) {
+                    let c = wall.cylinder
+                    for far in [false, true] {
+                        let mouth = far ? c.start + c.direction * c.length : c.start
+                        let facing = simd_dot(ray.direction, c.direction) * (far ? -1 : 1)
+                        guard facing > 1e-9 else { continue }
+                        let t = simd_dot(mouth - ray.origin, c.direction) / simd_dot(ray.direction, c.direction)
+                        guard t > 0, t < nearest, t <= limit * (1 + 1e-6) + 1e-6,
+                              simd_distance(ray.origin + ray.direction * t, mouth) <= c.radius else { continue }
+                        nearest = t
+                        found = (wall, far)
+                    }
+                }
+            }
+        }
+        guard var found else { return nil }
+        // A sunk hole has a wide wall for the head and a narrow one for the bolt: the narrow one is the bolt's.
+        let c = found.hole.cylinder
+        if let narrow = holeWalls(of: found.hole.face.body).filter({ w in
+            let d = w.cylinder.start - c.start
+            return abs(simd_dot(w.cylinder.direction, c.direction)) > 0.9999 && simd_length(d - simd_dot(d, c.direction) * c.direction) < 0.01
+        }).min(by: { $0.cylinder.radius < $1.cylinder.radius }), narrow.cylinder.radius < c.radius - 0.01 { found.hole = narrow }
+        let direction = found.hole.cylinder.direction
+        return BoltHole(face: found.hole.face, cylinder: found.hole.cylinder, flipped: ray.map { simd_dot($0.direction, direction) < 0 } ?? false)
+    }
+
+    /// The round walls of a body's holes. A rounded inside corner is part of a cylinder too, but goes only part of the way round.
+    private func holeWalls(of body: FeatureID) -> [(face: FaceRef, cylinder: KCylinder)] {
+        if let known = boltHoleWalls[body] { return known }
+        guard let shape = result?.body(body) else { return [] }
+        let walls = shape.faceNames.compactMap { name -> (face: FaceRef, cylinder: KCylinder)? in
+            guard let c = try? shape.faceCylinder(name), c.isHole,
+                  let area = try? shape.measure(.face(name)).size, area > 0.6 * 2 * .pi * c.radius * c.length else { return nil }
+            return (FaceRef(body: body, face: name), c)
+        }
+        boltHoleWalls[body] = walls
+        return walls
+    }
+
+    /// A click while Add Bolt waits. False: nothing to put a bolt in there, and the tool goes on waiting.
+    func placeBolt(_ pick: PickID?) -> Bool {
+        let ray = clickRay
+        if let hole = boltHole(pick, ray: ray) {
+            clickRay = nil; clickRayNext = nil
+            guard let size = BoltSize.best(forHole: 2 * hole.cylinder.radius) else {
+                alert = AlertInfo(title: "No bolt fits this hole",
+                                  message: "It is \(formatDimension(2 * hole.cylinder.radius, kind: .length)) across. The bolts here go from M2 to M8. Click a flat face to add a bolt with a hole of its own.")
+                return false
+            }
+            var bolt = BoltFeature(face: hole.face, inHole: true, flipped: hole.flipped, size: size.name, slipGap: Self.nutGap)
+            // A hole made for a flat head gets one.
+            if let maker = featureMaking(face: hole.face.face), case .hole(let h)? = document.features.first(where: { $0.id == maker })?.kind,
+               h.kind == .countersink, size.heads[.flat] != nil { bolt.head = .flat }
+            add(Feature(name: document.nextName("Bolt"), .bolt(bolt)))
+            return true
+        }
+        guard let pick, let ref = faceRef(pick), pick.isFace else { return false }
+        guard !isReference(ref.body) else {
+            alert = AlertInfo(title: "A bolt can't go in there", message: "\(bodyName(ref.body)) is there for reference only. Click a hole or a flat face of your part.")
+            return false
+        }
+        return place(.bolt, on: pick)
+    }
+
+    /// The bolt for a flat face: M3, going through, or cutting into the plastic where the part is thicker than the longest one.
+    func faceBolt(_ face: FaceRef, u: String, v: String) -> BoltFeature {
+        var bolt = BoltFeature(face: face, u: u, v: v, slipGap: Self.nutGap)
+        if let result, !Regenerator.boltGoesThrough(bolt, result, skipping: document.referenceBodies) { bolt.hold = .plastic }
+        return bolt
+    }
+
+    /// The gap round a nut that slips in: what the fit test found.
+    private static var nutGap: String { BoltSize.expression(Preferences.fitClearanceValue) }
+
+    /// Whether anything in the part is a bolt.
+    var hasBolts: Bool { !(result?.bolts.isEmpty ?? true) }
+}
+
+struct BoltInspector: View {
+    let model: DocumentModel
+    let id: FeatureID
+    let bolt: BoltFeature
+
+    private var edit: FeatureEdit<BoltFeature> {
+        FeatureEdit(model: model, id: id, get: { if case .bolt(let b) = $0 { b } else { nil } }, wrap: { .bolt($0) })
+    }
+
+    private var size: BoltSize? { BoltSize.named(bolt.size) }
+
+    private func binding<T>(_ path: WritableKeyPath<BoltFeature, T>, _ action: String) -> Binding<T> {
+        Binding(get: { bolt[keyPath: path] }, set: { v in edit.update(action) { $0[keyPath: path] = v } })
+    }
+
+    var body: some View {
+        Section("Bolt") {
+            Picker("Size", selection: Binding(get: { bolt.size }, set: { name in
+                guard let new = BoltSize.named(name) else { return }
+                edit.update("Change Bolt Size") { $0.setSize(new) }
+            })) {
+                ForEach(BoltSize.all) { Text($0.name).tag($0.name) }
+            }
+            Picker("Head", selection: binding(\.head, "Change Bolt Head")) {
+                ForEach(BoltHead.allCases.filter { size?.heads[$0] != nil || $0 == bolt.head }, id: \.self) { Text($0.title).tag($0) }
+            }
+            .help(bolt.head.summary + (size?.heads[.flat] == nil ? ". Button and flat heads start at M3" : ""))
+            if !bolt.inHole {
+                Toggle("Sink the head in", isOn: bolt.head == .flat ? .constant(true) : binding(\.sunk, "Sink Bolt Head"))
+                    .disabled(bolt.head == .flat)
+                    .help(bolt.head == .flat ? "A flat head always sinks level with the surface" : "Cut a round recess, so the head is below the surface")
+            }
+            LengthPicker(model: model, id: id, bolt: bolt, edit: edit)
+            if bolt.head != .flat || bolt.nut == .surface {
+                Toggle("Washer", isOn: binding(\.washer, bolt.washer ? "Remove Washer" : "Add Washer"))
+                    .help("Under the head, and under a nut that sits on the surface. A flat head has none")
+            }
+            if bolt.inHole {
+                Button("Turn Around") { edit.update("Turn Bolt Around") { $0.flipped.toggle() } }
+                    .help("Put the head at the other end of the hole")
+            }
+        }
+        Section("Nut") {
+            Toggle("Nut", isOn: Binding(get: { bolt.nut != nil }, set: { on in
+                edit.update(on ? "Add Nut" : "Remove Nut") { $0.nut = on ? .surface : nil }
+            }))
+            if let place = bolt.nut {
+                Picker("Nut goes", selection: Binding(get: { place }, set: { p in edit.update("Move Nut") { $0.nut = p } })) {
+                    ForEach(NutPlace.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                if place != .surface {
+                    Picker("Fit", selection: binding(\.fit, "Change Nut Fit")) {
+                        ForEach(PocketFit.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .help("Press fit: tight, the nut stays in by itself. Slip fit: it drops in")
+                    if bolt.fit == .slip {
+                        edit.row("Gap each side", bolt.slipGap, "Edit Nut Gap") { $0.slipGap = $1 }
+                    }
+                }
+                if place == .squareSlot {
+                    Picker("Slot opens", selection: binding(\.slotSide, "Turn Nut Slot")) {
+                        Text("Nearest side").tag(Int?.none)
+                        ForEach(0..<4, id: \.self) { Text("Side \($0 + 1)").tag(Int?.some($0)) }
+                    }
+                }
+            } else if !bolt.inHole {
+                Picker("Hole", selection: binding(\.hold, "Change Bolt Hole")) {
+                    ForEach(BoltHold.allCases.filter { $0 != .insert || size?.insert != nil || bolt.hold == .insert }, id: \.self) { Text($0.title).tag($0) }
+                }
+                .help("What holds the bolt when there is no nut")
+            }
+        }
+        if bolt.inHole {
+            Section { Text("The hole in \(model.bodyName(bolt.face.body)) stays as it is.").font(.caption).foregroundStyle(.secondary) }
+        } else {
+            Section("Position on \(model.bodyName(bolt.face.body))") {
+                edit.row("X", bolt.u, "Move Bolt") { $0.u = $1 }
+                edit.row("Y", bolt.v, "Move Bolt") { $0.v = $1 }
+            }
+        }
+        Section {
+            Text("Bolts, nuts and washers are bought: they show here and in renders, and are never printed, exported for printing or counted in the filament.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// The length: automatic, a standard one, or one of the user's own.
+    private struct LengthPicker: View {
+        let model: DocumentModel
+        let id: FeatureID
+        let bolt: BoltFeature
+        let edit: FeatureEdit<BoltFeature>
+
+        private enum Choice: Hashable { case automatic, standard(String), own }
+
+        var body: some View {
+            let standard = (BoltSize.named(bolt.size)?.lengths ?? []).map(BoltSize.expression)
+            let made = model.result?.bolts[id]?.length
+            let choice: Choice = bolt.length.map { standard.contains($0) ? .standard($0) : .own } ?? .automatic
+            Picker("Length", selection: Binding(get: { choice }, set: { c in
+                edit.update("Change Bolt Length") { b in
+                    switch c {
+                    case .automatic: b.length = nil
+                    case .standard(let l): b.length = l
+                    case .own: b.length = formatDimension((made ?? 10) + 1, kind: .length)
+                    }
+                }
+            })) {
+                Text(made.map { bolt.length == nil ? "Automatic (\(BoltSize.expression($0)))" : "Automatic" } ?? "Automatic").tag(Choice.automatic)
+                ForEach(standard, id: \.self) { Text($0).tag(Choice.standard($0)) }
+                Text("Other…").tag(Choice.own)
+            }
+            .help("As it is sold: measured under the head, or over all for a flat head")
+            if choice == .own, let length = bolt.length {
+                edit.row("Own length", length, "Edit Bolt Length") { $0.length = $1 }
+            }
+        }
+    }
+}

@@ -1,0 +1,261 @@
+// Add Bolt as it is used: click, change it in the Inspector, save and open, and that nothing bought is ever printed.
+// Copyright © 2026 pneumothorax6125
+// SPDX-License-Identifier: GPL-3.0-or-later
+import CADCore
+import CADKernel
+import Foundation
+import Testing
+import simd
+@testable import Dimensions
+
+@Suite(.serialized) @MainActor struct AddBoltTests {
+    private func settle(_ model: DocumentModel) async throws {
+        try await Task.sleep(for: .milliseconds(5))
+        for _ in 0..<2000 where model.isRegenerating || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
+    }
+
+    private func block(_ height: String = "10 mm") -> Feature {
+        Feature(id: "b", name: "Box1", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "40 mm", length: "40 mm", height: height)))
+    }
+
+    private func hole(_ preset: String) throws -> Feature {
+        var h = HoleFeature(face: FaceRef(body: "b", face: "b.top"), u: "20 mm", v: "20 mm")
+        try #require(HolePreset.preset(preset)).apply(to: &h)
+        return Feature(id: "h", name: "Hole1", .hole(h))
+    }
+
+    private func open(_ features: [Feature]) async throws -> DocumentModel {
+        var d = CADDocument()
+        d.features = features
+        let model = DocumentModel(document: d)
+        try await settle(model)
+        return model
+    }
+
+    /// A click with Add Bolt straight down (or up) at a point of the plate; `pick`: what the viewport says is there.
+    private func click(_ model: DocumentModel, x: Double, y: Double, up: Bool = false, on face: String?) async throws {
+        model.run(.bolt)
+        #expect(model.pendingTool == .bolt)
+        model.clickRay = (SIMD3(x, y, up ? -50 : 100), SIMD3(0, 0, up ? 1 : -1))
+        model.clickRayNext = (SIMD3(x + 0.01, y, up ? -50 : 100), SIMD3(0, 0, up ? 1 : -1))
+        let pick = try face.map { name in
+            let body = try #require(model.meshes.firstIndex { $0.id == "b" })
+            return PickID(body: body, face: try #require(model.meshes[body].mesh.faceNames.firstIndex(of: name)))
+        }
+        model.click(pick, additive: false)
+        try await settle(model)
+    }
+
+    private func bolt(_ model: DocumentModel) throws -> (id: FeatureID, bolt: BoltFeature) {
+        try #require(model.document.features.lazy.compactMap { f in if case .bolt(let b) = f.kind { (f.id, b) } else { nil } }.first)
+    }
+
+    private func change(_ model: DocumentModel, _ id: FeatureID, _ edit: @escaping (inout BoltFeature) -> Void) async throws {
+        model.updateFeature(id, "Change Bolt") { f in
+            if case .bolt(var b) = f.kind { edit(&b); f.kind = .bolt(b) }
+        }
+        try await settle(model)
+    }
+
+    @Test func aClickOnAFaceAddsABoltWithItsHole() async throws {
+        let model = try await open([block()])
+        let undo = UndoManager()
+        model.undoManager = undo
+        let whole = try #require(model.result?.body("b")).volume
+        try await click(model, x: 5, y: -5, on: "b.top")
+        let (id, bolt) = try bolt(model)
+        #expect(model.pendingTool == nil && model.selectedFeature == id, "it is selected, to be changed in the Inspector")
+        #expect(!bolt.inHole && bolt.size == "M3" && bolt.head == .socket && bolt.hold == .passes)
+        let at = try #require(model.result?.body(id)?.bounds)
+        #expect(abs((at.min.x + at.max.x) / 2 - 5) < 0.02 && abs((at.min.y + at.max.y) / 2 + 5) < 0.02, "where it was clicked")
+        #expect(try #require(model.result?.body("b")).volume < whole - 80, "drilled")
+        #expect(model.displayMaterial(of: id) == .metal && model.displayColor(of: id) == DocumentModel.steel)
+        // The hole follows a change of the bolt.
+        let m3 = try #require(model.result?.body("b")).volume
+        try await change(model, id) { $0.setSize(BoltSize.named("M5")!) }
+        #expect(try #require(model.result?.body("b")).volume < m3 - 100)
+        // And Undo takes it all back.
+        while undo.canUndo { undo.undo() }
+        try await settle(model)
+        #expect(model.bodies.map(\.id) == ["b"] && model.result?.body("b")?.volume == whole)
+    }
+
+    @Test func aClickOnAHoleTakesTheBoltThatFits() async throws {
+        for (preset, size, head) in [("m4-clearance", "M4", BoltHead.socket), ("m3-socket-head", "M3", .socket), ("m5-flat-head", "M5", .flat),
+                                     ("m3-insert", "M3", .socket), ("m4-into-plastic", "M4", .socket)] {
+            let model = try await open([block("20 mm"), try hole(preset)])
+            let before = try #require(model.result?.body("b")).volume
+            // Straight down the middle: nothing behind it, or the hole's floor.
+            try await click(model, x: 0, y: 0, on: nil)
+            let (id, bolt) = try bolt(model)
+            #expect(model.errorText(of: id) == nil)
+            #expect(bolt.inHole && bolt.size == size && bolt.head == head, "\(preset): \(bolt.size) \(bolt.head)")
+            #expect(try #require(model.result?.body("b")).volume == before, "the hole stays as it is")
+            let z = try #require(model.result?.body(id)?.bounds)
+            #expect(z.max.z > 16 && z.min.z < 19, "\(preset): the head at the end that was clicked")
+        }
+    }
+
+    @Test func clickedFromBelowTheHeadIsBelow() async throws {
+        let model = try await open([block(), try hole("m3-clearance")])
+        try await click(model, x: 0.5, y: 0, up: true, on: "h.hole.wall")
+        let z = try #require(model.result?.body(try bolt(model).id)?.bounds)
+        #expect(abs(z.min.z + 3) < 0.01)
+    }
+
+    @Test func aHoleNoBoltFitsSaysSo() async throws {
+        var h = HoleFeature(face: FaceRef(body: "b", face: "b.top"), u: "20 mm", v: "20 mm")
+        h.diameter = "20 mm"; h.depth = nil
+        let model = try await open([block(), Feature(id: "h", name: "Hole1", .hole(h))])
+        try await click(model, x: 0, y: 0, on: nil)
+        #expect(model.alert?.title == "No bolt fits this hole" && model.pendingTool == .bolt)
+        #expect(model.document.features.count == 2)
+    }
+
+    @Test func aRoundedInsideCornerIsNotAHole() async throws {
+        // An L cut with a rounded inside corner: a click on that corner is not a click on a hole.
+        let cut = Feature(id: "c", name: "Cut", .primitive(PrimitiveFeature(kind: .box, plane: .xy, u: "15 mm", v: "15 mm", width: "30 mm", length: "30 mm",
+                                                                            height: "10 mm", operation: .cut, target: "b")))
+        let model = try await open([block(), cut])
+        let edges = try #require(model.result?.body("b")).edgeNames.filter { $0.contains("c.") && $0.contains("left") && $0.contains("front") }
+        let edge = try #require(edges.first)
+        let round = Feature(id: "f", name: "Fillet", .fillet(EdgeFeature(edges: [EdgeRef(body: "b", edge: edge)], size: "3 mm")))
+        let rounded = try await open([block(), cut, round])
+        #expect(rounded.result?.errors.isEmpty == true)
+        let body = try #require(rounded.result?.body("b"))
+        #expect(body.faceNames.contains { $0.hasPrefix("f.") })
+        #expect(rounded.boltHole(nil, ray: (SIMD3(1, 1, 100), SIMD3(0, 0, -1))) == nil)
+    }
+
+    @Test func aPartTooThickToGoThroughGetsAHoleTheBoltCutsInto() async throws {
+        let model = try await open([block("60 mm")])
+        try await click(model, x: 0, y: 0, on: "b.top")
+        let (id, bolt) = try bolt(model)
+        #expect(bolt.hold == .plastic && model.warningText(of: id) == nil)
+    }
+
+    @Test func boughtPartsAreNeverPrintedExportedOrCounted() async throws {
+        let model = try await open([block()])
+        let bare = try await open([block(), Feature(id: "h", name: "Hole1", .hole(HoleFeature(face: FaceRef(body: "b", face: "b.top"), u: "20 mm", v: "20 mm", diameter: "3.4 mm")))])
+        try await click(model, x: 0, y: 0, on: "b.top")
+        let (id, _) = try bolt(model)
+        try await change(model, id) { $0.nut = .surface; $0.washer = true }
+        #expect(model.bodies.count == 5 && model.ownBodies.map(\.id) == ["b"] && model.referenceIDs.count == 4)
+        #expect(model.bodiesToExport(nil).map(\.id) == ["b"] && model.printBodies.map(\.id) == ["b"])
+        #expect(model.bodiesToExport([id]).isEmpty && model.onlyReferences([id]) != nil, "not even when asked for by name")
+        let grams = try #require(model.filamentGrams()), without = try #require(bare.filamentGrams())
+        #expect(abs(grams - without) < 0.02, "only the drilled plate counts: \(grams) \(without)")
+        // There is no making it part of the print.
+        model.setReference([id, "\(id)~nut~1"], false)
+        try await settle(model)
+        #expect(model.ownBodies.map(\.id) == ["b"] && model.document.printedPieces.isEmpty)
+        #expect(model.onlyBody?.id == "b", "Split and Mold take the plate without asking")
+    }
+
+    @Test func copiesOfABoltAreBoughtToo() async throws {
+        let model = try await open([block()])
+        try await click(model, x: -10, y: 0, on: "b.top")
+        let (id, _) = try bolt(model)
+        model.repeatFeature(id, .circular)
+        try await settle(model)
+        #expect(model.result?.errors.isEmpty == true, "\(model.result?.errors ?? [:])")
+        #expect(model.bodies.count == 5 && model.ownBodies.map(\.id) == ["b"], "four bolts and the plate")
+        let mirrored = Feature(id: "m", name: "Mirror", .mirror(MirrorFeature(bodies: [id], plane: .yz, operation: .newBody)))
+        var doc = model.document
+        doc.features.append(mirrored)
+        let again = DocumentModel(document: doc)
+        try await settle(again)
+        #expect(again.bodies.count == 6 && again.ownBodies.map(\.id) == ["b"])
+        #expect(again.displayMaterial(of: "m") == .metal)
+    }
+
+    /// The plate and its bolt copied together: the plate's copy is printed, with its hole open; the bolt's copy is not.
+    @Test func aPartCopiedWithItsBoltIsPrintedWithoutIt() async throws {
+        let model = try await open([block()])
+        try await click(model, x: 5, y: 0, on: "b.top")
+        let (id, _) = try bolt(model)
+        try await change(model, id) { $0.hold = .plastic; $0.length = "8 mm" }
+        var doc = model.document
+        doc.features.append(Feature(id: "n", name: "Bolts", .mirror(MirrorFeature(bodies: [id], plane: .xz, operation: .newBody))))
+        doc.features.append(Feature(id: "m", name: "Mirror", .mirror(MirrorFeature(bodies: ["b", id, "n"], plane: .yz, operation: .newBody))))
+        let copied = DocumentModel(document: doc)
+        try await settle(copied)
+        #expect(copied.result?.errors.isEmpty == true, "\(copied.result?.errors ?? [:])")
+        let part = try #require(copied.result?.body("b")).volume, copy = try #require(copied.result?.body("m")).volume
+        #expect(abs(part - copy) < 0.01, "no bolt in the printed copy: \(part) \(copy)")
+        #expect(copied.ownBodies.map(\.id) == ["b", "m"] && copied.printBodies.map(\.id) == ["b", "m"])
+        #expect(copied.bodiesToExport(nil).map(\.id) == ["b", "m"])
+        let grams = try #require(copied.filamentGrams()), one = try #require(model.filamentGrams())
+        #expect(abs(grams - 2 * one) < 0.02, "two plates: \(grams) \(one)")
+        let bought = copied.bodies.map(\.id).filter { !["b", "m"].contains($0) }
+        #expect(bought.count == 4 && bought.allSatisfy { copied.displayMaterial(of: $0) == .metal })
+        #expect(copied.result?.fastened("m~\(id)~1", "m") == true, "the Motion test knows the copy is screwed in")
+    }
+
+    @Test func aFileWithABoltOpensAgainAndOlderOnesStillDo() async throws {
+        let model = try await open([block()])
+        try await click(model, x: 0, y: 0, on: "b.top")
+        let (id, _) = try bolt(model)
+        try await change(model, id) { $0.nut = .squareSlot; $0.fit = .slip; $0.length = "20 mm"; $0.head = .button; $0.slotSide = 1 }
+        let data = try JSONEncoder().encode(model.document)
+        let back = try JSONDecoder().decode(CADDocument.self, from: data)
+        #expect(back == model.document)
+        let opened = DocumentModel(document: back)
+        try await settle(opened)
+        #expect(opened.bodies.map(\.name) == model.bodies.map(\.name) && opened.ownBodies.count == 1)
+        // What a file from before bolts holds is written and read just as it was.
+        var old = CADDocument()
+        old.features = [block(), try hole("m3-clearance")]
+        let text = String(decoding: try JSONEncoder().encode(old), as: UTF8.self)
+        #expect(!text.contains("bolt"))
+        #expect(try JSONDecoder().decode(CADDocument.self, from: Data(text.utf8)) == old)
+    }
+
+    @Test func aBoltFollowsAParameter() async throws {
+        let model = try await open([block()])
+        try await click(model, x: 0, y: 0, on: "b.top")
+        let (id, _) = try bolt(model)
+        var doc = model.document
+        doc.parameters = [Parameter("BoltLength", "20 mm")]
+        if let i = doc.index(of: id), case .bolt(var b) = doc.features[i].kind { b.length = "BoltLength"; doc.features[i].kind = .bolt(b) }
+        try doc.renameParameter("BoltLength", to: "ScrewLength")
+        let renamed = DocumentModel(document: doc)
+        try await settle(renamed)
+        #expect(renamed.result?.bolts[id]?.length == 20)
+    }
+
+    @Test func theDotMovesABoltOverItsFace() async throws {
+        let model = try await open([block()])
+        try await click(model, x: 0, y: 0, on: "b.top")
+        let (id, _) = try bolt(model)
+        #expect(model.holeMoveDot != nil)
+        model.beginHoleMove()
+        model.moveHole(rayOrigin: SIMD3(8, 6, 100), direction: SIMD3(0, 0, -1), pointsPerMM: nil)
+        model.endHoleMove()
+        try await settle(model)
+        let at = try #require(model.result?.body(id)?.bounds)
+        #expect(abs((at.min.x + at.max.x) / 2 - 8) < 0.02 && abs((at.min.y + at.max.y) / 2 - 6) < 0.02)
+    }
+
+    /// A bolt that cuts into the plastic is in its part on purpose; the same bolt running into another part is not.
+    @Test func theMotionTestLeavesABoltInItsPart() throws {
+        var d = CADDocument()
+        d.parameters = [Parameter("Slide", "0 mm")]
+        let other = Feature(id: "o", name: "Other", .primitive(PrimitiveFeature(kind: .box, plane: .xy, u: "60 mm", width: "40 mm", length: "40 mm", height: "14 mm")))
+        d.features = [block("20 mm"), other,
+                      Feature(id: "s", name: "Bolt", .bolt(BoltFeature(face: FaceRef(body: "b", face: "b.top"), u: "39 mm", v: "20 mm", hold: .plastic))),
+                      Feature(id: "up", name: "Lift", .move(MoveFeature(bodies: ["o"], dz: "10 mm"))),
+                      Feature(id: "m", name: "Move", .move(MoveFeature(bodies: ["o"], dx: "0 mm - Slide")))]
+        let still = try MotionCheck.run(d, parameter: "Slide", from: "0", to: "10", steps: 2, pairs: [])
+        #expect(!still.clashes, "\(still.steps.flatMap(\.clashes))")
+        let hits = try MotionCheck.run(d, parameter: "Slide", from: "0", to: "24", steps: 4, pairs: [])
+        #expect(hits.runs.contains { $0.pair.joins("s", "o") }, "the other part runs into the bolt's head")
+    }
+
+    @Test func theToolIsBesideHoleOnShiftB() {
+        let i = DesignTool.modifiers.firstIndex(of: .hole)!
+        #expect(DesignTool.modifiers[i + 1] == .bolt)
+        #expect(ShortcutCommand.tool(.bolt).defaultChord?.label == "⇧B" && ShortcutCommand.tool(.rib).defaultChord?.label == "B")
+        #expect(IconGlyphs.table[DesignTool.bolt.symbol] != nil)
+    }
+}

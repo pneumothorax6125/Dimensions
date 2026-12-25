@@ -908,6 +908,7 @@ public struct Feature: Codable, Hashable, Sendable, Identifiable {
         case twistSweep(TwistSweepFeature)
         case rib(RibFeature)
         case hole(HoleFeature)
+        case bolt(BoltFeature)
         case thread(ThreadFeature)
         case primitive(PrimitiveFeature)
         case pipe(PipeFeature)
@@ -947,6 +948,7 @@ public struct Feature: Codable, Hashable, Sendable, Identifiable {
         case .twistSweep: return "Twist Sweep"
         case .rib: return "Rib"
         case .hole: return "Hole"
+        case .bolt: return "Bolt"
         case .thread: return "Thread"
         case .primitive(let p): return p.kind.rawValue
         case .pipe: return "Pipe"
@@ -970,7 +972,7 @@ public struct Feature: Codable, Hashable, Sendable, Identifiable {
     /// Sketches this feature is built from (they are hidden once used, as in other CAD tools).
     public var sketchesUsed: [FeatureID] {
         switch kind {
-        case .sketch, .fillet, .chamfer, .hole, .thread, .primitive, .move, .rotate, .scale, .combine, .plane, .mirror, .pattern,
+        case .sketch, .fillet, .chamfer, .hole, .bolt, .thread, .primitive, .move, .rotate, .scale, .combine, .plane, .mirror, .pattern,
              .shell, .draft, .importBody, .image, .layOnFloor: return []
         case .split(let f): if case .profile(let sketch) = f.tool { return [sketch] } else { return [] }
         case .project(let p): return [p.sketch]
@@ -996,7 +998,7 @@ public struct Feature: Codable, Hashable, Sendable, Identifiable {
         case .pipe(let p): return p.operation == .newBody
         case .mirror(let m): return m.operation == .newBody
         case .pattern(let p): return p.operation == .newBody
-        case .importBody: return true
+        case .importBody, .bolt: return true
         case .sketch, .fillet, .chamfer, .rib, .hole, .thread, .move, .rotate, .scale, .combine, .split, .layOnFloor, .plane, .shell, .draft, .project, .image: return false
         }
     }

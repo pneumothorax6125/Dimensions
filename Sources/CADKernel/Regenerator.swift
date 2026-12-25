@@ -137,6 +137,19 @@ public struct RegenResult: Sendable {
     /// For features that join, cut or intersect a tool solid into bodies (projections, cuts, joins, holes…): the solid and
     /// how it went in, so a feature pattern can lay copies of it again.
     public var toolRecords: [FeatureID: ToolRecord] = [:]
+    /// What each bolt came to.
+    public var bolts: [FeatureID: BoltInfo] = [:]
+    /// The bodies that are bought bolts, nuts and washers: no cut or join picks one of its own accord.
+    public internal(set) var boltBodies: Set<FeatureID> = []
+    /// Copies of bolts made together with a copy of the part they are in: that part's copy.
+    var copiedInto: [FeatureID: FeatureID] = [:]
+    /// The document's bodies that stand for real things: a bolt's hole does not go through them.
+    var referenceBodies: Set<FeatureID> = []
+
+    /// The newest body that can be worked on: not a bolt.
+    var newest: Int? { bodies.lastIndex { !boltBodies.contains($0.id) } }
+    /// The name of the next body when it has none of its own; bolts have names of their own and don't count.
+    var nextBodyName: String { "Body\(bodies.count { !boltBodies.contains($0.id) } + 1)" }
     public var duration: TimeInterval = 0
     /// How many threads, and features that were slow last time, a progressive rebuild or a drag preview left out (see
     /// `Regenerator.regenerate(progressiveThreads:slowFeatureSeconds:)`); 0 for a full one.
@@ -233,6 +246,10 @@ public enum Regenerator {
         let features = Array(doc.activeFeatures)
         var hasher = Hasher()
         hasher.combine(doc.bodyNames)
+        if features.contains(where: { if case .bolt = $0.kind { true } else { false } }) {
+            r.referenceBodies = doc.referenceBodies
+            hasher.combine(doc.referenceBodies)
+        }
         let base = hasher.finalize()
         var parameterWords: [String: Set<String>] = [:]
         for p in doc.parameters { parameterWords[p.name] = ParameterDependencies.words(in: p.expression) }
@@ -372,6 +389,7 @@ public enum Regenerator {
                 case .twistSweep(let f): try twistSweep(f, feature, &r)
                 case .rib(let f): try rib(f, feature, &r)
                 case .hole(let f): try hole(f, feature, &r)
+                case .bolt(let f): try bolt(f, feature, &r)
                 case .thread(let f): try thread(f, feature, &r)
                 case .primitive(let f): try primitive(f, feature, &r)
                 case .pipe(let f): try pipe(f, feature, &r)
@@ -502,9 +520,24 @@ public enum Regenerator {
     static func place(_ copies: [(index: Int, copy: KBody)], _ operation: BodyOperation, _ feature: Feature,
                       _ r: inout RegenResult) throws {
         if operation == .newBody {
-            guard var all = copies.first?.copy else { return }
-            for c in copies.dropFirst() { all = try all.boolean(c.copy, SK_FUSE) }
-            r.bodies.append(BodyResult(id: feature.id, name: r.bodyNames[feature.id] ?? "Body\(r.bodies.count + 1)", body: all))
+            // Bolts copied along with a part stay bodies of their own ("m~b~1"): in the part's copy they would fill its hole and be printed.
+            func isBolt(_ c: (index: Int, copy: KBody)) -> Bool { r.boltBodies.contains(r.bodies[c.index].id) }
+            let parts = copies.filter { !isBolt($0) }, bolts = copies.filter(isBolt)
+            let main = parts.isEmpty ? bolts : parts
+            guard var all = main.first?.copy else { return }
+            for c in main.dropFirst() { all = try all.boolean(c.copy, SK_FUSE) }
+            let name = r.bodyNames[feature.id] ?? (parts.isEmpty ? r.bodies[main[0].index].name : r.nextBodyName)
+            r.bodies.append(BodyResult(id: feature.id, name: name, body: all))
+            if parts.isEmpty { r.boltBodies.insert(feature.id); return }
+            let sources = Set(parts.map { r.bodies[$0.index].id })
+            var made: [Int: Int] = [:]
+            for c in bolts {
+                made[c.index, default: 0] += 1
+                let source = r.bodies[c.index], id = "\(feature.id)~\(source.id)~\(made[c.index]!)"
+                r.bodies.append(BodyResult(id: id, name: r.bodyNames[id] ?? source.name, body: c.copy))
+                r.boltBodies.insert(id)
+                if sources.contains(where: { r.fastened(source.id, $0) }) { r.copiedInto[id] = feature.id }
+            }
         } else {
             for c in copies { r.bodies[c.index].body = try r.bodies[c.index].body.boolean(c.copy, SK_FUSE) }
         }
@@ -568,18 +601,29 @@ public enum Regenerator {
     static func patternFeatures(_ f: PatternFeature, _ sources: [FeatureID], n: Int, _ feature: Feature, _ r: inout RegenResult) throws {
         guard !sources.isEmpty else { throw KernelError(message: "There is no step to repeat. Pick one again.") }
         var records: [(id: FeatureID, record: ToolRecord)] = []
+        // A bolt repeats with its hole; one in a hole there already has no cut of its own.
+        let bolts = sources.compactMap { id in r.bolts[id].map { (id: id, bodies: $0.bodies.compactMap { b in r.bodies.first { $0.id == b } }) } }
         for id in sources {
+            if let bolt = r.bolts[id], !bolt.cuts { continue }
             guard let record = r.toolRecords[id] else {
                 throw KernelError(message: "A step it repeats has failed, is turned off, or makes a body of its own. "
                                   + "Repeat projections, cuts, joins and holes; to repeat a body, pick the body.")
             }
             records.append((id, record))
         }
-        let moves = try patternMoves(f, n: n, of: records.map(\.record.tool), r)
+        let moves = try patternMoves(f, n: n, of: records.map(\.record.tool) + (records.isEmpty ? bolts.flatMap(\.bodies).map(\.body) : []), r)
         for (k, move) in zip(1..., moves) {
             for (id, record) in records {
                 let copy = try move(record.tool, "\(feature.id).\(id).\(k).")
                 try combine(copy, record.operation, targets: record.targets, feature, &r)
+            }
+            for bolt in bolts {
+                for b in bolt.bodies {
+                    // "p~b~2", and its nut "p~b~2~nut~1".
+                    let id = "\(feature.id)~\(bolt.id)~\(k)" + b.id.dropFirst(bolt.id.count)
+                    r.bodies.append(BodyResult(id: id, name: r.bodyNames[id] ?? b.name, body: try move(b.body, "\(feature.id).\(bolt.id).\(k).")))
+                    r.boltBodies.insert(id)
+                }
             }
         }
     }
@@ -763,7 +807,7 @@ public enum Regenerator {
             r.bodies[i].body = pieces[0]
             for (k, piece) in pieces.enumerated().dropFirst() {
                 let pieceID = splitPieceID(of: id, by: feature.id, k)
-                let name = r.bodyNames[pieceID] ?? (r.bodyNames[id] != nil ? "\(parent.name) \(k + 1)" : "Body\(r.bodies.count + 1)")
+                let name = r.bodyNames[pieceID] ?? (r.bodyNames[id] != nil ? "\(parent.name) \(k + 1)" : r.nextBodyName)
                 r.bodies.insert(BodyResult(id: pieceID, name: name, body: piece), at: i + k)
             }
         }
@@ -846,7 +890,7 @@ public enum Regenerator {
 
     static func importBody(_ f: ImportFeature, _ feature: Feature, _ r: inout RegenResult) throws {
         let body = try importedBody(f.data, featureID: feature.id)
-        r.bodies.append(BodyResult(id: feature.id, name: r.bodyNames[feature.id] ?? "Body\(r.bodies.count + 1)", body: body))
+        r.bodies.append(BodyResult(id: feature.id, name: r.bodyNames[feature.id] ?? r.nextBodyName, body: body))
     }
 
     /// Where a reference image lies on its plane. Like a sketch on a face, it reads upright as the view shows the plane.
@@ -1251,7 +1295,7 @@ public enum Regenerator {
         // A target that is gone falls back to the newest body, as it always did.
         var targets: [FeatureID]?
         if let target {
-            targets = [r.bodies.contains { $0.id == target } ? target : r.bodies.last?.id ?? target]
+            targets = [r.bodies.contains { $0.id == target } ? target : r.newest.map { r.bodies[$0].id } ?? target]
         }
         try combine(tool, operation, targets: targets, feature, &r)
     }
@@ -1261,7 +1305,7 @@ public enum Regenerator {
     static func combine(_ tool: KBody, _ operation: BodyOperation, targets: [FeatureID]?, _ feature: Feature,
                         _ r: inout RegenResult) throws {
         if operation == .newBody {
-            r.bodies.append(BodyResult(id: feature.id, name: r.bodyNames[feature.id] ?? "Body\(r.bodies.count + 1)", body: tool))
+            r.bodies.append(BodyResult(id: feature.id, name: r.bodyNames[feature.id] ?? r.nextBodyName, body: tool))
             return
         }
         r.toolRecords[feature.id] = ToolRecord(tool: tool, operation: operation, targets: targets)
@@ -1274,10 +1318,10 @@ public enum Regenerator {
             }
         } else if operation == .cut {
             guard !r.bodies.isEmpty else { throw KernelError(message: "no body to cut") }
-            chosen = Array(r.bodies.indices)
+            chosen = r.bodies.indices.filter { !r.boltBodies.contains(r.bodies[$0].id) }
         } else {
-            guard !r.bodies.isEmpty else { throw KernelError(message: "no body to \(verb)") }
-            chosen = [r.bodies.count - 1]
+            guard let newest = r.newest else { throw KernelError(message: "no body to \(verb)") }
+            chosen = [newest]
         }
         switch operation {
         case .cut:
@@ -1471,7 +1515,7 @@ public enum Regenerator {
     }
 
     static func targetIndex(_ target: FeatureID?, _ r: RegenResult) throws -> Int {
-        guard let i = target.flatMap({ t in r.bodies.firstIndex { $0.id == t } }) ?? (r.bodies.isEmpty ? nil : r.bodies.count - 1)
+        guard let i = target.flatMap({ t in r.bodies.firstIndex { $0.id == t } }) ?? r.newest
         else { throw KernelError(message: "there is no body to add it to") }
         return i
     }
@@ -1480,7 +1524,7 @@ public enum Regenerator {
     /// body is not necessarily the one the line was drawn against (a lid made after the box it closes), and a body
     /// the line cannot reach is simply not a candidate.
     static func rib(_ f: RibFeature, _ feature: Feature, _ r: inout RegenResult) throws {
-        let candidates = f.target != nil ? [try targetIndex(f.target, r)] : Array(r.bodies.indices.reversed())
+        let candidates = f.target != nil ? [try targetIndex(f.target, r)] : r.bodies.indices.reversed().filter { !r.boltBodies.contains(r.bodies[$0].id) }
         guard !candidates.isEmpty else { throw KernelError(message: "there is no body to add it to") }
         let thickness = try r.parameters.value(of: f.thickness, kind: .length)
         let path = try path(f.path, r).path

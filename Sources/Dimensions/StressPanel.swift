@@ -198,6 +198,9 @@ enum StressPanel {
         }
     }
 
+    /// Said while there are bolts in the part.
+    static let boltLine = "This tests the printed parts only. It doesn't test whether the bolts hold them together, or whether a bolt pulls out."
+
     /// All the weights together, when there are several: two 2 kg weights read "2 kg" twice, but push with 4 kg.
     static func totalLine(_ pushes: [StressPush]) -> String? {
         guard pushes.count > 1 else { return nil }

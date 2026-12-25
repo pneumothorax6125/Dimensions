@@ -101,6 +101,12 @@ struct FeatureDescriber {
                 out["head_diameter"] = length(f.headDiameter); out["head_depth"] = length(f.headDepth)
                 if f.kind == .countersink { out["head_angle"] = angle(f.headAngle) }
             }
+        case .bolt(let f):
+            out["size"] = .text(f.size); out["head"] = .text(f.head.rawValue); out["face"] = faces([f.face])
+            if !f.inHole { out["u"] = length(f.u); out["v"] = length(f.v) }
+            if let l = f.length { out["length"] = length(l) } else { out["length"] = .text("automatic") }
+            out["nut"] = .text(f.nut.map { Self.snake($0.rawValue) } ?? "none")
+            out["bought"] = .text("the bolt, nut and washers are reference bodies: never printed or exported")
         case .thread(let f):
             out["faces"] = faces(f.faces)
             out["standard"] = .text(f.standard.rawValue); out["size"] = .text(f.size)

@@ -11,7 +11,7 @@ import Foundation
 import simd
 
 enum DesignTool: String, CaseIterable, Identifiable, Sendable {
-    case extrude = "Extrude", revolve = "Revolve", sweep = "Sweep", twistSweep = "Twist Sweep", loft = "Loft", rib = "Rib", hole = "Hole"
+    case extrude = "Extrude", revolve = "Revolve", sweep = "Sweep", twistSweep = "Twist Sweep", loft = "Loft", rib = "Rib", hole = "Hole", bolt = "Add Bolt"
     case box = "Box", cylinder = "Cylinder", sphere = "Sphere", torus = "Torus", coil = "Coil", pipe = "Pipe"
     case fillet = "Fillet", chamfer = "Chamfer", thread = "Thread", move = "Move", scale = "Scale", combine = "Combine", split = "Cut Body Apart", layOnFloor = "Lay on Floor"
     case plane = "Plane", planeAlongPath = "Plane Along Path", planeAtAngle = "Plane at Angle", mirror = "Mirror", pattern = "Pattern", shell = "Shell", draft = "Draft", canvas = "Canvas"
@@ -30,7 +30,7 @@ enum DesignTool: String, CaseIterable, Identifiable, Sendable {
     /// change an existing body.
     static let shapes: [DesignTool] = [.extrude, .revolve, .sweep, .twistSweep, .loft, .rib, .pipe]
     static let primitives: [DesignTool] = [.box, .cylinder, .sphere, .torus, .coil]
-    static let modifiers: [DesignTool] = [.fillet, .chamfer, .hole, .thread, .shell, .draft, .project, .move, .scale, .layOnFloor, .combine, .split]
+    static let modifiers: [DesignTool] = [.fillet, .chamfer, .hole, .bolt, .thread, .shell, .draft, .project, .move, .scale, .layOnFloor, .combine, .split]
     /// Construction planes, copies of bodies, and reference images.
     static let construct: [DesignTool] = [.plane, .planeAtAngle, .planeAlongPath, .mirror, .pattern, .canvas]
     /// Tools that read the model without changing it.
@@ -46,6 +46,7 @@ enum DesignTool: String, CaseIterable, Identifiable, Sendable {
         case .loft: return "layers-2"
         case .rib: return "square-split-horizontal"
         case .hole: return "hole"
+        case .bolt: return "bolt-and-nut"
         case .box: return "cuboid"
         case .cylinder: return "cylinder"
         case .sphere: return "globe"
@@ -95,6 +96,7 @@ enum DesignTool: String, CaseIterable, Identifiable, Sendable {
         case .chamfer: return "c"
         case .thread: return "d"
         case .hole: return "h"
+        case .bolt: return "b"  // with ⇧ (see defaultModifiers): every plain letter is taken
         case .shell: return "s"
         case .draft: return "d"  // with ⇧ (see defaultModifiers): every plain letter is taken
         case .move: return "m"
@@ -115,7 +117,7 @@ enum DesignTool: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// Held with the letter by default. Every plain letter has a tool (or Appearance), so a tool added since has ⇧ with one.
-    var defaultModifiers: KeyChord.Modifiers { self == .draft || self == .split || self == .layOnFloor || self == .sectionAnalysis || self == .twistSweep || self == .planeAlongPath || self == .planeAtAngle ? .shift : [] }
+    var defaultModifiers: KeyChord.Modifiers { self == .bolt || self == .draft || self == .split || self == .layOnFloor || self == .sectionAnalysis || self == .twistSweep || self == .planeAlongPath || self == .planeAtAngle ? .shift : [] }
 
     /// The tooltip: the name, its current shortcut, and what the tool does.
     var help: String {
@@ -132,6 +134,7 @@ enum DesignTool: String, CaseIterable, Identifiable, Sendable {
         case .loft: return "blend between two or more profiles"
         case .rib: return "a thin wall from an open sketch line to the body"
         case .hole: return "drill a hole in a flat face"
+        case .bolt: return "click a hole or a flat face to put a bolt there, with the hole, nut and washers it needs"
         case .box: return "place a box on a plane or face"
         case .cylinder: return "place a cylinder on a plane or face"
         case .sphere: return "place a sphere on a plane or face"
@@ -199,7 +202,7 @@ enum DesignTool: String, CaseIterable, Identifiable, Sendable {
         case .revolve, .sweep: return kind == .region || kind == .sketchCurve
         case .twistSweep: return kind == .region
         case .rib, .pipe: return kind == .sketchCurve
-        case .hole, .thread: return kind == .face
+        case .hole, .bolt, .thread: return kind == .face
         case .box, .cylinder, .sphere, .torus, .coil: return kind == .plane || kind == .face
         case .fillet, .chamfer: return kind == .edge || kind == .face  // a face: every edge around it
         case .move: return kind == .face || kind == .edge || kind == .region || kind == .sketchCurve
@@ -347,10 +350,10 @@ extension DocumentModel {
         case .fillet, .chamfer: return selectedEdgeCount + faces.count > 0
         case .move, .scale: return !pickedBodies.isEmpty || !profiles.isEmpty || !curves.isEmpty
         case .combine: return pickedBodies.count >= 2
-        case .split: return splitBodies == nil && (!pickedBodies.isEmpty || result?.bodies.count == 1)
+        case .split: return splitBodies == nil && (!pickedBodies.isEmpty || onlyBody != nil)
         case .pattern: return patternSource == .bodies ? !faceBodies.isEmpty : patternFeatures.contains(where: canRepeat)
-        case .project: return !profiles.isEmpty && (!faces.isEmpty || result?.bodies.count == 1)
-        case .mirror, .layOnFloor, .hole, .box, .cylinder, .sphere, .torus, .coil, .plane, .canvas,
+        case .project: return !profiles.isEmpty && (!faces.isEmpty || onlyBody != nil)
+        case .mirror, .layOnFloor, .hole, .bolt, .box, .cylinder, .sphere, .torus, .coil, .plane, .canvas,
              .planeAtAngle, .planeAlongPath, .measure, .sectionAnalysis: return false
         }
     }
@@ -365,6 +368,11 @@ extension DocumentModel {
     func toolClick(_ tool: DesignTool, _ pick: PickID?, additive: Bool = false, single: Bool = false) {
         if tool == .measure {  // stays active: every click is a new measurement
             if pick?.isWholeBody != true || tool.acceptsWholeBody { measureClick(pick) }
+            return
+        }
+        if tool == .bolt {  // a hole that goes through may have nothing behind it to click
+            if pick?.isWholeBody != true, placeBolt(pick) { pendingTool = nil }
+            overlayRevision += 1
             return
         }
         guard let pick, tool.accepts(pick.kind), !pick.isWholeBody || tool.picksBodies else { return }
@@ -459,6 +467,7 @@ extension DocumentModel {
         case .rib: return "Select an open sketch curve for the rib"
         case .pipe: return "Select sketch curves for the pipe's path"
         case .hole: return "Click a face where the \(holePreset?.title ?? "hole") goes"
+        case .bolt: return "Click a hole, or a flat face where the bolt goes"
         case .thread:
             let n = selection.filter(\.isFace).count
             if toolMissed { return "That face isn't round · click the side of a shaft, the wall of a hole, or a face next to one" }
@@ -494,7 +503,7 @@ extension DocumentModel {
         case .sectionAnalysis: return sectionPrompt
         case .project:
             if profiles == 0 { return "Select the profiles to project, like the letters of a text" }
-            return result?.bodies.count == 1 ? "Click the face to project onto · Return projects onto the whole body"
+            return onlyBody != nil ? "Click the face to project onto · Return projects onto the whole body"
                                              : "Click the face to project onto"
         case .shell:
             let (n, left) = facesOfOneBody
@@ -631,7 +640,7 @@ extension DocumentModel {
         case .pipe:
             guard let path = pathRef(curves) else { return false }
             add(Feature(name: document.nextName("Pipe"), .pipe(PipeFeature(path: path, diameter: "5 mm"))))
-        case .hole, .box, .cylinder, .sphere, .torus, .coil:
+        case .hole, .bolt, .box, .cylinder, .sphere, .torus, .coil:
             // With a flat face already selected, place it at the face's centre.
             guard selection.count == 1, let pick = selection.first, pick.isFace else { return false }
             return place(tool, on: pick)
@@ -742,7 +751,7 @@ extension DocumentModel {
             let faces = selection.compactMap { faceRef($0) }
             // The body of the face picked; with none, Return takes the only body there is.
             var target = faces.first?.body
-            if target == nil, confirmed, result?.bodies.count == 1 { target = result?.bodies.first?.id }
+            if target == nil, confirmed { target = onlyBody?.id }
             guard let target else {
                 if confirmed { alert = AlertInfo(title: "Pick a face to project onto", message: "Click a face of the body the profiles should land on.") }
                 return false
@@ -762,7 +771,7 @@ extension DocumentModel {
             guard splitBodies == nil else { return false }  // the next click is the tool (see toolClick)
             // With one body in the model there is no need to pick it first.
             var bodies = pickedBodies
-            if bodies.isEmpty, result?.bodies.count == 1, let only = result?.bodies.first?.id { bodies = [only] }
+            if bodies.isEmpty, let only = onlyBody?.id { bodies = [only] }
             if let pick = selection.last(where: { $0.kind == .plane || $0.kind == .region }) {
                 guard !bodies.isEmpty, let cut = splitTool(for: pick) else {
                     selection.removeAll { $0.kind == .plane || $0.kind == .region }
@@ -985,7 +994,9 @@ extension DocumentModel {
             // A curved face: positions are in its tangent plane, and the hole lands on the surface under them.
             plane = .face(ref); frame = f; target = ref.body
         } else {
-            if pick.isFace { alert = AlertInfo(title: "That face isn't flat", message: "Pick a flat face, or the floor, front or side plane.") }
+            if pick.isFace {
+                alert = AlertInfo(title: "That face isn't flat", message: tool == .bolt ? "Pick a flat face, or a hole." : "Pick a flat face, or the floor, front or side plane.")
+            }
             return false
         }
         if tool == .plane {
@@ -1026,6 +1037,11 @@ extension DocumentModel {
             holePreset?.apply(to: &hole)
             holePreset = nil
             add(Feature(name: document.nextName("Hole"), .hole(hole)))
+            return true
+        }
+        if tool == .bolt {
+            guard case .face(let ref) = plane else { return false }
+            add(Feature(name: document.nextName("Bolt"), .bolt(faceBolt(ref, u: u, v: v))))
             return true
         }
         guard let kind = tool.primitive else { return false }
@@ -1134,6 +1150,10 @@ extension DocumentModel {
         if pendingTool == .thread {
             guard let h = hovered, h.isFace, let ref = roundFace(h, ray: hoverRay) else { return [] }
             return facePicks { $0.id == ref.body ? $1 == ref.face : false }
+        }
+        if pendingTool == .bolt {
+            guard let hole = boltHole(hovered, ray: hoverRay) else { return [] }
+            return facePicks { $0.id == hole.face.body && $1 == hole.face.face }
         }
         guard pendingTool == nil, let id = selectedFeature, let f = document.features.first(where: { $0.id == id }),
               !f.suppressed else { return [] }

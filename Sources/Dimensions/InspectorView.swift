@@ -67,6 +67,7 @@ struct InspectorView: View {
                 case .twistSweep(let f): TwistSweepInspector(model: model, id: id, twist: f)
                 case .rib(let f): RibInspector(model: model, id: id, rib: f)
                 case .hole(let f): HoleInspector(model: model, id: id, hole: f)
+                case .bolt(let f): BoltInspector(model: model, id: id, bolt: f)
                 case .thread(let f): ThreadInspector(model: model, id: id, thread: f)
                 case .primitive(let f): PrimitiveInspector(model: model, id: id, primitive: f)
                 case .pipe(let f): PipeInspector(model: model, id: id, pipe: f)
@@ -107,7 +108,8 @@ struct InspectorView: View {
                     Button(DesignTool.separateTitle) { model.splitIntoParts(bodies: [body]) }
                     Button(model.isHidden(body) ? "Show Body" : "Hide Body") { model.setHidden([body], !model.isHidden(body)) }
                     Toggle("For reference only", isOn: Binding(get: { model.isReference(body) }, set: { model.setReference([body], $0) }))
-                        .help("For a body that stands for a real thing (a pencil, a cable): it counts when looking for clashes, but is never exported or printed")
+                        .disabled(model.document.isBoltPart(body))
+                        .help(DocumentModel.referenceHelp(bolt: model.document.isBoltPart(body)))
                 }
             }
             .formStyle(.grouped)

@@ -236,7 +236,7 @@ extension DocumentModel {
     /// Split to Print… from the palette: with one body there is nothing to choose, so the split is made; with more the Split workspace opens
     /// on its list of bodies. A split already made for the part is shown instead of making a second one by accident.
     func startSplit() {
-        if document.printSplits.isEmpty, bodies.count == 1, let only = bodies.first {
+        if document.printSplits.isEmpty, let only = onlyBody {
             makeSplit(of: only.id)
         } else {
             setWorkspace(.split)

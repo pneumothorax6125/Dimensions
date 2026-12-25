@@ -316,7 +316,7 @@ extension DocumentModel {
     /// Make a Mold… from the palette: with one body there is nothing to choose, so the mold is made; with more the Mold workspace opens
     /// on its list of bodies. A mold already made for the part is shown instead of making a second one by accident.
     func startMold() {
-        if document.molds.isEmpty, bodies.count == 1, let only = bodies.first {
+        if document.molds.isEmpty, let only = onlyBody {
             makeMold(of: only.id)
         } else {
             setWorkspace(.mold)

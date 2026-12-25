@@ -232,6 +232,8 @@ enum IconGlyphs {
     "corner-round":"<path d=\"M4 20v-8a8 8 0 0 1 8-8h8\" /><circle cx=\"4\" cy=\"4\" r=\"1.25\" fill=\"currentColor\" stroke=\"none\" />",
     // A threaded shaft: its outline, with the thread's slanted crests across it.
     "thread": "<rect width=\"12\" height=\"20\" x=\"6\" y=\"2\" rx=\"1.5\" /><path d=\"m6 8.75 12-3.5\" /><path d=\"m6 14 12-3.5\" /><path d=\"m6 19.25 12-3.5\" />",
+    // A bolt standing on its tip: the head over the shank, and a nut on it in the accent colour.
+    "bolt-and-nut": "<rect width=\"12\" height=\"5\" x=\"6\" y=\"2.5\" rx=\"1\" /><path d=\"M9 7.5v6M15 7.5v6M9 18.5v3h6v-3\" /><path d=\"M5.5 13.5h13v5h-13ZM9.5 13.5v5M14.5 13.5v5\" stroke=\"accent\" />",
     // A box grown up from its profile (shaded), with an arrow up beside it.
     "extrude": "<path d=\"M2 9.5 6.5 5H16l-4.5 4.5Z\" fill=\"currentColor\" fill-opacity=\"0.35\" stroke=\"none\" /><path d=\"M2 21V9.5L6.5 5H16v11.5L11.5 21Z\" /><path d=\"M2 9.5h9.5V21\" /><path d=\"M11.5 9.5 16 5\" /><path d=\"M20.5 20V3\" stroke=\"accent\" /><path d=\"m17.5 6 3-3 3 3\" stroke=\"accent\" />",
     // The same box with an arrow each way from a tick on the sketch plane: unequal lengths for two distances,

@@ -10,6 +10,7 @@ extension CADDocument {
     /// The body stands for a real thing: marked so itself, or a piece of one that is (the nearest mark counts, so one piece
     /// can be part of the print), or a mirrored or patterned copy of nothing but such bodies.
     func isReference(_ id: FeatureID) -> Bool {
+        if isBoltPart(id) { return true }  // bought: there is no making it part of the print
         guard !referenceBodies.isEmpty else { return false }
         var at = id
         while true {
@@ -20,16 +21,8 @@ extension CADDocument {
             guard parts.count > 2 else { break }
             at = parts.dropLast(2).joined(separator: "~")
         }
-        guard let k = features.firstIndex(where: { $0.id == at }) else { return false }
-        let sources: [FeatureID]
-        switch features[k].kind {
-        case .mirror(let m) where m.operation == .newBody: sources = m.bodies
-        case .pattern(let p) where p.operation == .newBody && p.features == nil: sources = p.bodies
-        default: return false
-        }
-        // Only what was made before it, so a file that goes round in circles ends.
-        let made = Set(features[..<k].map(\.id))
-        return !sources.isEmpty && sources.allSatisfy { made.contains(Regenerator.rootBody($0)) && isReference($0) }
+        guard let sources = copied(by: at) else { return false }
+        return !sources.isEmpty && sources.allSatisfy(isReference)
     }
 
     /// Marks bodies as references, or as part of the print again. `bodies`: every body there is now: the other pieces of the
@@ -43,6 +36,7 @@ extension CADDocument {
     }
 
     private mutating func mark(_ id: FeatureID, _ reference: Bool) {
+        guard !isBoltPart(id) else { return }
         printedPieces.remove(id)
         if reference { referenceBodies.insert(id); return }
         referenceBodies.remove(id)

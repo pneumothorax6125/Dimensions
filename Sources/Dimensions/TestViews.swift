@@ -116,6 +116,7 @@ private struct StrengthForm: View {
             } else {
                 Section { PanelMessage(StressPanel.nextStep(nil) ?? "", tone: .plain) }
             }
+            if model.hasBolts { Section { PanelMessage(StressPanel.boltLine, tone: .plain) } }
         }
         .formStyle(.grouped)
     }

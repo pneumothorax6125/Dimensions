@@ -391,6 +391,7 @@ extension DocumentModel {
 
     /// What the user should know about a step that builds but does nothing; nil when it is fine.
     func warningText(of id: FeatureID) -> String? {
+        if let note = result?.bolts[id]?.note, result?.errors[id] == nil { return note }
         guard result?.idleCuts.contains(id) == true, result?.errors[id] == nil,
               let feature = document.features.first(where: { $0.id == id }) else { return nil }
         if case .extrude = feature.kind { return "This cut doesn't reach any body. Flip its direction, or make it longer." }
