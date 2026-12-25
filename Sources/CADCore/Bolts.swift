@@ -173,6 +173,9 @@ public struct BoltFeature: Codable, Hashable, Sendable {
     public var inHole: Bool
     /// In a hole: the head is at the other end.
     public var flipped: Bool
+    /// In a hole closed at the bottom, like a screw post's: what lies over its mouth, like a lid, gets a hole for the bolt to slip through.
+    /// Nil in files from before there was this: the bolt then leaves everything as it is.
+    public var throughCover: Bool?
     /// "M3"
     public var size: String
     public var head: BoltHead

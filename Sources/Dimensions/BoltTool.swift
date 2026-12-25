@@ -92,18 +92,18 @@ extension DocumentModel {
         let ray = clickRay
         if let hole = boltHole(pick, ray: ray) {
             clickRay = nil; clickRayNext = nil
-            let maker = featureMaking(face: hole.face.face).flatMap { id in document.features.first { $0.id == id } }
-            let made: HoleFeature? = if case .hole(let h)? = maker?.kind { h } else { nil }
-            let post: ScrewPostFeature? = if case .screwPost(let p)? = maker?.kind { p } else { nil }
-            guard let size = BoltSize.best(forHole: 2 * hole.cylinder.radius, screw: made?.screw ?? post?.screw) else {
+            let (made, best) = boltSize(for: hole)
+            guard let size = best else {
                 alert = AlertInfo(title: "No bolt fits this hole",
                                   message: "It is \(formatDimension(2 * hole.cylinder.radius, kind: .length)) across. The bolts here go from M2 to M8. Click a flat face to add a bolt with a hole of its own.")
                 return false
             }
             var bolt = BoltFeature(face: hole.face, inHole: true, flipped: hole.flipped, size: size.name)
             bolt.useTestedSizes(fit: fitClearance(of: hole.face.body))
+            // With a lid lying over the hole, the bolt goes through that too: its head could not be under it.
+            if let result, !Regenerator.boltCovers(bolt, result, skipping: document.referenceBodies).isEmpty { bolt.throughCover = true }
             // A hole made for a flat head gets one.
-            if made?.kind == .countersink, size.heads[.flat] != nil { bolt.head = .flat }
+            else if made?.kind == .countersink, size.heads[.flat] != nil { bolt.head = .flat }
             add(Feature(name: document.nextName("Bolt"), .bolt(bolt)))
             return true
         }
@@ -112,7 +112,46 @@ extension DocumentModel {
             alert = AlertInfo(title: "A bolt can't go in there", message: "\(bodyName(ref.body)) is there for reference only. Click a hole or a flat face of your part.")
             return false
         }
+        if let ray, let bolt = boltThroughLid(ref, ray) {
+            clickRay = nil; clickRayNext = nil
+            add(Feature(name: document.nextName("Bolt"), .bolt(bolt)))
+            return true
+        }
         return place(.bolt, on: pick)
+    }
+
+    /// The bolt that suits a hole, by what made it and how wide it is.
+    private func boltSize(for hole: BoltHole) -> (made: HoleFeature?, size: BoltSize?) {
+        let maker = featureMaking(face: hole.face.face).flatMap { id in document.features.first { $0.id == id } }
+        let made: HoleFeature? = if case .hole(let h)? = maker?.kind { h } else { nil }
+        let post: ScrewPostFeature? = if case .screwPost(let p)? = maker?.kind { p } else { nil }
+        return (made, BoltSize.best(forHole: 2 * hole.cylinder.radius, screw: made?.screw ?? post?.screw))
+    }
+
+    /// A click on a lid over a screw post, which can't be seen through it: the bolt goes into the post's own hole, right in the middle, and
+    /// follows it when it moves. Within a post's width counts, as a hole there would break into the post's.
+    private func boltThroughLid(_ lid: FaceRef, _ ray: (origin: SIMD3<Double>, direction: SIMD3<Double>)) -> BoltFeature? {
+        guard let result, let body = result.body(lid.body), let frame = try? body.faceFrame(lid.face),
+              let point = body.faceHit(lid.face, origin: ray.origin, direction: ray.direction) else { return nil }
+        let n = simd_normalize(frame.normal)
+        var best: (bolt: BoltFeature, away: Double)?
+        for other in workableBodies where other.id != lid.body && !isReference(other.id) {
+            for wall in holeWalls(of: other.id) {
+                let c = wall.cylinder, d = c.start - point, away = simd_length(d - simd_dot(d, n) * n)
+                guard simd_dot(d, n) < 0.05, abs(simd_dot(simd_normalize(c.direction), n)) > 0.9999, away < best?.away ?? .infinity else { continue }
+                let hole = BoltHole(face: wall.face, cylinder: c, flipped: simd_dot(c.direction, n) > 0)
+                // Only one made to hold a bolt: with its thread cut in the plastic, or an insert.
+                guard let size = boltSize(for: hole).size, away <= 1.5 * size.diameter else { continue }
+                let wide = 2 * c.radius, insert = size.insert.map { abs($0.diameter - wide) < 0.25 } ?? false
+                guard wide < size.diameter - 0.05 || insert else { continue }
+                var bolt = BoltFeature(face: wall.face, inHole: true, flipped: hole.flipped, size: size.name)
+                bolt.throughCover = true
+                bolt.useTestedSizes(fit: fitClearance(of: other.id))
+                guard Regenerator.boltCovers(bolt, result, skipping: document.referenceBodies).contains(lid.body) else { continue }
+                best = (bolt, away)
+            }
+        }
+        return best?.bolt
     }
 
     /// The bolt for a flat face: M3, going through, or cutting into the plastic where the part is thicker than the longest one.
@@ -153,16 +192,19 @@ extension BoltFeature {
         if usual { slipGap = Self.nutGap(size, fit) }
     }
 
+    /// Whether it drills a hole: a bolt in a hole that is there already does so only in the lid over it.
+    var drills: Bool { !inHole || throughCover == true }
+
     /// Whether it cuts anything whose size the test finds.
-    var usesFitSizes: Bool { !inHole || nut == .hexPocket || nut == .squareSlot }
+    var usesFitSizes: Bool { drills || nut == .hexPocket || nut == .squareSlot }
 
     /// The tested sizes it was made with, those that matter for it as it is: "hole 3.6 mm".
     var tunedWords: String? {
         guard let tuned, let size = boltSize else { return nil }
         var words: [String] = []
         func add(_ what: String, _ v: Double?) { if let v { words.append("\(what) \(BoltSize.expression(v))") } }
+        if drills { add("hole", tuned.clearance) }
         if !inHole {
-            add("hole", tuned.clearance)
             if nut == nil, hold == .plastic { add("hole it cuts into", tuned.pilot) }
             if nut == nil, hold == .insert { add("hole for the insert", tuned.insert) }
         }
@@ -225,7 +267,7 @@ struct BoltInspector: View {
                 ForEach(BoltHead.allCases.filter { size?.heads[$0] != nil || $0 == bolt.head }, id: \.self) { Text($0.title).tag($0) }
             }
             .help(bolt.head.summary + (size?.heads[.flat] == nil ? ". Button and flat heads start at M3" : ""))
-            if !bolt.inHole {
+            if bolt.drills {
                 Toggle("Sink the head in", isOn: bolt.head == .flat ? .constant(true) : binding(\.sunk, "Sink Bolt Head"))
                     .disabled(bolt.head == .flat)
                     .help(bolt.head == .flat ? "A flat head always sinks level with the surface" : "Cut a round recess, so the head is below the surface")
@@ -235,7 +277,7 @@ struct BoltInspector: View {
                 Toggle("Washer", isOn: binding(\.washer, bolt.washer ? "Remove Washer" : "Add Washer"))
                     .help("Under the head, and under a nut that sits on the surface. A flat head has none")
             }
-            if bolt.inHole {
+            if !bolt.drills {
                 Button("Turn Around") { edit.update("Turn Bolt Around") { $0.flipped.toggle() } }
                     .help("Put the head at the other end of the hole")
             }
@@ -273,7 +315,10 @@ struct BoltInspector: View {
         BoltSizesSection(bolt: bolt, fit: model.fitClearance(of: bolt.face.body), edit: edit)
         BoltFitSection(model: model, id: id)
         if bolt.inHole {
-            Section { Text("The hole in \(model.bodyName(bolt.face.body)) stays as it is.").font(.caption).foregroundStyle(.secondary) }
+            Section {
+                Text("The hole in \(model.bodyName(bolt.face.body)) stays as it is." + (bolt.drills ? " The bolt goes through what lies over it, and follows the hole when that moves." : ""))
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         } else {
             Section("Position on \(model.bodyName(bolt.face.body))") {
                 edit.row("X", bolt.u, "Move Bolt") { $0.u = $1 }

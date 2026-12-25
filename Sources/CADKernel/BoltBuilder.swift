@@ -43,6 +43,8 @@ enum BoltBuilder {
     static let pressGap = 0.05
     /// Parts this close together are bolted together as one stack.
     static let stackGap = 1.0
+    /// A lid this many bolt widths or less above a closed hole is what the bolt holds: a post may stop well below the rim.
+    static let coverGap = 2.0
     /// What has to be left of a part under a sunk head or round a nut.
     static let leastWall = 1.0
 
@@ -184,6 +186,31 @@ enum BoltBuilder {
         return site
     }
 
+    /// A hole closed at the bottom with something lying over its mouth, like a lid over a screw post: the bolt goes through that, from its
+    /// outside, into the hole. Nil when the hole is another kind, or nothing lies over it.
+    static func coveredSite(_ f: BoltFeature, _ size: BoltSize, _ bodies: [BodyResult], _ r: RegenResult) throws -> Site? {
+        guard let host = bodies.first(where: { $0.id == f.face.body }), let c = try? host.body.faceCylinder(f.face.face), c.isHole else { return nil }
+        let direction = simd_normalize(c.direction)
+        for (mouth, n) in [(c.start, -direction), (c.start + direction * c.length, direction)] {
+            var axis = Axis(o: mouth, n: n, x: MoldBuilder.perpendicular(to: n))
+            let inside = try spans(axis, radius: 0.9 * min(c.radius, size.pilot / 2), [host])
+            // Closed below, and nothing of the part itself above.
+            guard let floor = inside.map(\.lo).filter({ $0 >= c.length / 2 }).min(), !inside.contains(where: { $0.lo < c.length / 2 }) else { continue }
+            var covers: [Span] = [], top = 0.0
+            for s in try spans(axis, radius: size.clearance / 2, bodies.filter { $0.id != host.id }).sorted(by: { $0.hi > $1.hi }) where s.hi <= 0.05 {
+                guard s.hi >= top - (covers.isEmpty ? coverGap * size.diameter : stackGap) else { break }
+                covers.insert(s, at: 0); top = min(top, s.lo)
+            }
+            guard !covers.isEmpty else { return nil }
+            axis.o = axis.at(top)
+            for i in covers.indices { covers[i].lo -= top; covers[i].hi -= top; covers[i].points = covers[i].points.map { ($0.depth - top, $0.radius) } }
+            let middle = c.length / 2 - top
+            guard let round = try spans(axis, radius: max(c.radius, size.clearance / 2) + 0.3, [host]).first(where: { $0.lo <= middle && $0.hi >= middle }) else { return nil }
+            return Site(axis: axis, stack: covers + [round], floor: floor - top)
+        }
+        return nil
+    }
+
     /// The bolt's body: its head from `top`, `length` of shank after it (over all, for a flat head).
     static func boltBody(_ axis: Axis, _ size: BoltSize, _ head: BoltHead, _ h: BoltHeadSize, under: Double, length: Double, id: String) throws -> KBody {
         let r = size.diameter / 2, R = h.width / 2, chamfer = min(size.pitch / 2, r / 3)
@@ -223,10 +250,13 @@ extension Regenerator {
 
         // Where the head sits, measured from the point clicked: `seat` is what the head (or its washer) lies on, `under` where the length starts.
         let flat = f.head == .flat, washer = f.washer && !flat ? size.washerHeight : 0
-        let recess = f.inHole || !f.sunk ? nil : size.recess(f.head, washer: f.washer)
+        // A lid over the hole is drilled; without one any more it is a bolt in a hole like any other.
+        let covered = f.inHole && f.throughCover == true ? try BoltBuilder.coveredSite(f, size, parts, r) : nil
+        let drills = !f.inHole || covered != nil
+        let recess = !drills || !f.sunk ? nil : size.recess(f.head, washer: f.washer)
         let sink = flat ? ((size.countersink ?? head.width) - head.width) / 2 : (recess?.depth ?? 0)
-        let site = f.inHole ? try BoltBuilder.holeSite(f, size, parts, r)
-            : try BoltBuilder.faceSite(f, size, reach: custom.map { $0 + sink - washer } ?? -.infinity, parts, r)
+        let site = try covered ?? (f.inHole ? BoltBuilder.holeSite(f, size, parts, r)
+            : BoltBuilder.faceSite(f, size, reach: custom.map { $0 + sink - washer } ?? -.infinity, parts, r))
         let axis = site.axis, d = size.diameter, end = site.end
         var under: Double, seat: Double
         if let hole = site.hole, flat {
@@ -242,7 +272,7 @@ extension Regenerator {
             seat = site.top + sink
             under = seat - washer
         }
-        if !f.inHole, flat || recess != nil {
+        if drills, flat || recess != nil {
             let first = site.stack[0]
             guard first.hi - seat >= BoltBuilder.leastWall || (flat && first.hi - seat > 0.2) else {
                 throw KernelError(message: "the part is \(mm(first.hi - first.lo)) mm thick here, too thin to sink the head into: it needs "
@@ -345,14 +375,14 @@ extension Regenerator {
 
         // The hole.
         var cutters: [KBody] = []
-        if !f.inHole {
+        if drills {
             func closed(_ depth: Double) -> Double { depth > end - 0.6 ? end + 0.5 : depth }
             let frame = Frame(origin: axis.o, normal: axis.n, xAxis: axis.x)
             let kind: KHole = flat ? .countersink(diameter: size.countersink ?? head.width, angle: .pi / 2)
                 : recess.map { .counterbore(diameter: $0.diameter, depth: $0.depth) } ?? .simple
-            let tight = f.nut == nil && f.hold != .passes
+            let tight = covered == nil && f.nut == nil && f.hold != .passes
             // The hole the bolt slips through: all the way, or to the part that holds it.
-            let wide = tight ? max(entry, seat + 0.01) : f.nut == .squareSlot ? closed(tip + 1) : end + 0.5
+            let wide = covered != nil ? site.stack.dropLast().map(\.hi).max()! + 0.3 : tight ? max(entry, seat + 0.01) : f.nut == .squareSlot ? closed(tip + 1) : end + 0.5
             if !tight || wide > seat + 0.02 {
                 cutters.append(try KBody.hole(at: frame, kind, diameter: size.clearance, depth: wide, tipAngle: 0, featureID: feature.id))
             } else if flat {
@@ -378,7 +408,8 @@ extension Regenerator {
         r.featureInputs[feature.id] = r.body(f.face.body).map { [f.face.body: $0] }
         if var tool = cutters.first {
             for c in cutters.dropFirst() { tool = try tool.boolean(c, SK_FUSE) }
-            var targets = f.inHole ? [] : site.stack.map(\.body)
+            // The hole under a cover stays as it is.
+            var targets = !drills ? [] : (covered == nil ? site.stack : site.stack.dropLast()).map(\.body)
             if let pocketBody { targets.append(pocketBody) }
             try combine(tool, .cut, targets: Array(Set(targets)), feature, &r)
         }
@@ -421,6 +452,14 @@ extension Regenerator {
         let parts = r.bodies.filter { !r.boltBodies.contains($0.id) && !references.contains(rootBody($0.id)) }
         guard let site = try? BoltBuilder.faceSite(f, size, reach: -.infinity, parts, r) else { return true }
         return site.end + size.diameter <= longest
+    }
+
+    /// The parts lying over the closed hole a bolt is put in, like the lid over a screw post. Empty: there are none.
+    public static func boltCovers(_ f: BoltFeature, _ r: RegenResult, skipping references: Set<FeatureID>) -> Set<FeatureID> {
+        guard f.inHole, let size = f.boltSize else { return [] }
+        let parts = r.bodies.filter { !r.boltBodies.contains($0.id) && !references.contains(rootBody($0.id)) }
+        guard let site = (try? BoltBuilder.coveredSite(f, size, parts, r)) ?? nil else { return [] }
+        return Set(site.stack.dropLast().map(\.body))
     }
 
     /// How far a slot has to run from the axis to come out of the body at that side.
