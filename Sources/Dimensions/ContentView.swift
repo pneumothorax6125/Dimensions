@@ -63,7 +63,7 @@ struct DocumentWindow: View {
         pinnedGroups.map { UserDefaults.standard.string(forKey: Preferences.toolbarPins($0)) ?? "-" }.joined(separator: "|")
     }
 
-    private static let pinnedGroups = ["design.create", "design.shapes", "design.modify", "design.construct", "design.inspect",
+    private static let pinnedGroups = ["design.create", "design.shapes", "design.modify", "design.fittings", "design.construct", "design.inspect",
                                        "sketch.draw", "sketch.modify", "sketch.transform", "sketch.constraints"]
     private var titled: Bool { model.sketchSession == nil || windowWidth >= Self.titledSketchWidth }
     /// What the width of the tool row depends on, for the task that measures it.
@@ -2736,10 +2736,12 @@ struct DesignToolbar: View {
     }
 
     var groups: [ToolGroupSpec] {
-        let modify = DesignTool.modifiers
+        let fittings = DesignTool.fittings, modify = DesignTool.modifiers.filter { !fittings.contains($0) }
+        let inTheList: [DesignTool] = [.draft, .project, .scale, .split]  // for few parts: in Modify's list, not in the row
         return [group("Create", id: "design.create", DesignTool.shapes, defaults: [.extrude, .revolve, .sweep, .loft], more: [importFile]),
                 group("Shapes", id: "design.shapes", DesignTool.primitives, defaults: [.box, .cylinder, .sphere]),
-                group("Modify", id: "design.modify", modify, defaults: modify.filter { $0 != .draft && $0 != .project }),
+                group("Modify", id: "design.modify", modify, defaults: modify.filter { !inTheList.contains($0) }),
+                group("Fittings", id: "design.fittings", fittings, defaults: fittings, holdsOut: 4),
                 group("Construct", id: "design.construct", DesignTool.construct, defaults: [.plane, .mirror, .pattern, .canvas]),
                 group("Inspect", id: "design.inspect", DesignTool.inspect, defaults: DesignTool.inspect, more: [explodedView, compareSize])]
     }
@@ -2818,7 +2820,7 @@ struct DesignToolbar: View {
     }
 
     /// `more`: buttons that are no tool of the design's own, after the tools and pinned like them.
-    private func group(_ title: String, id: String, _ tools: [DesignTool], defaults: [DesignTool], more: [GroupTool] = []) -> ToolGroupSpec {
+    private func group(_ title: String, id: String, _ tools: [DesignTool], defaults: [DesignTool], more: [GroupTool] = [], holdsOut: Int = 0) -> ToolGroupSpec {
         ToolGroupSpec(title: title, id: id, defaults: defaults.map(\.id) + more.map(\.id), tools: tools.map { tool in
             // Chamfer and Extrude have three ways each: the button works the way chosen last, and the arrow beside it chooses.
             var modes: [GroupTool] = [], icon = tool.symbol, help = tool.help
@@ -2838,7 +2840,7 @@ struct DesignToolbar: View {
             return GroupTool(id: tool.id, title: tool.rawValue, icon: icon, help: help, shortcut: Shortcuts.label(.tool(tool)),
                              active: model.pendingTool == tool, modes: modes, menu: tool == .hole ? AnyView(holePresets) : nil,
                              arrowHelp: tool == .hole ? "Ready-made holes for screws, heat-set inserts and magnets" : nil) { model.run(tool) }
-        } + more)
+        } + more, holdsOut: holdsOut)
     }
 
     /// The row split into its sections, one native toolbar group each: the Sketch button, then Create, Shapes, Modify, Construct,

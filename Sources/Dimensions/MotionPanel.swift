@@ -411,6 +411,16 @@ struct MotionToolbar {
                     .disabled(model.motionPositions?.moved.isEmpty ?? true)
                 }
             }
+        }, ToolSection("section") {
+            MoldGroup(title: "Section Analysis") {
+                ToolButton(title: "Section Analysis", icon: DesignTool.sectionAnalysis.symbol,
+                           active: model.sectionActive || model.pendingTool == .sectionAnalysis,
+                           help: model.sectionActive ? "Show the pieces whole again"
+                               : "Cut the pieces open to see inside, where they catch or clash; the design stays as it is") {
+                    model.setSectionAnalysis(!model.sectionActive)
+                }
+                .disabled(model.bodies.isEmpty)
+            }
         }]
     }
 

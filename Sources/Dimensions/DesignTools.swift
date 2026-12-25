@@ -31,9 +31,9 @@ enum DesignTool: String, CaseIterable, Identifiable, Sendable {
     /// change an existing body.
     static let shapes: [DesignTool] = [.extrude, .revolve, .sweep, .twistSweep, .loft, .rib, .pipe]
     static let primitives: [DesignTool] = [.box, .cylinder, .sphere, .torus, .coil]
-    static let modifiers: [DesignTool] = [.fillet, .chamfer, .hole, .bolt, .thread, .shell, .draft, .project, .move, .scale, .layOnFloor, .combine, .split] + fittings
-    /// What holds printed parts together, put on the parts there are.
-    static let fittings: [DesignTool] = [.snapLid, .hinge, .screwPost]
+    static let modifiers: [DesignTool] = [.fillet, .chamfer, .hole, .bolt, .thread, .shell, .draft, .project, .move, .scale, .layOnFloor, .combine, .split, .snapLid, .hinge, .screwPost]
+    /// What holds printed parts together, put on the parts there are: in the Modify menu, and a group of their own in the toolbar.
+    static let fittings: [DesignTool] = [.bolt, .snapLid, .hinge, .screwPost]
     /// Construction planes, copies of bodies, and reference images.
     static let construct: [DesignTool] = [.plane, .planeAtAngle, .planeAlongPath, .mirror, .pattern, .canvas]
     /// Tools that read the model without changing it.
@@ -244,7 +244,11 @@ enum PatternSource: String, CaseIterable {
 extension DocumentModel {
     /// A toolbar button or menu item: run the tool now if the selection allows, or wait for picks.
     func run(_ tool: DesignTool) {
-        ensureDesignWorkspace()
+        if tool == .sectionAnalysis, motionOpen {  // Motion has it too: to see inside where two pieces clash
+            makingMove = nil
+        } else {
+            ensureDesignWorkspace()
+        }
         if tool == .canvas, sketchSession != nil {  // a picture to trace over, on the sketch's own plane
             insertImageInSketch()
             return

@@ -1308,7 +1308,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             pick = OriginPlane.xy.pickID
         }
         // Test ▸ Motion: the piece that went in may no longer be under the pointer. Clicked at the same spot again, it comes out.
-        if model.motionOpen, !additive, model.motion.pressedIn, let last = lastPress, last.pose == renderer.camera.pose,
+        if model.motionOpen, !additive, model.pendingTool == nil, model.motion.pressedIn, let last = lastPress, last.pose == renderer.camera.pose,
            hypot(p.x - last.at.x, p.y - last.at.y) < 6, let piece = model.motion.piece, model.pressMotion(piece) {
             refreshOverlay()
             return
