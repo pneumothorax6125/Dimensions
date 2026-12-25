@@ -1034,7 +1034,9 @@ extension DocumentModel {
         if tool == .hole {
             guard case .face(let ref) = plane else { return false }
             var hole = HoleFeature(face: ref, u: u, v: v)
-            holePreset?.apply(to: &hole)
+            // Chosen before the face was: a magnet's pocket takes the clearance of the filament this body is printed in.
+            let made = holePreset.map { chosen in Preferences.holePresets(fit: fitClearance(of: ref.body)).first { $0.id == chosen.id } ?? chosen }
+            made?.apply(to: &hole)
             holePreset = nil
             add(Feature(name: document.nextName("Hole"), .hole(hole)))
             return true
@@ -1099,9 +1101,9 @@ extension DocumentModel {
         var thread = ThreadFeature(face: faces[0], moreFaces: Array(faces.dropFirst()), moreSpecs: Array(specs.dropFirst()),
                                    standard: first.standard, size: first.size, diameter: first.diameter, pitch: first.pitch)
         if !thread.isMixed { thread.moreSpecs = [] }
-        // A nut's thread (in a hole) is made the fit test's gap larger all round, so it turns.
+        // A nut's thread (in a hole) is made the gap that slides (the fit test's, or its filament's own) larger all round, so it turns.
         if let ref = faces.first, let cyl = try? result?.body(ref.body)?.faceCylinder(ref.face),
-           let offset = ThreadFeature.suggestedTolerance(hole: cyl.isHole, fit: Preferences.fitClearanceValue) {
+           let offset = ThreadFeature.suggestedTolerance(hole: cyl.isHole, fit: fitClearance(of: ref.body)) {
             thread.tolerance = offset.tolerance
             thread.toleranceUnit = offset.unit
         }

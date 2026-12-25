@@ -202,6 +202,7 @@ struct DimensionsCommands: Commands {
                     Button(size.name) { PartWindows.open { newDocument { CADFile(document: .boltFitTest(size)) } } }
                 }
             }
+            Button("Test Piece…") { model?.startFitPiece() }.disabled(model?.printBodies.isEmpty ?? true)
             Button("Export Picture…") { model?.exportImageWithDialog() }.disabled(model == nil)
         }
         CommandGroup(before: .toolbar) {

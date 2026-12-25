@@ -56,8 +56,9 @@ final class CADService {
         let tested = Preferences.boltTestResults.found.compactMap { r in
             r.tuning.map { TestedBoltHoles(size: r.size, clearance: $0.clearance, intoPlastic: $0.pilot, insert: $0.insert) }
         }
+        let filaments = Preferences.filamentFitResults.found.map { FilamentClearance(filament: $0.filament, fitClearance: $0.clearance) }
         return PrintingInfo(printer: Preferences.printerTitle, bed: [v.x, v.y, v.z], fitClearance: Preferences.fitClearanceValue,
-                            testedBoltHoles: tested.isEmpty ? nil : tested)
+                            testedBoltHoles: tested.isEmpty ? nil : tested, filamentClearances: filaments.isEmpty ? nil : filaments)
     }
 
     func getDocument(id: String? = nil) async throws -> DocumentDescription {

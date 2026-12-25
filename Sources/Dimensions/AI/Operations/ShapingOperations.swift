@@ -221,7 +221,7 @@ struct CreateThreadOperation: AIOperation {
             if !refs.contains(ref) { refs.append(ref) }
         }
         // No offset given: a nut's thread is made the fit test's gap larger all round (a bolt's stays as drawn).
-        let suggested = tolerance == nil ? ThreadFeature.suggestedTolerance(hole: firstIsHole, fit: Preferences.fitClearanceValue) : nil
+        let suggested = tolerance == nil ? ThreadFeature.suggestedTolerance(hole: firstIsHole, fit: doc.fitClearance(of: refs[0].body)) : nil
         let feature = ThreadFeature(face: refs[0], moreFaces: Array(refs.dropFirst()), standard: standard, size: size, length: length, flipped: flipped,
                                     leftHanded: leftHanded, tolerance: tolerance ?? suggested?.tolerance,
                                     toleranceUnit: suggested?.unit ?? toleranceUnit)

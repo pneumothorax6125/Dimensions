@@ -54,6 +54,13 @@ struct PrintingInfo: Encodable, Equatable {
     var fitClearance: Double
     /// The holes the user found to fit with the Bolt Fit Test, where they did one.
     var testedBoltHoles: [TestedBoltHoles]? = nil
+    /// The gap that slides in one filament, where a test piece in it was tried.
+    var filamentClearances: [FilamentClearance]? = nil
+}
+
+struct FilamentClearance: Encodable, Equatable {
+    var filament: String
+    var fitClearance: Double
 }
 
 /// Hole diameters found for one size of bolt on this printer (mm); left out where the standard one stands.

@@ -292,7 +292,7 @@ extension DocumentModel {
         guard !setup.parameter.isEmpty else { motion.message = MotionCheck.message(for: MotionCheck.Failure.noParameter("")); return }
         motion.task?.cancel()
         motion.generation += 1
-        let generation = motion.generation, doc = document, origin = motionOrigin, state = motion, room = Preferences.fitClearanceValue
+        let generation = motion.generation, doc = document, origin = motionOrigin, state = motion, room = fitClearance
         showMotionStep(nil)
         motion.running = true
         motion.progress = 0

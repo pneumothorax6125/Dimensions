@@ -219,8 +219,8 @@ extension DocumentModel {
         var title = "\(name) split", n = 2
         while taken.contains(title) { title = "\(name) split \(n)"; n += 1 }
         let app = Self.appPrinter
-        // The connectors fit by the gap the fit test found.
-        let fit = SplitFit.matching(Preferences.fitClearanceValue)
+        // The connectors fit by the gap the fit test found, or a test piece in this body's filament.
+        let fit = SplitFit.matching(fitClearance(of: bodyID))
         let setup = PrintSplit(name: title, body: bodyID, printer: app.id, customVolume: app.volume, fit: fit.fit, customClearance: fit.custom ?? "0.2 mm")
         choosingWorkspaceBody = false
         mutate("Make Split") { $0.printSplits.append(setup) }

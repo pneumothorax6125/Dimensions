@@ -71,6 +71,8 @@ struct CreateHoleOperation: AIOperation {
     let id: String?
     /// The screw its preset is for.
     var screw: String?
+    /// The preset its diameter is from, when none was sent: a magnet's pocket is as wide as the filament of its body needs.
+    var sizedBy: String?
     var toolName: String { "create_hole" }
     var label: String { "Create \(name?.nonEmpty ?? "Hole")" }
     var activity: String { "Drilling \(name?.nonEmpty ?? "a hole")" }
@@ -83,6 +85,8 @@ struct CreateHoleOperation: AIOperation {
                           reason: "get_body shows each face's shape: pick a \"plane\" face. For a hole in a curved wall, add a flat there first or cut with a sketch.")
         }
         let values = context.values
+        let sized = sizedBy.flatMap { id in Preferences.holePresets(fit: doc.fitClearance(of: ref.body)).first { $0.id == id } }
+        let diameter = sized?.diameter ?? self.diameter
         let diameterValue = try AIValues.evaluate(diameter, kind: .length, field: "diameter", positive: true, values: values)
         if let depth { _ = try AIValues.evaluate(depth, kind: .length, field: "depth", positive: true, values: values) }
 

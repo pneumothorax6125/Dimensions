@@ -20,6 +20,7 @@ struct SettingsView: View {
     @AppStorage(Preferences.sendUsageStatistics) private var sendUsageStatistics = true
     @AppStorage(Preferences.printer) private var printerID = Preferences.defaultPrinterID
     @AppStorage(Preferences.fitClearance) private var fitClearance = 0.2
+    @AppStorage(Preferences.filamentFits) private var filamentFits = FilamentFits()
     @AppStorage(Preferences.boltTests) private var boltTests = BoltTestResults()
     @AppStorage(Preferences.filamentPricePerKg) private var filamentPrice = 0.0
     @AppStorage(Preferences.printerCustomX) private var printerX = 200.0
@@ -321,6 +322,15 @@ struct SettingsView: View {
             } label: {
                 Text("Fit clearance")
                 Text("The gap on each side that lets two printed parts slide together. Print File ▸ New Fit Test once and choose the hole the peg slides into snugly (one dot is 0.1 mm, five dots 0.4 mm). The assistant sizes lids, pegs and pockets with it.")
+            }
+            if !filamentFits.isEmpty {
+                Section {
+                    FilamentFitList()
+                } header: {
+                    Text("Fit clearance by filament")
+                } footer: {
+                    Text("Found with Print ▸ Test Piece. Parts in these filaments use their own number instead of the one above.")
+                }
             }
             LabeledContent {
                 VStack(alignment: .trailing) {

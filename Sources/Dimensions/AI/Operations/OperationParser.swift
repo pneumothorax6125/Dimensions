@@ -165,7 +165,8 @@ enum AIOperationParser {
                                        headDiameter: try a.quantity("head_diameter", kind: .length) ?? preset?.headDiameter,
                                        headDepth: try a.quantity("head_depth", kind: .length) ?? preset?.headDepth,
                                        headAngle: try a.quantity("head_angle", kind: .angle) ?? preset?.headAngle,
-                                       name: try a.string("name"), id: try a.string("id"), screw: preset?.screw)
+                                       name: try a.string("name"), id: try a.string("id"), screw: preset?.screw,
+                                       sizedBy: a.json["diameter"] == nil ? preset?.id : nil)
 
         case "create_shell":
             try a.rejectUnknown(["document_id", "body", "open_faces", "thickness", "inside", "name", "id", "expected_revision"], in: tool)
