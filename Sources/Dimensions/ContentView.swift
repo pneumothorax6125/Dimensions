@@ -2749,14 +2749,16 @@ struct DesignToolbar: View {
         func kind(_ title: String, _ icon: String, _ help: String, _ action: @escaping () -> Void) -> GroupTool {
             GroupTool(id: "Import \(title)", title: title, icon: icon, help: help, enabled: !model.isImporting, action: action)
         }
-        return GroupTool(id: "Import", title: "Import", icon: "download", help: "Bring in a file: STEP or STL as a body, SVG or DXF as a sketch, another part as a linked copy",
-                         enabled: !model.isImporting,
-                         modes: [kind("STEP…", "file-box", "A model from another CAD program, as a body") { model.importSTEP() },
-                                 kind("STL…", "triangle", "A model made of triangles, as from Printables, as a body") { model.importSTL() },
-                                 kind("SVG as Sketch…", "pen-tool", "A drawing's outlines, as a sketch") { model.importSVG() },
-                                 kind("DXF as Sketch…", "drafting-compass", "A flat CAD drawing, as a sketch") { model.importDXF() },
-                                 kind("Linked Part…", "link", "Another Dimensions part, as a copy that can follow it when it changes") { model.insertLinkedPart() }],
-                         modesAsMenu: true, opensModes: true, arrowHelp: "Choose the kind of file") {}
+        var modes = [kind("STEP…", "file-box", "A model from another CAD program, as a body") { model.importSTEP() },
+                     kind("STL…", "triangle", "A model made of triangles, as from Printables, as a body") { model.importSTL() },
+                     kind("SVG as Sketch…", "pen-tool", "A drawing's outlines, as a sketch") { model.importSVG() },
+                     kind("DXF as Sketch…", "drafting-compass", "A flat CAD drawing, as a sketch") { model.importDXF() }]
+        #if os(macOS)
+        modes += [kind("Outline From Photo…", "camera", "A real object, photographed on a sheet of paper, as a sketch at its real size") { model.openPhotoOutline() },
+                  kind("Linked Part…", "link", "Another Dimensions part, as a copy that can follow it when it changes") { model.insertLinkedPart() }]
+        #endif
+        return GroupTool(id: "Import", title: "Import", icon: "download", help: "Bring in a file: STEP or STL as a body, SVG, DXF or a photo as a sketch, another part as a linked copy",
+                         enabled: !model.isImporting, modes: modes, modesAsMenu: true, opensModes: true, arrowHelp: "Choose the kind of file") {}
     }
 
     /// View ▸ Exploded View.
@@ -3099,6 +3101,9 @@ private struct DocumentDialogs: ViewModifier {
             }
             .sheet(isPresented: Binding(get: { model.showDrawing }, set: { model.showDrawing = $0 })) {
                 DrawingDialog(model: model)
+            }
+            .sheet(isPresented: Binding(get: { model.showPhotoOutline }, set: { model.showPhotoOutline = $0 })) {
+                if let session = model.photoOutline { PhotoOutlineDialog(model: model, session: session) }
             }
             .alert(model.alert?.title ?? "", isPresented: alertShown, presenting: model.alert) { _ in
                 Button("OK") { model.alert = nil }
