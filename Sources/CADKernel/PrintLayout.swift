@@ -72,8 +72,11 @@ public enum PrintLayout {
     }
 
     /// The best of the six ways: fits the printer, least support (to the square millimetre), most area on the bed, as modelled.
+    /// Lying on a round side counts as no support, as only flat faces are read, but there it rolls. So that is out when another way stands
+    /// flat with hardly anything over the air, like a round box with only a narrow groove in its wall.
     public static func best(_ sides: [Side]) -> Side {
-        sides.enumerated().min { a, b in
+        let stands = sides.contains { $0.fits && $0.contact >= 1 && $0.overhang <= 0.2 * $0.contact }
+        return sides.enumerated().filter { !stands || $0.element.contact >= 1 }.min { a, b in
             if a.element.fits != b.element.fits { return a.element.fits }
             let oa = a.element.overhang.rounded(), ob = b.element.overhang.rounded()
             if oa != ob { return oa < ob }

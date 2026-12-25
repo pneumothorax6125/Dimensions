@@ -341,6 +341,244 @@ import simd
         #expect(model.document == before && !undo.canUndo && model.pendingTool == .screwPost)
     }
 
+    // MARK: A lid on the printer
+
+    /// The flat area of an STL that lies on the bed, and its box.
+    private func onTheBed(_ url: URL) throws -> (area: Double, lo: SIMD3<Double>, hi: SIMD3<Double>) {
+        var corners: [SIMD3<Double>] = []
+        for line in try String(contentsOf: url, encoding: .utf8).split(separator: "\n") {
+            let words = line.split(separator: " ")
+            guard words.first == "vertex" else { continue }
+            let at: [Double] = words.dropFirst().compactMap { Double($0) }
+            try #require(at.count == 3)
+            corners.append(SIMD3(at[0], at[1], at[2]))
+        }
+        try #require(!corners.isEmpty)
+        var out = (area: 0.0, lo: SIMD3<Double>(repeating: .infinity), hi: SIMD3<Double>(repeating: -.infinity))
+        for t in stride(from: 0, to: corners.count - 2, by: 3) {
+            let p = Array(corners[t..<t + 3])
+            for q in p { out.lo = simd_min(out.lo, q); out.hi = simd_max(out.hi, q) }
+            if p.allSatisfy({ abs($0.z) < 0.01 }) { out.area += simd_length(simd_cross(p[1] - p[0], p[2] - p[0])) / 2 }
+        }
+        return out
+    }
+
+    /// As Snap Lid leaves it, the lid prints with its plate on the bed and its ring up, and the box on its floor: in Print and in the file.
+    @Test func theLidPrintsPlateDownAndTheBoxOnItsFloor() async throws {
+        func round(_ d: Double) -> [Feature] {
+            [Feature(id: "b", name: "b", .primitive(PrimitiveFeature(kind: .cylinder, plane: .xy, height: "30 mm", diameter: "\(d) mm"))), openBox[1]]
+        }
+        let small = [box("b", 25, 14, "40 mm"), openBox[1]]
+        for (what, features, foot, changes) in [
+            ("box", openBox, 80.0 * 50, [:]), ("thin lid", openBox, 80 * 50, ["LidThickness": "1 mm"]),
+            ("no click", openBox, 80 * 50, ["LidSnap": "0 mm"]), ("thick lid, deep ring", openBox, 80 * 50, ["LidThickness": "8 mm", "LidRimDepth": "12 mm"]),
+            ("round", round(60), .pi * 900, [:]), ("small and round", round(16), .pi * 64, [:]), ("small and tall", small, 25 * 14, [:]),
+        ] as [(String, [Feature], Double, [String: String])] {
+            let (model, _) = try await open(features)
+            model.run(.snapLid)
+            try await settle(model)
+            for (name, value) in changes { try await set(model, name, value) }
+            let lid = try #require(model.bodies.last)
+            model.setWorkspace(.print)
+            let scene = try #require(model.printScene)
+            #expect(scene.way(of: "b") == .asDrawn, "\(what)")
+            #expect(scene.way(of: lid.id) == .upsideDown, "\(what)")
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dimensions-lid-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let files = model.writeIndividually(model.bodies, format: .stl, into: dir, layOut: true)
+            try #require(files.count == 2)
+            let thick = try value(model, "LidThickness"), deep = try value(model, "LidRimDepth")
+            let made = try onTheBed(files[1]), under = try onTheBed(files[0])
+            #expect(abs(made.lo.z) < 0.01 && abs(made.hi.z - thick - deep) < 0.02, "\(what): \(made)")
+            // All of the plate but its rounded edge, and all of the box's floor.
+            #expect(made.area > 0.6 * foot && made.area <= foot + 0.1, "\(what): \(made.area) of \(foot) mm² on the bed")
+            #expect(abs(under.lo.z) < 0.01 && abs(under.area - foot) < 0.01 * foot, "\(what): \(under.area) of \(foot) mm² on the bed")
+        }
+    }
+
+    /// The side the user picks wins over that.
+    @Test func aLidTheUserTurnedStaysTurned() async throws {
+        let (model, _) = try await open(openBox)
+        model.run(.snapLid)
+        try await settle(model)
+        let lid = try #require(model.bodies.last)
+        let side = try #require(lid.body.faceNames.first { n in
+            guard let f = try? lid.body.faceFrame(n), let m = try? lid.body.measure(.face(n)) else { return false }
+            return f.normal.x > 0.999 && m.bounds.max.x > 39.99
+        })
+        let i = try #require(model.meshes.firstIndex { $0.id == lid.id })
+        model.setWorkspace(.print)
+        model.toggleSideDownPick()
+        model.pickSideDown(PickID(body: i, face: try #require(model.meshes[i].mesh.faceNames.firstIndex(of: side))))
+        try await settle(model)
+        #expect(model.printScene?.way(of: lid.id) == .onItsSide && model.printScene?.way(of: "b") == .asDrawn)
+    }
+
+    // MARK: A bolt into a post
+
+    private func bolts(_ model: DocumentModel) -> [(id: FeatureID, bolt: BoltFeature)] {
+        model.document.features.compactMap { f in if case .bolt(let b) = f.kind { (f.id, b) } else { nil } }
+    }
+
+    private func volume(_ model: DocumentModel, _ id: FeatureID) throws -> Double { try #require(model.result?.body(id)).volume }
+
+    /// Bolts in the finished design with something wrong.
+    private func faults(_ model: DocumentModel) throws -> [String] { BoltCheck.run(try #require(model.result)).flatMap { $0.issues.map(\.message) } }
+
+    /// An open box with a post at (25, 10) and a lid over it: made with Snap Lid, or a plain plate lying on the rim.
+    private func lidOverPost(height: Double = 30, snap: Bool) async throws -> (model: DocumentModel, undo: UndoManager, lid: FeatureID) {
+        let (model, undo) = try await open([box("b", 80, 50, "\(height) mm"), openBox[1]])
+        model.run(.screwPost)
+        try await click(model, x: 25, y: 10)
+        #expect(model.alert == nil, "\(model.alert?.message ?? "")")
+        if snap {
+            model.run(.snapLid)
+        } else {
+            model.mutate("Plate") { d in
+                d.features.append(Feature(id: "top", name: "top", .plane(PlaneFeature(base: .xy, offset: "\(height) mm"))))
+                d.features.append(Feature(id: "plate", name: "plate", .primitive(PrimitiveFeature(kind: .box, plane: .plane("top"), width: "80 mm", length: "50 mm", height: "3 mm",
+                                                                                                   operation: .newBody))))
+            }
+        }
+        try await settle(model)
+        #expect(model.alert == nil && model.result?.errors.isEmpty == true, "\(model.alert?.message ?? "") \(model.result?.errors ?? [:])")
+        return (model, undo, try #require(model.bodies.last?.id))
+    }
+
+    /// How wide the holes are that go through a body at (x, y).
+    private func holes(_ model: DocumentModel, _ id: FeatureID, x: Double, y: Double) throws -> [Double] {
+        let body = try #require(model.result?.body(id))
+        return body.faceNames.compactMap { n in
+            guard let c = try? body.faceCylinder(n), c.isHole, simd_length(SIMD2(c.start.x - x, c.start.y - y)) < 0.01 else { return nil }
+            return (2000 * c.radius).rounded() / 1000
+        }
+    }
+
+    /// Clicked on the lid, near enough over the post: the bolt goes through the lid and into the post's own hole, which stays as it is.
+    @Test func aBoltClickedOnTheLidGoesIntoThePostUnderIt() async throws {
+        try await withOwnPrinterSettings { _ in
+            for snap in [true, false] {
+                // In a low box an M3 bolt is long enough to go right through the floor; in a high one it is not.
+                for height in [15.0, 30] {
+                    for off in [0.0, 1.5] {
+                        let what = "\(snap ? "snap lid" : "plate"), \(height) high, \(off) mm off"
+                        let (model, _, lid) = try await lidOverPost(height: height, snap: snap)
+                        let box = try volume(model, "b"), whole = try volume(model, lid)
+                        model.run(.bolt)
+                        try await click(model, x: 25 + off, y: 10)
+                        #expect(model.alert == nil && model.result?.errors.isEmpty == true, "\(what): \(model.result?.errors ?? [:])")
+                        #expect(bolts(model).count == 1)
+                        #expect(abs(try volume(model, "b") - box) < 1e-6, "\(what): the post stays as it is")
+                        #expect(try holes(model, lid, x: 25, y: 10) == [3.4], "\(what): a hole to slip through, over the post's")
+                        let drilled = try whole - volume(model, lid)
+                        #expect(abs(drilled - .pi * 1.7 * 1.7 * 3) < 0.05, "\(what): that and no more")
+                        let id = try #require(bolts(model).first?.id), b = try #require(model.result?.body(id)?.bounds)
+                        #expect(abs(b.max.z - height - 6) < 0.02, "\(what): the head lies on the lid")
+                        #expect(b.min.z < height - 0.5 - 6 && b.min.z >= height - 10.5, "\(what): it reaches into the hole and not to its bottom: \(b.min.z)")
+                        let wrong = try faults(model)
+                        #expect(wrong.isEmpty, "\(what): \(wrong)")
+                    }
+                }
+            }
+        }
+    }
+
+    /// Clicked on the post's hole itself, with the lid hidden to get at it.
+    @Test func aBoltClickedOnThePostsHoleGoesThroughTheLidOverIt() async throws {
+        try await withOwnPrinterSettings { _ in
+            for snap in [true, false] {
+                let (model, _, lid) = try await lidOverPost(snap: snap)
+                let box = try volume(model, "b")
+                model.setHidden([lid], true)
+                try await settle(model)
+                model.run(.bolt)
+                model.clickRay = (SIMD3(25, 10, 200), SIMD3(0, 0, -1)); model.clickRayNext = nil
+                model.click(nil, additive: false)
+                try await settle(model)
+                #expect(model.alert == nil && model.result?.errors.isEmpty == true, "\(model.alert?.message ?? "") \(model.result?.errors ?? [:])")
+                #expect(abs(try volume(model, "b") - box) < 1e-6)
+                #expect(try holes(model, lid, x: 25, y: 10) == [3.4])
+                let wrong = try faults(model)
+                #expect(wrong.isEmpty, "\(wrong)")
+            }
+        }
+    }
+
+    /// It is one undo step, is saved with the file, goes along when the post is moved or the box gets higher, and its head can be sunk. Away
+    /// from the post the lid gets an ordinary bolt, and without the lid it is a bolt in a hole.
+    @Test func theBoltFollowsItsPost() async throws {
+        try await withOwnPrinterSettings { settings in
+            var tested = BoltTestResults()
+            tested["M3"] = BoltTestResult(size: "M3", bites: 2.8, slides: 3.6)
+            settings.set(tested.rawValue, forKey: Preferences.boltTests)
+            let (made, _, lid) = try await lidOverPost(snap: true)
+            let (model, undo) = try await open(made.document.features, made.document.parameters)
+            let before = model.document
+            model.run(.bolt)
+            try await click(model, x: 26, y: 10)
+            #expect(try holes(model, lid, x: 25, y: 10) == [3.6], "the tested hole")
+            try await undoesInOneStep(model, undo, to: before)
+            #expect(try JSONDecoder().decode(CADDocument.self, from: try JSONEncoder().encode(model.document)) == model.document)
+            // The post 5 mm further, in a higher box.
+            let post = try #require(model.document.features.first { if case .screwPost = $0.kind { true } else { false } }?.id)
+            model.updateFeature(post, "Move Post") { f in
+                if case .screwPost(var p) = f.kind { p.u = "\(p.u) - 5 mm"; f.kind = .screwPost(p) }
+            }
+            model.updateFeature("b", "Edit") { f in
+                if case .primitive(var p) = f.kind { p.height = "40 mm"; f.kind = .primitive(p) }
+            }
+            try await settle(model)
+            #expect(model.result?.errors.isEmpty == true, "\(model.result?.errors ?? [:])")
+            #expect(try holes(model, lid, x: 20, y: 10) == [3.6] || holes(model, lid, x: 30, y: 10) == [3.6])
+            var wrong = try faults(model)
+            #expect(wrong.isEmpty, "\(wrong)")
+            let id = try #require(bolts(model).first?.id)
+            @MainActor func change(_ edit: @escaping (inout BoltFeature) -> Void) async throws {
+                model.updateFeature(id, "Edit") { f in if case .bolt(var b) = f.kind { edit(&b); f.kind = .bolt(b) } }
+                try await settle(model)
+                #expect(model.result?.errors.isEmpty == true, "\(model.result?.errors ?? [:])")
+                wrong = try faults(model)
+                #expect(wrong.isEmpty, "\(wrong)")
+            }
+            try await change { $0.head = .flat }
+            #expect(abs(try #require(model.result?.body(id)?.bounds).max.z - 43) < 0.3, "level with the lid")
+            try await set(model, "LidThickness", "6 mm")
+            try await change { $0.head = .socket; $0.sunk = true }
+            #expect(abs(try #require(model.result?.body(id)?.bounds).max.z - 45.5) < 0.02, "half a millimetre under the lid's top")
+            // No lid any more.
+            model.deleteFeature(lid)
+            try await settle(model)
+            #expect(model.result?.errors.isEmpty == true, "\(model.result?.errors ?? [:])")
+        }
+        try await withOwnPrinterSettings { _ in
+            let (model, _, lid) = try await lidOverPost(snap: true)
+            model.run(.bolt)
+            try await click(model, x: -10, y: 0)
+            #expect(bolts(model).first?.bolt.inHole == false)
+            #expect(try holes(model, lid, x: -10, y: 0) == [3.4])
+        }
+    }
+
+    /// With no lid over it the bolt goes in the post by itself, its head on the post.
+    @Test func aBoltInAnOpenPostIsAsBefore() async throws {
+        try await withOwnPrinterSettings { _ in
+            let (model, _) = try await open(openBox)
+            model.run(.screwPost)
+            try await click(model, x: 25, y: 10)
+            let box = try volume(model, "b")
+            model.run(.bolt)
+            model.clickRay = (SIMD3(25, 10, 200), SIMD3(0, 0, -1)); model.clickRayNext = nil
+            model.click(nil, additive: false)
+            try await settle(model)
+            #expect(model.alert == nil && model.result?.errors.isEmpty == true)
+            #expect(bolts(model).count == 1)
+            #expect(abs(try volume(model, "b") - box) < 1e-6)
+            let wrong = try faults(model)
+            #expect(wrong.isEmpty, "\(wrong)")
+        }
+    }
+
     // MARK: Files
 
     @Test func allThreeAreSavedAndOpenedAgainAndOlderFilesStayAsTheyWere() async throws {
