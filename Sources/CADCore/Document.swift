@@ -358,6 +358,9 @@ public struct HoleFeature: Codable, Hashable, Sendable {
     public var headDiameter: String
     public var headDepth: String
     public var headAngle: String
+    /// The screw a ready-made hole was picked for ("M3"), so Add Bolt puts that one in: a wide M3 hole is as wide as a narrow M4 one. Nil
+    /// for any other hole, and in older files. It changes nothing that is built.
+    public var screw: String?
     public init(face: FaceRef, u: String, v: String, kind: HoleKind = .simple, diameter: String = "5 mm",
                 depth: String? = "10 mm", tipAngle: String = "118 deg", headDiameter: String = "9 mm",
                 headDepth: String = "3 mm", headAngle: String = "90 deg") {

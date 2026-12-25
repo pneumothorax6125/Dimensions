@@ -53,7 +53,11 @@ final class CADService {
     /// The user's printer and fit clearance, from the Settings.
     static var printingInfo: PrintingInfo {
         let v = Preferences.printerVolume
-        return PrintingInfo(printer: Preferences.printerTitle, bed: [v.x, v.y, v.z], fitClearance: Preferences.fitClearanceValue)
+        let tested = Preferences.boltTestResults.found.compactMap { r in
+            r.tuning.map { TestedBoltHoles(size: r.size, clearance: $0.clearance, intoPlastic: $0.pilot, insert: $0.insert) }
+        }
+        return PrintingInfo(printer: Preferences.printerTitle, bed: [v.x, v.y, v.z], fitClearance: Preferences.fitClearanceValue,
+                            testedBoltHoles: tested.isEmpty ? nil : tested)
     }
 
     func getDocument(id: String? = nil) async throws -> DocumentDescription {

@@ -119,13 +119,15 @@ public struct BoltSize: Hashable, Sendable, Identifiable {
     ]
 
     /// The bolt for a hole there already, `diameter` mm across: the size whose clearance hole it is, or else the one it was made for
-    /// another way (cut into plastic, an insert, drawn at the bolt's own size), the nearest. Nil when it suits none.
-    public static func best(forHole diameter: Double) -> BoltSize? {
+    /// another way (cut into plastic, an insert, drawn at the bolt's own size), the nearest. Nil when it suits none. `screw`: the one a
+    /// ready-made hole was picked for, which it is as long as the hole is still about as wide as it was made (a tested hole is up to 0.2 off).
+    public static func best(forHole diameter: Double, screw: String? = nil) -> BoltSize? {
         // In order of how likely each is, for a hole that is two of them (Ø4 is an M3 insert's, and an M4's own).
         func error(_ s: BoltSize) -> Double {
             [abs(s.clearance - diameter), abs(s.pilot - diameter) + 0.01, s.insertDiameter.map { abs($0 - diameter) + 0.02 } ?? .infinity,
              abs(s.diameter - diameter) + 0.03].min()!
         }
+        if let made = screw.flatMap(named), error(made) < 0.25 { return made }
         guard let near = all.min(by: { error($0) < error($1) }), error(near) <= 0.6 else { return nil }
         return near
     }
@@ -187,17 +189,24 @@ public struct BoltFeature: Codable, Hashable, Sendable {
     /// Which way the slot opens, in quarter turns from the face's X axis; nil: the nearest side.
     public var slotSide: Int?
     public var hold: BoltHold
+    /// The hole sizes the Bolt Fit Test had found when it was added; nil: the standard ones (older files have none).
+    public var tuned: BoltTuning?
 
     public init(face: FaceRef, u: String = "0 mm", v: String = "0 mm", inHole: Bool = false, flipped: Bool = false, size: String = "M3",
                 head: BoltHead = .socket, sunk: Bool = false, length: String? = nil, washer: Bool = false, nut: NutPlace? = nil,
-                fit: PocketFit = .press, slipGap: String = "0.2 mm", slotSide: Int? = nil, hold: BoltHold = .passes) {
+                fit: PocketFit = .press, slipGap: String = "0.2 mm", slotSide: Int? = nil, hold: BoltHold = .passes, tuned: BoltTuning? = nil) {
         self.face = face; self.u = u; self.v = v; self.inHole = inHole; self.flipped = flipped; self.size = size; self.head = head
         self.sunk = sunk; self.length = length; self.washer = washer; self.nut = nut; self.fit = fit; self.slipGap = slipGap
-        self.slotSide = slotSide; self.hold = hold
+        self.slotSide = slotSide; self.hold = hold; self.tuned = tuned
     }
 
-    /// Another size: what that size does not come with goes back to what every size has, and a chosen length to one it is sold in.
+    /// Its size, with the holes it was added with. Nil when there is no such bolt here.
+    public var boltSize: BoltSize? { BoltSize.named(size)?.tuned(tuned) }
+
+    /// Another size: what that size does not come with goes back to what every size has, and a chosen length to one it is sold in. The
+    /// holes found for the size it was say nothing about this one.
     public mutating func setSize(_ new: BoltSize) {
+        if new.name != size { tuned = nil }
         size = new.name
         if new.heads[head] == nil { head = .socket }
         if hold == .insert, new.insert == nil { hold = .passes }

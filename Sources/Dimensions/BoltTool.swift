@@ -92,15 +92,17 @@ extension DocumentModel {
         let ray = clickRay
         if let hole = boltHole(pick, ray: ray) {
             clickRay = nil; clickRayNext = nil
-            guard let size = BoltSize.best(forHole: 2 * hole.cylinder.radius) else {
+            let maker = featureMaking(face: hole.face.face).flatMap { id in document.features.first { $0.id == id } }
+            let made: HoleFeature? = if case .hole(let h)? = maker?.kind { h } else { nil }
+            guard let size = BoltSize.best(forHole: 2 * hole.cylinder.radius, screw: made?.screw) else {
                 alert = AlertInfo(title: "No bolt fits this hole",
                                   message: "It is \(formatDimension(2 * hole.cylinder.radius, kind: .length)) across. The bolts here go from M2 to M8. Click a flat face to add a bolt with a hole of its own.")
                 return false
             }
-            var bolt = BoltFeature(face: hole.face, inHole: true, flipped: hole.flipped, size: size.name, slipGap: Self.nutGap)
+            var bolt = BoltFeature(face: hole.face, inHole: true, flipped: hole.flipped, size: size.name)
+            bolt.useTestedSizes()
             // A hole made for a flat head gets one.
-            if let maker = featureMaking(face: hole.face.face), case .hole(let h)? = document.features.first(where: { $0.id == maker })?.kind,
-               h.kind == .countersink, size.heads[.flat] != nil { bolt.head = .flat }
+            if made?.kind == .countersink, size.heads[.flat] != nil { bolt.head = .flat }
             add(Feature(name: document.nextName("Bolt"), .bolt(bolt)))
             return true
         }
@@ -114,16 +116,82 @@ extension DocumentModel {
 
     /// The bolt for a flat face: M3, going through, or cutting into the plastic where the part is thicker than the longest one.
     func faceBolt(_ face: FaceRef, u: String, v: String) -> BoltFeature {
-        var bolt = BoltFeature(face: face, u: u, v: v, slipGap: Self.nutGap)
+        var bolt = BoltFeature(face: face, u: u, v: v)
+        bolt.useTestedSizes()
         if let result, !Regenerator.boltGoesThrough(bolt, result, skipping: document.referenceBodies) { bolt.hold = .plastic }
         return bolt
     }
 
-    /// The gap round a nut that slips in: what the fit test found.
-    private static var nutGap: String { BoltSize.expression(Preferences.fitClearanceValue) }
-
     /// Whether anything in the part is a bolt.
     var hasBolts: Bool { !(result?.bolts.isEmpty ?? true) }
+}
+
+/// The sizes the fit tests found are written into a bolt when it is added or given another size. What is in it then stays, whatever a later
+/// test finds.
+extension BoltFeature {
+    /// The gap round a nut that slips in: the Bolt Fit Test's for that size, else the fit test's.
+    private static func nutGap(_ size: String) -> String {
+        BoltSize.expression(Preferences.boltTestResults[size]?.slipGap ?? Preferences.fitClearanceValue)
+    }
+
+    mutating func useTestedSizes() {
+        tuned = Preferences.boltTestResults[size]?.tuning
+        slipGap = Self.nutGap(size)
+    }
+
+    mutating func useStandardSizes() {
+        tuned = nil
+        slipGap = BoltSize.expression(Preferences.fitClearanceValue)
+    }
+
+    /// Another size, with what was found for that one. A gap the user typed in stays.
+    mutating func changeSize(_ new: BoltSize) {
+        let usual = slipGap == Self.nutGap(size)
+        setSize(new)
+        tuned = Preferences.boltTestResults[size]?.tuning
+        if usual { slipGap = Self.nutGap(size) }
+    }
+
+    /// Whether it cuts anything whose size the test finds.
+    var usesFitSizes: Bool { !inHole || nut == .hexPocket || nut == .squareSlot }
+
+    /// The tested sizes it was made with, those that matter for it as it is: "hole 3.6 mm".
+    var tunedWords: String? {
+        guard let tuned, let size = boltSize else { return nil }
+        var words: [String] = []
+        func add(_ what: String, _ v: Double?) { if let v { words.append("\(what) \(BoltSize.expression(v))") } }
+        if !inHole {
+            add("hole", tuned.clearance)
+            if nut == nil, hold == .plastic { add("hole it cuts into", tuned.pilot) }
+            if nut == nil, hold == .insert { add("hole for the insert", tuned.insert) }
+        }
+        if nut == .hexPocket || nut == .squareSlot, fit == .press { add("nut pocket", tuned.pressGap.map { size.nutWidth + 2 * $0 }) }
+        return words.isEmpty ? nil : words.joined(separator: ", ")
+    }
+}
+
+/// Which sizes a bolt's hole and nut pocket have, when there is more than the standard ones to choose from.
+struct BoltSizesSection: View {
+    let bolt: BoltFeature
+    let edit: FeatureEdit<BoltFeature>
+    // Read here so it draws again when the test's panel changes it.
+    @AppStorage(Preferences.boltTests) private var tests = BoltTestResults()
+
+    var body: some View {
+        let found = tests[bolt.size]
+        if bolt.usesFitSizes, bolt.tuned != nil || found?.tuning != nil {
+            Section("Hole Sizes") {
+                Text(bolt.tuned == nil ? "Standard sizes." : bolt.tunedWords.map { "From your Bolt Fit Test: \($0)." } ?? "From your Bolt Fit Test.")
+                    .font(.callout).fixedSize(horizontal: false, vertical: true)
+                if let found, found.tuning != bolt.tuned {
+                    Button(bolt.tuned == nil ? "Use My Test's Sizes" : "Use My Latest Test") { edit.update("Use Tested Hole Sizes") { $0.useTestedSizes() } }
+                }
+                if bolt.tuned != nil {
+                    Button("Use Standard Sizes") { edit.update("Use Standard Hole Sizes") { $0.useStandardSizes() } }
+                }
+            }
+        }
+    }
 }
 
 struct BoltInspector: View {
@@ -145,7 +213,7 @@ struct BoltInspector: View {
         Section("Bolt") {
             Picker("Size", selection: Binding(get: { bolt.size }, set: { name in
                 guard let new = BoltSize.named(name) else { return }
-                edit.update("Change Bolt Size") { $0.setSize(new) }
+                edit.update("Change Bolt Size") { $0.changeSize(new) }
             })) {
                 ForEach(BoltSize.all) { Text($0.name).tag($0.name) }
             }
@@ -198,6 +266,7 @@ struct BoltInspector: View {
                 .help("What holds the bolt when there is no nut")
             }
         }
+        BoltSizesSection(bolt: bolt, edit: edit)
         BoltFitSection(model: model, id: id)
         if bolt.inHole {
             Section { Text("The hole in \(model.bodyName(bolt.face.body)) stays as it is.").font(.caption).foregroundStyle(.secondary) }

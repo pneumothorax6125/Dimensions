@@ -39,7 +39,7 @@ extension RegenResult {
 }
 
 enum BoltBuilder {
-    /// The gap each side of a nut that is pressed in.
+    /// The gap each side of a nut that is pressed in, where no Bolt Fit Test said otherwise.
     static let pressGap = 0.05
     /// Parts this close together are bolted together as one stack.
     static let stackGap = 1.0
@@ -214,7 +214,7 @@ enum BoltBuilder {
 
 extension Regenerator {
     static func bolt(_ f: BoltFeature, _ feature: Feature, _ r: inout RegenResult) throws {
-        guard let size = BoltSize.named(f.size) else { throw KernelError(message: "there is no \(f.size) bolt here: pick another size") }
+        guard let size = f.boltSize else { throw KernelError(message: "there is no \(f.size) bolt here: pick another size") }
         guard let head = size.heads[f.head] else { throw KernelError(message: "\(size.name) bolts don't come with a \(f.head.title.lowercased()) head: pick another head or size") }
         let custom = try f.length.map { try r.parameters.value(of: $0, kind: .length) }
         if let custom, custom < size.diameter { throw KernelError(message: "the bolt is too short: give it at least \(mm(size.diameter)) mm") }
@@ -251,7 +251,7 @@ extension Regenerator {
         }
 
         // The nut.
-        let gap = f.fit == .press ? BoltBuilder.pressGap : try r.parameters.value(of: f.slipGap, kind: .length)
+        let gap = f.fit == .press ? f.tuned?.pressGap ?? BoltBuilder.pressGap : try r.parameters.value(of: f.slipGap, kind: .length)
         guard gap >= 0, gap < size.nutWidth / 2 else { throw KernelError(message: "the gap round the nut has to be between 0 and \(mm(size.nutWidth / 2)) mm") }
         let last = site.last, entry = max(last.lo, seat)
         var pockets: [KBody] = [], pocketBody: FeatureID?
@@ -276,7 +276,9 @@ extension Regenerator {
                 nut = (end - deep, end - deep + size.nutHeight)
             }
         case .squareSlot?:
-            let high = size.squareNutHeight + 2 * gap
+            // The test finds how tight a nut sits by its flats; over and under it, it needs some room whatever that says.
+            let above = f.fit == .press ? max(gap, BoltBuilder.pressGap) : gap
+            let high = size.squareNutHeight + 2 * above
             let room = end - entry - high
             guard room >= 2 * BoltBuilder.leastWall else {
                 throw KernelError(message: "the part is too thin here for a slot for the nut: it needs \(mm(high + 2 * BoltBuilder.leastWall)) mm under the head, "
@@ -300,7 +302,7 @@ extension Regenerator {
             pockets.append(try axis.prism([SIMD2(-half, -half), SIMD2(best.out, -half), SIMD2(best.out, half), SIMD2(-half, half)], from, from + high,
                                           along: best.along, "\(feature.id).slot"))
             pocketBody = last.body
-            nut = (from + gap, from + gap + size.squareNutHeight)
+            nut = (from + above, from + above + size.squareNutHeight)
             nutAlong = best.along
         }
 
@@ -415,7 +417,7 @@ extension Regenerator {
 
     /// Whether a bolt of this size is long enough to come out at the far side where it is put.
     public static func boltGoesThrough(_ f: BoltFeature, _ r: RegenResult, skipping references: Set<FeatureID>) -> Bool {
-        guard let size = BoltSize.named(f.size), let longest = size.lengths.last else { return true }
+        guard let size = f.boltSize, let longest = size.lengths.last else { return true }
         let parts = r.bodies.filter { !r.boltBodies.contains($0.id) && !references.contains(rootBody($0.id)) }
         guard let site = try? BoltBuilder.faceSite(f, size, reach: -.infinity, parts, r) else { return true }
         return site.end + size.diameter <= longest

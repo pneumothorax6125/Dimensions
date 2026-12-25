@@ -3,6 +3,7 @@
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
+import CADKernel
 import SwiftUI
 
 /// One thing the palette can do.
@@ -61,8 +62,8 @@ enum PaletteSearch {
 
 extension DocumentModel {
     /// Everything the palette offers for this part right now: the tools that fit what the user is doing, the view and file
-    /// commands, and "Edit" for each feature.
-    func paletteItems() -> [PaletteItem] {
+    /// commands, and "Edit" for each feature. `open` opens a ready-made part, which only a view can do; without it those are left out.
+    func paletteItems(open: (@MainActor (CADDocument) -> Void)? = nil) -> [PaletteItem] {
         var items: [PaletteItem] = []
         func add(_ title: String, _ group: String, keywords: String = "", shortcut: ShortcutCommand? = nil, detail: String? = nil,
                  _ perform: @escaping @MainActor () -> Void) {
@@ -168,6 +169,12 @@ extension DocumentModel {
             add("Make It Move", "Test", keywords: "motion slide press button travel piece moving animate") { self.openTest(.motion); self.startMakingMove() }
         }
 #endif
+        if let open {
+            add("New Fit Test", "File", keywords: "clearance gap peg slide tolerance print") { open(.fitTest()) }
+            for size in BoltSize.all {
+                add("New Bolt Fit Test \(size.name)", "File", keywords: "screw nut insert hole size press slip tolerance print") { open(.boltFitTest(size)) }
+            }
+        }
         add("Export Picture…", "File", keywords: "save image render screenshot png jpeg transparent") { self.exportImageWithDialog() }
         add("Import STEP…", "File", keywords: "open", shortcut: .importSTEP) { self.importSTEP() }
         add("Import STL…", "File", keywords: "open mesh") { self.importSTL() }
@@ -206,6 +213,9 @@ struct CommandPaletteView: View {
     @State private var selected = 0
     @FocusState private var focused: Bool
     @Environment(\.accent) private var accent
+    #if os(macOS)
+    @Environment(\.newDocument) private var newDocument
+    #endif
 
     private var results: [PaletteItem] { PaletteSearch.rank(query, items) }
 
@@ -264,7 +274,14 @@ struct CommandPaletteView: View {
             .onKeyPress(.upArrow) { move(-1, in: shown.count); return .handled }
             .onKeyPress(.escape) { close(); return .handled }
         }
-        .onAppear { items = model.paletteItems(); focused = true }
+        .onAppear {
+            #if os(macOS)
+            items = model.paletteItems { document in PartWindows.open { newDocument { CADFile(document: document) } } }
+            #else
+            items = model.paletteItems()
+            #endif
+            focused = true
+        }
         .onChange(of: query) {
             selected = 0
             if let first = results.first { announce(first) }

@@ -98,7 +98,7 @@ public enum BoltCheck {
     private static func mm(_ v: Double) -> String { String(format: "%g", (v * 10).rounded() / 10) }
 
     private static func check(_ bolt: Part, among bought: [Part], _ r: RegenResult, _ fit: inout BoltFit) throws {
-        guard let info = r.bolts[bolt.piece.step], let size = BoltSize.named(info.made.size), let head = size.heads[info.made.head],
+        guard let info = r.bolts[bolt.piece.step], let size = info.made.boltSize, let head = size.heads[info.made.head],
               abs(bolt.shape.volume - info.volume) < 0.005 * info.volume, let axis = axis(of: bolt.shape, size, length: info.length) else {
             fit.issues.append(unchecked(fit.name, bolt.body))
             return
@@ -276,7 +276,9 @@ public enum BoltCheck {
         guard info.made.inHole else { return Grip(hold: info.made.hold, body: last.body, entry: entry, end: last.hi) }
         // A hole that was there says itself what it is for: how wide it is where the bolt goes in.
         let hole = 2 * (last.points.filter { $0.depth > entry - 0.1 && $0.depth < entry + size.diameter }.map(\.radius).min() ?? size.clearance / 2)
-        let hold: BoltHold = hole < size.diameter - 0.05 ? .plastic : size.insert.map { abs($0.diameter - hole) < 0.15 } == true ? .insert : .passes
+        // A hole of the Bolt Fit Test is up to 0.2 mm off the standard one, and the bolt need not know of it.
+        let forInsert = size.insert.map { abs($0.diameter - hole) < 0.25 && abs($0.diameter - hole) < abs(size.clearance - hole) } ?? false
+        let hold: BoltHold = hole < size.diameter - 0.05 ? .plastic : forInsert ? .insert : .passes
         return Grip(hold: hold, body: last.body, entry: entry, end: last.hi)
     }
 

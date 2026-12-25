@@ -20,6 +20,7 @@ struct SettingsView: View {
     @AppStorage(Preferences.sendUsageStatistics) private var sendUsageStatistics = true
     @AppStorage(Preferences.printer) private var printerID = Preferences.defaultPrinterID
     @AppStorage(Preferences.fitClearance) private var fitClearance = 0.2
+    @AppStorage(Preferences.boltTests) private var boltTests = BoltTestResults()
     @AppStorage(Preferences.filamentPricePerKg) private var filamentPrice = 0.0
     @AppStorage(Preferences.printerCustomX) private var printerX = 200.0
     @AppStorage(Preferences.printerCustomY) private var printerY = 200.0
@@ -320,6 +321,18 @@ struct SettingsView: View {
             } label: {
                 Text("Fit clearance")
                 Text("The gap on each side that lets two printed parts slide together. Print File ▸ New Fit Test once and choose the hole the peg slides into snugly (one dot is 0.1 mm, five dots 0.4 mm). The assistant sizes lids, pegs and pockets with it.")
+            }
+            LabeledContent {
+                VStack(alignment: .trailing) {
+                    Text(boltTests.isEmpty ? "Standard" : "Tested: \(boltTests.sizes.joined(separator: ", "))")
+                    if !boltTests.isEmpty {
+                        Button("Use Standard Sizes") { boltTests = BoltTestResults() }
+                            .help("Forget what the Bolt Fit Test found, for every size")
+                    }
+                }
+            } label: {
+                Text("Bolt holes")
+                Text("How wide holes and nut pockets are made for bolts. Print File ▸ New Bolt Fit Test for a size you use, and click what fits under Print ▸ Bolt Fit. Sizes without a test are standard. What is already in a part stays as it is.")
             }
             LabeledContent {
                 TextField("Price", value: $filamentPrice, format: .currency(code: Locale.current.currency?.identifier ?? "USD"))

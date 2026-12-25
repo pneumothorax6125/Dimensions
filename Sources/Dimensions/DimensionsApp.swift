@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import AppKit
 import CADCore
+import CADKernel
 import SwiftUI
 
 /// Lets AppKit code open SwiftUI windows once a view has captured the action.
@@ -196,6 +197,11 @@ struct DimensionsCommands: Commands {
                 .disabled(model == nil)
             Button("Open in Bambu Studio") { model?.openInBambuStudio() }.disabled(model == nil)
             Button("New Fit Test") { PartWindows.open { newDocument { CADFile(document: .fitTest()) } } }
+            Menu("New Bolt Fit Test") {
+                ForEach(BoltSize.all) { size in
+                    Button(size.name) { PartWindows.open { newDocument { CADFile(document: .boltFitTest(size)) } } }
+                }
+            }
             Button("Export Picture…") { model?.exportImageWithDialog() }.disabled(model == nil)
         }
         CommandGroup(before: .toolbar) {

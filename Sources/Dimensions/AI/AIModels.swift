@@ -52,6 +52,16 @@ struct PrintingInfo: Encodable, Equatable {
     var bed: [Double]
     /// The gap on each side that makes two printed parts slide together on this printer (mm).
     var fitClearance: Double
+    /// The holes the user found to fit with the Bolt Fit Test, where they did one.
+    var testedBoltHoles: [TestedBoltHoles]? = nil
+}
+
+/// Hole diameters found for one size of bolt on this printer (mm); left out where the standard one stands.
+struct TestedBoltHoles: Encodable, Equatable {
+    var size: String
+    var clearance: Double?
+    var intoPlastic: Double?
+    var insert: Double?
 }
 
 struct ParameterInfo: Encodable, Equatable {

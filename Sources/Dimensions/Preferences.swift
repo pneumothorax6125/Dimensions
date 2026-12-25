@@ -111,6 +111,13 @@ enum Preferences {
         return v > 0 && v < 2 ? v : 0.2
     }
 
+    /// What the Bolt Fit Test found, by size of bolt (BoltTestResults, as JSON). Read when a hole or bolt is made, never when one is rebuilt.
+    static let boltTests = "boltTests"
+    static var boltTestResults: BoltTestResults { printerStore.string(forKey: boltTests).flatMap(BoltTestResults.init) ?? BoltTestResults() }
+
+    /// The ready-made holes, in the sizes the fit tests found.
+    static var holePresets: [HolePreset] { HolePreset.all(fit: fitClearanceValue, bolts: boltTestResults) }
+
     /// What a kilogram of filament costs, in the Mac's currency; 0 shows no cost.
     static let filamentPricePerKg = "filamentPricePerKg"
 

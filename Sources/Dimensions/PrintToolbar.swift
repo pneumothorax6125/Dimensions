@@ -1,5 +1,5 @@
 // The Print workspace's tools: the printer (Settings ▸ Printing's), the filament, the layers, Split for a part too big for the bed, the
-// side that lies on the bed (SideDown.swift), and the Fit and Order Summary panels (PrintTools.swift). The check, the turn on the bed and the export are in the panel at the right (PrintViews.swift).
+// side that lies on the bed (SideDown.swift), the Fit and Order Summary panels (PrintTools.swift) and Bolt Fit (BoltFitPanel.swift). The check, the turn on the bed and the export are in the panel at the right (PrintViews.swift).
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
@@ -38,6 +38,9 @@ struct PrintToolbar: View {
                 MoldGroup(title: "Fit") {
                     PopoverToolButton(title: "Fit", icon: "ruler", help: "How much room your printer needs between parts that slide together") {
                         FitPanel(close: $0)
+                    }
+                    PopoverToolButton(title: "Bolt Fit", icon: "bolt", help: "How wide holes and nut pockets have to be for real bolts, on your printer") {
+                        BoltFitPanel(close: $0)
                     }
                 }
             },
