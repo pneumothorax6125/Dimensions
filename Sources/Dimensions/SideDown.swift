@@ -28,6 +28,7 @@ extension DocumentModel {
     func toggleSideDownPick() {
         if pickingSideDown { return endSideDownPick() }
         if pendingTool != nil { cancelTool() }
+        endFitSpotPick()
         selection = []
         sideDownNote = nil
         pickingSideDown = true

@@ -222,7 +222,9 @@ enum AITools {
                 Also gives printing: {printer, bed, fit_clearance}, the user's printer and the gap on each side that makes two printed \
                 parts slide together on it (from their own fit test): size lids, pegs, pockets and sliding fits with fit_clearance, and \
                 keep every part within bed. When they printed a bolt fit test, printing also has tested_bolt_holes: the hole diameters that \
-                fit on their printer, by bolt size. create_hole's presets use them; use them for holes you draw yourself, too.
+                fit on their printer, by bolt size. create_hole's presets use them; use them for holes you draw yourself, too. \
+                When they tried test pieces, filament_clearances has the gap found for each of those filaments: use it instead of \
+                fit_clearance for a body in that filament (a body without one is taken for PLA).
 
                 Returns {documents: [{id, name, path, is_active, feature_count}], printing}. path is null for a part that has not been \
                 saved; is_active marks the part in the front window. An empty list means no part is open.

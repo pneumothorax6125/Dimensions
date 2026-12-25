@@ -950,7 +950,7 @@ struct HoleInspector: View {
                 Menu("Screws, inserts, magnets…") {
                     ForEach(HolePreset.groups, id: \.self) { group in
                         Section(group) {
-                            ForEach(Preferences.holePresets.filter { $0.group == group }) { preset in
+                            ForEach(Preferences.holePresets(fit: model.fitClearance(of: hole.face.body)).filter { $0.group == group }) { preset in
                                 Button(preset.menuTitle) { edit.update("Use \(preset.title)") { preset.apply(to: &$0) } }
                             }
                         }

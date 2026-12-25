@@ -526,6 +526,12 @@ final class DocumentModel {
     var pickingRenderFocus = false
     /// Print ▸ This Side Down is waiting for a click on a face (SideDown.swift), and what was wrong with the last one.
     var pickingSideDown = false
+    /// Print ▸ Test Piece is waiting for a click on the spot (FitSpotTool.swift), what was wrong with the last one, whether its panel is
+    /// open, and the spot that is about.
+    var pickingFitSpot = false
+    var fitSpotNote: String?
+    var showFitPiece = false
+    var fitSpotID: String?
     /// Test ▸ Motion ▸ Make It Move is asking which piece, which way and how far (MakeItMove.swift).
     var makingMove: MoveInMaking?
     var sideDownNote: String?
@@ -2022,6 +2028,9 @@ final class DocumentModel {
             return
         }
         if pickingSideDown { return pickSideDown(pick) }
+        #if os(macOS)
+        if pickingFitSpot { return pickFitSpot(pick) }
+        #endif
         if makingMove != nil { return pickPieceToMove(pick) }
         if let tool = pendingTool {
             toolClick(tool, pick, additive: additive, single: single)
@@ -2176,7 +2185,7 @@ final class DocumentModel {
     /// Instruction shown next to the cursor while the app waits for a pick.
     /// Where the cursor is in the viewport (window coordinates) while that prompt is showing.
     var cursorPromptAt: CGPoint?
-    var cursorPrompt: String? { isPickingSketchPlane ? Self.sketchPlanePrompt : pickingSideDown ? sideDownPrompt
+    var cursorPrompt: String? { isPickingSketchPlane ? Self.sketchPlanePrompt : pickingSideDown ? sideDownPrompt : pickingFitSpot ? fitSpotPrompt
         : makingMove.map { $0.body == nil } == true ? makingMovePrompt : toolPrompt }
     /// The one way the app asks for somewhere to draw, next to the cursor and in the hint line.
     static let sketchPlanePrompt = "Click the floor, front or side plane, or a flat face, to draw on"

@@ -138,7 +138,7 @@ struct PrintCheckMoment: Equatable {
         revision = model.documentRevision
         printer = Preferences.printerID
         volume = Preferences.printerVolume
-        fitGap = Preferences.fitClearanceValue
+        fitGap = model.fitClearance
         layer = model.printLayerHeight
     }
 }
@@ -150,6 +150,7 @@ struct PrintCheckResult: View {
     // The settings the check depends on, read in `body` so that it draws again (and so checks again) when one is changed.
     @AppStorage(Preferences.printer) private var printerID = Preferences.defaultPrinterID
     @AppStorage(Preferences.fitClearance) private var fitGap = 0.0
+    @AppStorage(Preferences.filamentFits) private var filamentFits = FilamentFits()
     @AppStorage(Preferences.printerCustomX) private var bedX = 0.0
     @AppStorage(Preferences.printerCustomY) private var bedY = 0.0
     @AppStorage(Preferences.printerCustomZ) private var bedZ = 0.0
@@ -157,7 +158,7 @@ struct PrintCheckResult: View {
     @State private var returns = 0
 
     var body: some View {
-        let _ = (printerID, fitGap, bedX, bedY, bedZ, returns)
+        let _ = (printerID, fitGap, filamentFits,bedX, bedY, bedZ, returns)
         VStack(alignment: .leading, spacing: DS.Spacing.space5) {
             if let findings {
                 let verdict = PrintCheckPanel.verdict(of: findings, anythingToPrint: !model.printBodies.isEmpty)
@@ -229,7 +230,7 @@ extension DocumentModel {
         let names = Dictionary(bodies.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
         return DesignChecker.check(bodies: data, laidOut: laidOut, errors: errors, parameterCount: document.parameters.count, fixedSizes: [],
                                    featureCount: document.features.count, bed: [volume.x, volume.y, volume.z], minWall: 1.2,
-                                   fit: Preferences.fitClearanceValue, layer: printLayerHeight, turn: printTurn,
+                                   fit: fitClearance, layer: printLayerHeight, turn: printTurn,
                                    names: names, bolts: bolts.filter { !isHidden($0.body) })
             .filter { PrintCheckPanel.printCodes.contains($0.code) }
     }

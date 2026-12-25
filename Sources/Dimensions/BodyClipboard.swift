@@ -147,7 +147,7 @@ extension DocumentModel {
     }
 
     /// A body written out as STEP and read back as bytes.
-    private static func stepData(of body: KBody) throws -> Data {
+    nonisolated static func stepData(of body: KBody) throws -> Data {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).step")
         defer { try? FileManager.default.removeItem(at: url) }
         try KBody.exportSTEP([body], to: url)

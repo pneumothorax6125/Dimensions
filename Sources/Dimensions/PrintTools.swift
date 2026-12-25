@@ -13,13 +13,18 @@ struct PopoverToolButton<Content: View>: View {
     let title: String
     let icon: String
     let help: String
+    /// Whether it is open, for a panel that something else opens too; without it the button keeps that itself.
+    var shown: Binding<Bool>? = nil
+    /// Marked although its panel is closed: what it started is waiting for a click.
+    var marked = false
     @ViewBuilder let content: (_ close: @escaping () -> Void) -> Content
     @State private var open = false
 
     var body: some View {
-        ToolButton(title: title, icon: icon, active: open, help: help) { open.toggle() }
-            .popover(isPresented: $open, arrowEdge: ToolListMetrics.arrowEdge) {
-                content { open = false }
+        let open = shown ?? $open
+        ToolButton(title: title, icon: icon, active: open.wrappedValue || marked, help: help) { open.wrappedValue.toggle() }
+            .popover(isPresented: open, arrowEdge: ToolListMetrics.arrowEdge) {
+                content { open.wrappedValue = false }
                     .environment(\.toolsOnTint, false)
                     .padding(DS.Spacing.space6)
                     .frame(width: 320)
@@ -31,6 +36,7 @@ struct PopoverToolButton<Content: View>: View {
 struct FitPanel: View {
     let close: () -> Void
     @AppStorage(Preferences.fitClearance) private var fit = 0.2
+    @AppStorage(Preferences.filamentFits) private var filaments = FilamentFits()
     @Environment(\.newDocument) private var newDocument
 
     var body: some View {
@@ -53,6 +59,12 @@ struct FitPanel: View {
             .labelsHidden()
             Text("Magnet holes, threads and Split's joints made from now on use it. What is already in the part stays as it is.")
                 .font(.caption).foregroundStyle(.secondary)
+            if !filaments.isEmpty {
+                Divider()
+                Text("Found with test pieces").font(.subheadline.weight(.semibold))
+                FilamentFitList()
+                Text("Parts in these filaments use their own number instead.").font(.caption).foregroundStyle(.secondary)
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
     }

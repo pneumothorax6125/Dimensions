@@ -1161,12 +1161,14 @@ public struct CADDocument: Codable, Hashable, Sendable {
     public var printDown: [FeatureID: String] = [:]
     /// Print ▸ Print settings: what the user chose for this part; the rest is as picked in Bambu Studio.
     public var printChoices = PrintChoices()
+    /// Print ▸ Test Piece: the spots that have to fit, and how their test pieces fitted. They change nothing that is built.
+    public var fitSpots: [FitSpot] = []
 
-    public init(parameters: [Parameter] = [], features: [Feature] = []) {
+    public init(parameters:[Parameter] = [], features: [Feature] = []) {
         self.parameters = parameters; self.features = features
     }
 
-    private enum CodingKeys: String, CodingKey { case version, parameters, features, rollback, hidden, locked, bodyNames, bodyColors, bodyMaterials, bodyFilaments, bodyRoughness, bodyOpacity, faceAppearance, folders, folderOf, browserOrder, parameterFolders, parameterFolderOf, molds, printSplits, variants, stressTests, motion, referenceBodies, printedPieces, printTurn, printDown, printChoices, thumbnail }
+    private enum CodingKeys: String, CodingKey { case version, parameters, features, rollback, hidden, locked, bodyNames, bodyColors, bodyMaterials, bodyFilaments, bodyRoughness, bodyOpacity, faceAppearance, folders, folderOf, browserOrder, parameterFolders, parameterFolderOf, molds, printSplits, variants, stressTests, motion, referenceBodies, printedPieces, printTurn, printDown, printChoices, fitSpots, thumbnail }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -1198,6 +1200,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         printTurn = try c.decodeIfPresent(Double.self, forKey: .printTurn) ?? 0
         printDown = try c.decodeIfPresent([FeatureID: String].self, forKey: .printDown) ?? [:]
         printChoices = try c.decodeIfPresent(PrintChoices.self, forKey: .printChoices) ?? PrintChoices()
+        fitSpots = try c.decodeIfPresent([FitSpot].self, forKey: .fitSpots) ?? []
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -1230,6 +1233,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         if printTurn != 0 { try c.encode(printTurn, forKey: .printTurn) }
         if !printDown.isEmpty { try c.encode(printDown, forKey: .printDown) }
         if !printChoices.isEmpty { try c.encode(printChoices, forKey: .printChoices) }
+        if !fitSpots.isEmpty { try c.encode(fitSpots, forKey: .fitSpots) }
         // A picture of the part for Finder's Quick Look; given when saving, never part of the design itself.
         if let png = encoder.userInfo[.cadThumbnail] as? Data { try c.encode(png, forKey: .thumbnail) }
     }
@@ -1260,6 +1264,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         d.printTurn = 0  // where it sits on the bed is only for printing
         d.printDown = [:]
         d.printChoices = PrintChoices()
+        d.fitSpots = []
         d.variants = []  // a version only matters once applied, as parameter values
         for i in d.features.indices {
             d.features[i].name = ""

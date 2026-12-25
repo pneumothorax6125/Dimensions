@@ -80,9 +80,10 @@ extension CADService {
             throw AIError(.featureNotFound, "There is no body with the id \(body).",
                           reason: "The bodies are: \(model.bodies.map(\.id).joined(separator: ", ")).")
         }
+        let room = model.fitClearance
         let task = Task.detached(priority: .userInitiated) {
             try MotionCheck.run(doc, parameter: parameter, from: from, to: to, steps: steps, pairs: pairs.map { .init($0.0, $0.1) },
-                                keepMeshes: false, room: Preferences.fitClearanceValue, stop: { Task.isCancelled })
+                                keepMeshes: false, room: room, stop: { Task.isCancelled })
         }
         let o: MotionOutcome
         do {

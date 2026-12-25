@@ -115,8 +115,22 @@ enum Preferences {
     static let boltTests = "boltTests"
     static var boltTestResults: BoltTestResults { printerStore.string(forKey: boltTests).flatMap(BoltTestResults.init) ?? BoltTestResults() }
 
+    /// The clearance found for each filament with a test piece (FilamentFits, as JSON). Read when something is made, never when it is rebuilt.
+    static let filamentFits = "filamentFits"
+    static var filamentFitResults: FilamentFits {
+        get { printerStore.string(forKey: filamentFits).flatMap(FilamentFits.init) ?? FilamentFits() }
+        set { printerStore.set(newValue.rawValue, forKey: filamentFits) }
+    }
+    /// The gap on each side that slides in this filament (nil: none was chosen, which counts as PLA): its own where a test piece found
+    /// one, else the one for every filament.
+    static func fitClearance(filament: String?) -> Double {
+        filamentFitResults[filament ?? "PLA"]?.clearance ?? fitClearanceValue
+    }
+
     /// The ready-made holes, in the sizes the fit tests found.
-    static var holePresets: [HolePreset] { HolePreset.all(fit: fitClearanceValue, bolts: boltTestResults) }
+    static var holePresets: [HolePreset] { holePresets(fit: fitClearanceValue) }
+    /// The same for a body whose filament has a clearance of its own.
+    static func holePresets(fit: Double) -> [HolePreset] { HolePreset.all(fit: fit, bolts: boltTestResults) }
 
     /// What a kilogram of filament costs, in the Mac's currency; 0 shows no cost.
     static let filamentPricePerKg = "filamentPricePerKg"

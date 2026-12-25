@@ -344,7 +344,7 @@ extension CADService {
             }
         }
         let findings = DesignChecker.check(bodies: data, errors: errors.map { (feature: $0.0, message: $0.1) }, parameterCount: doc.parameters.count, fixedSizes: fixed,
-                                           featureCount: doc.features.count, bed: bedSize, minWall: wall, fit: Preferences.fitClearanceValue,
+                                           featureCount: doc.features.count, bed: bedSize, minWall: wall, fit: model.fitClearance,
                                            layer: model.printLayerHeight, bolts: await model.boltFits())
         let errorsN = findings.filter { $0.severity == "error" }.count, warnings = findings.filter { $0.severity == "warning" }.count
         let notes = findings.filter { $0.severity == "note" }.count

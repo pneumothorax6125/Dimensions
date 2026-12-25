@@ -130,6 +130,9 @@ extension DocumentModel {
         if workspace == .print, !printBodies.isEmpty {
             add("This Side Down", "Print", keywords: "lay on bed orientation flip rotate face") { self.toggleSideDownPick() }
         }
+        if !printBodies.isEmpty {
+            add("Test Piece", "Print", keywords: "fit spot tight loose clearance gap cut out small print try") { self.startFitPiece() }
+        }
         #endif
         add("Split to Print…", "View", keywords: "cut pieces printer build volume too big large connectors dowel pin dovetail magnet") { self.startSplit() }
         add("Make a Mold…", "View", keywords: "cast silicone resin two part halves") { self.startMold() }
