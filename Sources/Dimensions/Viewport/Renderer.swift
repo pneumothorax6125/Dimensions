@@ -611,8 +611,12 @@ final class Renderer {
         /// The body as the pick buffer knows it, and how far the exploded view shifts it (the beads are shifted with it).
         var pickBody = 0
         var shift = SIMD3<Float>.zero
-        /// The beads of its real slice, when the renderer has been given some: which ones (`printedBeads`), and their buffers.
-        var beadSource: ObjectIdentifier?
+        /// What the buffers were made from, to tell what a new scene leaves as it is (see setScene).
+        var mesh = Mesh.empty
+        /// The beads of its real slice, when the renderer has been given some: which ones (`printedBeads`) and where, and their buffers.
+        /// (The beads themselves are kept, not their address: another body's could come to lie there.)
+        var beadSource: PrintedBeads?
+        var beadShift = SIMD3<Float>.zero
         var beadVertices: MTLBuffer?
         var beadBeside: MTLBuffer?
         var beadIndices: MTLBuffer?
@@ -1221,9 +1225,29 @@ final class Renderer {
         cmd.waitUntilCompleted()
     }
 
+    /// What the last setScene had to do: bodies kept as they were, only moved or bent, and built from nothing.
+    private(set) var sceneWork = (kept: 0, moved: 0, built: 0)
+
     /// `offsets` shifts each body (same order) as the exploded view asks; empty: every body in place.
+    /// The Exploded View and Motion ask for this on every frame, so what a body has on the GPU is kept as far as it still holds.
     func setScene(_ meshes: [BodyMesh], offsets: [SIMD3<Float>] = []) {
-        bodies = meshes.enumerated().map { upload($1, shift: offsets[safe: $0] ?? .zero) }
+        sceneWork = (0, 0, 0)
+        let before = Dictionary(bodies.map { ($0.pickBody, $0) }, uniquingKeysWith: { a, _ in a })
+        bodies = meshes.enumerated().map { i, m in
+            let shift = offsets[safe: i] ?? .zero
+            // The same triangles and edges, whatever the places of their corners.
+            guard let was = before[m.index], was.mesh.indices == m.mesh.indices, was.mesh.triangleFace == m.mesh.triangleFace,
+                  was.mesh.segmentEdge == m.mesh.segmentEdge, was.mesh.positions.count == m.mesh.positions.count else {
+                sceneWork.built += 1
+                return upload(m, shift: shift)
+            }
+            if was.shift == shift, was.mesh.positions == m.mesh.positions, was.mesh.normals == m.mesh.normals, was.mesh.segments == m.mesh.segments {
+                sceneWork.kept += 1
+                return was
+            }
+            sceneWork.moved += 1
+            return moved(was, to: m.mesh, shift: shift)
+        }
         bodyIndices = meshes.map(\.index)
     }
 
@@ -1343,6 +1367,49 @@ final class Renderer {
         g.segmentCount = segs.count
         g.pickBody = m.index
         g.shift = shift
+        g.mesh = mesh
+        return g
+    }
+
+    /// A body whose corners are elsewhere now, but still make the same triangles and edges. The places go into new buffers, never
+    /// into the ones there are: the GPU may be drawing those, and the ray tracer tells by the buffer that something moved.
+    private func moved(_ was: GPUBody, to mesh: Mesh, shift: SIMD3<Float>) -> GPUBody {
+        var g = was
+        g.mesh = mesh
+        g.shift = shift
+        g.printFaces = nil  // made again when the print preview draws it
+        g.printCorners = nil
+        g.printVertexCount = 0
+        if let old = was.faces {
+            g.faces = device.makeBuffer(length: old.length, options: .storageModeShared)
+            if let new = g.faces {
+                let n = old.length / MemoryLayout<FaceVertex>.stride
+                let from = old.contents().bindMemory(to: FaceVertex.self, capacity: n), to = new.contents().bindMemory(to: FaceVertex.self, capacity: n)
+                mesh.positions.withUnsafeBufferPointer { p in
+                    mesh.normals.withUnsafeBufferPointer { q in
+                        for v in 0..<n {
+                            let k = v * 3
+                            to[v] = FaceVertex(px: p[k] + shift.x, py: p[k + 1] + shift.y, pz: p[k + 2] + shift.z,
+                                               nx: q[k], ny: q[k + 1], nz: q[k + 2], id: from[v].id)
+                        }
+                    }
+                }
+            }
+        }
+        if let old = was.segments {
+            g.segments = device.makeBuffer(length: old.length, options: .storageModeShared)
+            if let new = g.segments {
+                let n = was.segmentCount
+                let from = old.contents().bindMemory(to: SegmentInstance.self, capacity: n), to = new.contents().bindMemory(to: SegmentInstance.self, capacity: n)
+                mesh.segments.withUnsafeBufferPointer { s in
+                    for i in 0..<n {
+                        let k = i * 6
+                        to[i] = SegmentInstance(ax: s[k] + shift.x, ay: s[k + 1] + shift.y, az: s[k + 2] + shift.z,
+                                                bx: s[k + 3] + shift.x, by: s[k + 4] + shift.y, bz: s[k + 5] + shift.z, id: from[i].id)
+                    }
+                }
+            }
+        }
         return g
     }
 
@@ -1353,9 +1420,11 @@ final class Renderer {
         var uploaded = false
         for i in bodies.indices {
             let beads = printedBeads[safe: i] ?? nil
-            let source = beads.map { ObjectIdentifier($0) }
-            guard source != bodies[i].beadSource else { continue }
-            bodies[i].beadSource = source
+            guard beads !== bodies[i].beadSource || beads != nil && bodies[i].beadShift != bodies[i].shift else { continue }
+            let same = beads === bodies[i].beadSource  // only moved: which triangles they are is as it was
+            let (beside, indices) = same ? (bodies[i].beadBeside, bodies[i].beadIndices) : (nil, nil)
+            bodies[i].beadSource = beads
+            bodies[i].beadShift = bodies[i].shift
             bodies[i].beadVertices = nil
             bodies[i].beadBeside = nil
             bodies[i].beadIndices = nil
@@ -1371,8 +1440,8 @@ final class Renderer {
                 if shift != .zero { v[k].px += shift.x; v[k].py += shift.y; v[k].pz += shift.z }
             }
             bodies[i].beadVertices = vertices
-            bodies[i].beadBeside = makeBuffer(mesh.beside)
-            bodies[i].beadIndices = makeBuffer(mesh.indices)
+            bodies[i].beadBeside = beside ?? makeBuffer(mesh.beside)
+            bodies[i].beadIndices = indices ?? makeBuffer(mesh.indices)
             bodies[i].beadOuterCount = mesh.outerIndexCount
             bodies[i].beadInnerCount = mesh.indices.count - mesh.outerIndexCount
             uploaded = true
