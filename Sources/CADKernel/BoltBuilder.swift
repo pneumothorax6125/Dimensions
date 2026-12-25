@@ -21,6 +21,9 @@ public struct BoltInfo: Sendable {
     public var cuts: Bool
     /// The parts it goes through or into.
     public var holds: Set<FeatureID>
+    /// The step as it was built, and the bolt's own volume then, mm³: for the bolt check.
+    var made: BoltFeature
+    var volume: Double
 }
 
 extension RegenResult {
@@ -380,17 +383,18 @@ extension Regenerator {
 
         // The bought parts.
         var made: [FeatureID] = []
-        func add(_ id: FeatureID, _ name: String, _ body: KBody) {
+        func add(_ id: FeatureID, _ role: BoltPiece.Role, _ name: String, _ body: KBody) {
             r.bodies.append(BodyResult(id: id, name: r.bodyNames[id] ?? name, body: body))
             r.boltBodies.insert(id)
+            r.boltPieces[id] = BoltPiece(step: feature.id, role: role)
             made.append(id)
         }
-        add(feature.id, "\(size.name) × \(mm(length)) bolt",
-            try BoltBuilder.boltBody(axis, size, f.head, head, under: under, length: length, id: feature.id))
+        let shape = try BoltBuilder.boltBody(axis, size, f.head, head, under: under, length: length, id: feature.id)
+        add(feature.id, .bolt, "\(size.name) × \(mm(length)) bolt", shape)
         func ring(_ from: Double, _ n: Int) throws {
             let id = "\(feature.id)~washer~\(n)"
             let disc = try axis.cylinder(size.washerDiameter, from, from + size.washerHeight, "\(feature.id).washer\(n)")
-            add(id, "\(size.name) washer", try disc.boolean(axis.cylinder(size.washerHole, from - 1, from + size.washerHeight + 1, "\(feature.id).washer\(n).hole"), SK_CUT))
+            add(id, .washer, "\(size.name) washer", try disc.boolean(axis.cylinder(size.washerHole, from - 1, from + size.washerHeight + 1, "\(feature.id).washer\(n).hole"), SK_CUT))
         }
         if washer > 0 { try ring(under, 1) }
         if f.washer, f.nut == .surface { try ring(end, 2) }
@@ -402,10 +406,11 @@ extension Regenerator {
             } else {
                 whole = try axis.hexagon(size.nutWidth, nut.from, nut.to, "\(feature.id).nut")
             }
-            add("\(feature.id)~nut~1", "\(size.name) \(nutAlong == nil ? "nut" : "square nut")",
+            add("\(feature.id)~nut~1", .nut, "\(size.name) \(nutAlong == nil ? "nut" : "square nut")",
                 try whole.boolean(axis.cylinder(d, nut.from - 1, nut.to + 1, "\(feature.id).nut.hole"), SK_CUT))
         }
-        r.bolts[feature.id] = BoltInfo(length: length, note: note, bodies: made, cuts: !cutters.isEmpty, holds: Set(site.stack.map(\.body)))
+        r.bolts[feature.id] = BoltInfo(length: length, note: note, bodies: made, cuts: !cutters.isEmpty, holds: Set(site.stack.map(\.body)),
+                                       made: f, volume: shape.volume)
     }
 
     /// Whether a bolt of this size is long enough to come out at the far side where it is put.

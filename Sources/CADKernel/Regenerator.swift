@@ -143,6 +143,10 @@ public struct RegenResult: Sendable {
     public internal(set) var boltBodies: Set<FeatureID> = []
     /// Copies of bolts made together with a copy of the part they are in: that part's copy.
     var copiedInto: [FeatureID: FeatureID] = [:]
+    /// Which bolt each bought body belongs to, for the bolt check.
+    var boltPieces: [FeatureID: BoltPiece] = [:]
+    /// Bolts copied by themselves into one body: what went into it, and the body that made, to tell whether it was changed since.
+    var fusedBolts: [FeatureID: (whole: KBody, parts: [(piece: BoltPiece, shape: KBody)])] = [:]
     /// The document's bodies that stand for real things: a bolt's hole does not go through them.
     var referenceBodies: Set<FeatureID> = []
 
@@ -528,7 +532,12 @@ public enum Regenerator {
             for c in main.dropFirst() { all = try all.boolean(c.copy, SK_FUSE) }
             let name = r.bodyNames[feature.id] ?? (parts.isEmpty ? r.bodies[main[0].index].name : r.nextBodyName)
             r.bodies.append(BodyResult(id: feature.id, name: name, body: all))
-            if parts.isEmpty { r.boltBodies.insert(feature.id); return }
+            if parts.isEmpty {
+                r.boltBodies.insert(feature.id)
+                let known = main.compactMap { c in r.boltPieces[r.bodies[c.index].id].map { (piece: $0, shape: c.copy) } }
+                if known.count == main.count { r.fusedBolts[feature.id] = (all, known) }
+                return
+            }
             let sources = Set(parts.map { r.bodies[$0.index].id })
             var made: [Int: Int] = [:]
             for c in bolts {
@@ -536,6 +545,7 @@ public enum Regenerator {
                 let source = r.bodies[c.index], id = "\(feature.id)~\(source.id)~\(made[c.index]!)"
                 r.bodies.append(BodyResult(id: id, name: r.bodyNames[id] ?? source.name, body: c.copy))
                 r.boltBodies.insert(id)
+                r.boltPieces[id] = r.boltPieces[source.id]
                 if sources.contains(where: { r.fastened(source.id, $0) }) { r.copiedInto[id] = feature.id }
             }
         } else {
@@ -623,6 +633,7 @@ public enum Regenerator {
                     let id = "\(feature.id)~\(bolt.id)~\(k)" + b.id.dropFirst(bolt.id.count)
                     r.bodies.append(BodyResult(id: id, name: r.bodyNames[id] ?? b.name, body: try move(b.body, "\(feature.id).\(bolt.id).\(k).")))
                     r.boltBodies.insert(id)
+                    r.boltPieces[id] = r.boltPieces[b.id]
                 }
             }
         }

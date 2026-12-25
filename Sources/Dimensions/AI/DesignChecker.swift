@@ -113,7 +113,7 @@ enum DesignChecker {
 
     static func check(bodies: [BodyData], laidOut: LaidOut? = nil, errors: [(feature: String, message: String)], parameterCount: Int, fixedSizes: [String], featureCount: Int,
                       bed: [Double], minWall: Double, fit: Double = 0.2, layer: Double = 0.2, turn: Double = 0,
-                      names: [String: String] = [:]) -> [DesignFinding] {
+                      names: [String: String] = [:], bolts: [BoltFit] = []) -> [DesignFinding] {
         var out: [DesignFinding] = []
         /// A body as the messages name it: its name where one is given (the app's panel), else its id (for an assistant to act on).
         func label(_ id: String) -> String { names[id] ?? id }
@@ -125,6 +125,11 @@ enum DesignChecker {
         for b in bodies where !b.valid {
             out.append(DesignFinding(severity: "error", code: "INVALID_BODY", message: "\(label(b.id)) has a flaw in its shape (often two pieces only touching). It may not print or export. Make the pieces overlap a little.", about: [b.id],
                                      fix: "Look for features that only touch (make them overlap by 0.4 mm or more) or sliver faces from a fillet that is almost as big as its faces."))
+        }
+
+        for issue in bolts.flatMap(\.issues) {
+            out.append(DesignFinding(severity: issue.code == .unchecked ? "note" : "warning", code: "BOLT_FIT", message: issue.message, about: issue.bodies,
+                                     fix: issue.advice))
         }
 
         // Parameters: the user will want to change sizes later.
@@ -340,7 +345,7 @@ extension CADService {
         }
         let findings = DesignChecker.check(bodies: data, errors: errors.map { (feature: $0.0, message: $0.1) }, parameterCount: doc.parameters.count, fixedSizes: fixed,
                                            featureCount: doc.features.count, bed: bedSize, minWall: wall, fit: Preferences.fitClearanceValue,
-                                           layer: model.printLayerHeight)
+                                           layer: model.printLayerHeight, bolts: await model.boltFits())
         let errorsN = findings.filter { $0.severity == "error" }.count, warnings = findings.filter { $0.severity == "warning" }.count
         let notes = findings.filter { $0.severity == "note" }.count
         let summary = findings.isEmpty ? "No problems found." : [errorsN > 0 ? "\(errorsN) error\(errorsN == 1 ? "" : "s")" : nil, warnings > 0 ? "\(warnings) warning\(warnings == 1 ? "" : "s")" : nil,
