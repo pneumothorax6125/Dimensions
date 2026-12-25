@@ -6050,6 +6050,21 @@ SKHandle sk_import_stl(const char *data, size_t size, const char *featureId) {
   SK_CATCH(0)
 }
 
+SKHandle sk_name_faces(SKHandle body, const char *const *names, int count, const char *featureId) {
+  SK_TRY
+  Body *b;
+  auto keep = lookup(body, b);
+  if (!b) return 0;
+  if (count != b->faces.Extent()) {
+    setError("the names don't match the body's faces");
+    return 0;
+  }
+  std::vector<Named> named;
+  for (int i = 0; i < count; ++i) named.push_back({b->faces(i + 1), names[i]});
+  return store(makeBody(b->shape, named, featureOrDefault(featureId, "import")));
+  SK_CATCH(0)
+}
+
 /// Reads an STL file (binary or ASCII) as a welded triangle mesh, ready for simplifying.
 static bool readWeldedMesh(const char *data, size_t size, simpl::TriMesh &out) {
   std::istringstream in(std::string(data, size));

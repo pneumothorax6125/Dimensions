@@ -867,7 +867,32 @@ public struct ImportFeature: Codable, Hashable, Sendable {
     public var fileName: String
     /// The STEP or STL file's contents.
     public var data: Data
-    public init(fileName: String, data: Data) { self.fileName = fileName; self.data = data }
+    /// What its faces are called, in the file's order, when that is known: a linked part keeps the names they have in its original
+    /// ("plate.end"), so the steps after it still find them when a new version lists its faces in another order. Nil: named by place.
+    public var faceNames: [String]?
+    /// The part it is a copy of, when it can follow it (see `PartLink`).
+    public var link: PartLink?
+    public init(fileName: String, data: Data, faceNames: [String]? = nil, link: PartLink? = nil) {
+        self.fileName = fileName; self.data = data; self.faceNames = faceNames; self.link = link
+    }
+}
+
+/// Where a linked part was taken from, and which version. The shape itself is in the import step, so a part opens in full without
+/// the original; this only says where to look for a newer one.
+public struct PartLink: Codable, Hashable, Sendable {
+    /// Where the original is, "~" for the home folder.
+    public var path: String
+    /// The same from the folder this part is saved in, so moving both files together keeps the link. Nil until this part is saved.
+    public var relativePath: String?
+    /// The body in the original.
+    public var body: FeatureID
+    /// The version taken: a mark of the file as it was, byte for byte, and one of its design alone (a changed colour or picture
+    /// is no new version).
+    public var fileMark: String
+    public var designMark: String
+    public init(path: String, relativePath: String? = nil, body: FeatureID, fileMark: String, designMark: String) {
+        self.path = path; self.relativePath = relativePath; self.body = body; self.fileMark = fileMark; self.designMark = designMark
+    }
 }
 
 /// A reference image (a canvas) lying on a plane or flat face, centred at (u, v) in the plane's frame.
@@ -973,7 +998,7 @@ public struct Feature: Codable, Hashable, Sendable, Identifiable {
         case .shell: return "Shell"
         case .draft: return "Draft"
         case .project: return "Project"
-        case .importBody: return "Import"
+        case .importBody(let i): return i.link == nil ? "Import" : "Linked Part"
         case .image: return "Canvas"
         }
     }
@@ -1281,6 +1306,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
             d.features[i].name = ""
             if case .image(var f) = d.features[i].kind { f.opacity = 1; d.features[i].kind = .image(f) }
             if case .plane(var f) = d.features[i].kind { f.extent = nil; d.features[i].kind = .plane(f) }
+            if case .importBody(var f) = d.features[i].kind, f.link != nil { f.link = nil; d.features[i].kind = .importBody(f) }
         }
         return d
     }

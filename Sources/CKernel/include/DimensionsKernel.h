@@ -390,6 +390,9 @@ SKHandle sk_import_step(const char *data, size_t size, const char *featureId);
 /// "<featureId>.face<n>" like a STEP import's.
 SKHandle sk_import_stl(const char *data, size_t size, const char *featureId);
 
+/// The same body with its faces called `names`, one for each in the body's order (its edges are named after them, as always).
+SKHandle sk_name_faces(SKHandle body, const char *const *names, int count, const char *featureId);
+
 /// The most triangles sk_import_stl accepts. Sewing each one takes a while, and the body is slow to work with after.
 enum { SK_STL_MAX_TRIANGLES = 100000 };
 

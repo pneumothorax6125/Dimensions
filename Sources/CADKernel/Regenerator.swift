@@ -208,16 +208,20 @@ public final class RegenCache: @unchecked Sendable {
 final class ImportCache: @unchecked Sendable {
     static let shared = ImportCache()
     private let lock = NSLock()
-    private var bodies: [FeatureID: (data: Data, body: KBody)] = [:]
+    private var bodies: [FeatureID: (data: Data, faceNames: [String]?, body: KBody)] = [:]
 
-    func body(_ data: Data, featureID: FeatureID) throws -> KBody {
+    func body(_ data: Data, featureID: FeatureID, faceNames: [String]? = nil) throws -> KBody {
         lock.lock()
-        if let hit = bodies[featureID], hit.data == data { lock.unlock(); return hit.body }
+        if let hit = bodies[featureID], hit.data == data, hit.faceNames == faceNames { lock.unlock(); return hit.body }
         lock.unlock()
-        let body = try KBody.importModel(data, featureID: featureID)
+        var body = try KBody.importModel(data, featureID: featureID)
+        // Names that don't fit the file (it was changed by hand) are left alone: its faces are then named by place, as in any import.
+        if let faceNames, faceNames.count == body.faceNames.count {
+            body = try body.namingFaces(faceNames.map { "\(featureID).\($0)" }, featureID: featureID)
+        }
         lock.lock(); defer { lock.unlock() }
         if bodies.count >= 16 { bodies.removeAll() }  // many imports (several open parts): start over
-        bodies[featureID] = (data, body)
+        bodies[featureID] = (data, faceNames, body)
         return body
     }
 }
@@ -919,12 +923,12 @@ public enum Regenerator {
 
     /// Reads a STEP or STL file's contents into a body, the way an Import feature does, and keeps it
     /// for the rebuild that follows (so a file can be checked before it's added).
-    public static func importedBody(_ data: Data, featureID: FeatureID) throws -> KBody {
-        try ImportCache.shared.body(data, featureID: featureID)
+    public static func importedBody(_ data: Data, featureID: FeatureID, faceNames: [String]? = nil) throws -> KBody {
+        try ImportCache.shared.body(data, featureID: featureID, faceNames: faceNames)
     }
 
     static func importBody(_ f: ImportFeature, _ feature: Feature, _ r: inout RegenResult) throws {
-        let body = try importedBody(f.data, featureID: feature.id)
+        let body = try importedBody(f.data, featureID: feature.id, faceNames: f.faceNames)
         r.bodies.append(BodyResult(id: feature.id, name: r.bodyNames[feature.id] ?? r.nextBodyName, body: body))
     }
 

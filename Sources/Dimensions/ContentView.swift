@@ -153,6 +153,7 @@ struct DocumentWindow: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.printedModel.recheckPresets()  // other presets may have been picked in Bambu Studio meanwhile
+            Task { await model.checkOriginals() }
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { safeTop = $0 }
         .modifier(AccentScope(sketching: model.sketchSession != nil))
@@ -169,6 +170,7 @@ struct DocumentWindow: View {
             if guide.isActive, model.workspace == .start { model.setWorkspace(.design) }  // a part opened to its tutorial
             #if os(macOS)
             importPendingFile()
+            Task { await model.checkOriginals() }
             model.hostDocument = { [weak chrome] in chrome?.document }  // so an assistant can save the part
             model.nameHostDocument = { [weak chrome] in chrome?.nameUnsavedPart($0) }
             #endif
@@ -181,9 +183,13 @@ struct DocumentWindow: View {
         // The start page makes way when the part gets something in it (an import, or an AI client building) or the tutorial begins.
         .onChange(of: model.document.features.isEmpty) { if !model.document.features.isEmpty, model.workspace == .start { model.setWorkspace(.design) } }
         .onChange(of: guide.isActive) { if guide.isActive, model.workspace == .start { model.setWorkspace(.design) } }
-        .onChange(of: activeState) { if AIFeature.isAvailable, activeState == .key { DocumentRegistry.shared.activate(model) } }
-        .onChange(of: fileURL) {
+        .onChange(of: activeState) {
+            if AIFeature.isAvailable, activeState == .key { DocumentRegistry.shared.activate(model) }
+            if activeState == .key { Task { await model.checkOriginals() } }  // an original may have been changed in another window
+        }
+        .onChange(of: fileURL) { old, _ in
             model.fileURL = fileURL
+            model.fileMoved(from: old, to: fileURL)
             if let fileURL { RecentParts.note(fileURL) }  // saved for the first time, or saved as
         }
         .modifier(DocumentDialogs(model: model))
@@ -2743,12 +2749,13 @@ struct DesignToolbar: View {
         func kind(_ title: String, _ icon: String, _ help: String, _ action: @escaping () -> Void) -> GroupTool {
             GroupTool(id: "Import \(title)", title: title, icon: icon, help: help, enabled: !model.isImporting, action: action)
         }
-        return GroupTool(id: "Import", title: "Import", icon: "download", help: "Bring in a file: STEP or STL as a body, SVG or DXF as a sketch",
+        return GroupTool(id: "Import", title: "Import", icon: "download", help: "Bring in a file: STEP or STL as a body, SVG or DXF as a sketch, another part as a linked copy",
                          enabled: !model.isImporting,
                          modes: [kind("STEP…", "file-box", "A model from another CAD program, as a body") { model.importSTEP() },
                                  kind("STL…", "triangle", "A model made of triangles, as from Printables, as a body") { model.importSTL() },
                                  kind("SVG as Sketch…", "pen-tool", "A drawing's outlines, as a sketch") { model.importSVG() },
-                                 kind("DXF as Sketch…", "drafting-compass", "A flat CAD drawing, as a sketch") { model.importDXF() }],
+                                 kind("DXF as Sketch…", "drafting-compass", "A flat CAD drawing, as a sketch") { model.importDXF() },
+                                 kind("Linked Part…", "link", "Another Dimensions part, as a copy that can follow it when it changes") { model.insertLinkedPart() }],
                          modesAsMenu: true, opensModes: true, arrowHelp: "Choose the kind of file") {}
     }
 

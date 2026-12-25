@@ -245,6 +245,20 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
             .animation(fade, value: model.makingPicture)
             .followsPanels(model, panelSlide)
         }
+        // The original of a linked part has changed: said at the top of the view, between the panels.
+        .overlay(alignment: .top) {
+            ZStack {
+                if LinkedPartNotice.shows(model) {
+                    LinkedPartNotice(model: model)
+                        .padding(.top, Panel.inset + topChrome)
+                        .padding(.leading, model.showSidebar ? Panel.sidebarWidth + Panel.margin : Panel.inset)
+                        .padding(.trailing, model.showsRightColumn ? Panel.inspectorWidth + Panel.margin : Panel.inset)
+                        .transition(.opacity)
+                }
+            }
+            .animation(fade, value: LinkedPartNotice.shows(model))
+            .followsPanels(model, panelSlide)
+        }
         #endif
         // The status bar floats at the bottom, between the panels. The Render view is for looking at the part, so it goes there, unless
         // a tool or a sketch is waiting for something and the bar is where it says what.
