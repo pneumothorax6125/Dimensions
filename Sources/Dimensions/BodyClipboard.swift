@@ -53,6 +53,16 @@ struct CopiedBody: Codable {
     var faces: [Int: FaceAppearance]?
     /// The body as a STEP file.
     var step: Data
+    /// The part file it was copied from and its id there, for pasting it linked (absent: that part had no file yet).
+    var file: String?
+    var body: FeatureID?
+}
+
+/// A body on its way into the part: what it is called and looks like, and the import step that makes it.
+struct BroughtBody: Sendable {
+    var id: FeatureID
+    var copy: CopiedBody
+    var step: ImportFeature
 }
 
 extension DocumentModel {
@@ -82,7 +92,8 @@ extension DocumentModel {
                 let step = try Self.stepData(of: b.body)
                 return CopiedBody(name: b.name, color: document.bodyColors[b.id], material: document.bodyMaterials[b.id], roughness: document.bodyRoughness[b.id], opacity: document.bodyOpacity[b.id],
                                   reference: isReference(b.id) ? true : nil, filament: filamentLine(of: b.id),
-                                  faces: Self.faceLooks(document.faceAppearance[b.id] ?? [:], of: b.body, in: step), step: step)
+                                  faces: Self.faceLooks(document.faceAppearance[b.id] ?? [:], of: b.body, in: step), step: step,
+                                  file: fileURL?.path, body: fileURL == nil ? nil : b.id)
             }
             pasteboard.setBodiesData(try JSONEncoder().encode(copied))
             return true
@@ -99,24 +110,30 @@ extension DocumentModel {
         guard sketchSession == nil, let data = pasteboard.bodiesData,
               let copied = try? JSONDecoder().decode([CopiedBody].self, from: data), !copied.isEmpty else { return false }
         pendingTool = nil
-        var pasted: [(id: FeatureID, copy: CopiedBody)] = []
+        var pasted: [BroughtBody] = []
         for body in copied {
             let id = IDs.make()
             guard (try? Regenerator.importedBody(body.step, featureID: id)) != nil else { continue }  // not a body we can read
-            pasted.append((id, body))
+            pasted.append(BroughtBody(id: id, copy: body, step: ImportFeature(fileName: "\(body.name).step", data: body.step)))
         }
         guard !pasted.isEmpty else { return false }
+        return bringIn(pasted, named: "Import", action: pasted.count == 1 ? "Paste Body" : "Paste Bodies")
+    }
+
+    /// Adds bodies from elsewhere to the timeline, each as an import step called `stepName`, with their names and looks.
+    @discardableResult
+    func bringIn(_ brought: [BroughtBody], named stepName: String, action: String, note: String? = nil) -> Bool {
         var taken = Set(bodies.map(\.name))
-        // Straight into Move, so the pasted bodies can be slid off the originals right away: one step to undo, or to cancel.
+        // Straight into Move, so the bodies can be slid off the originals right away: one step to undo, or to cancel.
         let move = Feature(name: document.nextName(DesignTool.move.rawValue), .move(MoveFeature(
-            bodies: pasted.map(\.id), sketches: [], arrow: .x, rotating: false)))
-        add(move, action: pasted.count == 1 ? "Paste Body" : "Paste Bodies", bringing: pasted.map(\.id)) { doc in
-            for (id, body) in pasted {
+            bodies: brought.map(\.id), sketches: [], arrow: .x, rotating: false)))
+        add(move, action: action, bringing: brought.map(\.id), note: note) { doc in
+            for item in brought {
+                let id = item.id, body = item.copy
                 var name = body.name, n = 1
                 while taken.contains(name) { n += 1; name = "\(body.name) copy" + (n > 2 ? " \(n - 1)" : "") }
                 taken.insert(name)
-                doc.insertAtMarker(Feature(id: id, name: doc.nextName("Import"),
-                                           .importBody(ImportFeature(fileName: "\(body.name).step", data: body.step))))
+                doc.insertAtMarker(Feature(id: id, name: doc.nextName(stepName), .importBody(item.step)))
                 doc.bodyNames[id] = name
                 if let color = body.color { doc.bodyColors[id] = color }
                 if let material = body.material { doc.bodyMaterials[id] = material }
@@ -124,7 +141,7 @@ extension DocumentModel {
                 if let opacity = body.opacity { doc.bodyOpacity[id] = opacity }
                 if body.reference == true { doc.referenceBodies.insert(id) }
                 if let filament = body.filament { doc.bodyFilaments[id] = filament }
-                if let faces = body.faces, let names = (try? Regenerator.importedBody(body.step, featureID: id))?.faceNames {
+                if let faces = body.faces, let names = (try? Regenerator.importedBody(body.step, featureID: id, faceNames: item.step.faceNames))?.faceNames {
                     for (i, look) in faces { if let name = names[safe: i] { doc.faceAppearance[id, default: [:]][name] = look } }
                 }
             }
@@ -168,6 +185,12 @@ enum EditCommands {
 
     static func paste(_ model: DocumentModel?) {
         if typingInText { send("paste:") } else if model?.pasteBodies() != true { NSSound.beep() }
+    }
+
+    /// Bodies only; `pasteLinked` says itself why it can't.
+    static func pasteLinked(_ model: DocumentModel?) {
+        guard !typingInText, let model, model.sketchSession == nil, DocumentModel.pasteboardHasBodies() else { NSSound.beep(); return }
+        Task { await model.pasteLinked() }
     }
 
     /// Cut is for text. A body is made by its step in the timeline, which other steps build on, so it isn't taken out this way: the

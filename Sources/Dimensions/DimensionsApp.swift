@@ -162,6 +162,8 @@ struct DimensionsCommands: Commands {
                 .keyboardShortcut("c")
             Button("Paste") { EditCommands.paste(model) }
                 .keyboardShortcut("v")
+            Button("Paste as Linked Part") { EditCommands.pasteLinked(model) }
+                .disabled(model == nil || model?.sketchSession != nil)
             // Replacing the pasteboard group drops the system's Delete, so it is put back. A bare ⌫ is handed back to a text
             // field or the sketch (LetterShortcut), so typing and sketching keep their own ⌫.
             Button("Delete") { EditCommands.delete(model) }
@@ -189,8 +191,12 @@ struct DimensionsCommands: Commands {
                 Button("STL…") { model?.importSTL() }
                 Button("SVG as Sketch…") { model?.importSVG() }
                 Button("DXF as Sketch…") { model?.importDXF() }
+                Divider()
+                Button("Linked Part…") { model?.insertLinkedPart() }
             }
             .disabled(model == nil)
+            Button("Update Linked Parts") { if let model { Task { await model.updateLinkedParts() } } }
+                .disabled(model?.changedOriginals.isEmpty ?? true)
             Divider()
             Button("Export…") { model?.exportWithDialog() }
                 .shortcut(.export)

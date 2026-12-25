@@ -55,9 +55,9 @@ final class DocumentModel {
     /// The file this new part was opened from, until its window imports it (see `OpenedFiles`).
     @ObservationIgnored var pendingImport: URL?
     /// A STEP or STL file is being read (see importSTEP).
-    private(set) var isImporting = false
+    var isImporting = false
     /// What a big import is doing, for a card over the view and the status bar. Nil while a file is only being read.
-    private(set) var importProgress: ImportProgress?
+    var importProgress: ImportProgress?
     /// A file the iPad has just written for the user to keep or send (an export): the app's share sheet takes it from here.
     var exportedFile: URL?
     #if !os(macOS)
@@ -327,6 +327,15 @@ final class DocumentModel {
     #if os(macOS)
     /// The window's document, which saves the part, and a way to name a part that has no file yet: set by the part's window.
     @ObservationIgnored var hostDocument: () -> NSDocument? = { nil }
+    /// What the last look at the originals of the linked parts found (see LinkedParts.swift), and the versions the user put off.
+    var originals: [LinkPlace: SeenOriginal] = [:]
+    var originalsPutOff: [URL: String] = [:]
+    @ObservationIgnored var checkingOriginals = false
+    @ObservationIgnored var checkOriginalsAgain = false
+    /// Whether a part is open in another window with changes that aren't in its file yet. Replaced in tests.
+    @ObservationIgnored var originalIsUnsaved: @MainActor (URL) -> Bool = { url in
+        NSDocumentController.shared.documents.contains { d in d.isDocumentEdited && d.fileURL.map { LinkedParts.sameFile($0, url) } == true }
+    }
     @ObservationIgnored var nameHostDocument: (String) -> Void = { _ in }
     #endif
     /// The Check for Printing panel is open (View ▸ Check for Printing; on the Mac). Not saved.
@@ -3855,6 +3864,7 @@ final class DocumentModel {
             guard case .importBody(var i) = f.kind else { return }
             i.fileName = url.lastPathComponent
             i.data = data
+            i.link = nil  // it is this file's shape now, not the linked original's
             f.kind = .importBody(i)
         }
         return true

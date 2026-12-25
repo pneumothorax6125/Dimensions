@@ -86,7 +86,16 @@ struct InspectorView: View {
                 case .split(let f): SplitInspector(model: model, id: id, split: f)
                 case .layOnFloor(let f): LayOnFloorInspector(model: model, face: f.face, alongside: f.alongside)
                 case .project(let f): ProjectInspector(model: model, id: id, project: f)
-                case .importBody(let f): ImportInspector(model: model, id: id, imported: f)
+                case .importBody(let f):
+                    #if os(macOS)
+                    if let link = f.link {
+                        LinkedPartInspector(model: model, id: id, link: link)
+                    } else {
+                        ImportInspector(model: model, id: id, imported: f)
+                    }
+                    #else
+                    ImportInspector(model: model, id: id, imported: f)
+                    #endif
                 case .image(let f): ImageInspector(model: model, id: id, image: f)
                 }
                 Section {

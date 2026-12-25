@@ -787,6 +787,11 @@ public final class KBody: @unchecked Sendable {
         looksLikeSTL(data) ? try importSTL(data, featureID: featureID) : try importSTEP(data, featureID: featureID)
     }
 
+    /// The same body with its faces called `names`, one for each in the order of `faceNames`.
+    public func namingFaces(_ names: [String], featureID: String) throws -> KBody {
+        try withCStrings(names) { try KBody.wrap(sk_name_faces(handle, $0, Int32(names.count), featureID), "face names") }
+    }
+
     public static func exportSTEP(_ bodies: [KBody], to url: URL) throws {
         let hs = bodies.map(\.handle)
         guard sk_export_step(hs, Int32(hs.count), url.path) else { throw KernelError.last("STEP export") }

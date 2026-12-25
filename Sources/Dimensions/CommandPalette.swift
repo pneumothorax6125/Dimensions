@@ -186,6 +186,15 @@ extension DocumentModel {
         add("Import STL…", "File", keywords: "open mesh") { self.importSTL() }
         add("Import SVG as Sketch…", "File", keywords: "open drawing vector") { self.importSVG() }
         add("Import DXF as Sketch…", "File", keywords: "open drawing cad laser") { self.importDXF() }
+        #if os(macOS)
+        add("Import Linked Part…", "File", keywords: "insert dimensions file reference assembly follow original derive") { self.insertLinkedPart() }
+        if sketchSession == nil, Self.pasteboardHasBodies() {
+            add("Paste as Linked Part", "Edit", keywords: "copy follow original reference") { Task { await self.pasteLinked() } }  // not by way of the menu, which gives way to the palette's own text field
+        }
+        if !changedOriginals.isEmpty {
+            add("Update Linked Parts", "File", keywords: "original changed refresh new version") { Task { await self.updateLinkedParts() } }
+        }
+        #endif
         add("Rebuild", "Model", keywords: "regenerate refresh", shortcut: .rebuild) { self.regenerate() }
         #if os(macOS)
         if fileURL != nil { add("Rename…", "File", keywords: "name") { RenameDocument.shared.rename() } }

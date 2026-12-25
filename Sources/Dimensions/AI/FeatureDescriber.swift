@@ -235,6 +235,7 @@ struct FeatureDescriber {
             out["mode"] = .text(f.mode.rawValue.lowercased()); out["height"] = length(f.height); out["flipped"] = .flag(f.flipped)
         case .importBody(let f):
             out["file_name"] = .text(f.fileName)
+            if let link = f.link { out["linked_to"] = .text(link.path) }
         case .image(let f):
             out["plane"] = plane(f.plane); out["file_name"] = .text(f.fileName)
             out["u"] = length(f.u); out["v"] = length(f.v); out["width"] = length(f.width); out["angle"] = angle(f.angle)
