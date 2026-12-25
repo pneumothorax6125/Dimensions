@@ -230,6 +230,22 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
             .animation(fade, value: model.importProgress != nil)
             .followsPanels(model, panelSlide)
         }
+        #if os(macOS)
+        // And a picture being made for a file, which at the highest quality can take a minute; the app can be used meanwhile.
+        .overlay {
+            ZStack {
+                if model.makingPicture {
+                    LoadingCard(title: "Making the picture…", fraction: model.pictureProgress, detail: "You can go on working meanwhile.",
+                                cancel: { model.cancelPicture() })
+                        .padding(.leading, model.showSidebar ? Panel.sidebarWidth + Panel.margin : 0)
+                        .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : 0)
+                        .transition(.opacity)
+                }
+            }
+            .animation(fade, value: model.makingPicture)
+            .followsPanels(model, panelSlide)
+        }
+        #endif
         // The status bar floats at the bottom, between the panels. The Render view is for looking at the part, so it goes there, unless
         // a tool or a sketch is waiting for something and the bar is where it says what.
         .overlay(alignment: .bottom) {

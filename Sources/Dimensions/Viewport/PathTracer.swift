@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
 import Metal
+import os
 import simd
 
 /// Path traces the Render view. The scene is a list of pieces (runs of triangles with a look each), the light is an
@@ -146,6 +147,9 @@ final class PathTracer {
     private(set) var triangleCount = 0
     /// How many passes of samples have been sent to the GPU (to see that it rests once a picture is finished).
     private(set) var passCount = 0
+    /// The most passes that ever waited on the GPU at once. A queue takes 64: sending more makes the sender wait, and the app with it.
+    var mostPassesWaiting: Int { waiting.withLock { $0.most } }
+    private let waiting = OSAllocatedUnfairLock(initialState: (now: 0, most: 0))
 
     /// The kernels, compiled once per process: every Render view (each window, each test) shares them.
     private static let libraries = LibraryCache()
@@ -530,8 +534,10 @@ final class PathTracer {
         enc.endEncoding()
         sampleCount += samples
         passCount += 1
+        waiting.withLock { $0.now += 1; $0.most = max($0.most, $0.now) }
         nonisolated(unsafe) let me = self
         cmd.addCompletedHandler { c in
+            me.waiting.withLock { $0.now -= 1 }
             me.lastPassSeconds = c.gpuEndTime - c.gpuStartTime
             me.lastPassSamples = samples
             onDone?()

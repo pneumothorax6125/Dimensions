@@ -15,12 +15,12 @@ extension DocumentModel {
 
     /// The dialog's preview: the view as a PNG (see-through if asked), one frame of it.
     func previewImage(transparent: Bool) async -> NSImage? {
-        guard let view = viewportView, let data = await view.exportImage(.png, transparent: transparent, frames: 1) else { return nil }
+        guard let view = viewportView, let data = await view.exportImage(.png, transparent: transparent, frames: 1, preview: true) else { return nil }
         return NSImage(data: data)
     }
 
     /// The pixel size of the picture an export makes.
-    var exportImageSize: CGSize? { viewportView.map { $0.drawableSize } }
+    var exportImageSize: CGSize? { viewportView.map { $0.exportPixels } }
 
     /// Asks where to put the picture, then makes it: a render can take many seconds, and until the question came nothing showed
     /// that Export had been pressed.
@@ -31,18 +31,24 @@ extension DocumentModel {
             let panel = NSSavePanel()
             panel.allowedContentTypes = [format.type]
             panel.nameFieldStringValue = partName + (renderView ? " render." : " view.") + format.fileExtension
-            guard panel.runModal() == .OK, let url = panel.url else { return }
-            await saveImage(format: format, transparent: transparent, to: url)
+            guard panel.runModal() == .OK, let url = panel.url, !makingPicture else { return }
+            pictureTask = Task { @MainActor [weak self] in await self?.saveImage(format: format, transparent: transparent, to: url) }
         }
     }
+
+    /// Stops the picture being made; nothing is saved.
+    func cancelPicture() { pictureTask?.cancel() }
 
     /// Makes the picture and writes it to `url`. In the Render view it is made from several frames (its export quality).
     func saveImage(format: PictureFormat, transparent: Bool, to url: URL) async {
         guard let view = viewportView, !makingPicture else { return }
         makingPicture = true
         lastExport = nil  // "Saved…" is about the one before
+        pictureProgress = 0
         defer { makingPicture = false }
-        guard let data = await view.exportImage(format, transparent: transparent, frames: renderView ? renderSettings.exportQuality.frames : 1) else {
+        guard let data = await view.exportImage(format, transparent: transparent, frames: renderView ? renderSettings.exportQuality.frames : 1,
+                                                progress: { [weak self] done in self?.pictureProgress = done }) else {
+            if Task.isCancelled { return }
             alert = AlertInfo(title: "The picture could not be saved", message: "The picture of the view could not be made. Try again.")
             return
         }
@@ -98,6 +104,7 @@ struct ExportImageDialog: View {
             .clipShape(RoundedRectangle(cornerRadius: DS.Radius.lg))
             .overlay(RoundedRectangle(cornerRadius: DS.Radius.lg).strokeBorder(.separator))
             .task(id: transparent) {
+                preview = nil  // the spinner until the new one is ready
                 guard let image = await model.previewImage(transparent: transparent) else { return }
                 preview = image
             }

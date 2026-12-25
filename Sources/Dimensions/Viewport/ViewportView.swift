@@ -323,18 +323,19 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             return
         }
         Task { @MainActor [weak self] in
-            guard let self, let picture = await self.captureFrames(frames) else { return done(nil) }
-            done(ViewportSnapshot.png(bgra: picture.bytes, width: picture.width, height: picture.height))
+            done(await self?.exportImage(.png, transparent: false, frames: frames))
         }
     }
 
     /// `frames` pictures of the view, each shifted by a part of a pixel (none for a single one) and with its own sample patterns,
     /// averaged, as BGRA bytes. With `matte` the backdrop is that colour and the Render view's floor and effects over it are left out
     /// (see `Renderer.matte`). The pictures are drawn into a view of the same size that nobody sees, from the renderer's state as the
-    /// view on screen left it, so nothing of them flashes in the view. Nil if a frame could not be read.
-    private func captureFrames(_ frames: Int, matte: SIMD3<Float>? = nil) async -> (bytes: [UInt8], width: Int, height: Int)? {
-        guard let renderer, drawableSize.width >= 1, drawableSize.height >= 1 else { return nil }
-        let pixels = drawableSize
+    /// view on screen left it, so nothing of them flashes in the view. Every one is drawn as `shot` says, whatever the view does
+    /// between them. Nil if a frame could not be read, or the task was cancelled.
+    private func captureFrames(_ frames: Int, matte: SIMD3<Float>? = nil, shot: Shot, progress: (Double) -> Void = { _ in }) async
+        -> (bytes: [UInt8], width: Int, height: Int)? {
+        let pixels = shot.pixels
+        guard let renderer, pixels.width >= 1, pixels.height >= 1 else { return nil }
         let hidden = MTKView(frame: bounds, device: renderer.device)
         hidden.colorPixelFormat = Renderer.colorFormat
         hidden.depthStencilPixelFormat = Renderer.depthFormat
@@ -350,17 +351,48 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         // The Ray Traced quality exports one picture path traced to the end (its samples already spread over each pixel), each
         // export with its own sample patterns. The quality says how many samples rather than how many pictures.
         var frames = frames
+        var export: Renderer.TraceExport?
+        /// Draws one frame into the hidden view as the picture is to be, and leaves the renderer as it was for the view on screen.
+        func draw(shift: SIMD2<Float>, number: Int) {
+            // Nothing is picked or pointed at in a saved picture; in the view it stays as it is.
+            let live = (renderer.camera, renderer.renderSettings), lit = (renderer.hovered, renderer.hoverGroup, renderer.selected)
+            (renderer.camera, renderer.renderSettings) = (shot.camera, shot.settings)
+            (renderer.hovered, renderer.hoverGroup, renderer.selected) = (0, [], [])
+            renderer.matte = matte
+            renderer.jitter = shift
+            renderer.frameNumber = Float(number)
+            renderer.traceExport = export
+            renderer.draw(in: hidden)  // all of it before anything else can draw with these set
+            renderer.traceExport = nil
+            renderer.matte = nil
+            renderer.jitter = .zero
+            renderer.frameNumber = 0
+            (renderer.hovered, renderer.hoverGroup, renderer.selected) = lit
+            (renderer.camera, renderer.renderSettings) = live
+        }
         if renderer.tracesExports {
-            let samples = Renderer.exportTraceSamples(frames: frames)
+            let samples = shot.preview ? Renderer.previewTraceSamples : Renderer.exportTraceSamples(frames: frames)
             frames = 1
             exportSeed &+= 1
-            renderer.traceExport = Renderer.TraceExport(samples: samples, seed: exportSeed)
+            guard let job = renderer.makeTraceJob(sharing: exportTracer) else { return nil }
+            exportTracer = job.tracer
+            export = Renderer.TraceExport(samples: samples, seed: exportSeed, job: job, preview: shot.preview)
+            // The first frame hands over the scene (a fresh view's first drawables may be slow to come).
+            for _ in 0..<5 where job.frame == nil {
+                draw(shift: .zero, number: 0)
+                if job.frame == nil { try? await Task.sleep(for: .milliseconds(40)) }
+            }
+            renderer.holdsTracing = true
+            let traced = await job.run(samples: samples, progress: progress)
+            renderer.holdsTracing = false
+            needsDisplay = true  // it goes on with its own picture
+            renderer.noteExport(job)
+            guard traced else { return nil }
         }
-        defer { renderer.traceExport = nil }
-        var sum: [Float] = []
+        let sum = FrameSum()
         var size = (w: 0, h: 0)
-        var used = 0
         for i in 0..<max(frames, 1) {
+            guard !Task.isCancelled else { return nil }
             var shift = SIMD2<Float>.zero
             if frames > 1 {
                 // A low-discrepancy spread of shifts (Halton 2 and 3) over one pixel.
@@ -376,17 +408,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             for _ in 0..<5 {
                 frame = await withCheckedContinuation { continuation in
                     renderer.rawCaptureHandler = { continuation.resume(returning: $0) }
-                    renderer.matte = matte
-                    renderer.jitter = shift
-                    renderer.frameNumber = Float(i)
-                    // Nothing is picked or pointed at in a saved picture; in the view it stays as it is.
-                    let lit = (renderer.hovered, renderer.hoverGroup, renderer.selected)
-                    (renderer.hovered, renderer.hoverGroup, renderer.selected) = (0, [], [])
-                    renderer.draw(in: hidden)  // all of it before anything else can draw with these set
-                    (renderer.hovered, renderer.hoverGroup, renderer.selected) = lit
-                    renderer.matte = nil
-                    renderer.jitter = .zero
-                    renderer.frameNumber = 0
+                    draw(shift: shift, number: i)
                     if let unused = renderer.rawCaptureHandler {  // nothing was drawn
                         renderer.rawCaptureHandler = nil
                         unused(nil)
@@ -397,18 +419,47 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
                 try? await Task.sleep(for: .milliseconds(40))
             }
             guard let (bytes, w, h) = frame else { break }
-            if sum.isEmpty { sum = [Float](repeating: 0, count: bytes.count); size = (w, h) }
-            guard bytes.count == sum.count else { break }
-            for k in 0..<bytes.count { sum[k] += Float(bytes[k]) }
-            used += 1
+            guard await sum.add(bytes) else { break }
+            size = (w, h)
+            if export == nil { progress(Double(i + 1) / Double(frames)) }
         }
-        guard !sum.isEmpty else { return nil }
-        let scale = 1 / Float(max(used, 1))
-        var bytes = [UInt8](repeating: 255, count: sum.count)
-        for k in 0..<sum.count { bytes[k] = UInt8(min(max(sum[k] * scale + 0.5, 0), 255)) }
+        guard !Task.isCancelled, let bytes = await sum.average() else { return nil }
         return (bytes, size.w, size.h)
     }
 
+    /// What an export takes a picture of, as it was when it started: the view may turn, change size or quality meanwhile.
+    private struct Shot {
+        var camera: Camera
+        var settings: RenderSettings?
+        var pixels: CGSize
+        var preview: Bool
+    }
+
+    /// Adds up the frames of a picture, away from the main thread: there are tens of millions of numbers in each.
+    private actor FrameSum {
+        private var sum: [Float] = []
+        private var count = 0
+
+        /// False for a frame of another size than the ones before.
+        func add(_ bytes: [UInt8]) -> Bool {
+            if sum.isEmpty { sum = [Float](repeating: 0, count: bytes.count) }
+            guard bytes.count == sum.count else { return false }
+            for k in 0..<bytes.count { sum[k] += Float(bytes[k]) }
+            count += 1
+            return true
+        }
+
+        func average() -> [UInt8]? {
+            guard count > 0 else { return nil }
+            let scale = 1 / Float(count)
+            return sum.map { UInt8(min(max($0 * scale + 0.5, 0), 255)) }
+        }
+    }
+
+    /// The tracer of the export being made, kept from its black picture to its white one.
+    private var exportTracer: PathTracer?
+    /// The size of the picture an export makes, in pixels.
+    var exportPixels: CGSize { renderer?.fullPixels(of: self) ?? drawableSize }
     private var isExporting = false
     /// Turns the sample patterns of each Ray Traced export, so two exports are independent pictures.
     private var exportSeed: UInt32 = 0
@@ -416,29 +467,44 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     /// The view's picture as a file's data: PNG or JPEG, from `frames` pictures averaged. With `transparent` (PNG only) the backdrop is
     /// left out: the view is drawn twice, over black and over white, and what the white one shows more of than the black one is what the
     /// bodies do not cover, so every pixel's opacity and colour follow from the two (soft edges and glass included).
-    func exportImage(_ format: PictureFormat, transparent: Bool, frames: Int) async -> Data? {
+    ///
+    /// `progress` hears how much of it is done, 0 to 1. Cancelling the task stops it, and gives nil. A `preview` at Ray Traced is
+    /// traced only as far as the small picture in the dialog needs.
+    func exportImage(_ format: PictureFormat, transparent: Bool, frames: Int, preview: Bool = false,
+                     progress: (Double) -> Void = { _ in }) async -> Data? {
         // One picture at a time (the dialog's preview may still be being made when Export is pressed): they share the renderer's state.
-        while isExporting { try? await Task.sleep(for: .milliseconds(30)) }
-        isExporting = true
-        defer { isExporting = false }
-        guard transparent, format.hasAlpha else {
-            guard let picture = await captureFrames(frames) else { return nil }
-            return ViewportSnapshot.image(bgra: picture.bytes, width: picture.width, height: picture.height, format: format)
+        while isExporting {
+            guard !Task.isCancelled else { return nil }
+            try? await Task.sleep(for: .milliseconds(30))
         }
-        guard let black = await captureFrames(frames, matte: .zero),
-              let white = await captureFrames(frames, matte: SIMD3(repeating: 1)),
+        guard let renderer, !Task.isCancelled else { return nil }
+        isExporting = true
+        defer { isExporting = false; exportTracer = nil }
+        let shot = Shot(camera: renderer.camera, settings: renderer.renderSettings, pixels: exportPixels, preview: preview)
+        guard transparent, format.hasAlpha else {
+            guard let picture = await captureFrames(frames, shot: shot, progress: progress) else { return nil }
+            return await Task.detached {
+                ViewportSnapshot.image(bgra: picture.bytes, width: picture.width, height: picture.height, format: format)
+            }.value
+        }
+        guard let black = await captureFrames(frames, matte: .zero, shot: shot, progress: { progress($0 / 2) }),
+              let white = await captureFrames(frames, matte: SIMD3(repeating: 1), shot: shot, progress: { progress(0.5 + $0 / 2) }),
               black.bytes.count == white.bytes.count, black.width == white.width else { return nil }
-        var out = black.bytes
+        return await Task.detached { Self.seeThrough(black: black.bytes, white: white.bytes, width: black.width, height: black.height) }.value
+    }
+
+    private nonisolated static func seeThrough(black: [UInt8], white: [UInt8], width: Int, height: Int) -> Data? {
+        var out = black
         for i in stride(from: 0, to: out.count, by: 4) {
             // Over black a pixel is colour x opacity, over white that plus what the opacity lets through (1 - opacity).
             var alpha: Float = 0
-            for c in 0..<3 { alpha += 1 - (Float(white.bytes[i + c]) - Float(black.bytes[i + c])) / 255 }
+            for c in 0..<3 { alpha += 1 - (Float(white[i + c]) - Float(black[i + c])) / 255 }
             alpha = min(max(alpha / 3, 0), 1)
             let a = UInt8(alpha * 255 + 0.5)
-            for c in 0..<3 { out[i + c] = a == 0 ? 0 : min(black.bytes[i + c], a) }  // premultiplied: never above the opacity
+            for c in 0..<3 { out[i + c] = a == 0 ? 0 : min(black[i + c], a) }  // premultiplied: never above the opacity
             out[i + 3] = a
         }
-        return ViewportSnapshot.image(bgra: out, width: black.width, height: black.height, format: .png, premultipliedAlpha: true)
+        return ViewportSnapshot.image(bgra: out, width: width, height: height, format: .png, premultipliedAlpha: true)
     }
 
     // MARK: view cube
@@ -474,7 +540,8 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
                 let now = Date()
                 let dt = Float(min(now.timeIntervalSince(last), 0.1))  // a slow frame doesn't jump
                 last = now
-                if self.cameraAnimation != nil { continue }
+                // It stands still while a picture is made: redrawing the view all the time would only slow that down.
+                if self.cameraAnimation != nil || self.isExporting { continue }
                 renderer.camera.yaw = remainder(renderer.camera.yaw - Self.spinRate * dt, 2 * .pi)
                 self.needsDisplay = true
             }

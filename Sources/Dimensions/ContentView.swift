@@ -411,11 +411,14 @@ struct LoadingCard: View {
                   detail: "\(progress.feature) · \(progress.done + 1) of \(progress.total)")
     }
 
-    init(title: String, fraction: Double?, detail: String) {
+    /// `cancel`: a button to stop it, for what can be stopped.
+    init(title: String, fraction: Double?, detail: String, cancel: (() -> Void)? = nil) {
         self.title = title
         self.fraction = fraction
         self.detail = detail
+        self.cancel = cancel
     }
+    private let cancel: (() -> Void)?
 
     var body: some View {
         VStack(spacing: DS.Spacing.space4) {
@@ -431,10 +434,11 @@ struct LoadingCard: View {
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .frame(width: 240)
+            if let cancel { Button("Cancel", role: .cancel, action: cancel) }
         }
         .padding(DS.Spacing.space8)
         .panelMaterial(in: .rect(cornerRadius: DS.Radius.window))
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: cancel == nil ? .combine : .contain)
     }
 }
 
