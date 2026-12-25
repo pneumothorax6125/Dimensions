@@ -329,6 +329,17 @@ final class PathTracer {
 
     private(set) var environmentID: String?
     private var environment: (texture: MTLTexture, density: MTLBuffer, marginal: MTLBuffer, conditional: MTLBuffer, width: Int, height: Int)?
+    /// How many rooms this tracer worked out itself, half a million pixels each, on the thread that asked.
+    private(set) var roomsMade = 0
+
+    /// Takes the room `id` over from a tracer that has it: it is only ever read once made, so both can use it. False if it hasn't.
+    func takeRoom(_ id: String, from other: PathTracer?) -> Bool {
+        guard let other, other !== self, other.environmentID == id, let room = other.environment else { return false }
+        environmentID = id
+        environment = room
+        sampleCount = 0
+        return true
+    }
 
     /// The room's picture (rgb floats, rows from the top, equirectangular as EnvironmentLight.direction has it), kept under `id`
     /// and made into a texture and an importance-sampling table only when the id changes. `key` marks the key's pixels (they take
@@ -337,6 +348,7 @@ final class PathTracer {
         guard id != environmentID, width > 0, height > 0, pixels.count >= width * height * 3 else { return }
         environmentID = id
         sampleCount = 0
+        roomsMade += 1
         var rgba = [Float](repeating: 0, count: width * height * 4)
         // How likely each pixel is to be picked: its brightness times the solid angle it covers (sin theta), with a little of the
         // average added so that no part of the room the surfaces can see is never picked.

@@ -334,8 +334,10 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     /// between them. Nil if a frame could not be read, or the task was cancelled.
     private func captureFrames(_ frames: Int, matte: SIMD3<Float>? = nil, shot: Shot, progress: (Double) -> Void = { _ in }) async
         -> (bytes: [UInt8], width: Int, height: Int)? {
-        let pixels = shot.pixels
-        guard let renderer, pixels.width >= 1, pixels.height >= 1 else { return nil }
+        guard let renderer, shot.pixels.width >= 1, shot.pixels.height >= 1 else { return nil }
+        // A traced preview is made as large as the dialog shows it: every pixel costs as much as one of the picture's.
+        let pixels = shot.preview && renderer.tracesExports ? Self.previewPixels(of: shot.pixels) : shot.pixels
+        let glowReach = Float(pixels.width / shot.pixels.width)
         let hidden = MTKView(frame: bounds, device: renderer.device)
         hidden.colorPixelFormat = Renderer.colorFormat
         hidden.depthStencilPixelFormat = Renderer.depthFormat
@@ -362,7 +364,9 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             renderer.jitter = shift
             renderer.frameNumber = Float(number)
             renderer.traceExport = export
+            renderer.glowReach = glowReach
             renderer.draw(in: hidden)  // all of it before anything else can draw with these set
+            renderer.glowReach = 1
             renderer.traceExport = nil
             renderer.matte = nil
             renderer.jitter = .zero
@@ -460,6 +464,16 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     private var exportTracer: PathTracer?
     /// The size of the picture an export makes, in pixels.
     var exportPixels: CGSize { renderer?.fullPixels(of: self) ?? drawableSize }
+    /// The room the export dialog has for its preview, in points.
+    static let previewRoom = CGSize(width: 380, height: 220)
+
+    /// The size a traced preview of a picture of `size` pixels is made in: the same shape, just filling the dialog's room on a screen
+    /// with two pixels to a point, and never larger than the picture.
+    static func previewPixels(of size: CGSize) -> CGSize {
+        let scale = min(previewRoom.width * 2 / size.width, previewRoom.height * 2 / size.height, 1)
+        return CGSize(width: max((size.width * scale).rounded(), 1), height: max((size.height * scale).rounded(), 1))
+    }
+
     private var isExporting = false
     /// Turns the sample patterns of each Ray Traced export, so two exports are independent pictures.
     private var exportSeed: UInt32 = 0
@@ -469,7 +483,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     /// bodies do not cover, so every pixel's opacity and colour follow from the two (soft edges and glass included).
     ///
     /// `progress` hears how much of it is done, 0 to 1. Cancelling the task stops it, and gives nil. A `preview` at Ray Traced is
-    /// traced only as far as the small picture in the dialog needs.
+    /// traced only as large and as far as the small picture in the dialog needs.
     func exportImage(_ format: PictureFormat, transparent: Bool, frames: Int, preview: Bool = false,
                      progress: (Double) -> Void = { _ in }) async -> Data? {
         // One picture at a time (the dialog's preview may still be being made when Export is pressed): they share the renderer's state.
