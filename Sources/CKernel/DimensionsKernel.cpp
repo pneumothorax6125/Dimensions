@@ -65,6 +65,7 @@
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <BRepOffsetAPI_MakeOffsetShape.hxx>
 #include <BRepOffset_MakeOffset.hxx>
+#include <BRepOffsetAPI_MakeOffset.hxx>
 #include <BRepLProp_SLProps.hxx>
 #include <Geom_Surface.hxx>
 #include <BRepClass_FaceClassifier.hxx>
@@ -4892,6 +4893,115 @@ SKHandle sk_body_face_profile(SKHandle body, const char *faceName) {
   }
   if (p.face.Orientation() == TopAbs_REVERSED) p.face.Reverse();
   return store(std::move(p));
+  SK_CATCH(0)
+}
+
+/// The area inside a flat wire, whichever way it runs.
+static double areaInside(const TopoDS_Face &filled) {
+  GProp_GProps props;
+  BRepGProp::SurfaceProperties(filled, props);
+  return std::abs(props.Mass());
+}
+
+/// The plain face inside a face's outer edge, or inside the largest of its holes; null when there is none.
+static TopoDS_Face insideOutline(const TopoDS_Face &f, const gp_Pln &flat, bool opening) {
+  const TopoDS_Wire outer = BRepTools::OuterWire(f);
+  TopoDS_Face best;
+  double area = 0;
+  for (TopExp_Explorer ex(f, TopAbs_WIRE); ex.More(); ex.Next()) {
+    if (ex.Current().IsSame(outer) == opening) continue;
+    BRepBuilderAPI_MakeFace filled(flat, TopoDS::Wire(ex.Current()), Standard_True);
+    if (!filled.IsDone()) continue;
+    const double a = areaInside(filled.Face());
+    if (a > area) {
+      area = a;
+      best = filled.Face();
+    }
+  }
+  return best;
+}
+
+double sk_body_face_opening(SKHandle body, const char *faceName) {
+  SK_TRY
+  Body *b;
+  auto keep = lookup(body, b);
+  if (!b) return 0;
+  auto it = b->faceIndex.find(faceName);
+  if (it == b->faceIndex.end()) return 0;
+  const TopoDS_Face &f = TopoDS::Face(b->faces(it->second + 1));
+  gp_Pln flat;
+  if (!flatFacePlane(f, flat)) return 0;
+  const TopoDS_Face inside = insideOutline(f, flat, true);
+  return inside.IsNull() ? 0 : areaInside(inside);
+  SK_CATCH(0)
+}
+
+SKHandle sk_body_face_outline(SKHandle body, const char *faceName, bool opening, double offset) {
+  SK_TRY
+  Body *b;
+  auto keep = lookup(body, b);
+  if (!b) return 0;
+  auto it = b->faceIndex.find(faceName);
+  if (it == b->faceIndex.end()) {
+    setError(std::string("face not found: ") + faceName);
+    return 0;
+  }
+  const TopoDS_Face &f = TopoDS::Face(b->faces(it->second + 1));
+  gp_Pln flat;
+  if (!flatFacePlane(f, flat)) {
+    setError(std::string("only a flat face has an outline: ") + faceName);
+    return 0;
+  }
+  const TopoDS_Face inside = insideOutline(f, flat, opening);
+  if (inside.IsNull()) {
+    setError("the face has no opening in it");
+    return 0;
+  }
+  // A copy, so the profile doesn't share (and later mesh) the body's topology.
+  BRepBuilderAPI_Copy copy(inside);
+  Profile p;
+  p.face = TopoDS::Face(copy.Shape());
+  std::vector<Named> own;
+  for (TopExp_Explorer ex(inside, TopAbs_EDGE); ex.More(); ex.Next()) {
+    const int e = b->edges.FindIndex(ex.Current());
+    own.push_back({copy.ModifiedShape(ex.Current()), e > 0 ? b->edgeNames[e - 1] : std::string("edge")});
+  }
+  if (std::abs(offset) < Precision::Confusion()) {
+    p.edgeTags = own;
+    return store(std::move(p));
+  }
+  // Corners stay corners; where that can't be done they come out round.
+  for (GeomAbs_JoinType join : {GeomAbs_Intersection, GeomAbs_Arc}) {
+    BRepOffsetAPI_MakeOffset moved(p.face, join);
+    try {
+      moved.Perform(offset);
+    } catch (const Standard_Failure &) {
+      continue;
+    }
+    if (!moved.IsDone() || moved.Shape().IsNull()) continue;
+    std::vector<TopoDS_Wire> wires;
+    for (TopExp_Explorer ex(moved.Shape(), TopAbs_WIRE); ex.More(); ex.Next()) wires.push_back(TopoDS::Wire(ex.Current()));
+    if (wires.size() != 1 || !BRep_Tool::IsClosed(wires[0])) continue;
+    BRepBuilderAPI_MakeFace made(flat, wires[0], Standard_True);
+    if (!made.IsDone() || !BRepCheck_Analyzer(made.Face()).IsValid()) continue;
+    // An outline moved out is bigger, one moved in smaller: anything else is a failed offset turned inside out.
+    if ((areaInside(made.Face()) > areaInside(p.face)) != (offset > 0)) continue;
+    Profile out;
+    out.face = made.Face();
+    int corner = 0;
+    for (TopExp_Explorer ex(out.face, TopAbs_EDGE); ex.More(); ex.Next()) {
+      std::string tag;
+      for (const Named &n : own) {
+        for (const TopoDS_Shape &g : moved.Generated(n.shape))
+          if (g.IsSame(ex.Current())) tag = n.name;
+        if (!tag.empty()) break;
+      }
+      out.edgeTags.push_back({ex.Current(), tag.empty() ? "corner" + std::to_string(corner++) : tag});
+    }
+    return store(std::move(out));
+  }
+  setError("nothing is left of the outline that far in or out");
+  return 0;
   SK_CATCH(0)
 }
 

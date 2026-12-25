@@ -20,6 +20,9 @@ extension Feature {
         case .rib: return DesignTool.rib.symbol
         case .hole: return DesignTool.hole.symbol
         case .bolt: return DesignTool.bolt.symbol
+        case .snapLid: return DesignTool.snapLid.symbol
+        case .hinge: return DesignTool.hinge.symbol
+        case .screwPost: return DesignTool.screwPost.symbol
         case .thread: return DesignTool.thread.symbol
         case .pipe: return DesignTool.pipe.symbol
         case .move: return DesignTool.move.symbol

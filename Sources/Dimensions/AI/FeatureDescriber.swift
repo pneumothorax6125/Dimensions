@@ -107,6 +107,19 @@ struct FeatureDescriber {
             if let l = f.length { out["length"] = length(l) } else { out["length"] = .text("automatic") }
             out["nut"] = .text(f.nut.map { Self.snake($0.rawValue) } ?? "none")
             out["bought"] = .text("the bolt, nut and washers are reference bodies: never printed or exported")
+        case .snapLid(let f):
+            out["rim"] = faces([f.rim])
+            out["clearance"] = length(f.clearance); out["thickness"] = length(f.thickness); out["depth"] = length(f.depth)
+            out["wall"] = length(f.wall); out["snap"] = length(f.snap)
+        case .hinge(let f):
+            out["faces"] = faces([f.face, f.other])
+            out["position"] = length(f.position); out["diameter"] = length(f.diameter); out["pin_diameter"] = length(f.pin)
+            out["knuckle_length"] = length(f.knuckle); out["clearance"] = length(f.gap)
+        case .screwPost(let f):
+            out["screw"] = .text(f.screw); out["face"] = faces([f.face])
+            out["u"] = length(f.u); out["v"] = length(f.v); out["diameter"] = length(f.diameter)
+            if let h = f.height { out["height"] = length(h) } else { out["height"] = .text("up_to_rim"); out["below_rim"] = length(f.below) }
+            out["hole_diameter"] = length(f.hole); out["hole_depth"] = length(f.depth)
         case .thread(let f):
             out["faces"] = faces(f.faces)
             out["standard"] = .text(f.standard.rawValue); out["size"] = .text(f.size)

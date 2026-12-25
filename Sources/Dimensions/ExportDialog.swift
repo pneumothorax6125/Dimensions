@@ -74,9 +74,12 @@ extension DocumentModel {
             if !choice.laysOut, let note = standsAnotherWay(all, format: choice.format) { panel.message += "\n" + note }
             guard panel.runModal() == .OK, let folder = panel.url else { return }
             let written = writeIndividually(all, format: choice.format, into: folder, layOut: choice.laysOut)
-            if written.count == all.count { lastExport = (documentRevision, written) }
+            if written.count == filesApart(all).count { lastExport = (documentRevision, written) }
         }
     }
+
+    /// The bodies as they go into files of their own: one each, but parts on one hinge together.
+    private func filesApart(_ bodies: [BodyResult]) -> [[BodyResult]] { printGroups(bodies)?.map { $0.map { bodies[$0] } } ?? bodies.map { [$0] } }
 
     /// Writes the pieces of a split or a mold, already laid out for printing, as one file or one each. The panel then says where they went.
     func exportPieces(_ placed: [BodyResult], name: String, noun: String) {
@@ -260,14 +263,16 @@ extension DocumentModel {
         }
     }
 
-    /// Writes each body to a file of its own in the folder, named after the body, never over a file already there.
+    /// Writes each body to a file of its own in the folder, named after the body, never over a file already there. Parts on one hinge
+    /// share a file: printed apart they could not be put together.
     /// Returns the files written; it stops and alerts at the first failure.
     @discardableResult
     func writeIndividually(_ bodies: [BodyResult], format: ExportFormat, into folder: URL, layOut: Bool = false) -> [URL] {
-        let urls = Self.exportFileURLs(for: bodies.map(\.name), extension: format.fileExtension, in: folder)
+        let files = filesApart(bodies)
+        let urls = Self.exportFileURLs(for: files.map { $0.map(\.name).joined(separator: " and ") }, extension: format.fileExtension, in: folder)
         var written: [URL] = []
-        for (body, url) in zip(bodies, urls) {
-            guard write([body], format: format, to: url, layOut: layOut) else { break }
+        for (bodies, url) in zip(files, urls) {
+            guard write(bodies, format: format, to: url, layOut: layOut) else { break }
             written.append(url)
         }
         return written

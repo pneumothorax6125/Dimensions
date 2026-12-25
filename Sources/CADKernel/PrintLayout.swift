@@ -190,40 +190,69 @@ public enum PrintLayout {
     /// further beds beside it (as a slicer's plates sit), each centred the same way.
     /// `turn` (degrees, Print ▸ Turn on bed) turns each body about the vertical once it is laid flat, before they are placed.
     /// `downs`: for each body the direction the user put on the bed; nil (or none given) puts it on its best side.
-    public static func arranged(_ bodies: [KBody], bed: SIMD3<Double>, turn: Double = 0, downs: [SIMD3<Double>?] = []) throws -> [KBody] {
-        try plates(bodies.enumerated().map { i, body in try laid(body, bed: bed, down: i < downs.count ? downs[i] : nil) },
-                   bed: bed, turn: turn).bodies.map(\.body)
+    /// `groups`: which of them (by their place in `bodies`) go together as they stand, like the two parts of a printed hinge; nil: none.
+    public static func arranged(_ bodies: [KBody], bed: SIMD3<Double>, turn: Double = 0, downs: [SIMD3<Double>?] = [], groups: [[Int]]? = nil) throws -> [KBody] {
+        try plates(laid(bodies, bed: bed, downs: downs, groups: groups), bed: bed, turn: turn, groups: groups).bodies.map(\.body)
+    }
+
+    /// Each body turned onto its side and set down. A group is turned as one: as it is drawn, since that is how what holds it together
+    /// was made to print, or onto the side the user picked on one of its bodies.
+    public static func laid(_ bodies: [KBody], bed: SIMD3<Double>, downs: [SIMD3<Double>?] = [], groups: [[Int]]? = nil) throws -> [Laid] {
+        func down(_ i: Int) -> SIMD3<Double>? { i < downs.count ? downs[i] : nil }
+        var out = bodies.map { Laid($0) }
+        for group in groups ?? bodies.indices.map({ [$0] }) {
+            if group.count == 1 {
+                out[group[0]] = try laid(bodies[group[0]], bed: bed, down: down(group[0]))
+                continue
+            }
+            if let picked = group.lazy.compactMap(down).first, let b = tightBounds(group.map { bodies[$0] }), let t = Regenerator.turnToFaceDown(picked) {
+                for i in group { try out[i].rotate(about: (b.min + b.max) / 2, axis: t.axis, angle: t.angle) }
+            }
+            if let b = tightBounds(group.map { out[$0].body }) { for i in group { try out[i].translate(SIMD3(0, 0, -b.min.z)) } }
+        }
+        return out
     }
 
     /// The same, for bodies already laid flat.
-    public static func plates(_ flat: [Laid], bed: SIMD3<Double>, turn: Double = 0) throws -> Plates {
+    public static func plates(_ flat: [Laid], bed: SIMD3<Double>, turn: Double = 0, groups: [[Int]]? = nil) throws -> Plates {
         var bodies = flat
-        for i in bodies.indices {
+        let groups = groups ?? bodies.indices.map { [$0] }
+        func box(_ group: [Int]) -> (min: SIMD3<Double>, max: SIMD3<Double>)? { tightBounds(group.map { bodies[$0].body }) }
+        for group in groups {
             func turnFlat(by angle: Double) throws {
-                guard let b = tightBounds(bodies[i].body) else { return }
-                try bodies[i].rotate(about: (b.min + b.max) / 2, axis: SIMD3(0, 0, 1), angle: angle)
+                guard let b = box(group) else { return }
+                for i in group { try bodies[i].rotate(about: (b.min + b.max) / 2, axis: SIMD3(0, 0, 1), angle: angle) }
             }
             if turn != 0 { try turnFlat(by: turn * .pi / 180) }
             // Longer than a bed that isn't square, but not than its other side: across it.
-            let size = bodies[i].size
+            let size = box(group).map { $0.max - $0.min } ?? .zero
             if size.x > bed.x || size.y > bed.y, size.y <= bed.x, size.x <= bed.y { try turnFlat(by: .pi / 2) }
         }
-        let boxes = bodies.map { tightBounds($0.body) ?? (min: .zero, max: .zero) }
+        let boxes = groups.map { box($0) ?? (min: .zero, max: .zero) }
         let dims = boxes.map { $0.max - $0.min }
         let packed = PrintSplitBuilder.pack(dims, in: bed, gap: gap)
+        var plates = Array(repeating: 0, count: bodies.count)
         for plate in 0..<packed.plates {
-            let members = bodies.indices.filter { packed.plate[$0] == plate }
+            let members = groups.indices.filter { packed.plate[$0] == plate }
             guard !members.isEmpty else { continue }
-            // The group's extent, to centre it.
+            // What is on the plate, to centre it.
             var extent = SIMD2<Double>(0, 0)
-            for i in members { extent = simd_max(extent, packed.at[i] + SIMD2(dims[i].x, dims[i].y)) }
+            for g in members { extent = simd_max(extent, packed.at[g] + SIMD2(dims[g].x, dims[g].y)) }
             let start = SIMD2(bed.x, bed.y) / 2 - extent / 2 + corner(ofPlate: plate, bed: bed)
-            for i in members {
-                let target = start + packed.at[i]
-                try bodies[i].translate(SIMD3(target.x - boxes[i].min.x, target.y - boxes[i].min.y, 0))
+            for g in members {
+                let target = start + packed.at[g]
+                for i in groups[g] {
+                    plates[i] = plate
+                    try bodies[i].translate(SIMD3(target.x - boxes[g].min.x, target.y - boxes[g].min.y, 0))
+                }
             }
         }
-        return Plates(bodies: bodies, plate: packed.plate, count: packed.plates)
+        return Plates(bodies: bodies, plate: plates, count: packed.plates)
+    }
+
+    /// The tight box round several bodies.
+    static func tightBounds(_ bodies: [KBody]) -> (min: SIMD3<Double>, max: SIMD3<Double>)? {
+        bodies.compactMap { tightBounds($0) }.reduce(nil) { all, b in all.map { (simd_min($0.min, b.min), simd_max($0.max, b.max)) } ?? b }
     }
 
     /// The tight box round the body (what Measure shows), or the quick one if that fails.

@@ -94,7 +94,8 @@ extension DocumentModel {
             clickRay = nil; clickRayNext = nil
             let maker = featureMaking(face: hole.face.face).flatMap { id in document.features.first { $0.id == id } }
             let made: HoleFeature? = if case .hole(let h)? = maker?.kind { h } else { nil }
-            guard let size = BoltSize.best(forHole: 2 * hole.cylinder.radius, screw: made?.screw) else {
+            let post: ScrewPostFeature? = if case .screwPost(let p)? = maker?.kind { p } else { nil }
+            guard let size = BoltSize.best(forHole: 2 * hole.cylinder.radius, screw: made?.screw ?? post?.screw) else {
                 alert = AlertInfo(title: "No bolt fits this hole",
                                   message: "It is \(formatDimension(2 * hole.cylinder.radius, kind: .length)) across. The bolts here go from M2 to M8. Click a flat face to add a bolt with a hole of its own.")
                 return false
