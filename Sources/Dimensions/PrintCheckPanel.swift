@@ -96,6 +96,7 @@ struct PrintCheckPanel: View {
     /// The same for a finding about this part.
     @MainActor static func advice(for f: DesignFinding, _ model: DocumentModel) -> String? {
         if f.code == "TOO_BIG", model.fittingPrintTurn != nil { return "It fits when it lies diagonally on the bed." }
+        if f.code == "BOLT_FIT" { return f.fix }  // it depends on what is wrong with the bolt
         return advice[f.code]
     }
 
@@ -105,7 +106,7 @@ struct PrintCheckPanel: View {
         case "FEATURE_ERROR": ("Open the Step", { model.showFinding(f) })
         case "TOO_BIG" where model.fittingPrintTurn != nil, "NEEDS_ROTATING": ("Turn to Fit", { model.fitDiagonally() })
         case "TOO_BIG": ("Split It…", { model.setWorkspace(.split) })
-        case "OVERHANG", "THIN_WALL", "NARROW_GAP": ("Show in Design", { model.showInDesign(f) })
+        case "OVERHANG", "THIN_WALL", "NARROW_GAP", "BOLT_FIT": ("Show in Design", { model.showInDesign(f) })
         default: nil
         }
     }
@@ -124,7 +125,7 @@ struct PrintCheckPanel: View {
     /// The checks about printing: the ones about parameters are for an assistant building the part, and a part off the bed is set down
     /// on it when exported for printing.
     static let printCodes: Set<String> = ["FEATURE_ERROR", "INVALID_BODY", "TOO_BIG", "NEEDS_ROTATING", "OVERHANG", "SHORT_BRIDGES",
-                                          "THIN_WALL", "NARROW_GAP", "CLEARANCE", "SMALL_FOOTPRINT"]
+                                          "THIN_WALL", "NARROW_GAP", "CLEARANCE", "SMALL_FOOTPRINT", "BOLT_FIT"]
 }
 
 /// What a print check's answer depends on: when any of it changes, the part is checked again.
@@ -181,7 +182,9 @@ struct PrintCheckResult: View {
         // Checked again after each change, once the part has rebuilt.
         .task(id: PrintCheckMoment(model)) {
             await model.rebuilt()
-            findings = model.printFindings()
+            let bolts = await model.boltFits()
+            guard !Task.isCancelled else { return }
+            findings = model.printFindings(bolts: bolts)
         }
     }
 
@@ -212,8 +215,8 @@ private extension DesignFinding {
 }
 
 extension DocumentModel {
-    /// The print check of the shown bodies, against the printer chosen in the Settings.
-    func printFindings() -> [DesignFinding] {
+    /// The print check of the shown bodies, against the printer chosen in the Settings. `bolts`: how the bolts fit (`boltFits`).
+    func printFindings(bolts: [BoltFit] = []) -> [DesignFinding] {
         let volume = Preferences.printerVolume
         // Each body is checked the way it is printed; how bodies fit together is judged where they are drawn.
         let drawn = DesignChecker.bodyData(of: self, shownOnly: true)
@@ -227,7 +230,7 @@ extension DocumentModel {
         return DesignChecker.check(bodies: data, laidOut: laidOut, errors: errors, parameterCount: document.parameters.count, fixedSizes: [],
                                    featureCount: document.features.count, bed: [volume.x, volume.y, volume.z], minWall: 1.2,
                                    fit: Preferences.fitClearanceValue, layer: printLayerHeight, turn: printTurn,
-                                   names: names)
+                                   names: names, bolts: bolts.filter { !isHidden($0.body) })
             .filter { PrintCheckPanel.printCodes.contains($0.code) }
     }
 

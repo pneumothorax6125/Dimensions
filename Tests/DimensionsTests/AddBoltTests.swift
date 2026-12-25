@@ -252,6 +252,42 @@ import simd
         #expect(hits.runs.contains { $0.pair.joins("s", "o") }, "the other part runs into the bolt's head")
     }
 
+    /// The bolt check in the bolt's Inspector and in the print check, following a change of the bolt.
+    @Test func theCheckSaysWhenABoltIsTooShort() async throws {
+        let model = try await open([block()])
+        try await click(model, x: 0, y: 0, on: "b.top")
+        let (id, _) = try bolt(model)
+        func note() -> String? { model.result?.bolts[id]?.note }
+        try await change(model, id) { $0.nut = .surface }
+        var fits = await model.boltFits()
+        let fine = try #require(BoltFit.summary(fits, step: id, note: note()))
+        #expect(fine.issues.isEmpty && fine.head == "The head stands 3 mm above the surface.")
+        #expect(!model.printFindings(bolts: fits).contains { $0.code == "BOLT_FIT" })
+
+        try await change(model, id) { $0.length = "10 mm" }
+        fits = await model.boltFits()
+        let finding = try #require(model.printFindings(bolts: fits).first { $0.code == "BOLT_FIT" })
+        #expect(finding.severity == "warning" && finding.message.contains("too short"))
+        #expect(PrintCheckPanel.advice(for: finding, model)?.isEmpty == false && PrintCheckPanel.remedy(finding, model) != nil)
+        #expect(model.picks(for: finding).count == 2, "a click on it shows the bolt and its nut")
+        // The Inspector says it once: the warning at its top is about the same.
+        #expect(note() != nil && BoltFit.summary(fits, step: id, note: note())?.issues.isEmpty == true)
+        // A hidden bolt is left out of the print check, like any hidden body.
+        model.setHidden([id], true)
+        #expect(!model.printFindings(bolts: fits).contains { $0.code == "BOLT_FIT" })
+    }
+
+    @Test func aPartWithoutBoltsHasNothingToCheck() async throws {
+        let model = try await open([block()])
+        #expect(await model.boltFits().isEmpty)
+    }
+
+    @Test func theHeadIsDescribedInWords() {
+        func words(_ stands: Double?) -> String? { BoltFit(step: "s", body: "s", name: "Bolt", stands: stands).headWords }
+        #expect(words(nil) == nil && words(0.01) == "The head is level with the surface.")
+        #expect(words(-0.5) == "The head is 0.5 mm below the surface." && words(3) == "The head stands 3 mm above the surface.")
+    }
+
     @Test func theToolIsBesideHoleOnShiftB() {
         let i = DesignTool.modifiers.firstIndex(of: .hole)!
         #expect(DesignTool.modifiers[i + 1] == .bolt)

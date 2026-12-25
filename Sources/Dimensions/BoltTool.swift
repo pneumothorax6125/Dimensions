@@ -198,6 +198,7 @@ struct BoltInspector: View {
                 .help("What holds the bolt when there is no nut")
             }
         }
+        BoltFitSection(model: model, id: id)
         if bolt.inHole {
             Section { Text("The hole in \(model.bodyName(bolt.face.body)) stays as it is.").font(.caption).foregroundStyle(.secondary) }
         } else {

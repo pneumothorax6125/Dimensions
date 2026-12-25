@@ -1831,7 +1831,8 @@ enum AITools {
                 Looks over the part like an experienced designer would before it goes to the printer, and lists what is likely to go wrong: \
                 features that do not build, invalid solids, walls thinner than a 0.4 mm nozzle can make (default 1.2 mm), gaps that will fuse \
                 shut, overhangs that need support (and whether printing a body upside down avoids them), parts too big for the bed, the \
-                clearance between separate bodies (a lid and its box), and sizes that are fixed numbers although they should follow parameters. \
+                clearance between separate bodies (a lid and its box), bolts that are too short, stand out or have something in their way, \
+                and sizes that are fixed numbers although they should follow parameters. \
                 Use it after building anything meant to be printed, and fix what it finds before you say you are done. The checks are \
                 heuristics on flat faces: a finding is a reason to look (get_viewport_image, measure), not a verdict.
 
