@@ -179,6 +179,9 @@ extension DocumentModel {
             }
         }
         add("Export Picture…", "File", keywords: "save image render screenshot png jpeg transparent") { self.exportImageWithDialog() }
+        #if os(macOS)
+        add("Drawing With Sizes…", "File", keywords: "pdf page paper print views front top side dimensions plan sheet technical blueprint") { self.openDrawing() }
+        #endif
         add("Import STEP…", "File", keywords: "open", shortcut: .importSTEP) { self.importSTEP() }
         add("Import STL…", "File", keywords: "open mesh") { self.importSTL() }
         add("Import SVG as Sketch…", "File", keywords: "open drawing vector") { self.importSVG() }

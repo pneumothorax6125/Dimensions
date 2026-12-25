@@ -520,6 +520,8 @@ final class DocumentModel {
     var renderSpinning = false
     /// Whether the Export Image dialog is open.
     var showExportImage = false
+    /// Whether File ▸ Drawing With Sizes is open (DrawingDialog.swift).
+    var showDrawing = false
     /// Where the Render view's depth blur is sharp, in the world; nil = the middle of the part. Not saved.
     var renderFocusPoint: SIMD3<Double>?
     /// The next click in the view sets the focus point (Select focus point in the Render options).

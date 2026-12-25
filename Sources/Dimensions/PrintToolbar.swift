@@ -1,6 +1,7 @@
 // The Print workspace's tools: the printer (Settings ▸ Printing's), the filament, the layers, Split for a part too big for the bed, the
-// side that lies on the bed (SideDown.swift), the Fit and Order Summary panels (PrintTools.swift), Test Piece (FitSpotTool.swift) and
-// Bolt Fit (BoltFitPanel.swift). The check, the turn on the bed and the export are in the panel at the right (PrintViews.swift).
+// side that lies on the bed (SideDown.swift), the Fit and Order Summary panels (PrintTools.swift), Test Piece (FitSpotTool.swift),
+// Bolt Fit (BoltFitPanel.swift) and Drawing (DrawingTool.swift). The check, the turn on the bed and the export are in the panel at the
+// right (PrintViews.swift).
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
@@ -58,6 +59,14 @@ struct PrintToolbar: View {
                     PopoverToolButton(title: "Order Summary", icon: "file-text",
                                       help: nothing ? "Show a body first: there is nothing to order"
                                           : "Material, colour, settings and weight, to send to a print service") { _ in OrderPanel(model: model) }
+                        .disabled(nothing)
+                }
+            },
+            ToolSection("drawing") {
+                MoldGroup(title: "Drawing") {
+                    ToolButton(title: "Drawing", icon: "dimension-line",
+                               help: nothing ? "Show a body first: there is nothing to draw"
+                                   : "One page with the front, top and side of the part and its sizes, as a PDF or on paper") { model.openDrawing() }
                         .disabled(nothing)
                 }
             },

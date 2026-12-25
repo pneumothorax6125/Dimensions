@@ -142,6 +142,11 @@
 #include <TopoDS_Shell.hxx>
 #include <TopoDS_Solid.hxx>
 #include <NCollection_Map.hxx>
+#include <HLRAlgo_Projector.hxx>
+#include <HLRBRep_Algo.hxx>
+#include <HLRBRep_HLRToShape.hxx>
+#include <HLRBRep_PolyAlgo.hxx>
+#include <HLRBRep_PolyHLRToShape.hxx>
 #include <gp_Ax1.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Ax3.hxx>
@@ -5656,6 +5661,238 @@ void sk_mesh_free(SKMesh *m) {
   std::free(m->segments);
   std::free(m->segmentEdge);
   std::free(m);
+}
+
+// ----------------------------------------------------------------- drawing ---
+
+/// Hundreds of faces and every one flat: a mesh (an STL import), not a shape somebody drew.
+static bool isFacetted(const Body &b) {
+  if (b.faces.Extent() < 300) return false;
+  for (int i = 1; i <= b.faces.Extent(); ++i)
+    if (BRepAdaptor_Surface(TopoDS::Face(b.faces(i)), false).GetType() != GeomAbs_Plane) return false;
+  return true;
+}
+
+bool sk_body_is_intricate(SKHandle body) {
+  SK_TRY
+  Body *b;
+  auto keep = lookup(body, b);
+  if (!b) return false;
+  if (b->faces.Extent() > 1000) return true;
+  for (int i = 1; i <= b->faces.Extent(); ++i) {
+    const GeomAbs_SurfaceType kind = BRepAdaptor_Surface(TopoDS::Face(b->faces(i)), false).GetType();
+    if (kind == GeomAbs_BezierSurface || kind == GeomAbs_BSplineSurface || kind == GeomAbs_OffsetSurface || kind == GeomAbs_OtherSurface) return true;
+  }
+  return false;
+  SK_CATCH(true)
+}
+
+/// The lines of one kind the hidden line removal found, as points in the view's plane.
+static void appendDrawn(const TopoDS_Shape &lines, bool hidden, double deflection, std::vector<double> &points,
+                        std::vector<uint32_t> &starts, std::vector<bool> &hiddenLines) {
+  if (lines.IsNull()) return;
+  BRepLib::BuildCurves3d(lines);  // they come with a curve in the view's plane only
+  for (TopExp_Explorer ex(lines, TopAbs_EDGE); ex.More(); ex.Next()) {
+    const TopoDS_Edge &e = TopoDS::Edge(ex.Current());
+    if (BRep_Tool::Degenerated(e)) continue;
+    BRepAdaptor_Curve c(e);
+    if (c.LastParameter() - c.FirstParameter() < 1e-12) continue;
+    GCPnts_TangentialDeflection d(c, 0.1, deflection);
+    if (d.NbPoints() < 2) continue;
+    for (int k = 1; k <= d.NbPoints(); ++k) {
+      const gp_Pnt p = d.Value(k);
+      points.push_back(p.X());
+      points.push_back(p.Y());
+    }
+    starts.push_back((uint32_t)(points.size() / 2));
+    hiddenLines.push_back(hidden);
+  }
+}
+
+SKDrawing *sk_drawing(const SKHandle *bodies, int count, SKFrame view, bool quick, double deflection) {
+  SK_TRY
+  std::vector<std::shared_ptr<Object>> keep;
+  std::vector<TopoDS_Shape> shapes;
+  for (int i = 0; i < count; ++i) {
+    Body *b;
+    keep.push_back(lookup(bodies[i], b));
+    if (!b) return nullptr;
+    // On a copy of the faces and edges, as in sk_body_tessellate: meshing, marking the smooth edges and the outlines all write to them.
+    BRepBuilderAPI_Copy copy(b->shape, false, false);
+    TopoDS_Shape s = copy.Shape();
+    // An edge two faces run smoothly over is no line in a drawing. An imported mesh is made of small flat faces only: there an edge
+    // is one where the faces really turn, or the page would be full of triangles.
+    BRepLib::EncodeRegularity(s, isFacetted(*b) ? 0.45 : 1e-3);
+    if (quick) BRepMesh_IncrementalMesh(s, deflection, false, 0.2, true);
+    shapes.push_back(s);
+  }
+  const gp_Ax3 frame = toAx3(view);
+  const HLRAlgo_Projector projector(gp_Ax2(frame.Location(), frame.Direction(), frame.XDirection()));
+
+  std::vector<double> points;
+  std::vector<uint32_t> starts = {0};
+  std::vector<bool> hidden;
+  std::string failure;
+  const bool ran = runGuarded([&] {
+    try {
+      if (quick) {
+        occ::handle<HLRBRep_PolyAlgo> algo = new HLRBRep_PolyAlgo;
+        for (const TopoDS_Shape &s : shapes) algo->Load(s);
+        algo->Projector(projector);
+        algo->Update();
+        HLRBRep_PolyHLRToShape result;
+        result.Update(algo);
+        appendDrawn(result.VCompound(), false, deflection, points, starts, hidden);
+        appendDrawn(result.OutLineVCompound(), false, deflection, points, starts, hidden);
+        appendDrawn(result.HCompound(), true, deflection, points, starts, hidden);
+        appendDrawn(result.OutLineHCompound(), true, deflection, points, starts, hidden);
+      } else {
+        occ::handle<HLRBRep_Algo> algo = new HLRBRep_Algo;
+        for (const TopoDS_Shape &s : shapes) algo->Add(s);
+        algo->Projector(projector);
+        algo->Update();
+        algo->Hide();
+        HLRBRep_HLRToShape result(algo);
+        appendDrawn(result.VCompound(), false, deflection, points, starts, hidden);
+        appendDrawn(result.OutLineVCompound(), false, deflection, points, starts, hidden);
+        appendDrawn(result.HCompound(), true, deflection, points, starts, hidden);
+        appendDrawn(result.OutLineHCompound(), true, deflection, points, starts, hidden);
+      }
+    } catch (const Standard_Failure &e) {
+      failure = e.what() && *e.what() ? e.what() : "failed";
+    }
+  });
+  if (!ran || !failure.empty()) {
+    setError("the view could not be drawn" + (failure.empty() ? "" : ": " + failure));
+    return nullptr;
+  }
+  auto *out = static_cast<SKDrawing *>(std::calloc(1, sizeof(SKDrawing)));
+  out->lineCount = (uint32_t)hidden.size();
+  out->lineStart = copyOut(starts);
+  out->points = copyOut(points);
+  out->hidden = static_cast<bool *>(std::calloc(std::max<size_t>(hidden.size(), 1), sizeof(bool)));
+  for (size_t i = 0; i < hidden.size(); ++i) out->hidden[i] = hidden[i];
+  return out;
+  SK_CATCH(nullptr)
+}
+
+void sk_drawing_free(SKDrawing *d) {
+  if (!d) return;
+  std::free(d->lineStart);
+  std::free(d->hidden);
+  std::free(d->points);
+  std::free(d);
+}
+
+int sk_body_edge_facts(SKHandle body, SKEdgeFact *out, int max) {
+  SK_TRY
+  Body *b;
+  auto keep = lookup(body, b);
+  if (!b) return -1;
+  int n = 0;
+  for (int i = 1; i <= b->edges.Extent(); ++i) {
+    if (b->edgeHidden[i - 1]) continue;
+    if (n++ >= max) continue;
+    BRepAdaptor_Curve c(TopoDS::Edge(b->edges(i)));
+    SKEdgeFact f{};
+    f.edge = i - 1;
+    const double t0 = c.FirstParameter(), t1 = c.LastParameter();
+    copyXYZ(f.start, c.Value(t0));
+    copyXYZ(f.end, c.Value(t1));
+    f.geom = SK_GEOM_OTHER;
+    if (c.GetType() == GeomAbs_Line) f.geom = SK_GEOM_LINE;
+    if (c.GetType() == GeomAbs_Circle) {
+      const gp_Circ circle = c.Circle();
+      f.geom = std::abs(t1 - t0) > 2 * M_PI - 1e-6 ? SK_GEOM_CIRCLE : SK_GEOM_ARC;
+      f.radius = circle.Radius();
+      copyXYZ(f.center, circle.Location());
+      copyXYZ(f.axis, circle.Axis().Direction());
+    }
+    out[n - 1] = f;
+  }
+  return n;
+  SK_CATCH(-1)
+}
+
+int sk_body_round_facts(SKHandle body, SKRoundFact *out, int max) {
+  SK_TRY
+  Body *b;
+  auto keep = lookup(body, b);
+  if (!b) return -1;
+  std::unique_ptr<IntCurvesFace_ShapeIntersector> solid;  // only made when there is a hole to look into
+  int n = 0;
+  for (int i = 1; i <= b->faces.Extent(); ++i) {
+    const TopoDS_Face face = TopoDS::Face(b->faces(i));
+    BRepAdaptor_Surface s(face);
+    if (s.GetType() != GeomAbs_Cylinder) continue;
+    if (n++ >= max) continue;
+    const gp_Cylinder cyl = s.Cylinder();
+    gp_Dir d = cyl.Axis().Direction();
+    const double c[3] = {d.X(), d.Y(), d.Z()};
+    int big = 0;
+    for (int k = 1; k < 3; ++k)
+      if (std::abs(c[k]) > std::abs(c[big]) + 1e-9) big = k;
+    if (c[big] < 0) d.Reverse();
+    const gp_Vec along(d);
+    const gp_Pnt own = cyl.Axis().Location();
+    const gp_Pnt zero = own.Translated(-along * gp_Vec(gp_Pnt(0, 0, 0), own).Dot(along));
+
+    double u0, u1, v0, v1;
+    BRepTools::UVBounds(face, u0, u1, v0, v1);
+    const double e0 = gp_Vec(zero, s.Value(u0, v0)).Dot(along), e1 = gp_Vec(zero, s.Value(u0, v1)).Dot(along);
+    gp_Pnt p;
+    gp_Vec du, dv;
+    s.D1((u0 + u1) / 2, (v0 + v1) / 2, p, du, dv);
+    gp_Vec normal = du.Crossed(dv);
+    if (face.Orientation() == TopAbs_REVERSED) normal.Reverse();
+    const gp_Vec fromAxis(zero, p);
+    const gp_Vec radial = fromAxis - along * fromAxis.Dot(along);
+
+    // The angle of the face's middle about the axis, and half its span either side.
+    const gp_Ax2 turn(zero, d, std::abs(d.X()) < 0.9 ? gp_Dir(1, 0, 0) : gp_Dir(0, 1, 0));
+    const double middle = std::atan2(radial.Dot(gp_Vec(turn.YDirection())), radial.Dot(gp_Vec(turn.XDirection())));
+
+    SKRoundFact f{};
+    f.face = i - 1;
+    f.from = std::min(e0, e1);
+    f.to = std::max(e0, e1);
+    copyXYZ(f.point, zero.Translated(along * f.from));
+    copyXYZ(f.axis, d);
+    f.radius = cyl.Radius();
+    f.angleFrom = middle - (u1 - u0) / 2;
+    f.angleTo = middle + (u1 - u0) / 2;
+    f.hole = normal.Dot(radial) < 0;
+    if (f.hole) {
+      if (!solid) {
+        solid.reset(new IntCurvesFace_ShapeIntersector);
+        solid->Load(b->shape, 1e-7);
+      }
+      // Along the axis from the middle of the hole: a floor is met at its end, a drill's tip less than a radius on.
+      const double half = (f.to - f.from) / 2, reach = half + f.radius * 1.05 + 1e-3;
+      const gp_Pnt mid = zero.Translated(along * ((f.from + f.to) / 2));
+      solid->Perform(gp_Lin(mid, d), -reach, reach);
+      for (int k = 1; solid->IsDone() && k <= solid->NbPnt(); ++k) {
+        if (solid->WParameter(k) >= half - 1e-4) f.floorTo = true;
+        if (solid->WParameter(k) <= -half + 1e-4) f.floorFrom = true;
+      }
+    }
+    out[n - 1] = f;
+  }
+  return n;
+  SK_CATCH(-1)
+}
+
+bool sk_body_exact_bounds(SKHandle body, double out[6]) {
+  SK_TRY
+  Body *b;
+  auto keep = lookup(body, b);
+  if (!b) return false;
+  Bnd_Box box;
+  BRepBndLib::AddOptimal(b->shape, box, false, false);
+  if (box.IsVoid()) return false;
+  box.Get(out[0], out[1], out[2], out[3], out[4], out[5]);
+  return true;
+  SK_CATCH(false)
 }
 
 // ------------------------------------------------------------------ import ---

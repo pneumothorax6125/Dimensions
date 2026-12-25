@@ -3090,6 +3090,9 @@ private struct DocumentDialogs: ViewModifier {
             .sheet(isPresented: Binding(get: { model.showExportImage }, set: { model.showExportImage = $0 })) {
                 ExportImageDialog(model: model)
             }
+            .sheet(isPresented: Binding(get: { model.showDrawing }, set: { model.showDrawing = $0 })) {
+                DrawingDialog(model: model)
+            }
             .alert(model.alert?.title ?? "", isPresented: alertShown, presenting: model.alert) { _ in
                 Button("OK") { model.alert = nil }
             } message: { info in

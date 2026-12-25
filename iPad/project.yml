@@ -41,6 +41,8 @@ targets:
           - RenameDocument.swift
           - ExportDialog.swift
           - ExportImageDialog.swift
+          - DrawingTool.swift
+          - DrawingDialog.swift
           - PrintCheckPanel.swift
           - FileDrop.swift
     dependencies:
