@@ -98,15 +98,18 @@ struct ToolGroup: View {
     /// How many of the pinned buttons the window has no room for, taken from the end. The group keeps
     /// at least one; the tools taken out are in the group's list, like any tool that isn't pinned.
     @Environment(\.toolTrim) private var trim
+    /// See `ToolGroupSpec.holdsOut`.
+    private let holdsOut: Int
 
-    init(_ title: String, id: String, defaults: [String], tools: [GroupTool]) {
+    init(_ title: String, id: String, defaults: [String], tools: [GroupTool], holdsOut: Int = 0) {
         self.title = title
         self.tools = tools
         self.defaults = defaults
+        self.holdsOut = holdsOut
         _stored = AppStorage(Preferences.toolbarPins(id))
     }
 
-    init(_ spec: ToolGroupSpec) { self.init(spec.title, id: spec.id, defaults: spec.defaults, tools: spec.tools) }
+    init(_ spec: ToolGroupSpec) { self.init(spec.title, id: spec.id, defaults: spec.defaults, tools: spec.tools, holdsOut: spec.holdsOut) }
 
     private var pins: ToolPins { ToolPins(stored: stored, available: tools.flatMap { [$0.id] + $0.modes.map(\.id) }, defaults: defaults) }
 
@@ -114,7 +117,7 @@ struct ToolGroup: View {
         let pins = pins
         // A tool pinned as a whole, and any of its ways of working pinned on their own.
         let pinned = tools.flatMap { tool in (pins.contains(tool.id) ? [tool] : []) + tool.modes.filter { pins.contains($0.id) } }
-        let shown = Array(pinned.dropLast(min(trim, max(pinned.count - 1, 0))))
+        let shown = Array(pinned.dropLast(min(max(trim - holdsOut, 0), max(pinned.count - 1, 0))))
         let hidden = tools.filter { tool in !shown.contains { $0.id == tool.id } }
         let row = HStack(spacing: DS.Spacing.space1) {
             ForEach(shown) { tool in
@@ -203,6 +206,8 @@ struct ToolGroupSpec: Identifiable {
     let id: String
     let defaults: [String]
     let tools: [GroupTool]
+    /// How many tools every other group gives up in a narrower window before this one gives up its first.
+    var holdsOut = 0
 
     /// The group as one section of the window's toolbar.
     @MainActor func section(_ layout: ToolbarLayout) -> ToolSection {

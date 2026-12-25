@@ -95,6 +95,7 @@ extension DocumentModel {
     func setTestMode(_ mode: TestMode) {
         guard mode != testMode else { return }
         testMode = mode
+        cancelTool()
         endMakingMove()
         dropUnusableEdges()
         strengthPeek = nil

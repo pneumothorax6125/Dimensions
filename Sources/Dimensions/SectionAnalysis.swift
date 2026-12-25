@@ -158,6 +158,8 @@ extension DocumentModel {
     /// Turns the cut on or off, keeping the plane. With no plane yet, turning it on asks for one.
     func setSectionAnalysis(_ on: Bool) {
         if on, section == nil {
+            // In Motion a piece is picked by pressing it, which says nothing about where to cut.
+            if motionOpen, pendingTool != .sectionAnalysis { selection = [] }
             run(.sectionAnalysis)
             return
         }
@@ -299,6 +301,7 @@ extension DocumentModel {
     func chooseSectionPlane() {
         if sketchSession != nil { finishSketch(keepingView: true) }
         cancelSketchPlanePick()
+        makingMove = nil
         selection = []
         pendingTool = .sectionAnalysis
         sketchPlaneSize = OriginPlane.displaySize(for: sceneBounds)

@@ -62,6 +62,40 @@ import Testing
         #expect(model.document.parameters[0].expression == "0 mm", "the part itself is as it was")
     }
 
+    // MARK: looking inside
+
+    /// Section Analysis is there without leaving Motion: it asks where to cut, and that click cuts rather than presses.
+    @Test func aSectionIsCutWithoutLeavingMotion() async throws {
+        let model = try await model(presses: 1)
+        #expect(MotionToolbar(model: model).sections.map(\.id) == ["make", "run", "section"])
+        try click(model, "button")  // picks it too; that is no answer to where to cut
+        try await rest(model)
+        model.setSectionAnalysis(true)
+        #expect(model.motionOpen && model.pendingTool == .sectionAnalysis && model.section == nil)
+        model.click(OriginPlane.xz.pickID, additive: false)
+        #expect(model.motionOpen && model.sectionActive && model.pendingTool == nil)
+        #expect(abs((bottom(model, "button") ?? -1) - 8) < 1e-3, "it stays pressed in")
+        try click(model, "button")
+        try await rest(model)
+        #expect(abs(bottom(model, "button") ?? -1) < 1e-3 && model.sectionActive, "pieces are pressed with the cut showing")
+        model.setSectionAnalysis(false)
+        #expect(!model.sectionActive && model.motionOpen)
+    }
+
+    /// Of two questions at once only the last is asked, and going to Strength asks neither.
+    @Test func aSectionAndAMoveAreNotAskedForTogether() async throws {
+        let model = try await model(presses: 1)
+        model.startMakingMove()
+        model.setSectionAnalysis(true)
+        #expect(model.makingMove == nil && model.pendingTool == .sectionAnalysis)
+        model.startMakingMove()
+        #expect(model.makingMove != nil && model.pendingTool == nil)
+        model.chooseSectionPlane()
+        #expect(model.makingMove == nil && model.pendingTool == .sectionAnalysis)
+        model.setTestMode(.strength)
+        #expect(model.pendingTool == nil)
+    }
+
     /// Clicked again on its way in, it turns back from where it is.
     @Test func aClickHalfwayTurnsItBack() async throws {
         let model = try await model(presses: 1)
