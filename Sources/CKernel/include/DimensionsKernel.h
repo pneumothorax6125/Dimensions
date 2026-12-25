@@ -335,6 +335,50 @@ void sk_mesh_free(SKMesh *mesh);
 /// Triangulates sketch region i for display (faces only; segments are empty).
 SKMesh *sk_sketch_region_tessellate(SKHandle sketch, int i, double linearDeflection);
 
+// ----------------------------------------------------------------- drawing ---
+/// The lines of a drawing of some bodies seen square-on: sharp edges and outlines, in the (u, v) of the view's frame. Line i runs
+/// through the points lineStart[i] ..< lineStart[i + 1].
+typedef struct SKDrawing {
+  uint32_t lineCount;
+  uint32_t *lineStart;  // lineCount + 1
+  bool *hidden;         // per line: behind something
+  double *points;       // u, v per point
+} SKDrawing;
+/// Draws `bodies` as seen looking against `view`'s normal, its x axis to the right, with the lines behind the bodies told apart. Where
+/// two faces run on smoothly there is no line. `quick` works on a mesh `deflection` fine: for bodies the exact way takes too long on.
+SKDrawing *sk_drawing(const SKHandle *bodies, int count, SKFrame view, bool quick, double deflection);
+void sk_drawing_free(SKDrawing *drawing);
+/// Whether a body is better drawn the quick way: it has free-form faces (one thread takes the exact way ten seconds) or very many faces.
+bool sk_body_is_intricate(SKHandle body);
+
+/// One edge of a body, by its index (as in sk_body_edge_name): its kind, ends and, where it is round, its circle. An arc runs
+/// counter-clockwise about `axis` from `start` to `end`.
+typedef struct SKEdgeFact {
+  int edge;
+  int geom;  // SKGeom: line, circle, arc or other
+  double start[3], end[3];
+  double center[3], axis[3];
+  double radius;
+} SKEdgeFact;
+/// All the edges that are drawn, at once. Writes up to `max` and returns how many there are, or -1.
+int sk_body_edge_facts(SKHandle body, SKEdgeFact *out, int max);
+
+/// One round (cylindrical) face of a body. `axis` points the same way for the same line in space, and the angles are measured from
+/// the same direction for the same axis, so that the pieces of one hole can be put together.
+typedef struct SKRoundFact {
+  int face;
+  double point[3];  // on the axis, at `from`
+  double axis[3];
+  double radius;
+  double from, to;            // along the axis, from its point nearest the world's origin
+  double angleFrom, angleTo;  // radians, angleTo > angleFrom
+  bool hole;                  // material outside it
+  bool floorFrom, floorTo;    // a hole: something solid closes it at that end (a flat floor or a drill's tip)
+} SKRoundFact;
+int sk_body_round_facts(SKHandle body, SKRoundFact *out, int max);
+/// The body's box to the size itself, without the margin sk_body_bounds has.
+bool sk_body_exact_bounds(SKHandle body, double out[6]);
+
 // ------------------------------------------------------------------ import ---
 /// Reads the contents of a STEP file (`size` bytes) into one body holding all its solids, in mm.
 /// Faces without solids are sewn into solids where they close up. Faces are named

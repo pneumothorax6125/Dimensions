@@ -24,8 +24,10 @@ struct MeasureUnits: Equatable {
         return s == "-0" ? "0" : s
     }
 
-    /// A number of mm (or, in a US system, of inches) with its unit.
-    func length(_ mm: Double) -> String { us ? trimmed(mm / 25.4, 4) + " in" : trimmed(mm, 3) + " mm" }
+    /// A number of mm (or, in a US system, of inches) without its unit, for a drawing that says it once.
+    func number(_ mm: Double) -> String { us ? trimmed(mm / 25.4, 4) : trimmed(mm, 3) }
+    /// The same with its unit.
+    func length(_ mm: Double) -> String { number(mm) + (us ? " in" : " mm") }
     func area(_ mm2: Double) -> String { us ? trimmed(mm2 / 645.16, 4) + " in²" : trimmed(mm2, 2) + " mm²" }
     func volume(_ mm3: Double) -> String {
         if us { return trimmed(mm3 / 16387.064, 4) + " in³" }

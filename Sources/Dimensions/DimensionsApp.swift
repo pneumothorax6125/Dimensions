@@ -204,6 +204,7 @@ struct DimensionsCommands: Commands {
             }
             Button("Test Piece…") { model?.startFitPiece() }.disabled(model?.printBodies.isEmpty ?? true)
             Button("Export Picture…") { model?.exportImageWithDialog() }.disabled(model == nil)
+            Button("Drawing With Sizes…") { model?.openDrawing() }.disabled(model == nil)
         }
         CommandGroup(before: .toolbar) {
             Button("Command Palette…") { model?.showPalette.toggle() }
