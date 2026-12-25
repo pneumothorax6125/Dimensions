@@ -43,6 +43,9 @@ targets:
           - ExportImageDialog.swift
           - DrawingTool.swift
           - DrawingDialog.swift
+          - PhotoReader.swift
+          - PhotoOutlineTool.swift
+          - PhotoOutlineDialog.swift
           - PrintCheckPanel.swift
           - FileDrop.swift
     dependencies:

@@ -187,6 +187,7 @@ extension DocumentModel {
         add("Import SVG as Sketch…", "File", keywords: "open drawing vector") { self.importSVG() }
         add("Import DXF as Sketch…", "File", keywords: "open drawing cad laser") { self.importDXF() }
         #if os(macOS)
+        add("Import Outline From Photo…", "File", keywords: "picture image trace scan real object tool tray holder paper a4 sheet camera sketch") { self.openPhotoOutline() }
         add("Import Linked Part…", "File", keywords: "insert dimensions file reference assembly follow original derive") { self.insertLinkedPart() }
         if sketchSession == nil, Self.pasteboardHasBodies() {
             add("Paste as Linked Part", "Edit", keywords: "copy follow original reference") { Task { await self.pasteLinked() } }  // not by way of the menu, which gives way to the palette's own text field

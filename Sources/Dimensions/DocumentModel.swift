@@ -531,6 +531,11 @@ final class DocumentModel {
     var showExportImage = false
     /// Whether File ▸ Drawing With Sizes is open (DrawingDialog.swift).
     var showDrawing = false
+    #if os(macOS)
+    /// Whether File ▸ Import ▸ Outline From Photo is open, and the photo it works with (PhotoOutlineTool.swift).
+    var showPhotoOutline = false
+    var photoOutline: PhotoOutlineSession?
+    #endif
     /// Where the Render view's depth blur is sharp, in the world; nil = the middle of the part. Not saved.
     var renderFocusPoint: SIMD3<Double>?
     /// The next click in the view sets the focus point (Select focus point in the Render options).
@@ -4061,10 +4066,23 @@ final class DocumentModel {
             alert = AlertInfo(title: "\(url.lastPathComponent) couldn't be imported", message: reason)
             return false
         }
+        guard placeDrawing(imported, named: "Sketch", action: "Import \(url.lastPathComponent)") else { return false }
+        if !imported.skipped.isEmpty {
+            alert = AlertInfo(title: "Some of \(url.lastPathComponent) wasn't imported",
+                              message: "Sketches hold lines, arcs and curves, so \(imported.skipped.joined(separator: " and ")) in the file were left out."
+                              + (url.pathExtension.lowercased() == "dxf" ? " Splines can be saved as polylines in most CAD programs."
+                                 : " Convert them to outlines first (in Inkscape: Path ▸ Object to Path)."))
+        }
+        return true
+    }
+
+    /// Puts a drawing in the sketch being edited, or else in a new sketch on the selected flat face or plane, and turns the view to it.
+    /// One step to undo. False if there is no sketching on what is selected (an alert says so).
+    func placeDrawing(_ imported: SVGImport.Result, named name: String, action: String) -> Bool {
         if sketchSession != nil {
             sketchCommand { session in
                 session.merge(imported.sketch)
-                return "Import \(url.lastPathComponent)"
+                return action
             }
         } else {
             let plane = selectedFacePlane ?? .xy
@@ -4078,9 +4096,9 @@ final class DocumentModel {
             }
             pendingTool = nil
             isPickingSketchPlane = false
-            let feature = Feature(name: document.nextName("Sketch"),
+            let feature = Feature(name: document.nextName(name),
                                   .sketch(SketchFeature(plane: plane, sketch: imported.sketch)))
-            mutate("Import \(url.lastPathComponent)") { doc in
+            mutate(action) { doc in
                 doc.insertAtMarker(feature)
                 doc.hidden.remove(feature.id)
             }
@@ -4094,12 +4112,6 @@ final class DocumentModel {
             let n = frame.normal
             send(.lookFit(min: simd_min(corners[0], corners[1]), max: simd_max(corners[0], corners[1]),
                           normal: SIMD3(Float(n.x), Float(n.y), Float(n.z))))
-        }
-        if !imported.skipped.isEmpty {
-            alert = AlertInfo(title: "Some of \(url.lastPathComponent) wasn't imported",
-                              message: "Sketches hold lines, arcs and curves, so \(imported.skipped.joined(separator: " and ")) in the file were left out."
-                              + (url.pathExtension.lowercased() == "dxf" ? " Splines can be saved as polylines in most CAD programs."
-                                 : " Convert them to outlines first (in Inkscape: Path ▸ Object to Path)."))
         }
         return true
     }

@@ -191,6 +191,7 @@ struct DimensionsCommands: Commands {
                 Button("STL…") { model?.importSTL() }
                 Button("SVG as Sketch…") { model?.importSVG() }
                 Button("DXF as Sketch…") { model?.importDXF() }
+                Button("Outline From Photo…") { model?.openPhotoOutline() }
                 Divider()
                 Button("Linked Part…") { model?.insertLinkedPart() }
             }
