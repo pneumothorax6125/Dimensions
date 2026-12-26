@@ -71,7 +71,8 @@ public struct BambuStudioProcess: Equatable, Sendable {
         // Widths can also be written as a share of the nozzle ("100%"); those are skipped, and the next width is used.
         func millimetres(_ key: String) -> Double? { value(key).flatMap { Double($0) }.flatMap { $0 > 0 && $0 < 5 ? $0 : nil } }
         guard let layer = millimetres("layer_height"), layer < 2 else { return nil }
-        let width = millimetres("outer_wall_line_width") ?? millimetres("line_width") ?? 0.42
+        let width = millimetres("outer_wall_line_width") ?? millimetres("line_width")
+            ?? 1.05 * (BambuStudioPrinter.read(from: folder)?.nozzle ?? 0.4)
         let walls = value("wall_loops").flatMap { Int($0) }.flatMap { $0 > 0 && $0 < 100 ? $0 : nil } ?? 2
         // Whole layers, as the slicer prints them; none at all when the layers are set to 0, whatever the thickness.
         func shell(_ side: String) -> Double? {

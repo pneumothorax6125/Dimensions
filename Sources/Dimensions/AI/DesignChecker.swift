@@ -1,7 +1,7 @@
 // A second pair of eyes on a part meant to be printed: what is likely to go wrong that the numbers of a single feature do not
 // show. It reads the built bodies (faces, sizes) and the feature list, and says what it finds; it never changes anything. The checks
-// are heuristics on flat faces, plus walls, gaps and fits between round (cylinder) faces on one axis; curved undersides are not
-// looked at. They are worded as such.
+// are heuristics on flat faces, plus walls, gaps and fits between round (cylinder) faces on one axis, and the round undersides
+// (UndersideCheck.swift). They are worded as such.
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
@@ -41,6 +41,10 @@ enum DesignChecker {
         var faces: [FaceInfo]
         /// Its round (cylinder) faces, as the kernel reads them: for fits and walls between faces that share an axis.
         var rounds: [Round] = []
+        /// Every face that is not one big flat, for what of it hangs in the air.
+        var undersides: [Underside] = []
+        /// The filament line it prints in; nil: none was given, which counts as PLA.
+        var filament: String?
     }
 
     /// A cylinder face: its axis (a point on it and its direction), radius, where it runs along the axis, and whether it is
@@ -53,6 +57,15 @@ enum DesignChecker {
         var radius: Double
         var length: Double
         var isHole: Bool
+        /// How far round its axis it goes (Underside.twelfths).
+        var twelfths: UInt16 = 0
+    }
+
+    /// Whether two round faces share one axis, wherever they lie along it.
+    private static func onOneAxis(_ a: Round, _ b: Round) -> Bool {
+        guard abs(simd_dot(a.axis, b.axis)) > 0.999 else { return false }
+        let off = b.start - a.start
+        return simd_length(off - simd_dot(off, a.axis) * a.axis) < 0.01
     }
 
     /// The gap in radius between two round faces on one axis that run alongside each other for at least 0.1 mm, or nil.
@@ -90,8 +103,17 @@ enum DesignChecker {
 
     static func num(_ x: Double) -> String { AIValues.number((x * 100).rounded() / 100) }
 
-    /// The width of one line a 0.4 mm nozzle lays (Bambu Studio's default): a wall thinner than this is not printed at all.
+    /// The width of one line a 0.4 mm nozzle lays (Bambu Studio's default): a wall thinner than one line is not printed at all.
     static let lineWidth = 0.42
+
+    /// The thinnest wall that is as strong as it looks: about three lines of the nozzle (1.2 mm for a 0.4 mm one).
+    static func minWall(line: Double) -> Double { (1.2 * line / lineWidth * 100).rounded() / 100 }
+
+    /// The nozzle that lays lines this wide, mm.
+    static func nozzle(line: Double) -> Double { [0.2, 0.4, 0.6, 0.8].min { abs($0 * 1.05 - line) < abs($1 * 1.05 - line) }! }
+
+    /// The widest hole that prints round on its side without help: its roof is a bridge short enough to hold.
+    static let widestSidewaysHole = 6.0
 
     /// An area (mm²) as something everyone has held: a coin, a stamp, a bank card.
     static func sizeWords(_ area: Double) -> String {
@@ -112,7 +134,7 @@ enum DesignChecker {
     }
 
     static func check(bodies: [BodyData], laidOut: LaidOut? = nil, errors: [(feature: String, message: String)], parameterCount: Int, fixedSizes: [String], featureCount: Int,
-                      bed: [Double], minWall: Double, fit: Double = 0.2, layer: Double = 0.2, turn: Double = 0,
+                      bed: [Double], minWall: Double, line: Double = lineWidth, fit: Double = 0.2, layer: Double = 0.2, turn: Double = 0,
                       names: [String: String] = [:], bolts: [BoltFit] = []) -> [DesignFinding] {
         var out: [DesignFinding] = []
         /// A body as the messages name it: its name where one is given (the app's panel), else its id (for an assistant to act on).
@@ -184,6 +206,67 @@ enum DesignChecker {
                                      fix: "Lay it on a bigger face, widen its foot, or print it with a brim (Bambu Studio: Others › Brim)."))
         }
 
+        // Corners that lift: plastic shrinks as it cools, and a long foot pulls its ends up, sharp corners first.
+        for b in bodies where b.min.count == 3 {
+            let grip = BedGrip(filament: b.filament)
+            let base = flats(b).filter { $0.n.z < -0.999 && abs($0.c.z - b.min[2]) < 0.2 }
+            guard !base.isEmpty else { continue }
+            let lo = base.map(\.lo).reduce(SIMD3(repeating: .infinity)) { simd_min($0, $1) }
+            let hi = base.map(\.hi).reduce(SIMD3(repeating: -.infinity)) { simd_max($0, $1) }
+            let long = max(hi.x - lo.x, hi.y - lo.y)
+            // A foot that fills its box has square corners; rounding them by 3 mm takes 8 mm² off it.
+            let sharp = (hi.x - lo.x) * (hi.y - lo.y) - base.reduce(0) { $0 + $1.area } < 7.5
+            guard let limit = grip.limit(sharp: sharp), long >= limit else { continue }
+            let plastic = b.filament ?? "PLA"
+            out.append(DesignFinding(severity: grip == .lifts ? "warning" : "note", code: "WARPING",
+                                     message: "\(label(b.id)) may lift off the bed at its \(sharp ? "sharp corners" : "ends"): its foot is \(num(long)) mm long"
+                                        + (grip == .lifts ? ", and \(plastic) shrinks a lot as it cools." : " in \(plastic)."),
+                                     about: [b.id],
+                                     fix: (sharp ? "Round its upright corners by 3 mm or more, and print it with a brim" : "Print it with a brim")
+                                        + (grip == .lifts ? ", in a closed printer." : ".")))
+        }
+
+        // Big holes lying on their side: the roof of each one sags.
+        var sideways: Set<String> = []
+        for b in bodies {
+            var done: Set<String> = []
+            for h in b.rounds where h.isHole && abs(h.axis.z) < 0.7 && !done.contains(h.id) {
+                // A hole can be several faces, where something cuts it across or along.
+                let same = b.rounds.filter { $0.isHole && abs($0.radius - h.radius) < 0.01 && onOneAxis(h, $0) }
+                done.formUnion(same.map(\.id))
+                guard same.reduce(UInt16(0), { $0 | $1.twelfths }).nonzeroBitCount >= 11 else { continue }
+                sideways.formUnion(same.map(\.id))
+                guard 2 * h.radius > widestSidewaysHole else { continue }
+                out.append(DesignFinding(severity: "warning", code: "SIDEWAYS_HOLE",
+                                         message: "\(label(b.id)) has a hole \(num(2 * h.radius)) mm wide lying on its side: the top of it will sag and come out too small.",
+                                         about: same.map(\.id), fix: "Give it a pointed roof (a teardrop), stand the part so the hole points up, or drill it out afterwards."))
+            }
+        }
+
+        // Round undersides: domes, rounded bottom edges, arches.
+        for b in bodies where b.min.count == 3 && !b.undersides.isEmpty {
+            func hanging(flipped: Bool) -> (area: Double, faces: [String]) {
+                var found: [(id: String, area: Double)] = []
+                for u in b.undersides where !sideways.contains(u.id) {
+                    let h = u.hanging(bed: flipped ? b.max[2] : b.min[2], clear: 2 * layer, flipped: flipped)
+                    // A strip a line or two wide holds on to the layer beside it.
+                    if h.height < 2 * layer, h.area < 1.5 * u.length { continue }
+                    if h.area > 0 { found.append((u.id, h.area)) }
+                }
+                return (found.reduce(0) { $0 + $1.area }, found.sorted { $0.area > $1.area }.prefix(4).map(\.id))
+            }
+            var worst = hanging(flipped: false)
+            if laidOut == nil, worst.area > 5 {
+                let over = hanging(flipped: true)
+                if over.area < worst.area { worst = over }
+            }
+            guard worst.area > 5 else { continue }
+            out.append(DesignFinding(severity: "warning", code: "ROUND_OVERHANG",
+                                     message: "\(label(b.id)) has a round underside that hangs in the air (about the size of \(sizeWords(worst.area)), \(num(worst.area)) mm²): it will come out rough or sag without supports.",
+                                     about: [b.id] + worst.faces,
+                                     fix: "Use a 45° chamfer there instead of a round, cut the part so it stands on a flat, or print it with supports."))
+        }
+
         // Overhangs, in the orientation as modelled and turned upside down: the better one is named.
         for b in bodies where b.min.count == 3 {
             let list = flats(b)
@@ -244,11 +327,11 @@ enum DesignChecker {
                 }
             }
             for (d, a, c) in wallPairs.sorted(by: { $0.0 < $1.0 }).prefix(4) {
-                // Thinner than one line of a 0.4 mm nozzle, the slicer leaves it out; two or three lines print, only weaker.
-                let dropsOut = d < lineWidth
+                // Thinner than one line of the nozzle, the slicer leaves it out; two or three lines print, only weaker.
+                let dropsOut = d < line
                 out.append(DesignFinding(severity: dropsOut ? "warning" : "note", code: "THIN_WALL",
                                          message: dropsOut
-                                            ? "\(label(b.id)) is \(num(d)) mm thick between two faces: thinner than one line of a 0.4 mm nozzle (\(num(lineWidth)) mm), so it is left out of the print."
+                                            ? "\(label(b.id)) is \(num(d)) mm thick between two faces: thinner than one line of a \(num(nozzle(line: line))) mm nozzle (\(num(line)) mm), so it is left out of the print."
                                             : "\(label(b.id)) is \(num(d)) mm thick between two faces (less than \(num(minWall)) mm): it prints, but is weaker than a thicker wall.",
                                          about: [a, c], fix: "Thicken it to \(num(minWall)) mm or more (wall parameter), or accept it if it is decoration."))
             }
@@ -304,22 +387,29 @@ extension DesignChecker {
     /// What the checks read of the part's bodies (all of them, or only the shown ones; never a reference, which isn't printed):
     /// sizes and faces.
     @MainActor static func bodyData(of model: DocumentModel, shownOnly: Bool = false) -> [BodyData] {
-        model.ownBodies.filter { !shownOnly || !model.isHidden($0.id) }.map { bodyData(id: $0.id, $0.body) }
+        model.ownBodies.filter { !shownOnly || !model.isHidden($0.id) }.map { b in
+            bodyData(id: b.id, b.body, mesh: model.meshes.first { $0.id == b.id }?.mesh, filament: model.filamentLine(of: b.id))
+        }
     }
 
-    /// The same of one body, wherever it lies.
-    @MainActor static func bodyData(id: FeatureID, _ body: KBody) -> BodyData {
+    /// The same of one body, wherever it lies. `mesh`: what the view draws of it, as it is in the design, and `pose` how it was moved from
+    /// there; without a mesh its round undersides are not looked at.
+    @MainActor static func bodyData(id: FeatureID, _ body: KBody, mesh: Mesh? = nil, pose: PrintLayout.Pose = .init(), filament: String? = nil) -> BodyData {
         // The tight box (what the Measure tool shows), not the quick padded one.
         let bounds = (try? body.measure(.body))?.bounds ?? body.bounds
         let rounds = body.faceNames.prefix(300).compactMap { name -> Round? in
             guard (try? body.measure(.face(name)))?.geometry == .cylinder, let c = try? body.faceCylinder(name),
                   simd_length(c.direction) > 0 else { return nil }
             return Round(id: AIEntityRef.face(FaceRef(body: id, face: name)).string, body: id, start: c.start,
-                         axis: simd_normalize(c.direction), radius: c.radius, length: c.length, isHole: c.isHole)
+                         axis: simd_normalize(c.direction), radius: c.radius, length: c.length, isHole: c.isHole,
+                         twelfths: c.isHole ? mesh.map { Underside.twelfths($0, face: name, axis: c.direction, pose: pose) } ?? 0 : 0)
         }
+        let faces = CADService.faceInfos(of: body, bodyID: id)
+        let flat = Set(faces.filter { $0.shape == "plane" && $0.area > 2 }.map(\.id))
         return BodyData(id: id, valid: body.isValid,
                         min: bounds.map { [$0.min.x, $0.min.y, $0.min.z] } ?? [], max: bounds.map { [$0.max.x, $0.max.y, $0.max.z] } ?? [],
-                        faces: CADService.faceInfos(of: body, bodyID: id), rounds: rounds)
+                        faces: faces, rounds: rounds,
+                        undersides: mesh.map { Underside.read($0, body: id, pose: pose, flats: flat) } ?? [], filament: filament)
     }
 }
 
@@ -330,9 +420,9 @@ extension CADService {
         guard bedSize.count == 3, bedSize.allSatisfy({ $0 > 10 && $0 < 5000 }) else {
             throw AIError(.invalidArguments, "bed must be three sizes [x, y, z] in mm, for example [220, 220, 250].")
         }
-        let wall = minWall ?? 1.2
-        guard wall > 0.1, wall < 20 else { throw AIError(.invalidArguments, "min_wall must be between 0.1 and 20 mm.") }
         let (id, model) = try resolve(documentID)
+        let wall = minWall ?? DesignChecker.minWall(line: model.printLineWidth)
+        guard wall > 0.1, wall < 20 else { throw AIError(.invalidArguments, "min_wall must be between 0.1 and 20 mm.") }
         await model.rebuilt()
         let data = DesignChecker.bodyData(of: model)
         let doc = model.document
@@ -344,7 +434,7 @@ extension CADService {
             }
         }
         let findings = DesignChecker.check(bodies: data, errors: errors.map { (feature: $0.0, message: $0.1) }, parameterCount: doc.parameters.count, fixedSizes: fixed,
-                                           featureCount: doc.features.count, bed: bedSize, minWall: wall, fit: model.fitClearance,
+                                           featureCount: doc.features.count, bed: bedSize, minWall: wall, line: model.printLineWidth, fit: model.fitClearance,
                                            layer: model.printLayerHeight, bolts: await model.boltFits())
         let errorsN = findings.filter { $0.severity == "error" }.count, warnings = findings.filter { $0.severity == "warning" }.count
         let notes = findings.filter { $0.severity == "note" }.count

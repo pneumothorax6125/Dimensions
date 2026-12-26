@@ -91,12 +91,15 @@ struct PrintCheckPanel: View {
         "NARROW_GAP": "Open it to 0.2 mm or more, or close it if it is not meant to be a gap.",
         "CLEARANCE": "About 0.2 mm on each side slides; 0.1 mm or less fuses.",
         "SMALL_FOOTPRINT": "Widen its foot, or turn on a brim in Bambu Studio.",
+        "ROUND_OVERHANG": "Use a 45° chamfer there instead of a round, put another side down, or print with supports.",
+        "SIDEWAYS_HOLE": "Give it a pointed roof, or put another side down so the hole points up.",
+        "WARPING": "Print it with a brim, and round its upright corners by 3 mm or more.",
     ]
 
     /// The same for a finding about this part.
     @MainActor static func advice(for f: DesignFinding, _ model: DocumentModel) -> String? {
         if f.code == "TOO_BIG", model.fittingPrintTurn != nil { return "It fits when it lies diagonally on the bed." }
-        if f.code == "BOLT_FIT" { return f.fix }  // it depends on what is wrong with the bolt
+        if f.code == "BOLT_FIT" || f.code == "WARPING" { return f.fix }  // it depends on the bolt, or on the plastic
         return advice[f.code]
     }
 
@@ -106,13 +109,13 @@ struct PrintCheckPanel: View {
         case "FEATURE_ERROR": ("Open the Step", { model.showFinding(f) })
         case "TOO_BIG" where model.fittingPrintTurn != nil, "NEEDS_ROTATING": ("Turn to Fit", { model.fitDiagonally() })
         case "TOO_BIG": ("Split It…", { model.setWorkspace(.split) })
-        case "OVERHANG", "THIN_WALL", "NARROW_GAP", "BOLT_FIT": ("Show in Design", { model.showInDesign(f) })
+        case "OVERHANG", "ROUND_OVERHANG", "SIDEWAYS_HOLE", "THIN_WALL", "NARROW_GAP", "BOLT_FIT": ("Show in Design", { model.showInDesign(f) })
         default: nil
         }
     }
 
     /// Under every result: what the check can't see.
-    static let notChecked = "Curved undersides (domes, rounded bottom edges) are not checked."
+    static let notChecked = "Judged from the shape. Layers shows how it is really sliced."
 
     /// The check in one line. Never a tick when there was nothing to look at.
     static func verdict(of findings: [DesignFinding], anythingToPrint: Bool) -> (words: String, good: Bool) {
@@ -125,14 +128,15 @@ struct PrintCheckPanel: View {
     /// The checks about printing: the ones about parameters are for an assistant building the part, and a part off the bed is set down
     /// on it when exported for printing.
     static let printCodes: Set<String> = ["FEATURE_ERROR", "INVALID_BODY", "TOO_BIG", "NEEDS_ROTATING", "OVERHANG", "SHORT_BRIDGES",
-                                          "THIN_WALL", "NARROW_GAP", "CLEARANCE", "SMALL_FOOTPRINT", "BOLT_FIT"]
+                                          "THIN_WALL", "NARROW_GAP", "CLEARANCE", "SMALL_FOOTPRINT", "BOLT_FIT",
+                                          "ROUND_OVERHANG", "SIDEWAYS_HOLE", "WARPING"]
 }
 
 /// What a print check's answer depends on: when any of it changes, the part is checked again.
 struct PrintCheckMoment: Equatable {
     let revision: Int, printer: String
-    /// The bed, the gap on each side that slides, and the layer height: from the Settings, or from Bambu Studio.
-    let volume: SIMD3<Double>, fitGap: Double, layer: Double
+    /// The bed, the gap on each side that slides, the layer height and how wide a line is: from the Settings, or from Bambu Studio.
+    let volume: SIMD3<Double>, fitGap: Double, layer: Double, line: Double
 
     @MainActor init(_ model: DocumentModel) {
         revision = model.documentRevision
@@ -140,6 +144,7 @@ struct PrintCheckMoment: Equatable {
         volume = Preferences.printerVolume
         fitGap = model.fitClearance
         layer = model.printLayerHeight
+        line = model.printLineWidth
     }
 }
 
@@ -222,14 +227,19 @@ extension DocumentModel {
         // Each body is checked the way it is printed; how bodies fit together is judged where they are drawn.
         let drawn = DesignChecker.bodyData(of: self, shownOnly: true)
         let scene = printScene
-        let data = scene.map { scene in zip(scene.ids, scene.flat).map { DesignChecker.bodyData(id: $0, $1.body) } } ?? drawn
+        let data = scene.map { scene in
+            zip(scene.ids, scene.flat).map { id, laid in
+                DesignChecker.bodyData(id: id, laid.body, mesh: meshes.first { $0.id == id }?.mesh, pose: laid.pose, filament: filamentLine(of: id))
+            }
+        } ?? drawn
         let laidOut = scene.map { scene in
             DesignChecker.LaidOut(drawn: drawn, sizes: Dictionary(zip(scene.ids, scene.placedSizes), uniquingKeysWith: { a, _ in a }))
         }
         let errors = document.features.compactMap { f in errorText(of: f.id).map { (feature: f.name, message: $0) } }
         let names = Dictionary(bodies.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
         return DesignChecker.check(bodies: data, laidOut: laidOut, errors: errors, parameterCount: document.parameters.count, fixedSizes: [],
-                                   featureCount: document.features.count, bed: [volume.x, volume.y, volume.z], minWall: 1.2,
+                                   featureCount: document.features.count, bed: [volume.x, volume.y, volume.z],
+                                   minWall: DesignChecker.minWall(line: printLineWidth), line: printLineWidth,
                                    fit: fitClearance, layer: printLayerHeight, turn: printTurn,
                                    names: names, bolts: bolts.filter { !isHidden($0.body) })
             .filter { PrintCheckPanel.printCodes.contains($0.code) }
