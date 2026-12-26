@@ -241,6 +241,18 @@ enum DrawingParts {
         #expect(plate.drawingPages == [nil] && !one.texts.contains { $0.string.contains("Page ") } && one.strokes.contains { $0.style == .hidden })
     }
 
+    /// A tall part too: the pages of a drawing all lie the same way, in the hand and in the printer.
+    @Test func everyPageLiesOnItsSide() async throws {
+        let tower = DrawingParts.part(DrawingParts.box("t", 40, 40, 170), [])
+        for (name, doc) in DrawingParts.all + [("tower", tower)] {
+            let model = try await loaded(doc)
+            for body in model.drawingPages {
+                let page = model.drawingPage(try await model.makeDrawing(of: body), of: body)
+                #expect(page.size == SIMD2(297, 210) && faults(page).isEmpty, "\(name), \(body ?? "all"): \(page.size) \(faults(page))")
+            }
+        }
+    }
+
     /// What is changed on one page stays off the others.
     @Test func eachPageKeepsItsOwnChanges() async throws {
         let model = try await loaded(DrawingParts.boxWithLid)
