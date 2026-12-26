@@ -40,7 +40,7 @@ extension DocumentModel {
 
     static let sideDownPrompt = "Click the flat face that should lie on the bed"
     /// What the hint line says while a side is being picked: the question, or why the last click didn't answer it.
-    var sideDownPrompt: String { sideDownNote ?? Self.sideDownPrompt }
+    var sideDownPrompt: String { sideDownNote ?? (pickingGoodFace ? "Click the face that has to look good" : Self.sideDownPrompt) }
 
     func toggleSideDownPick() {
         if pickingSideDown { return endSideDownPick() }
@@ -55,6 +55,7 @@ extension DocumentModel {
     func endSideDownPick() {
         guard pickingSideDown else { return }
         pickingSideDown = false
+        pickingGoodFace = false
         sideDownNote = nil
         overlayRevision += 1
     }
@@ -62,20 +63,41 @@ extension DocumentModel {
     /// A click while a side is being picked. Anything but a flat face keeps asking.
     func pickSideDown(_ pick: PickID?) {
         guard let pick else { return }
+        if pickingGoodFace {
+            guard let ref = faceRef(pick) else { return }
+            endSideDownPick()
+            mutate("Face That Has to Look Good") { $0.printGoodFaces[ref.body] = ref.face }
+            showSideCompare = true
+            return
+        }
         guard let ref = faceRef(pick), let body = result?.body(ref.body), (try? body.faceFrame(ref.face)) != nil else {
             sideDownNote = "That isn't a flat face, so it can't lie on the bed. Click a flat one"
             return
         }
         endSideDownPick()
+        putDown(ref.face, of: ref.body)
+    }
+
+    /// Puts a flat face of a body on the bed.
+    func putDown(_ face: String, of body: FeatureID) {
         // Parts on one hinge turn over together, so the side picked last is the one that counts.
         let ids = bodies.map(\.id)
-        let mates = result?.printGroups(of: ids).first { $0.contains { ids[$0] == ref.body } }?.map { ids[$0] } ?? []
+        let mates = result?.printGroups(of: ids).first { $0.contains { ids[$0] == body } }?.map { ids[$0] } ?? []
         mutate("This Side Down") { doc in
             for id in mates { doc.printDown[id] = nil }
-            doc.printDown[ref.body] = ref.face
+            doc.printDown[body] = face
         }
         sideDownChanged()
     }
+
+    /// The next click says which face has to look good.
+    func pickGoodFace() {
+        if pickingSideDown { endSideDownPick() }
+        toggleSideDownPick()
+        pickingGoodFace = true
+    }
+
+    func forgetGoodFace(of body: FeatureID) { mutate("Forget the Good Face") { $0.printGoodFaces[body] = nil } }
 
     /// The shown bodies lying on a side the user picked.
     var pickedSides: [FeatureID] { ownBodies.filter { !isHidden($0.id) && userDown(of: $0) != nil }.map(\.id) }

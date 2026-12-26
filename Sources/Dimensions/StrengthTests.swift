@@ -216,11 +216,13 @@ extension DocumentModel {
     /// A test's result no longer matches the part: its body was rebuilt or given another filament, another body came up against
     /// it (it would be glued on and carry some of the load), or the test, the printer or the print's walls and infill changed
     /// since the run. Whether the weight stays on doesn't count: it changes how the result is judged, not the result.
-    func stressStale(_ id: String) -> Bool {
+    /// `exceptSides`: another side down in Print is no reason. How the load works the plastic hardly changes with it, only what the
+    /// layers make of it (Print ▸ Compare Sides works that out for each side).
+    func stressStale(_ id: String, exceptSides: Bool = false) -> Bool {
         guard let outcome = stressOutcomes[id], let ran = stressRanOn[id] else { return false }
         if outcome.fill != printFill || ran.bed != Preferences.printerVolume { return true }
         let picked = pickedLayersUp  // another side down in Print: the layers lie another way
-        if outcome.parts.contains(where: { outcome.pickedUps[$0.id] != picked[$0.id] }) { return true }
+        if !exceptSides, outcome.parts.contains(where: { outcome.pickedUps[$0.id] != picked[$0.id] }) { return true }
         guard var test = document.stressTests.first(where: { $0.id == id }) else { return true }
         test.longTerm = ran.setup.longTerm
         test.facing = ran.setup.facing  // a note about the part, not a part of the test

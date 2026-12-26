@@ -71,6 +71,8 @@ struct StressOutcome: @unchecked Sendable {
     var fillKnown = true
     /// The mesh node worked hardest in the weakest body, away from where it is held fast: where it gives way first.
     var weakestNode: Int?
+    /// The mesh nodes where it is held fast, left out of the margins.
+    var heldNodes: Set<Int> = []
     /// The layer directions the user chose in Print (This Side Down), as the run was given them.
     var pickedUps: [FeatureID: SIMD3<Double>] = [:]
     /// The faces it was fixed at and pushed on, and whether it was taken to stand on the desk (see DeskHold).
@@ -165,6 +167,7 @@ enum StressRun {
                              threadsStraight: straightThreads, pulledApart: pulledApart(result, prepared), fill: fill,
                              held: Set(setup.held), pushed: Set(setup.pushes.flatMap(\.faces)), deskRoom: deskRoom)
         outcome.weakestNode = weakestNode
+        outcome.heldNodes = zone
         return outcome
     }
 

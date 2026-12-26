@@ -345,6 +345,7 @@ final class DocumentModel {
     #if os(macOS)
     /// The bodies as they print (PrintScene.swift), kept until something about them changes.
     @ObservationIgnored var printSceneCache: PrintScene?
+    @ObservationIgnored var sideComparisonCache: (key: SideComparisonKey, value: SideComparison)?
     @ObservationIgnored var printMeshCache: (key: PrintScene.Key, revision: Int, meshes: [BodyMesh])?
     #endif
     /// The printer bed is drawn: turned on in the View menu, or always while Print is open.
@@ -548,6 +549,10 @@ final class DocumentModel {
     var pickingRenderFocus = false
     /// Print ▸ This Side Down is waiting for a click on a face (SideDown.swift), and what was wrong with the last one.
     var pickingSideDown = false
+    /// The click is for the face that has to look good (Print ▸ Compare Sides), not for the side to lie on.
+    var pickingGoodFace = false
+    /// Print ▸ Compare Sides is open.
+    var showSideCompare = false
     /// Print ▸ Test Piece is waiting for a click on the spot (FitSpotTool.swift), what was wrong with the last one, whether its panel is
     /// open, and the spot that is about.
     var pickingFitSpot = false

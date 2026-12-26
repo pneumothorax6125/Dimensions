@@ -70,6 +70,9 @@ private struct TurnOnBedRows: View {
             }
         }
         .help("Automatic puts the biggest flat side with the least hanging in the air on the bed. Choose another with This Side Down, in the toolbar")
+        if let warning = model.sideWarning {
+            PanelMessage(warning) { Button("Compare Sides") { model.showSideCompare = true } }
+        }
         LabeledContent("Turn") {
             HStack(spacing: DS.Spacing.space2) {
                 // The bed follows the slider while it is dragged; letting go is one undo step.
