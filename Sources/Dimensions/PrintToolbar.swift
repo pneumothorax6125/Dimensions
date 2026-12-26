@@ -30,7 +30,7 @@ struct PrintToolbar: View {
         return [
             ToolSection("side") {
                 MoldGroup(title: "This Side Down") {
-                    ToolButton(title: "This Side Down", icon: "lay-on-floor", active: model.pickingSideDown,
+                    ToolButton(title: "This Side Down", icon: "side-down", active: model.pickingSideDown,
                                help: nothing ? "Show a body first: there is nothing to put on the bed"
                                    : "Click the flat face that should lie on the bed. The design doesn't change") { model.toggleSideDownPick() }
                         .disabled(nothing)
@@ -38,10 +38,10 @@ struct PrintToolbar: View {
             },
             ToolSection("fit") {
                 MoldGroup(title: "Fit") {
-                    PopoverToolButton(title: "Fit", icon: "ruler", help: "How much room your printer needs between parts that slide together") {
+                    PopoverToolButton(title: "Fit", icon: "fit", help: "How much room your printer needs between parts that slide together") {
                         FitPanel(close: $0)
                     }
-                    PopoverToolButton(title: "Test Piece", icon: "scissors",
+                    PopoverToolButton(title: "Test Piece", icon: "test-piece",
                                       help: nothing ? "Show a body first: there is nothing to print"
                                           : "Print only the spot that has to fit, and correct its size before you print the whole part",
                                       shown: Binding(get: { model.showFitPiece }, set: { model.toggleFitPiece($0) }),
@@ -64,7 +64,7 @@ struct PrintToolbar: View {
             },
             ToolSection("drawing") {
                 MoldGroup(title: "Drawing") {
-                    ToolButton(title: "Drawing", icon: "dimension-line",
+                    ToolButton(title: "Drawing", icon: "drawing",
                                help: nothing ? "Show a body first: there is nothing to draw"
                                    : "One page with the front, top and side of the part and its sizes, as a PDF or on paper") { model.openDrawing() }
                         .disabled(nothing)
@@ -92,7 +92,7 @@ struct PrintToolbar: View {
          },
          ToolSection("split") {
              MoldGroup(title: "Split") {
-                 ToolButton(title: "Split", icon: "puzzle", help: "Cut a part that is too big for the bed into pieces") {
+                 ToolButton(title: "Split", icon: "split-part", help: "Cut a part that is too big for the bed into pieces") {
                      model.setWorkspace(.split)
                  }
              }

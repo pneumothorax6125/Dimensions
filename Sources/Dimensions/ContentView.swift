@@ -2669,7 +2669,7 @@ struct SketchToolbar: View {
     }
 
     private var constrain: GroupTool {
-        GroupTool(id: "Constrain", title: "Constrain", icon: "link", help: "Constrain the selected sketch entities",
+        GroupTool(id: "Constrain", title: "Constrain", icon: "constrain", help: "Constrain the selected sketch entities",
                   popover: ToolPopover(isPresented: $constrainOpen, content: AnyView(constrainChoices))) {
             constrainOpen = true
         }
@@ -2752,12 +2752,12 @@ struct DesignToolbar: View {
             GroupTool(id: "Import \(title)", title: title, icon: icon, help: help, enabled: !model.isImporting, action: action)
         }
         var modes = [kind("STEP…", "file-box", "A model from another CAD program, as a body") { model.importSTEP() },
-                     kind("STL…", "triangle", "A model made of triangles, as from Printables, as a body") { model.importSTL() },
-                     kind("SVG as Sketch…", "pen-tool", "A drawing's outlines, as a sketch") { model.importSVG() },
-                     kind("DXF as Sketch…", "drafting-compass", "A flat CAD drawing, as a sketch") { model.importDXF() }]
+                     kind("STL…", "file-mesh", "A model made of triangles, as from Printables, as a body") { model.importSTL() },
+                     kind("SVG as Sketch…", "file-curve", "A drawing's outlines, as a sketch") { model.importSVG() },
+                     kind("DXF as Sketch…", "file-plan", "A flat CAD drawing, as a sketch") { model.importDXF() }]
         #if os(macOS)
         modes += [kind("Outline From Photo…", "camera", "A real object, photographed on a sheet of paper, as a sketch at its real size") { model.openPhotoOutline() },
-                  kind("Linked Part…", "link", "Another Dimensions part, as a copy that can follow it when it changes") { model.insertLinkedPart() }]
+                  kind("Linked Part…", "linked-part", "Another Dimensions part, as a copy that can follow it when it changes") { model.insertLinkedPart() }]
         #endif
         return GroupTool(id: "Import", title: "Import", icon: "download", help: "Bring in a file: STEP or STL as a body, SVG, DXF or a photo as a sketch, another part as a linked copy",
                          enabled: !model.isImporting, modes: modes, modesAsMenu: true, opensModes: true, arrowHelp: "Choose the kind of file") {}
@@ -2781,7 +2781,7 @@ struct DesignToolbar: View {
                 model.setSizeObject(object, !on)
             }
         }
-        return GroupTool(id: "Compare Size", title: "Compare Size", icon: "battery", help: "Stand a coin, a bank card, a battery or a can beside the part, to see how big it really is",
+        return GroupTool(id: "Compare Size", title: "Compare Size", icon: "compare-size", help: "Stand a coin, a bank card, a battery or a can beside the part, to see how big it really is",
                          active: modes.contains { $0.active }, modes: modes, modesAsMenu: true, opensModes: true, arrowHelp: "Choose what to compare it with") {}
     }
 

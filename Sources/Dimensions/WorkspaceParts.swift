@@ -198,7 +198,7 @@ private struct WorkspaceBodies: View {
                 HStack(spacing: DS.Spacing.space3) {
                     Button { model.selectBody(body.id) } label: {
                         HStack(spacing: DS.Spacing.space3) {
-                            Icon("box", size: 14)
+                            Icon("cuboid", size: 14)
                             VStack(alignment: .leading, spacing: 0) {
                                 Text(body.name).lineLimit(1)
                                 if let line = detail(body) { Text(line).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }

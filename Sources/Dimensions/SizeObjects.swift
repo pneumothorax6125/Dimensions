@@ -25,8 +25,8 @@ enum SizeObject: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
-        case .coin: "circle-dot"
-        case .card: "square-rounded"
+        case .coin: "coin"
+        case .card: "bank-card"
         case .battery: "battery"
         case .can: "cylinder"
         }

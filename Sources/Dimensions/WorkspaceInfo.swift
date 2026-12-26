@@ -11,12 +11,12 @@ extension Workspace {
     var symbol: String {
         switch self {
         case .start: "house"
-        case .design: "box"  // a solid: the pen is Sketch's
-        case .test: "dumbbell"  // an SF Symbol: weight, strength (see Icon)
+        case .design: "design"  // a drawing compass: the pen is Sketch's
+        case .test: "test"  // a beam pushed down between two supports
         case .print: "printer"
-        case .split: "puzzle"
-        case .mold: "split-body"
-        case .render: "circle.lefthalf.striped.horizontal"  // an SF Symbol: a lit sphere (see Icon)
+        case .split: "split-part"
+        case .mold: "mold"
+        case .render: "render"  // half in light
         }
     }
 

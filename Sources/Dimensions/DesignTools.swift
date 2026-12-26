@@ -39,12 +39,12 @@ enum DesignTool: String, CaseIterable, Identifiable, Sendable {
     /// Tools that read the model without changing it.
     static let inspect: [DesignTool] = [.measure, .sectionAnalysis]
 
-    /// A glyph name from the macOS Design System's icon set (see IconGlyphs.swift), not an SF Symbol.
+    /// The name of one of the app's own tool icons (see ToolGlyphs.swift), not an SF Symbol.
     var symbol: String {
         switch self {
         case .extrude: return "extrude"
         case .revolve: return "revolve"
-        case .sweep: return "spline"
+        case .sweep: return "sweep"
         case .twistSweep: return "rotate-3d"
         case .loft: return "layers-2"
         case .rib: return "square-split-horizontal"
@@ -1416,7 +1416,7 @@ extension DocumentModel {
 }
 
 extension ChamferMode {
-    /// A glyph name from IconGlyphs.swift.
+    /// A tool icon's name (ToolGlyphs.swift).
     var symbol: String {
         switch self {
         case .equalDistance: return "chamfer-equal"
@@ -1438,7 +1438,7 @@ extension ChamferMode {
 }
 
 extension ExtrudeMode {
-    /// A glyph name from IconGlyphs.swift.
+    /// A tool icon's name (ToolGlyphs.swift).
     var symbol: String {
         switch self {
         case .oneDirection: return "extrude"

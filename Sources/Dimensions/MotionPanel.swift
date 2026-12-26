@@ -393,7 +393,7 @@ struct MotionToolbar {
     @MainActor var sections: [ToolSection] {
         [ToolSection("make", systemBackground: true) {
             MoldGroup(title: "Move") {
-                ToolButton(title: "Make It Move", icon: "move", active: model.makingMove != nil,
+                ToolButton(title: "Make It Move", icon: "make-it-move", active: model.makingMove != nil,
                            help: "Click a piece, and say which way it goes and how far") {
                     if model.makingMove == nil { model.startMakingMove() } else { model.endMakingMove() }
                 }
@@ -402,7 +402,7 @@ struct MotionToolbar {
         }, ToolSection("run", systemBackground: true) {
             MoldGroup(title: "Press") {
                 if model.motion.playing?.presses ?? 0 > 0 {
-                    ToolButton(title: "Stop", icon: "square", help: "Stop pressing") { model.stopMotionPlay() }
+                    ToolButton(title: "Stop", icon: "stop", help: "Stop pressing") { model.stopMotionPlay() }
                 } else {
                     ToolButton(title: "Play", icon: "play",
                                help: model.motionSetup.parameter.isEmpty ? "Choose what moves in the panel first" : "Watch \(model.motionLeadName ?? "the piece") go in and out") {

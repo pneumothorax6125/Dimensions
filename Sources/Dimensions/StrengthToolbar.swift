@@ -18,7 +18,7 @@ struct StrengthToolbar: View {
         [ToolSection("setup", systemBackground: true) {
              MoldGroup(title: "Setup") {
                  let picked = model.hasPickedFaces
-                 ToolButton(title: "Push", icon: "arrow.down.to.line",
+                 ToolButton(title: "Push", icon: "push",
                             help: picked ? "Push on the picked faces with the last weight set; change it in the bar over the faces" : "Click a face of the part first") {
                      model.pushOnSelectedFaces(amount: model.stressPushAmount, unit: model.stressPushUnit, direction: model.stressPushDirection,
                                                spread: model.stressPushSpread)
@@ -34,7 +34,7 @@ struct StrengthToolbar: View {
          ToolSection("view") {
              MoldGroup(title: "View") {
                  let tested = model.stressOutcome != nil && !model.stressStale
-                 ToolButton(title: "Bend", icon: "spline", active: tested && model.showStressBend,
+                 ToolButton(title: "Bend", icon: "bend", active: tested && model.showStressBend,
                             help: tested ? "Show the bend, exaggerated so it can be seen" : "Run the test first") { model.showStressBend.toggle() }
                      .disabled(!tested)
                  ToolButton(title: "Show Weakest Spot", icon: "crosshair",

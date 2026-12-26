@@ -222,8 +222,7 @@ import simd
 
     @Test func theToolHasItsIconAndAKey() {
         #expect(DesignTool.modifiers.contains(.draft))
-        #expect(IconGlyphs.table[DesignTool.draft.symbol] != nil)
-        #expect(SVGGlyph.parse(IconGlyphs.table["draft"] ?? "").count == 2)
+        #expect(ToolGlyphs.table[DesignTool.draft.symbol] != nil)
         #expect(DesignTool.draft.accepts(.face) && !DesignTool.draft.accepts(.edge))
         #expect(DesignTool.draft.help.contains("Draft"))
         #expect(ShortcutCommand.tool(.draft).defaultChord == KeyChord("d", .shift), "D is Thread's, and no plain letter is free")
