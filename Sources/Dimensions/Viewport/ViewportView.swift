@@ -26,6 +26,8 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     private var dragged = false
     /// Where the button went down: a press that wanders less than a few points is still a click.
     private var downPoint: NSPoint?
+    /// The left button went down in the view itself, so its release is a click.
+    private var pressedHere = false
     private var sketchDrag = false
     /// Drag-select in a sketch: where the drag began (nil when none is going) and the rectangle drawn for it.
     private var marqueeStart: NSPoint?
@@ -1060,6 +1062,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         }
         lastDrag = p
         downPoint = p
+        pressedHere = true
         dragged = false
         sketchDrag = false
         if model?.sketchSession != nil {
@@ -1230,7 +1233,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
 
     override func mouseUp(with event: NSEvent) {
         if windowDrag { windowDrag = false; return }
-        defer { lastDrag = nil; rollDragRaw = nil; sketchDrag = false; handleDrag = false; holeMoveDrag = false; sectionDrag = false; pathPlaneDrag = false; planeResizeDrag = false; manipulatorDrag = nil; updateCursor() }
+        defer { lastDrag = nil; pressedHere = false; rollDragRaw = nil; sketchDrag = false; handleDrag = false; holeMoveDrag = false; sectionDrag = false; pathPlaneDrag = false; planeResizeDrag = false; manipulatorDrag = nil; updateCursor() }
         if manipulatorDrag != nil {
             model?.endManipulatorDrag()
             refreshOverlay()
@@ -1276,7 +1279,8 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             return
         }
         // A double-click's second release isn't a click: the double-click already did its job.
-        guard !dragged, let renderer, let model, model.sketchSession == nil, event.clickCount < 2 || model.motionOpen else { return }
+        // Nor is a release whose press wasn't here: a field over the part that has the caret hands its mouse-ups on to the view.
+        guard !dragged, pressedHere, let renderer, let model, model.sketchSession == nil, event.clickCount < 2 || model.motionOpen else { return }
         let p = location(event)
         if model.choosingWorkspaceBody, model.workspace == .mold || model.workspace == .split {  // the body to work on is clicked in the scene
             let ray = renderer.camera.ray(at: p, viewSize: bounds.size)

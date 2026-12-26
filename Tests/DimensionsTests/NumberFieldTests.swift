@@ -135,6 +135,31 @@ extension KeyWindowTests {
             model.pickMark(mark)
             try await Task.sleep(for: .milliseconds(400))
             #expect(has(SelfSizingHostingView<StrengthFaceBar>.self, in: frame))
+
+            // A field with the caret hands the end of a click on to the view behind it. The press wasn't in the view, so it is no
+            // click there: it let go of the faces, and the bar went in the middle of typing.
+            func viewport(in view: NSView) -> ViewportMTKView? {
+                (view as? ViewportMTKView) ?? view.subviews.lazy.compactMap { viewport(in: $0) }.first
+            }
+            let view = try #require(viewport(in: frame))
+            let picked = model.selection
+            #expect(!picked.isEmpty)
+            func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
+                try #require(NSEvent.mouseEvent(with: type, location: view.convert(NSPoint(x: 3, y: view.bounds.height - 3), to: nil), modifierFlags: [],
+                                                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                                                eventNumber: 0, clickCount: 1, pressure: 0))
+            }
+            view.mouseUp(with: try mouse(.leftMouseUp))
+            try await Task.sleep(for: .milliseconds(500))  // a click waits up to 0.3 s for what is under it
+            #expect(model.selection == picked)
+            view.mouseDown(with: try mouse(.leftMouseDown))
+            view.mouseUp(with: try mouse(.leftMouseUp))
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(model.selection.isEmpty)  // a whole click on nothing still does
+            model.selection = picked
+            view.mouseUp(with: try mouse(.leftMouseUp))
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(model.selection == picked)  // and the press before is not this one's
             window.close()
         }
     }

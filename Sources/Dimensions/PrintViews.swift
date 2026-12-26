@@ -43,7 +43,7 @@ struct PrintColumn: View {
                         Section("Print settings") { PrintChoiceRows(model: model) }
                     }
                     if model.printPreview, model.visualStyle.isShaded {
-                        Section("Layers") { PrintLayerRows(model: model) }
+                        Section("Layers") { PrintLayerRows(model: model, asLists: true) }
                     }
                 }
                 .formStyle(.grouped)
@@ -123,7 +123,7 @@ struct FilamentRows: View {
             if let cost = PrintCheckPanel.costText(e.grams) { LabeledContent("Cost", value: "About \(cost)") }
             if e.plates > 1 { LabeledContent("Plates", value: "\(e.plates)") }
             caption("Sliced by Bambu Studio" + (model.printEstimator.settingsWords.map { " with \($0)" } ?? "") + "."
-                + (e.preparing >= 60 ? " \(PrintEstimate.timeText(e.preparing)) of the time is heating up and getting ready." : ""))
+                + (e.preparing >= 60 ? " \(PrintEstimate.timeText(e.preparing)) of the time is heating up\((e.filamentChanges ?? 0) > 0 ? ", changing filament" : "") and getting ready." : ""))
         } else if let grams = model.filamentGrams() {
             if status == .working {
                 LabeledContent("Time") {
@@ -221,7 +221,8 @@ private struct PrintChoiceRows: View {
         let now = model.document.printChoices[keyPath: field]
         let offered = now.map { values.contains($0) ? values : values + [$0] } ?? values
         return Picker(title, selection: Binding(get: { now }, set: { v in model.setPrintChoice(title) { $0[keyPath: field] = v } })) {
-            Text(usual.map { "As in Bambu Studio (\($0))" } ?? "As in Bambu Studio").tag(V?.none)
+            // The value first: the column cuts the end off, and "As in Bambu Studio (…" said nothing.
+            Text(usual.map { "\($0), as in Bambu Studio" } ?? "As in Bambu Studio").tag(V?.none)
             Divider()
             ForEach(offered, id: \.self) { Text(name($0)).tag(V?.some($0)) }
         }

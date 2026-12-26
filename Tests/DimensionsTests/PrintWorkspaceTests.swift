@@ -83,6 +83,14 @@ import Testing
         #expect(PrintToolbar.statusText(model) == "Nothing to print yet")
     }
 
+    /// Once Bambu Studio has sliced it, the status bar says its weight too: "About 4.8 g" stood under a panel that said 30 g.
+    @Test func theStatusBarAgreesWithTheSlicer() async throws {
+        let model = try await box()
+        model.setWorkspace(.print)
+        #expect(PrintToolbar.statusText(model, estimate: .ready(PrintEstimate(seconds: 60, grams: 321))).hasPrefix("About 321 g"))
+        #expect(!PrintToolbar.statusText(model, estimate: .working).contains("321"))
+    }
+
     @Test func thePrintToolsAreAllThere() async throws {
         let model = try await box()
         model.setWorkspace(.print)

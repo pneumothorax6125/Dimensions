@@ -117,7 +117,9 @@ final class DocumentModel {
     func beforeThrough(_ id: FeatureID) -> String { sizeBeforeThrough[id] ?? "10 mm" }
     func rememberBeforeThrough(_ size: String, of id: FeatureID) { sizeBeforeThrough[id] = size }
 
-    var selection: [PickID] = []
+    var selection: [PickID] = [] {
+        didSet { if stressPushOpen, selection != oldValue { stressPushOpen = false } }  // a new pick starts at Fixed here / Push again
+    }
     private(set) var hovered: PickID?
     private var selectedFeatureStorage: FeatureID?
     /// A sketch whose Edit / Delete bar (the iPad's) was put away: by finishing it, or by tapping empty space while it was picked. Picking

@@ -128,8 +128,10 @@ struct PrintToolbar: View {
     }
 
     /// The status bar's words in Print: what the shown bodies weigh, and cost, in their filament.
-    static func statusText(_ model: DocumentModel) -> String {
-        guard let grams = model.filamentGrams() else { return "Nothing to print yet" }
+    static func statusText(_ model: DocumentModel, estimate: PrintEstimator.Status? = nil) -> String {
+        guard var grams = model.filamentGrams() else { return "Nothing to print yet" }
+        // Sliced, it is the slicer's weight, as in the panel above: with filament changes that can be many times the rough one.
+        if case .ready(let e) = estimate ?? model.printEstimator.status { grams = e.grams }
         return "About \(PrintCheckPanel.gramsText(grams)) of \(model.filamentLabel)"
             + (PrintCheckPanel.costText(grams).map { ", \($0)" } ?? "")
     }
