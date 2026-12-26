@@ -269,6 +269,11 @@ private struct FixRows: View {
                                 .controlSize(.small)
                                 .help("Put that side on the bed in Print. The design doesn't change")
                         }
+                        if case .solidSpot = fix.kind {
+                            Button("Print It Solid There") { model.useStressFix(fix) }
+                                .controlSize(.small)
+                                .help("Kept with the part under Print settings, where you can take it off again. The design doesn't change")
+                        }
                     }
                 }
             }

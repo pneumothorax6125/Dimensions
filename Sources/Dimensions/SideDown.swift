@@ -10,9 +10,23 @@ import simd
 extension DocumentModel {
     /// The direction, in the body as drawn, that the user put on the bed. Nil when none was picked, or that face is gone or no longer
     /// flat: the body is then put down on its best side again.
-    func pickedDown(of body: BodyResult) -> SIMD3<Double>? {
+    /// A pocket for a nut keeps the body the way up it was made for, as the nut is dropped in from above, unless a side was picked.
+    func pickedDown(of body: BodyResult) -> SIMD3<Double>? { userDown(of: body) ?? nutDown(of: body.id) }
+
+    /// Only the side the user picked.
+    func userDown(of body: BodyResult) -> SIMD3<Double>? {
         guard let face = document.printDown[body.id], let frame = try? body.body.faceFrame(face) else { return nil }
         return simd_normalize(frame.normal)
+    }
+
+    /// Whether any body has a pocket for a nut.
+    private var hasNutPocket: Bool {
+        document.activeFeatures.contains { if case .printShape(let s) = $0.kind { s.style == .nutPocket && !$0.suppressed } else { false } }
+    }
+
+    private func nutDown(of body: FeatureID) -> SIMD3<Double>? {
+        guard hasNutPocket, let result else { return nil }
+        return Regenerator.nutPauses(in: document, result).first { $0.body == body }.map { -$0.up }
     }
 
     /// Which of these bodies print together as they stand, because a hinge joins them.
@@ -20,7 +34,7 @@ extension DocumentModel {
 
     /// Which way the layers of each body with a picked side are stacked, for the strength test.
     var pickedLayersUp: [FeatureID: SIMD3<Double>] {
-        guard !document.printDown.isEmpty else { return [:] }
+        guard !document.printDown.isEmpty || hasNutPocket else { return [:] }
         return Dictionary(bodies.compactMap { b in pickedDown(of: b).map { (b.id, -$0) } }, uniquingKeysWith: { a, _ in a })
     }
 
@@ -64,7 +78,7 @@ extension DocumentModel {
     }
 
     /// The shown bodies lying on a side the user picked.
-    var pickedSides: [FeatureID] { ownBodies.filter { !isHidden($0.id) && pickedDown(of: $0) != nil }.map(\.id) }
+    var pickedSides: [FeatureID] { ownBodies.filter { !isHidden($0.id) && userDown(of: $0) != nil }.map(\.id) }
 
     /// Back to each shown body's best side.
     func clearPickedSides() {

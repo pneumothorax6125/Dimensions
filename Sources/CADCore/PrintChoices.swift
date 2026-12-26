@@ -1,11 +1,36 @@
-// The print settings kept with a part (Print ▸ Print settings): walls, infill, layer height and supports. Each is only there when the
-// user chose it for this part; the rest stay as they are picked in Bambu Studio. They go into the 3MF file as each body's own settings,
-// which Bambu Studio reads from a file another app made (its project-wide settings it takes only from its own files).
+// The print settings kept with a part (Print ▸ Print settings): walls, infill, layer height, supports, brim and seam, and the spots
+// printed solid because they carry the most. Each is only there when the user chose it for this part; the rest stay as they are picked
+// in Bambu Studio. They go into the 3MF file as each body's own settings, which Bambu Studio reads from a file another app made (its
+// project-wide settings it takes only from its own files).
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
+import simd
+
+/// A ball-shaped spot of a body that is printed as solid plastic, with more walls round it.
+public struct SolidSpot: Codable, Hashable, Sendable {
+    public var body: FeatureID
+    /// Its middle, in the design (mm).
+    public var x: Double, y: Double, z: Double
+    public var radius: Double
+    public var walls: Int
+
+    public init(body: FeatureID, at p: SIMD3<Double>, radius: Double, walls: Int) {
+        self.body = body; x = p.x; y = p.y; z = p.z; self.radius = radius; self.walls = walls
+    }
+
+    public var at: SIMD3<Double> { SIMD3(x, y, z) }
+
+    /// By the names Bambu Studio gives them.
+    public var slicerSettings: [(key: String, value: String)] { [("wall_loops", String(walls)), ("sparse_infill_density", "100%")] }
+}
 
 public struct PrintChoices: Codable, Hashable, Sendable {
+    /// The flat rim round the first layer that holds a part to the bed ("brim_type"; the raw values are Bambu Studio's).
+    public enum Brim: String, Codable, Sendable, CaseIterable {
+        case auto = "auto_brim", outside = "outer_only", none = "no_brim"
+    }
+
     /// How many walls each layer has.
     public var walls: Int?
     /// How full the inside is, 0 to 1.
@@ -14,9 +39,16 @@ public struct PrintChoices: Codable, Hashable, Sendable {
     public var layerHeight: Double?
     /// Whether supports are printed under what hangs in the air.
     public var supports: Bool?
+    public var brim: Brim?
+    /// Where the seam goes, the line up the outside where each layer starts and ends.
+    public var seam: BambuStudioProcess.Seam?
+    /// Nil or empty: none.
+    public var solidSpots: [SolidSpot]?
 
-    public init(walls: Int? = nil, infill: Double? = nil, layerHeight: Double? = nil, supports: Bool? = nil) {
+    public init(walls: Int? = nil, infill: Double? = nil, layerHeight: Double? = nil, supports: Bool? = nil, brim: Brim? = nil,
+                seam: BambuStudioProcess.Seam? = nil, solidSpots: [SolidSpot]? = nil) {
         self.walls = walls; self.infill = infill; self.layerHeight = layerHeight; self.supports = supports
+        self.brim = brim; self.seam = seam; self.solidSpots = solidSpots
     }
 
     public var isEmpty: Bool { self == PrintChoices() }
@@ -28,6 +60,8 @@ public struct PrintChoices: Codable, Hashable, Sendable {
         if let walls { out.append(("wall_loops", String(walls))) }
         if let infill { out.append(("sparse_infill_density", "\(Int((infill * 100).rounded()))%")) }
         if let supports { out.append(("enable_support", supports ? "1" : "0")) }
+        if let brim { out.append(("brim_type", brim.rawValue)) }
+        if let seam { out.append(("seam_position", seam.rawValue)) }
         return out
     }
 }
@@ -36,11 +70,12 @@ extension BambuStudioProcess {
     /// The settings the part is really printed with: the ones picked in Bambu Studio (`base`; nil when it can't be read), with the
     /// part's own choices over them. Nil when neither says anything.
     public static func effective(_ base: BambuStudioProcess?, _ choices: PrintChoices) -> BambuStudioProcess? {
-        guard !choices.isEmpty else { return base }
+        guard choices.walls != nil || choices.infill != nil || choices.layerHeight != nil || choices.supports != nil || choices.seam != nil else { return base }
         var p = base ?? BambuStudioProcess(name: "This part", layerHeight: 0.2, lineWidth: 0.42)
         if let walls = choices.walls { p.wallLoops = walls }
         if let infill = choices.infill { p.infill = infill }
         if let layer = choices.layerHeight { p.layerHeight = layer }
+        if let seam = choices.seam { p.seam = seam }
         return p
     }
 }

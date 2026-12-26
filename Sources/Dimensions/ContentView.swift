@@ -153,6 +153,7 @@ struct DocumentWindow: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.printedModel.recheckPresets()  // other presets may have been picked in Bambu Studio meanwhile
+            model.printEstimator.presetsMayHaveChanged()
             Task { await model.checkOriginals() }
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { safeTop = $0 }

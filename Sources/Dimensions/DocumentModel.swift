@@ -509,6 +509,8 @@ final class DocumentModel {
     #if os(macOS)
     /// The printed look's real beads: the shown bodies sliced by Bambu Studio (the viewport asks for them while it shows the look).
     let printedModel = PrintedModel()
+    /// The print's time and supports, from Bambu Studio (Print's column asks while it is open).
+    let printEstimator = PrintEstimator()
     #endif
     /// How far the Ray Traced quality's picture is refined (the viewport's renderer reports it; the Render toolbar shows it).
     @ObservationIgnored let traceStatus = TraceStatus()
@@ -4159,16 +4161,21 @@ final class DocumentModel {
     func write(_ bodies: [BodyResult], format: ExportFormat, to url: URL, layOut: Bool = false) -> Bool {
         do {
             let source = bodies.map(\.body)
-            let kernel = layOut && format != .step
-                ? try PrintLayout.arranged(source, bed: Preferences.printerVolume, turn: document.printTurn, downs: bodies.map(pickedDown),
-                                           groups: printGroups(bodies)) : source
+            var kernel = source, poses: [PrintLayout.Pose] = []
+            if layOut && format != .step {
+                let bed = Preferences.printerVolume, groups = printGroups(bodies)
+                let laid = try PrintLayout.plates(PrintLayout.laid(source, bed: bed, downs: bodies.map(pickedDown), groups: groups), bed: bed,
+                                                  turn: document.printTurn, groups: groups).bodies
+                kernel = laid.map(\.body)
+                poses = laid.map(\.pose)
+            }
             switch format {
             case .stl: try KBody.exportSTL(kernel, to: url)
             case .step: try KBody.exportSTEP(kernel, to: url)
             case .threeMF:
                 try ThreeMF.write(zip(bodies, kernel).map { b, body in
                     (name: b.name, body: body, color: document.bodyColors[b.id], faceColors: faceColors(of: b.id))
-                }, to: url, choices: document.printChoices)
+                }, to: url, choices: document.printChoices, spots: solidSpots(of: bodies.map(\.id), poses: poses))
             }
             return true
         } catch {

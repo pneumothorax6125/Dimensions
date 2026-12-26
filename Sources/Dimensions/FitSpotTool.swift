@@ -234,6 +234,7 @@ extension DocumentModel {
             if let bottom = piece.bottom { doc.printDown[id] = bottom }
         }
         doc.printChoices = document.printChoices
+        doc.printChoices.solidSpots = nil  // they are about the whole part
         return doc
     }
 

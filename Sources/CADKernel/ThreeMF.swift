@@ -13,13 +13,56 @@ public enum ThreeMF {
         public var color: BodyColor?
         /// Faces that are not the body's colour, by face name (the names in `mesh.faceNames`).
         public var faceColors: [String: BodyColor]
+        /// Its spots printed solid, where they are in the file.
+        public var solidSpots: [SolidSpot]
 
-        public init(name: String, mesh: Mesh, color: BodyColor? = nil, faceColors: [String: BodyColor] = [:]) {
+        public init(name: String, mesh: Mesh, color: BodyColor? = nil, faceColors: [String: BodyColor] = [:], solidSpots: [SolidSpot] = []) {
             self.name = name
             self.mesh = mesh
             self.color = color
             self.faceColors = faceColors
+            self.solidSpots = solidSpots
         }
+    }
+
+    /// The numbers the things in the file have. The bodies come first, from 2 (1 is the colours). A body with solid spots is put together
+    /// from its own mesh and a ball for each spot, under a number of its own, which is the one that is printed.
+    struct Numbers {
+        var whole: [Int]
+        var spots: [[Int]]
+
+        init(_ objects: [Object]) {
+            var next = objects.count + 2
+            whole = []; spots = []
+            for (n, object) in objects.enumerated() {
+                spots.append(object.solidSpots.indices.map { next + $0 })
+                next += object.solidSpots.count
+                whole.append(object.solidSpots.isEmpty ? n + 2 : next)
+                if !object.solidSpots.isEmpty { next += 1 }
+            }
+        }
+    }
+
+    /// A ball as a closed mesh.
+    static func ball(at c: SIMD3<Double>, radius: Double, steps: Int = 24) -> (vertices: [SIMD3<Float>], triangles: [(Int, Int, Int)]) {
+        let rings = steps / 2
+        var vertices = [SIMD3<Float>(c + SIMD3(0, 0, radius))], triangles: [(Int, Int, Int)] = []
+        for ring in 1..<rings {
+            let a = Double.pi * Double(ring) / Double(rings)
+            for k in 0..<steps {
+                let b = 2 * Double.pi * Double(k) / Double(steps)
+                vertices.append(SIMD3<Float>(c + radius * SIMD3(sin(a) * cos(b), sin(a) * sin(b), cos(a))))
+            }
+        }
+        vertices.append(SIMD3<Float>(c - SIMD3(0, 0, radius)))
+        func at(_ ring: Int, _ k: Int) -> Int { ring == 0 ? 0 : ring == rings ? vertices.count - 1 : 1 + (ring - 1) * steps + k % steps }
+        for ring in 0..<rings {
+            for k in 0..<steps {
+                if ring > 0 { triangles.append((at(ring, k), at(ring + 1, k), at(ring, k + 1))) }
+                if ring < rings - 1 { triangles.append((at(ring, k + 1), at(ring + 1, k), at(ring + 1, k + 1))) }
+            }
+        }
+        return (vertices, triangles)
     }
 
     /// The bytes of a 3MF file holding these objects, in millimetres. Throws if there is no triangle to write.
@@ -32,7 +75,7 @@ public enum ThreeMF {
         zip.add("[Content_Types].xml", Data(contentTypes.utf8))
         zip.add("_rels/.rels", Data(rels.utf8))
         zip.add("3D/3dmodel.model", model)
-        if !choices.isEmpty { zip.add("Metadata/model_settings.config", Data(settingsXML(usable, choices).utf8)) }
+        if !choices.slicerSettings.isEmpty || usable.contains(where: { !$0.solidSpots.isEmpty }) { zip.add("Metadata/model_settings.config", Data(settingsXML(usable, choices).utf8)) }
         return zip.finish()
     }
 
@@ -44,13 +87,18 @@ public enum ThreeMF {
     /// then takes the name, the colour's filament and the list of the object's meshes from here too, so they are all repeated.
     static func settingsXML(_ objects: [Object], _ choices: PrintChoices) -> String {
         func entry(_ key: String, _ value: String) -> String { "<metadata key=\"\(key)\" value=\"\(escape(value))\"/>\n" }
-        let colors = colorList(objects)
+        let colors = colorList(objects), numbers = Numbers(objects)
         var xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<config>\n"
         for (n, object) in objects.enumerated() {
-            xml += "<object id=\"\(n + 2)\">\n" + entry("name", object.name)
+            xml += "<object id=\"\(numbers.whole[n])\">\n" + entry("name", object.name)
             if let color = object.color, let index = colors.firstIndex(of: color) { xml += entry("extruder", String(index + 1)) }
             for s in choices.slicerSettings { xml += entry(s.key, s.value) }
-            xml += "<part id=\"\(n + 2)\" subtype=\"normal_part\">\n" + entry("name", object.name) + "</part>\n</object>\n"
+            xml += "<part id=\"\(n + 2)\" subtype=\"normal_part\">\n" + entry("name", object.name) + "</part>\n"
+            for (spot, id) in zip(object.solidSpots, numbers.spots[n]) {
+                xml += "<part id=\"\(id)\" subtype=\"modifier_part\">\n" + entry("name", "Solid spot")
+                    + spot.slicerSettings.map { entry($0.key, $0.value) }.joined() + "</part>\n"
+            }
+            xml += "</object>\n"
         }
         return xml + "</config>\n"
     }
@@ -67,11 +115,13 @@ public enum ThreeMF {
         return colors
     }
 
-    /// Tessellates the bodies and writes them as one 3MF file. `deflection` is the chord error in mm.
+    /// Tessellates the bodies and writes them as one 3MF file. `deflection` is the chord error in mm. `spots`: for each body its spots
+    /// printed solid, moved to where the body is in the file (`choices` has them in the design).
     public static func write(_ bodies: [(name: String, body: KBody, color: BodyColor?, faceColors: [String: BodyColor])], to url: URL,
-                             deflection: Double = 0.02, choices: PrintChoices = PrintChoices()) throws {
-        let objects = try bodies.map {
-            Object(name: $0.name, mesh: try $0.body.tessellate(linearDeflection: deflection), color: $0.color, faceColors: $0.faceColors)
+                             deflection: Double = 0.02, choices: PrintChoices = PrintChoices(), spots: [[SolidSpot]] = []) throws {
+        let objects = try bodies.enumerated().map { n, b in
+            Object(name: b.name, mesh: try b.body.tessellate(linearDeflection: deflection), color: b.color, faceColors: b.faceColors,
+                   solidSpots: n < spots.count ? spots[n] : [])
         }
         try write(objects, to: url, choices: choices)
     }
@@ -131,8 +181,22 @@ public enum ThreeMF {
             }
             xml += "</triangles>\n</mesh>\n</object>\n"
         }
+        let numbers = Numbers(objects)
+        for (n, object) in objects.enumerated() where !object.solidSpots.isEmpty {
+            for (spot, id) in zip(object.solidSpots, numbers.spots[n]) {
+                let ball = ball(at: spot.at, radius: spot.radius)
+                xml += "<object id=\"\(id)\" name=\"Solid spot\" type=\"model\">\n<mesh>\n<vertices>\n"
+                for v in ball.vertices { xml += "<vertex x=\"\(number(v.x))\" y=\"\(number(v.y))\" z=\"\(number(v.z))\"/>\n" }
+                xml += "</vertices>\n<triangles>\n"
+                for t in ball.triangles { xml += "<triangle v1=\"\(t.0)\" v2=\"\(t.1)\" v3=\"\(t.2)\"/>\n" }
+                xml += "</triangles>\n</mesh>\n</object>\n"
+            }
+            xml += "<object id=\"\(numbers.whole[n])\" name=\"\(escape(object.name))\" type=\"model\">\n<components>\n"
+            for id in [n + 2] + numbers.spots[n] { xml += "<component objectid=\"\(id)\"/>\n" }
+            xml += "</components>\n</object>\n"
+        }
         xml += "</resources>\n<build>\n"
-        for n in objects.indices { xml += "<item objectid=\"\(n + 2)\"/>\n" }
+        for id in numbers.whole { xml += "<item objectid=\"\(id)\"/>\n" }
         xml += "</build>\n</model>\n"
         return xml
     }

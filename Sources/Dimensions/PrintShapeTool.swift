@@ -59,7 +59,7 @@ extension PrintShapeFeature.Style {
         case .livingHinge: "TPU and PETG bend many times, PLA only a few before it breaks. Print it flat, with the strip on the bed."
         case .ball: "Make its socket with Ball Socket: both use the same ball size. They print apart and snap together."
         case .socket: "The four fingers give way when the ball is pushed in. Print it with the opening up."
-        case .nutPocket: "Print the pocket the way it stands here. Open in Bambu Studio puts the pause in for you."
+        case .nutPocket: "Print the pocket the way it stands here. The printer has to pause for the nut: Print shows at what height, and how to set it."
         }
     }
 }

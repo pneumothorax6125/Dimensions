@@ -150,6 +150,8 @@ public enum BambuStudioSlicer {
             input = folder.appendingPathComponent("placed.stl")
             try moved.write(to: input)
             placing = ["--arrange", "0", "--orient", "0"]
+        } else if stl.pathExtension.lowercased() == "3mf" {  // several bodies: spread over the plates, each the way up it is
+            placing = ["--arrange", "1", "--orient", "0"]
         }
         let arguments = ["--slice", "0",
                          "--load-settings", settings.joined(separator: ";"),

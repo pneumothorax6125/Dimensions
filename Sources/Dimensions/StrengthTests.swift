@@ -84,7 +84,11 @@ extension DocumentModel {
     var strengthOpen: Bool { workspace == .test && testMode == .strength }
 
     /// The walls and infill the part prints with, as set in Bambu Studio (usual values for what it can't say).
-    var printFill: PrintFill { PrintFill(printProcess) }
+    var printFill: PrintFill {
+        var fill = PrintFill(printProcess)
+        fill.solidSpots = document.printChoices.solidSpots ?? []
+        return fill
+    }
 
     /// Whether any face is picked: Fixed here and Push wait for one.
     var hasPickedFaces: Bool { selection.contains { faceRef($0) != nil } }

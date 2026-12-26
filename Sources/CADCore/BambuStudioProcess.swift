@@ -15,7 +15,7 @@ public struct BambuStudioProcess: Equatable, Sendable {
     }
 
     /// Where each layer's outer wall starts and ends ("seam_position").
-    public enum Seam: String, Sendable, CaseIterable {
+    public enum Seam: String, Codable, Sendable, CaseIterable {
         case aligned, nearest, back, random
     }
 

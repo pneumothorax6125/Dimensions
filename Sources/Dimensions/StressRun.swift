@@ -621,7 +621,7 @@ enum StressRun {
             // Body by body: two that touch are printed apart, each with its own walls.
             for (k, id) in included.enumerated() {
                 if ticket?.isCancelled == true { throw CancellationError() }
-                for (e, m) in fill.moments(meshes[k], up: up(id)) { model.fill[joined.elementStart[k] + e] = m }
+                for (e, m) in fill.moments(meshes[k], up: up(id), body: id) { model.fill[joined.elementStart[k] + e] = m }
             }
         }
         return Prepared(model: model, parts: parts, holdOf: holdOf, missing: missing, diagonal: simd_length(hi - lo),
