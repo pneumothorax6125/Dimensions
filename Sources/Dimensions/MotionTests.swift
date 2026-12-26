@@ -238,13 +238,20 @@ extension DocumentModel {
         if motion.guess?.parameter != guess?.parameter || motion.guess?.to != guess?.to { motion.guess = guess }
     }
 
-    /// The parameter that says how far the piece goes: the one named in its note ("Set to PlugTravel to see it pressed"), or
-    /// the only one called a travel.
+    /// The parameter that says how far the piece goes: the one its note says to go to ("Set to PlugTravel to see it pressed"), or
+    /// the only one called a travel. A parameter's name can be an everyday word too ("this far above the block"), so one that is
+    /// only mentioned doesn't count, and "next to block" doesn't either.
     func motionTravel(of name: String) -> String? {
         guard let p = document.parameters.first(where: { $0.name == name }) else { return nil }
         let others = document.parameters.filter { $0.name != name && $0.unit == p.unit && !Expressions.uses($0.expression, name) }
-        let words = Set(p.comment.split { !($0.isLetter || $0.isNumber || $0 == "_") }.map(String.init))
-        if let told = others.first(where: { words.contains($0.name) }) { return told.name }
+        let words = p.comment.split { !($0.isLetter || $0.isNumber || $0 == "_") }.map(String.init)
+        let told = others.first { other in
+            words.indices.dropFirst().contains { i in
+                guard words[i] == other.name, words[i - 1].lowercased() == "to" else { return false }
+                return other.name.contains { !$0.isLowercase } || (i > 1 && words[i - 2].lowercased() == "set")
+            }
+        }
+        if let told { return told.name }
         let travels = others.filter { $0.name.lowercased().hasSuffix("travel") && !$0.name.lowercased().contains("over") }
         return travels.count == 1 ? travels[0].name : nil
     }

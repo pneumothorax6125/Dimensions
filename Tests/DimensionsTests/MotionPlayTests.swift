@@ -156,6 +156,20 @@ import Testing
         #expect(model.motionTravelDiffers?.travel == "8.15 mm" && model.motionTravelDiffers?.typed == "50 mm")
     }
 
+    /// "flange stands this far above the block" was read as: it moves by the parameter called block, 100 mm.
+    @Test func anOrdinaryWordInANoteIsNoTravel() {
+        func travel(_ note: String, _ other: String) -> String? {
+            var d = CADDocument()
+            d.parameters = [Parameter("gap", "2 mm", comment: note), Parameter(other, "100 mm")]
+            return DocumentModel(document: d).motionTravel(of: "gap")
+        }
+        #expect(travel("flange stands this far above the block", "block") == nil)
+        #expect(travel("flange stands this far above block_h", "block_h") == nil)
+        #expect(travel("sits next to block", "block") == nil)
+        #expect(travel("0 = shut. Set to reach to see it open", "reach") == "reach")
+        #expect(travel("goes from 0 to MaxLift", "MaxLift") == "MaxLift")
+    }
+
     // MARK: played
 
     /// Ten presses are ten times all the way in and ten times back out.
