@@ -192,7 +192,7 @@ extension DocumentModel {
         add("Assembly Page…", "File", keywords: "pdf hardware shopping list buy screws bolts nuts exploded instructions bom") { self.saveAssemblyPage() }
         #endif
         add("Import STEP…", "File", keywords: "open", shortcut: .importSTEP) { self.importSTEP() }
-        add("Import STL…", "File", keywords: "open mesh") { self.importSTL() }
+        add("Import STL or 3MF…", "File", keywords: "open mesh printables makerworld remix repair") { self.importSTL() }
         add("Import SVG as Sketch…", "File", keywords: "open drawing vector") { self.importSVG() }
         add("Import DXF as Sketch…", "File", keywords: "open drawing cad laser") { self.importDXF() }
         #if os(macOS)

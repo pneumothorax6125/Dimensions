@@ -3853,29 +3853,34 @@ final class DocumentModel {
     /// Asks for an STL file and adds it to the timeline as a body of its own.
     func importSTL() {
         guard !importInProgress() else { return }
-        guard let url = Self.chooseModel("Import", extensions: ["stl"], message: "Choose an STL file. It must be watertight, and is read in millimetres.") else { return }
+        guard let url = Self.chooseModel("Import", extensions: ["stl", "3mf"], message: "Choose an STL or 3MF file. An STL is read in millimetres. Small holes in the mesh are closed.") else { return }
         Task { await importSTEP(from: url) }
     }
     #endif
 
-    /// Reads a STEP or STL file and adds it as an Import feature, at the timeline marker, with the body
-    /// named after the file. False if it can't be read (an alert says why).
+    /// Reads a STEP, STL or 3MF file and adds it as an Import feature, at the timeline marker, with the body
+    /// named after the file; a 3MF with several things in it becomes a body for each. False if it can't be read (an alert says why).
     @discardableResult
     func importSTEP(from url: URL) async -> Bool {
         guard !importInProgress() else { return false }
-        let id = IDs.make()
-        guard let data = await loadSTEP(url, featureID: id) else { return false }
+        guard let parts = await loadModel(url) else { return false }
         if sketchSession != nil { finishSketch() }
         pendingTool = nil
-        let feature = Feature(id: id, name: document.nextName("Import"),
-                              .importBody(ImportFeature(fileName: url.lastPathComponent, data: data)))
         mutate("Import \(url.lastPathComponent)") { doc in
-            doc.insertAtMarker(feature)
-            doc.bodyNames[id] = url.deletingPathExtension().lastPathComponent
+            for part in parts {
+                doc.insertAtMarker(Feature(id: part.id, name: doc.nextName("Import"), .importBody(ImportFeature(fileName: url.lastPathComponent, data: part.data))))
+                doc.bodyNames[part.id] = part.name
+            }
         }
         selection = []
-        selectedFeature = id
+        selectedFeature = parts.last?.id
         regenerate(fit: true)  // nothing left to build by then; it only brings the new body into view
+        let mended = parts.filter { $0.repair != nil }
+        if !mended.isEmpty {
+            alert = AlertInfo(title: "The mesh had to be repaired",
+                              message: mended.map { parts.count > 1 ? "\($0.name): \($0.repair!.words)." : "\($0.repair!.words.prefix(1).uppercased())\($0.repair!.words.dropFirst())." }
+                                  .joined(separator: "\n") + "\n\nLook at it from all sides: a big hole is closed with a flat patch.")
+        }
         return true
     }
 
@@ -3884,8 +3889,8 @@ final class DocumentModel {
     /// file lists them in the same order, so features after the import usually hold on.
     func replaceImport(_ id: FeatureID) {
         guard !importInProgress() else { return }
-        guard let url = Self.chooseModel("Replace", extensions: ["step", "stp", "stl"],
-                                         message: "Choose a STEP (.step, .stp) or STL (.stl) file.") else { return }
+        guard let url = Self.chooseModel("Replace", extensions: ["step", "stp", "stl", "3mf"],
+                                         message: "Choose a STEP (.step, .stp), STL (.stl) or 3MF (.3mf) file.") else { return }
         Task { await replaceImport(id, from: url) }
     }
     #endif
@@ -3893,7 +3898,7 @@ final class DocumentModel {
     @discardableResult
     func replaceImport(_ id: FeatureID, from url: URL) async -> Bool {
         guard !importInProgress() else { return false }
-        guard let data = await loadSTEP(url, featureID: id) else { return false }
+        guard let data = await loadModel(url, replacing: id)?.first?.data else { return false }
         updateFeature(id, "Replace \(url.lastPathComponent)") { f in
             guard case .importBody(var i) = f.kind else { return }
             i.fileName = url.lastPathComponent
@@ -3972,27 +3977,48 @@ final class DocumentModel {
     }
     #endif
 
-    /// Reads a STEP or STL file and checks that the kernel can make a body of it, off the main thread. A big STL
-    /// mesh is reduced first, if the user agrees; what comes back is then the reduced file. The body is kept for
-    /// the rebuild that follows, so the file is read only once.
-    private func loadSTEP(_ url: URL, featureID: FeatureID) async -> Data? {
+    private struct LoadedPart { var id: FeatureID; var name: String; var data: Data; var repair: TriangleMesh.Repair? }
+
+    /// Reads a STEP, STL or 3MF file and checks that the kernel can make a body of each thing in it, off the main thread. A mesh that
+    /// isn't closed is mended, and a big one is reduced first, if the user agrees; what comes back is then that mesh. The bodies are
+    /// kept for the rebuild that follows, so the file is read only once. `replacing`: all of the file as the one body with that id.
+    private func loadModel(_ url: URL, replacing: FeatureID? = nil) async -> [LoadedPart]? {
         isImporting = true
         defer { isImporting = false; importProgress = nil }
         do {
-            let (original, triangles) = try await Task.detached(priority: .userInitiated) { () -> (Data, Int?) in
-                let data = try Data(contentsOf: url)
-                return (data, KBody.looksLikeSTL(data) ? KBody.stlTriangleCount(data) : nil)
-            }.value
+            let title = url.deletingPathExtension().lastPathComponent
+            let file = try await Task.detached(priority: .userInitiated) { try ModelFile(Data(contentsOf: url), name: title, one: replacing != nil) }.value
+            var out: [LoadedPart] = []
+            for part in file.parts {
+                let id = replacing ?? IDs.make()
+                guard let data = try await prepare(part.data, name: file.parts.count > 1 ? part.name : url.lastPathComponent, featureID: id) else { return nil }
+                out.append(LoadedPart(id: id, name: part.name, data: data, repair: part.repair))
+            }
+            return out
+        } catch {
+            // Kernel errors read "STEP import: the file has no solids"; make that a sentence.
+            var reason = error.localizedDescription
+            if let e = error as? KernelError {
+                let text = e.message.replacingOccurrences(of: "STEP import: ", with: "")
+                    .replacingOccurrences(of: "STL import: ", with: "")
+                reason = text.prefix(1).uppercased() + String(text.dropFirst()) + "."
+            }
+            alert = AlertInfo(title: "\(url.lastPathComponent) couldn't be imported", message: reason)
+            return nil
+        }
+    }
 
+    /// One STEP or STL file's contents, reduced if it is a big mesh and the user agrees. Nil when they cancel.
+    private func prepare(_ original: Data, name: String, featureID: FeatureID) async throws -> Data? {
+            let triangles = KBody.looksLikeSTL(original) ? KBody.stlTriangleCount(original) : nil
             var reduceTo: Int?
             if let triangles, triangles > Self.comfortableSTLTriangles {
-                switch meshReduction(url.lastPathComponent, triangles) {
+                switch meshReduction(name, triangles) {
                 case .reduce(let n): reduceTo = n
                 case .importAsIs: break
                 case .cancel: return nil
                 }
             }
-            let name = url.lastPathComponent
             var data = original
             if let reduceTo, let triangles {
                 importProgress = ImportProgress(title: "Reducing the mesh…", detail: "\(name)\n\(Self.grouped(triangles)) → \(Self.grouped(reduceTo)) triangles", fraction: 0)
@@ -4014,17 +4040,6 @@ final class DocumentModel {
                 _ = try Regenerator.importedBody(ready, featureID: featureID)
                 return ready
             }.value
-        } catch {
-            // Kernel errors read "STEP import: the file has no solids"; make that a sentence.
-            var reason = error.localizedDescription
-            if let e = error as? KernelError {
-                let text = e.message.replacingOccurrences(of: "STEP import: ", with: "")
-                    .replacingOccurrences(of: "STL import: ", with: "")
-                reason = text.prefix(1).uppercased() + String(text.dropFirst()) + "."
-            }
-            alert = AlertInfo(title: "\(url.lastPathComponent) couldn't be imported", message: reason)
-            return nil
-        }
     }
 
     #if os(macOS)
