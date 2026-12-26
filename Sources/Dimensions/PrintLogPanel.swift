@@ -135,8 +135,11 @@ struct PrintLogPanel: View {
                         ForEach(log.spools) { Text("\($0.title) (\(PrintCheckPanel.gramsText($0.grams)))").tag($0.id) }
                     }
                 }
-                Button("I Printed This") { change { $0.add(entry) } }
-                    .help("Add it to the log" + (entry.spool == nil ? "" : ", and take what it used off the spool"))
+                Button("I Printed This") {
+                    change { $0.add(entry) }
+                    model.markPrint(.printedAll, of: model.printBodies.map(\.id))
+                }
+                .help("Add it to the log" + (entry.spool == nil ? "" : ", take what it used off the spool") + " and mark what is on the plate as printed")
             } else {
                 Text("Show a body first: hidden ones aren't printed.").foregroundStyle(.secondary)
             }

@@ -41,6 +41,10 @@ struct PrintToolbar: View {
                         SideComparePanel(model: model, close: $0)
                     }
                     .disabled(nothing)
+                    ToolButton(title: "Arrange", icon: "arrange", active: model.arrangingPlate,
+                               help: nothing ? "Show a body first: there is nothing on the plate"
+                                   : "Drag the bodies to where you want them on the plate, or onto the next one. It is kept with the part") { model.toggleArrangingPlate() }
+                        .disabled(nothing)
                 }
             },
             ToolSection("fit") {

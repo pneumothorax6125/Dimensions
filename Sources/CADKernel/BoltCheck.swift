@@ -55,6 +55,30 @@ public struct BoltFit: Sendable, Equatable {
     }
 }
 
+extension RegenResult {
+    /// The way each bolt, washer and nut comes off, for pulling the parts apart: the bolt and what is under its head towards the head,
+    /// the nut and its washer the other way. Without the ones that were changed after they were added.
+    public var fastenerWays: [FeatureID: SIMD3<Double>] {
+        var out: [FeatureID: SIMD3<Double>] = [:]
+        var axes: [(step: FeatureID, axis: BoltBuilder.Axis, size: BoltSize)] = []
+        for b in bodies {
+            guard let piece = boltPieces[b.id], piece.role == .bolt, let info = bolts[piece.step], let size = info.made.boltSize,
+                  let axis = BoltCheck.axis(of: b.body, size, length: info.length) else { continue }
+            axes.append((piece.step, axis, size))
+            out[b.id] = axis.n
+        }
+        for b in bodies {
+            guard let piece = boltPieces[b.id], piece.role != .bolt, let box = b.body.bounds else { continue }
+            let c = (box.min + box.max) / 2
+            func off(_ a: BoltBuilder.Axis) -> Double { simd_length(c - a.o - a.n * simd_dot(c - a.o, a.n)) }
+            guard let near = axes.filter({ $0.step == piece.step }).min(by: { off($0.axis) < off($1.axis) }) else { continue }
+            let underHead = piece.role == .washer && -simd_dot(c - near.axis.o, near.axis.n) < near.size.washerHeight
+            out[b.id] = underHead ? near.axis.n : -near.axis.n
+        }
+        return out
+    }
+}
+
 public enum BoltCheck {
     /// Overlaps smaller than this (mm³) are two faces that touch.
     private static let touching = 0.2
@@ -208,7 +232,7 @@ public enum BoltCheck {
     }
 
     /// The bolt's axis, read off its body, wherever that was moved, turned or mirrored to.
-    private static func axis(of body: KBody, _ size: BoltSize, length: Double) -> BoltBuilder.Axis? {
+    fileprivate static func axis(of body: KBody, _ size: BoltSize, length: Double) -> BoltBuilder.Axis? {
         let r = size.diameter / 2
         for face in body.faceNames {
             guard let c = try? body.faceCylinder(face), !c.isHole, abs(c.radius - r) < 0.001, let mesh = try? body.tessellate() else { continue }

@@ -37,20 +37,35 @@ struct PrintScene {
         var turn: Double
         /// The side the user put down, for each body that has one.
         var downs: [SIMD3<Double>?]
+        var copies: [Int] = []
+        /// Where the user put each copy of each body.
+        var places: [[PrintPlace]] = []
     }
 
     var key: Key
     var ids: [FeatureID]
     /// Each body on its best side, not turned on the bed yet and not placed: what the check reads.
     var flat: [PrintLayout.Laid]
-    /// The same bodies, turned and placed.
+    /// The same bodies in the same order, turned and placed; then the further copies of those printed more than once.
     var plates: PrintLayout.Plates
+    /// Which body each one on the plates is, by its place in `ids`.
+    var sources: [Int]
+    /// The ones on the plates that go together as they stand, like the parts of a hinge.
+    var groups: [[Int]]
 
-    /// The room each body takes on the bed, turned as it is.
+    /// The room each one on the plates takes, turned as it is.
     var placedSizes: [SIMD3<Double>] { plates.bodies.map(\.size) }
+    /// The body of each one on the plates.
+    var placedIDs: [FeatureID] { sources.map { ids[$0] } }
 
     func pose(of id: FeatureID) -> PrintLayout.Pose? { ids.firstIndex(of: id).map { plates.bodies[$0].pose } }
     func way(of id: FeatureID) -> PrintWay? { ids.firstIndex(of: id).map { PrintWay(flat[$0].pose) } }
+
+    /// The ones on the plates in the order they are drawn: one of each body as `drawn` lists them, then the further copies.
+    func placedOrder(of drawn: [FeatureID]) -> [Int] { drawn.compactMap { ids.firstIndex(of: $0) } + Array(ids.count..<max(ids.count, sources.count)) }
+
+    /// The room one takes on the plates.
+    func box(_ i: Int) -> (min: SIMD3<Double>, max: SIMD3<Double>)? { plates.bodies[i].box }
 }
 
 extension DocumentModel {
@@ -59,25 +74,39 @@ extension DocumentModel {
         let bodies = printBodies
         guard !bodies.isEmpty else { return nil }
         let bed = Preferences.printerVolume
+        let plan = document.printPlan
         let key = PrintScene.Key(bodies: bodies.map { ObjectIdentifier($0.body) }, ids: bodies.map(\.id), bed: bed, turn: printTurn,
-                                 downs: bodies.map(pickedDown))
+                                 downs: bodies.map(pickedDown), copies: bodies.map { plan.count(of: $0.id) }, places: bodies.map { plan.places[$0.id] ?? [] })
         if let kept = printSceneCache, kept.key == key { return kept }
         // Turning it on the bed leaves each body on the side it was on: only the placing is done again.
         let same = printSceneCache.flatMap { $0.key.bodies == key.bodies && $0.key.bed == bed && $0.key.downs == key.downs ? $0.flat : nil }
-        let groups = printGroups(bodies)
-        guard let flat = same ?? (try? PrintLayout.laid(bodies.map(\.body), bed: bed, downs: key.downs, groups: groups)),
-              let plates = try? PrintLayout.plates(flat, bed: bed, turn: printTurn, groups: groups) else { return nil }
-        let scene = PrintScene(key: key, ids: bodies.map(\.id), flat: flat, plates: plates)
+        let scene = try? makePrintScene(bodies, key: key, flat: same)
         printSceneCache = scene
         return scene
+    }
+
+    /// Lays bodies out as `key` says.
+    func makePrintScene(_ bodies: [BodyResult], key: PrintScene.Key, flat: [PrintLayout.Laid]? = nil) throws -> PrintScene {
+        let groups = printGroups(bodies)
+        let flat = try flat ?? PrintLayout.laid(bodies.map(\.body), bed: key.bed, downs: key.downs, groups: groups)
+        let all = PrintLayout.copies(key.copies, groups: groups)
+        var seen = [Int](repeating: 0, count: bodies.count)
+        let places = all.sources.map { source -> PrintPlace? in
+            defer { seen[source] += 1 }
+            return key.places[source].indices.contains(seen[source]) ? key.places[source][seen[source]] : nil
+        }
+        let plates = try PrintLayout.plates(all.sources.map { flat[$0] }, bed: key.bed, turn: key.turn, groups: all.groups, places: places)
+        return PrintScene(key: key, ids: key.ids, flat: flat, plates: plates, sources: all.sources, groups: all.groups ?? all.sources.indices.map { [$0] })
     }
 
     /// What the viewport draws in Print.
     var printShownMeshes: [BodyMesh] {
         guard let scene = printScene else { return [] }
         if let kept = printMeshCache, kept.key == scene.key, kept.revision == sceneRevision { return kept.meshes }
-        let shown = meshes.compactMap { m in
-            scene.pose(of: m.id).map { BodyMesh(index: m.index, id: m.id, name: m.name, mesh: m.mesh.moved($0)) }
+        let byID = Dictionary(meshes.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // The bodies in the design's order, then the further copies: as `placedOrder` counts them.
+        let shown = scene.placedOrder(of: meshes.map(\.id)).compactMap { i in
+            byID[scene.placedIDs[i]].map { m in BodyMesh(index: m.index, id: m.id, name: m.name, mesh: m.mesh.moved(scene.plates.bodies[i].pose)) }
         }
         printMeshCache = (scene.key, sceneRevision, shown)
         return shown

@@ -101,7 +101,7 @@ extension DocumentModel {
 
     func estimatePrint() async {
         guard let scene = printScene else { return }
-        await printEstimator.run(scene, choices: document.printChoices, spots: solidSpots(of: scene.ids, poses: scene.plates.bodies.map(\.pose)))
+        await printEstimator.run(scene, choices: document.printChoices, spots: solidSpots(of: scene.placedIDs, poses: scene.plates.bodies.map(\.pose)))
     }
 
     /// Where the printer has to wait for a nut, in mm over the bed, lowest first.

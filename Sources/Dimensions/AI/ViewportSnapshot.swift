@@ -131,7 +131,7 @@ enum ViewportSnapshot {
         } else {
             meshes = model.visibleMeshes
         }
-        if let amount = options.explode, meshes.count > 1 { meshes = ExplodedView.apart(meshes, amount: amount) }
+        if let amount = options.explode, meshes.count > 1 { meshes = ExplodedView.apart(meshes, amount: amount, fasteners: model.fastenerWays) }
         var sketchResults: [SketchResult] = []
         for id in options.sketches {
             guard let r = model.result?.sketches[id] else {
