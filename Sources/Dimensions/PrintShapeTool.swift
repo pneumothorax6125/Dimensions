@@ -134,10 +134,13 @@ extension DocumentModel {
         let start = startingSizes(of: style, face: face, on: body, at: at)
         shape.screw = start.screw
         var parameters: [Parameter] = []
-        let sizes = PrintShapeFeature.sizes(of: style), names = document.freeParameterNames(sizes.map(\.parameter))
-        for (size, name) in zip(sizes, names) {
-            // A ball and its socket are sized by one number.
-            if size.parameter == "BallSize", let known = ballSizeInUse { shape[size.field] = known; continue }
+        var sizes = PrintShapeFeature.sizes(of: style)
+        // A ball and its socket are sized by one number.
+        if let known = ballSizeInUse, let shared = sizes.firstIndex(where: { $0.parameter == "BallSize" }) {
+            shape[sizes[shared].field] = known
+            sizes.remove(at: shared)
+        }
+        for (size, name) in zip(sizes, document.freeParameterNames(sizes.map(\.parameter))) {
             shape[size.field] = name
             parameters.append(Parameter(name, BoltSize.expression(start.values[size.field] ?? 0), comment: size.note))
         }

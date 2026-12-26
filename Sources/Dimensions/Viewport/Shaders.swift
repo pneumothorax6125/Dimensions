@@ -1649,6 +1649,7 @@ enum Shaders {
                                      constant uint* sel [[buffer(2)]],
                                      constant DrawParams& p [[buffer(3)]]) {
         float coverage = 1.0;
+        if ((p.style & 8192u) != 0 && in.id == 0u) discard_fragment();
         if ((p.style & 8u) != 0) {
             // An arrowhead: a triangle with rounded corners, laid out from its tip. The sharp triangle is
             // pulled in by the radius, and the radius added back to the distance, which rounds it.

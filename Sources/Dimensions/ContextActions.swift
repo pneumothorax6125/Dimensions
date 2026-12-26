@@ -410,6 +410,7 @@ extension DocumentModel {
     func setTransformAxis(_ a: Axis3, of id: FeatureID) {
         guard transformAxis(id) != a else { return }
         storeTypedSize()  // what was typed for X stays with X
+        handleFocusRequest += 1  // and the next number typed is for the new axis
         if isMoveFeature(id) {
             setPresentation(id) { f in if case .move(var m) = f.kind { m.arrow = a; f.kind = .move(m) } }  // no undo step: nothing changes
             return
@@ -431,6 +432,7 @@ extension DocumentModel {
     func setRotating(_ rotating: Bool, of id: FeatureID) {
         guard isRotating(id) != rotating else { return }
         storeTypedSize()
+        handleFocusRequest += 1
         setPresentation(id) { f in if case .move(var m) = f.kind { m.rotating = rotating; f.kind = .move(m) } }
     }
 
@@ -540,7 +542,7 @@ extension DocumentModel {
     /// Cancel on a feature that was just created: take it out again (and show its sketches again).
     func cancelNewFeature() {
         guard let id = newFeature, let before = documentBeforeNewFeature else { return finishFeatureEdit() }
-        let name = featureName(id), brought = newFeatureBrought
+        let name = featureName(id), brought = newFeatureBrought, parameters = newFeatureParameters
         mutate("Cancel \(name)") { doc in
             doc.features.removeAll { $0.id == id || brought.contains($0.id) }
             for body in brought {
@@ -548,6 +550,9 @@ extension DocumentModel {
                 doc.bodyRoughness[body] = nil; doc.bodyOpacity[body] = nil; doc.bodyFilaments[body] = nil
                 doc.referenceBodies.remove(body)
             }
+            // The parameters it came with, unless something else uses one by now.
+            let unused = parameters.filter { doc.users(ofParameter: $0).allSatisfy(parameters.contains) }
+            doc.parameters.removeAll { unused.contains($0.name) }
             doc.hidden = before.hidden
             doc.rollback = before.rollback
         }

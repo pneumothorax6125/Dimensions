@@ -29,6 +29,8 @@ struct FeatureHUD: View {
     var body: some View {
         if let id = model.dragHandle?.featureID {
             VStack(alignment: .leading, spacing: DS.Spacing.space2) {
+                // First, so the buttons stay under the pointer when a message comes or goes.
+                controls(id)
                 // Why the typed size can't be used, right where the user is looking.
                 if let problem = model.handleProblem ?? model.errorText(of: id) {
                     Text(problem)
@@ -48,7 +50,6 @@ struct FeatureHUD: View {
                         .foregroundStyle(.secondary)
                         .errorWrap(note.text, width: 320)
                 }
-                controls(id)
             }
             .touchControls()
             .padding(DS.Spacing.space3)

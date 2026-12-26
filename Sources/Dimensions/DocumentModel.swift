@@ -207,6 +207,8 @@ final class DocumentModel {
     @ObservationIgnored var documentBeforeNewFeature: CADDocument?
     /// The bodies that came in with it (see `add`).
     @ObservationIgnored var newFeatureBrought: [FeatureID] = []
+    /// The parameters made with the new feature (a print shape's sizes), which Cancel takes out with it.
+    @ObservationIgnored var newFeatureParameters: Set<String> = []
     /// `newFeature` has not been through a complete rebuild yet: if that one fails, the feature is taken out again.
     @ObservationIgnored private var newFeatureUnbuilt = false
     /// A tool waiting for the user to pick what it needs (a profile, a path, a face...). See DesignTools.swift.
@@ -1575,6 +1577,7 @@ final class DocumentModel {
     }
 
     func updateFeature(_ id: FeatureID, _ actionName: String, _ change: (inout Feature) -> Void) {
+        if handleDraft != nil { storeTypedSize() }  // typed beside the arrow, then a choice in the Inspector: both stay
         mutate(actionName) { doc in
             if let i = doc.index(of: id) { change(&doc.features[i]) }
         }
@@ -1721,7 +1724,9 @@ final class DocumentModel {
         newFeatureShrink = nil
         handleNote = note.map { (feature.id, $0) }
         let alreadyHidden = document.hidden
+        let known = Set(document.parameters.map(\.name))
         mutate(action ?? "Add \(stepType(feature))") { prepare(&$0); $0.addFeature(feature) }
+        newFeatureParameters = Set(document.parameters.map(\.name)).subtracting(known)
         if isRegenerating {
             sketchesHiddenPendingRebuild = Set(feature.sketchesUsed).subtracting(alreadyHidden)
             highlightPendingRebuild = highlighted
@@ -1917,6 +1922,27 @@ final class DocumentModel {
         return true
     }
 
+    /// A just-made draft that was tried the other way round, and the rebuild that showed why the first way failed.
+    @ObservationIgnored private var newDraftTurned: (id: FeatureID, first: RegenResult)?
+
+    /// A just-made draft whose faces can't lean in often can lean out: it then starts that way, with its dial to change it,
+    /// instead of an alert that names an angle there is nowhere left to type. False when it was tried already, or is no draft.
+    private func turnNewDraft(_ id: FeatureID, failed r: RegenResult) -> Bool {
+        guard newDraftTurned?.id != id, let i = document.index(of: id), case .draft(var d) = document.features[i].kind,
+              let angle = try? parameterValues.value(of: d.angle, kind: .angle), angle > 0 else { return false }
+        newDraftTurned = (id, r)
+        d.angle = formatDimension(-angle, kind: .angle)
+        var doc = document
+        doc.features[i].kind = .draft(d)
+        document = doc  // quietly, as part of making the feature: undo takes the whole feature away
+        documentRevision += 1
+        onDocumentChange?(doc)
+        handleNote = (id, "These faces can't lean in by \(UnitKind.angle.format(angle)), so they lean the other way. Type another angle to change it.")
+        newFeatureUnbuilt = true
+        regenerate()
+        return true
+    }
+
     private func noteProgress(_ step: RegenProgress) {
         guard isRegenerating else { return }  // the rebuild finished while this was on its way
         regenProgress = step
@@ -1982,9 +2008,9 @@ final class DocumentModel {
             if r.errors[id] != nil {
                 // A new fillet or chamfer starts at a size that may be too big for these edges: take the largest of
                 // half, a quarter... that builds, and leave its handle to change it.
-                if shrinkNewEdgeFeature(id) { return }
+                if shrinkNewEdgeFeature(id) || turnNewDraft(id, failed: r) { return }
                 // A tool that fails leaves nothing in the timeline: the feature goes, the model stays as it was.
-                dropFailedNewFeature(id, rebuilt: r)
+                dropFailedNewFeature(id, rebuilt: newDraftTurned?.id == id ? newDraftTurned!.first : r)
                 return
             }
         }
@@ -2040,6 +2066,28 @@ final class DocumentModel {
     }
 
     func fitView() { fitRevision += 1 }
+
+    /// What Fit All and the standard views bring into view: the bodies as drawn now and, in Design, the sketches that show
+    /// (while one is edited: that one, as it is now).
+    var fitBounds: (min: SIMD3<Float>, max: SIMD3<Float>)? {
+        guard workspace == .design else { return explodedSceneBounds }
+        var corners: [SIMD3<Float>] = explodedSceneBounds.map { [$0.min, $0.max] } ?? []
+        func add(_ frame: Frame, _ extent: (min: SIMD2<Double>, max: SIMD2<Double>)) {
+            for (u, v) in [(extent.min.x, extent.min.y), (extent.max.x, extent.min.y), (extent.min.x, extent.max.y), (extent.max.x, extent.max.y)] {
+                corners.append(SIMD3<Float>(frame.point(u, v)))
+            }
+        }
+        if let session = sketchSession {
+            let points = session.sketch.curves.flatMap { SketchOverlayBuilder.polyline($0, in: session.sketch) }.filter { $0.x.isFinite && $0.y.isFinite }
+            if let first = points.first { add(session.frame, points.reduce((first, first)) { (simd_min($0.0, $1), simd_max($0.1, $1)) }) }
+        } else {
+            for id in sketchSlots where isSketchShown(id) {
+                if let built = result?.sketches[id], let extent = Self.sketchExtent(built) { add(built.frame, extent) }
+            }
+        }
+        guard let first = corners.first else { return nil }
+        return corners.reduce((first, first)) { (simd_min($0.0, $1), simd_max($0.1, $1)) }
+    }
 
     // MARK: selection
 
@@ -2571,6 +2619,7 @@ final class DocumentModel {
         session.cancelPattern()  // a command works on the sketch as it is, not with the pattern's copies shown
         session.cancelMirror()
         session.cancelOffset()   // nor with an offset's preview
+        session.message = nil    // an earlier refusal is not about this command
         commitSketch(command(session))
     }
 

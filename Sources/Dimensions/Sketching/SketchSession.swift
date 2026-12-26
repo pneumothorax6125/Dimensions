@@ -116,6 +116,15 @@ enum SketchTool: String, CaseIterable, Identifiable {
         }
     }
 
+    /// A click on a size opens it. For the other tools it goes on to what is under the size: a drawing tool places a point there,
+    /// and a tool that picks curves gets the line, whose middle is where its size sits.
+    var clicksOpenSizes: Bool {
+        switch self {
+        case .select, .fillet, .chamfer, .dimension, .distance: true
+        default: false
+        }
+    }
+
     /// Tools that share a key: the ways to draw one kind of shape. The key again picks the next one.
     var family: [SketchTool] {
         switch self {
@@ -587,6 +596,10 @@ final class SketchSession {
     private(set) var hover: EntityID?
     /// Set by Scale to ask the toolbar to show that tool's popover.
     var transformRequested: SketchTransformTool?
+    /// The toolbar's Constrain button has its list open.
+    var choosingConstraint = false
+    /// The way each toolbar button of several (Rectangles, References…) works until another is picked, by the button's title.
+    var toolbarModes: [String: String] = [:]
     /// Move is on (it slides and turns): the manipulator sits on the selection (or the whole sketch) for dragging it.
     private(set) var manipulating: SketchTransformTool?
     /// How far the manipulator has moved (x, y, mm) and turned (z, radians) the selection, while dragging or typing.
@@ -654,7 +667,14 @@ final class SketchSession {
     /// Two lines picked for an angle: the angle waits for a click to place it, on the wedge under the cursor.
     private(set) var anglePicks: (EntityID, EntityID)?
     var editingDimension: EntityID?
-    var message: String?
+    /// What the status line says about the last thing tried: a refusal, in red, unless it was said with `note`.
+    var message: String? { didSet { messageIsRefusal = message != nil } }
+    private(set) var messageIsRefusal = false
+    /// Says what was done, or what to click next: no refusal.
+    private func note(_ text: String) {
+        message = text
+        messageIsRefusal = false
+    }
 
     // dragging
     private var dragEntity: EntityID?
@@ -840,8 +860,9 @@ final class SketchSession {
         var taken: [EntityID] = []
         var inCurve = Set<EntityID>()
         for c in sketch.curves {
+            guard !Sketch.isGenerated(c.id) else { continue }  // a gear's centre is a point of its own: selecting it selects the gear
             inCurve.formUnion(sketch.pointIDs(of: c))
-            guard !Sketch.isGenerated(c.id), selectionFilter != .points else { continue }
+            guard selectionFilter != .points else { continue }
             let line = SketchOverlayBuilder.polyline(c, in: sketch, positions: positions)
             guard !line.isEmpty else { continue }
             if crossing ? touches(line) : line.allSatisfy(inside) { taken.append(c.id) }
@@ -857,15 +878,19 @@ final class SketchSession {
         dragEntity = nil
     }
 
-    /// Every curve and loose point of the sketch (Select All).
+    /// Every curve, gear and loose point of the sketch (Select All).
     func selectEverything() {
-        var inCurve = Set<EntityID>()
-        for c in sketch.curves { inCurve.formUnion(sketch.pointIDs(of: c)) }
-        let curves = selectionFilter == .points ? [] : sketch.curves.filter { !Sketch.isGenerated($0.id) }.map(\.id)
+        let drawn = sketch.curves.filter { !Sketch.isGenerated($0.id) }
+        let inCurve = Set(drawn.flatMap { sketch.pointIDs(of: $0) })
+        let curves = selectionFilter == .points ? [] : drawn.map(\.id)
         let points = selectionFilter == .curves ? [] : sketch.points.filter {
             !Sketch.isGenerated($0.id) && (selectionFilter == .points ? $0.id != "origin" : !inCurve.contains($0.id))
         }.map(\.id)
-        selection = curves + points
+        // A gear is selected by its centre; one turned about the origin or a curve's own point, by a piece of its outline.
+        let outlines = selectionFilter == .points ? [] : sketch.gears.filter { $0.center == "origin" || !points.contains($0.center) }.compactMap { gear in
+            sketch.curves.first { Sketch.isGenerated($0.id) && Sketch.pattern(ofGenerated: $0.id) == gear.id }?.id
+        }
+        selection = curves + points + outlines
         dragEntity = nil
     }
 
@@ -1068,7 +1093,7 @@ final class SketchSession {
             return (true, nil)
         }
         for c in fresh { sketch.project(c) }
-        message = fresh.count == 1 ? "Brought in 1 curve" : "Brought in \(fresh.count) curves"
+        note(fresh.count == 1 ? "Brought in 1 curve" : "Brought in \(fresh.count) curves")
         return (true, finish("Intersect"))
     }
 
@@ -1082,14 +1107,14 @@ final class SketchSession {
         let owners = Set(selection.compactMap { sketch.projection(owning: $0)?.id })
         if owners.count == 1 { chooseReattaching(owners.first!) }
         else if owners.isEmpty, staleProjections.count == 1 { chooseReattaching(staleProjections.first!) }
-        else { reattaching = nil; message = owners.count > 1 ? "Select one projected curve at a time" : "Click a projected curve to give a new edge" }
+        else { reattaching = nil; note(owners.count > 1 ? "Select one projected curve at a time" : "Click a projected curve to give a new edge") }
     }
 
     private func chooseReattaching(_ id: EntityID) {
         guard let p = sketch.projections.first(where: { $0.id == id }) else { return }
         reattaching = id
         selection = p.curveIDs
-        message = "Now click the new edge: \(p.kind.title)" + (staleProjections.contains(id) ? " (the old one is gone)" : "")
+        note("Now click the new edge: \(p.kind.title)" + (staleProjections.contains(id) ? " (the old one is gone)" : ""))
     }
 
     /// Project Again: the first click names the projection (a click on its curve or points), the next one the new edge
@@ -1109,7 +1134,7 @@ final class SketchSession {
             }
             reattaching = nil
             staleProjections.remove(id)
-            message = "The projection follows that edge now"
+            note("The projection follows that edge now")
             return (true, finish("Project Again"))
         }
         if let h = hover, let p = sketch.projection(owning: h) {
@@ -1892,6 +1917,7 @@ final class SketchSession {
     /// The Move button turns the manipulator on (or off, pressed again); Scale asks for a factor.
     func beginTransform(_ tool: SketchTransformTool) {
         guard canTransform else { return }
+        message = nil  // an earlier refusal is not about this
         if tool == .scale { transformRequested = tool; return }
         if tool == .pattern { beginPattern(); return }
         if tool == .mirror { beginMirror(); return }
@@ -2081,6 +2107,7 @@ final class SketchSession {
             return failTransform("Constraints or dimensions keep it from staying there. Delete the ones in the way (fixed, horizontal, vertical, or distances from the origin), or leave them out of the selection.")
         }
         sketch = trial
+        message = nil
         return finish(action)
     }
 
@@ -2640,7 +2667,7 @@ final class SketchSession {
         guard !dimensionPicks.contains(h) else { return nil }
         dimensionPicks.append(h)
         guard dimensionPicks.count == 2 else {
-            message = "Now click what to measure to"
+            note("Now click what to measure to")
             return nil
         }
         defer { dimensionPicks = [] }
@@ -2874,7 +2901,7 @@ final class SketchSession {
         if case .angle = suggestion.kind, dimensionPicks.count == 2 {
             // Two lines: wait for the click that places the angle, on the wedge under the cursor.
             anglePicks = (dimensionPicks[0], dimensionPicks[1])
-            message = "Click where to place the angle · Esc cancels"
+            note("Click where to place the angle · Esc cancels")
             return nil
         }
         // A curve held equal to one that already has this size (the corners of a rounded rectangle, the ends of a
@@ -2992,6 +3019,7 @@ final class SketchSession {
 
     /// Esc: cancel the current tool step, then the tool, then the selection.
     func escape() {
+        message = nil
         if editingDimension != nil { editingDimension = nil }
         else if !clicks.isEmpty || !tangentPicks.isEmpty || !dimensionPicks.isEmpty || anglePicks != nil { resetToolState() }
         else if patternSetup != nil { cancelPattern() }
@@ -3013,13 +3041,15 @@ final class SketchSession {
         let images = Set(selection.compactMap { Sketch.isGenerated($0) ? Sketch.pattern(ofGenerated: $0) : nil })
         let removedMirrors = sketch.mirrors.filter { images.contains($0.id) }.map(\.id)
         let removedOffsets = sketch.offsets.filter { images.contains($0.id) }.map(\.id)  // an offset that follows its curves goes the same way
+        let removedGears = sketch.gears.filter { images.contains($0.id) }.map(\.id)
         let drawn = selection.filter { !Sketch.isGenerated($0) }
-        guard !removedMirrors.isEmpty || !removedOffsets.isEmpty || !drawn.isEmpty else {
+        guard !removedMirrors.isEmpty || !removedOffsets.isEmpty || !removedGears.isEmpty || !drawn.isEmpty else {
             message = "A pattern's copies can't be deleted one by one: click the pattern's button to change how many there are or to delete it"
             return nil
         }
         sketch.mirrors.removeAll { removedMirrors.contains($0.id) }
         sketch.offsets.removeAll { removedOffsets.contains($0.id) }
+        for gear in removedGears { sketch.removeGear(gear) }
         sketch.delete(Set(drawn))
         sketch.refreshGenerated(parameters)
         selection = []
@@ -3076,11 +3106,11 @@ final class SketchSession {
     func cleanUpProjections() -> String? {
         let n = sketch.cleanUpProjections()
         guard n > 0 else {
-            message = sketch.projections.isEmpty ? "No projected edges in this sketch" : "Every projected edge is in use"
+            note(sketch.projections.isEmpty ? "No projected edges in this sketch" : "Every projected edge is in use")
             return nil
         }
         selection = selection.filter { sketch.kind(of: $0) != nil }
-        message = n == 1 ? "Removed 1 unused projection" : "Removed \(n) unused projections"
+        note(n == 1 ? "Removed 1 unused projection" : "Removed \(n) unused projections")
         let action = finish("Clean Up Projections")
         return action
     }
@@ -3088,13 +3118,13 @@ final class SketchSession {
     /// Clean Up Stale Projections: takes away the projected edges whose edge is gone from the model, with what is tied to them.
     func cleanUpStaleProjections() -> String? {
         guard !staleProjections.isEmpty else {
-            message = "No stale projections: every projected edge is still in the model"
+            note("No stale projections: every projected edge is still in the model")
             return nil
         }
         let n = sketch.removeProjections(staleProjections)
         staleProjections = []
         selection = selection.filter { sketch.kind(of: $0) != nil }
-        message = n == 1 ? "Removed 1 stale projection" : "Removed \(n) stale projections"
+        note(n == 1 ? "Removed 1 stale projection" : "Removed \(n) stale projections")
         return finish("Clean Up Stale Projections")
     }
 

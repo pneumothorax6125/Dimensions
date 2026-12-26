@@ -137,6 +137,40 @@ import Testing
         #expect(bar.frame.height < tall, "\(bar.frame)")
     }
 
+    /// With the depth's field in hand, a ready-made hole that goes through made that field the diameter's, still holding the
+    /// depth: Return stored 10 mm as the diameter.
+    @Test func aFieldThatChangesItsMeaningShowsTheNewSize() async throws {
+        var document = CADDocument()
+        document.features = [Feature(id: "b", name: "Box1", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "40", length: "40", height: "20"))),
+                             Feature(id: "h", name: "Hole1", .hole(HoleFeature(face: FaceRef(body: "b", face: "b.top"), u: "0", v: "0", diameter: "5 mm", depth: "10 mm")))]
+        let model = DocumentModel(document: document)
+        try await settle(model)
+        model.selectedFeature = "h"
+
+        let view = ViewportMTKView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), device: nil)
+        let renderer = try #require(Renderer())
+        view.device = renderer.device
+        view.renderer = renderer
+        view.model = model
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        view.draw(view.bounds)
+        let frameView = try #require(window.contentView?.superview)
+        let field = try #require(allSubviews(of: frameView).compactMap { $0 as? ValueField }.first { $0.caption == "Depth" })
+        window.makeFirstResponder(field)
+        model.updateFeature("h", "Hole") { feature in
+            guard case .hole(var hole) = feature.kind else { return }
+            hole.depth = nil
+            feature.kind = .hole(hole)
+        }
+        try await settle(model)
+        view.draw(view.bounds)
+        #expect(field.caption == "Diameter" && field.stringValue == "5 mm", "\(field.caption) \(field.stringValue)")
+        key(window, "\r", code: 36)
+        guard case .hole(let hole)? = model.document.features.last?.kind else { Issue.record("expected a hole"); return }
+        #expect(hole.diameter == "5 mm")
+    }
+
     /// A hole shows two fields side by side.They held only numbers, so there was no telling the depth from the diameter.
     @Test func eachOfAHolesFieldsSaysWhatItSets() async throws {
         var document = CADDocument()

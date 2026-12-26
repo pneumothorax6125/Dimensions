@@ -8,7 +8,8 @@ extension RegenResult {
     /// one that reaches only older bodies joins the newest of those. Join by itself takes the newest body however far away it is, which
     /// made one body of two things with nothing between them. Only for a new step: what a saved one does stays as it was. A step that
     /// can't be built yet, or is no Join, comes back as it is.
-    public func settingJoin(of feature: Feature) -> Feature {
+    /// `hidden` bodies are not there to join: the new shape would go out of sight with them.
+    public func settingJoin(of feature: Feature, hidden: Set<FeatureID> = []) -> Feature {
         guard feature.kind.bodyOperation == .join, let newest else { return feature }
         var alone = feature
         alone.kind.setBodyOperation(.newBody, target: nil)
@@ -23,9 +24,13 @@ extension RegenResult {
             default: return feature
             }
         } catch { return feature }
-        guard let box = trial.body(feature.id)?.bounds else { return feature }
+        guard let shape = trial.body(feature.id), let box = shape.bounds else { return feature }
         let reached = bodies.indices.filter { i in
-            !boltBodies.contains(bodies[i].id) && (bodies[i].body.bounds.map { overlaps($0, box) } ?? true)
+            let body = bodies[i].body
+            guard !boltBodies.contains(bodies[i].id), !hidden.contains(bodies[i].id), body.bounds.map({ overlaps($0, box) }) ?? true else { return false }
+            // The boxes overlap also in the empty corner of an L. Measuring takes long on a body of very many faces (a thread, a mesh).
+            guard body.faceCount + shape.faceCount < 400, let gap = try? shape.distance(.body, to: body, .body).distance else { return true }
+            return gap < 1e-3
         }
         guard let last = reached.last else { return alone }
         guard last != newest else { return feature }

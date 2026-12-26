@@ -40,6 +40,13 @@ extension DocumentModel {
         var found: (hole: (face: FaceRef, cylinder: KCylinder), far: Bool)?
         if let picked, let wall = holeWalls(of: picked.body).first(where: { $0.face == picked }) {
             found = (wall, false)
+        } else if let picked, let maker = featureMaking(face: picked.face), case .hole? = document.features.first(where: { $0.id == maker })?.kind,
+                  let ray, let p = result?.body(picked.body)?.faceHit(picked.face, origin: ray.origin, direction: ray.direction),
+                  let wall = holeWalls(of: picked.body).filter({ featureMaking(face: $0.face.face) == maker }).min(by: {
+                      Self.distance(p, fromAxisOf: $0.cylinder) < Self.distance(p, fromAxisOf: $1.cylinder)
+                  }) {
+            // The part sunk for the head: the hole it belongs to (a pattern's holes share their maker, so the nearest).
+            found = (wall, false)
         } else if let ray {
             // How far along the ray the surface that was hit is; the openings beyond it are hidden.
             var limit = Double.infinity
@@ -72,6 +79,11 @@ extension DocumentModel {
         }).min(by: { $0.cylinder.radius < $1.cylinder.radius }), narrow.cylinder.radius < c.radius - 0.01 { found.hole = narrow }
         let direction = found.hole.cylinder.direction
         return BoltHole(face: found.hole.face, cylinder: found.hole.cylinder, flipped: ray.map { simd_dot($0.direction, direction) < 0 } ?? false)
+    }
+
+    private static func distance(_ p: SIMD3<Double>, fromAxisOf c: KCylinder) -> Double {
+        let d = p - c.start
+        return simd_length(d - simd_dot(d, c.direction) * c.direction)
     }
 
     /// The round walls of a body's holes. A rounded inside corner is part of a cylinder too, but goes only part of the way round.

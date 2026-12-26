@@ -567,7 +567,7 @@ struct StatusBar: View {
             Text(Hint.text(model.moldStatusText)).foregroundStyle(.secondary)
         } else if let session = model.sketchSession {
             hintText(session.statusText)
-                .foregroundStyle(session.message != nil || session.solve?.status == .failed ? Color.red : Color.secondary)
+                .foregroundStyle(session.messageIsRefusal || session.solve?.status == .failed ? Color.red : Color.secondary)
         } else if model.isPickingSketchPlane {
             hintText(DocumentModel.sketchPlanePrompt + " · Esc to cancel")
         } else if model.pickingSideDown {
@@ -2214,6 +2214,39 @@ struct UnitMenuHandle: View {
 }
 
 #if os(macOS)
+/// Sits over a text field in a list row and hands it the clicks: the list itself only lets a click on the text through to the
+/// field, so the empty part of the box, most of it with a short value, did nothing.
+private struct FieldClickHandle: NSViewRepresentable {
+    func makeNSView(context: Context) -> HandleView { HandleView() }
+    func updateNSView(_ view: HandleView, context: Context) {}
+
+    final class HandleView: NSView {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .iBeam) }
+
+        override func mouseDown(with event: NSEvent) {
+            guard let window, let field = field(at: event.locationInWindow) else { return super.mouseDown(with: event) }
+            if field.currentEditor() == nil { window.makeFirstResponder(field) }
+            field.currentEditor()?.mouseDown(with: event)  // puts the caret there, and selects on a drag or double-click
+        }
+
+        /// The text field under this view.
+        private func field(at point: NSPoint) -> NSTextField? {
+            func search(_ view: NSView) -> NSTextField? {
+                if let field = view as? NSTextField, field.isEditable, field.convert(field.bounds, to: nil).insetBy(dx: -4, dy: -4).contains(point) { return field }
+                return view.subviews.lazy.compactMap(search).first
+            }
+            var above = superview
+            while let view = above {
+                if let found = search(view) { return found }
+                if view is NSTableRowView { return nil }
+                above = view.superview
+            }
+            return nil
+        }
+    }
+}
+
 /// Sits over a title that can be dragged to change a value. It takes the mouse itself, because a
 /// list row's own tracking swallows drags that start in SwiftUI content.
 private struct ScrubHandle: NSViewRepresentable {
@@ -2375,6 +2408,9 @@ struct ExpressionField: View {
             .font(monospaced ? .body.monospaced() : .body)
             .focused($focused)
             .fieldAppearance(inSelectableRow: inSelectableRow, focused: focused)
+            #if os(macOS)
+            .overlay { if focusRequest != nil { FieldClickHandle() } }  // a field in a list row
+            #endif
             .numericEntry(if: completes)  // a size or an expression (not a name, nor the words of a text): the iPad's number pad
             .completesParameters(completes ? completionModel : nil, excluding: excluding, focused: focused)
             .onKeyPress(phases: [.down, .repeat]) { press in
@@ -2522,15 +2558,13 @@ struct SketchToolbar: View {
     /// How much of the toolbar the window has room for.
     var layout = ToolbarLayout.full
     private var shortcuts = ShortcutStore.shared  // the tooltips and keys shown follow the user's changes
-    @State private var constrainOpen = false
     @Environment(\.toolTitles) private var showsTitles
     @Environment(\.controlActiveState) private var activeState
     @AppStorage(Preferences.sketchPaper) private var sketchPaper = Preferences.SketchPaper.blue
 
-    /// The way each drawing button draws until the user picks another (the button then draws that way).
-    @State private var lastMode: [String: String] = [:]
+    // No `@State` here: the window shows `sections`, not this view itself, so nothing would be remembered. It is kept in the session.
 
-    private var groups: [ToolGroupSpec] {
+    var groups: [ToolGroupSpec] {
         let create = [drawing("Lines", SketchTool.lines), drawing("Point", SketchTool.points), drawing("Rectangles", SketchTool.rectangles),
                       drawing("Circles", SketchTool.circles), drawing("Arcs", SketchTool.arcs),
                       drawing("Other Geometry", SketchTool.otherGeometry), drawing("Text", SketchTool.texts),
@@ -2556,11 +2590,11 @@ struct SketchToolbar: View {
     private func menu(_ title: String, _ items: [GroupTool], keys: String? = nil) -> GroupTool {
         let modes = items.map { item in
             GroupTool(id: item.id, title: item.title, icon: item.icon, help: item.help, shortcut: item.shortcut, active: item.active, enabled: item.enabled) {
-                lastMode[title] = item.id
+                session.toolbarModes[title] = item.id
                 item.action()
             }
         }
-        let current = modes.first { $0.active } ?? modes.first { $0.id == lastMode[title] } ?? modes[0]
+        let current = modes.first { $0.active } ?? modes.first { $0.id == session.toolbarModes[title] } ?? modes[0]
         guard modes.count > 1 else {
             return GroupTool(id: title, title: title, icon: current.icon, help: current.help, shortcut: keys, active: current.active,
                              enabled: current.enabled, action: current.action)
@@ -2698,8 +2732,9 @@ struct SketchToolbar: View {
 
     private var constrain: GroupTool {
         GroupTool(id: "Constrain", title: "Constrain", icon: "constrain", help: "Constrain the selected sketch entities",
-                  popover: ToolPopover(isPresented: $constrainOpen, content: AnyView(constrainChoices))) {
-            constrainOpen = true
+                  popover: ToolPopover(isPresented: Binding(get: { session.choosingConstraint }, set: { session.choosingConstraint = $0 }),
+                                       content: AnyView(constrainChoices))) {
+            session.choosingConstraint = true
         }
     }
 
@@ -2724,7 +2759,7 @@ struct SketchToolbar: View {
                 let available = session.canApply(c)
                 Button {
                     model.sketchCommand { $0.apply(c) }
-                    constrainOpen = false
+                    session.choosingConstraint = false
                 } label: {
                     HStack(spacing: DS.Spacing.space3) {
                         Icon(c.icon, size: 16, renderedStroke: Icon.toolStroke)

@@ -85,6 +85,34 @@ struct ToolPopover {
     let content: AnyView
 }
 
+/// The toolbar lists open now, in the order they opened. The window behind them keeps the keyboard, so the view that gets Esc
+/// closes the last one here before it means anything else (in a sketch it ended the tool, and the list stayed).
+@MainActor enum OpenToolLists {
+    private static var open: [(id: UUID, close: () -> Void)] = []
+
+    static func opened(_ id: UUID, close: @escaping () -> Void) { closed(id); open.append((id, close)) }
+    static func closed(_ id: UUID) { open.removeAll { $0.id == id } }
+    /// False when none is open.
+    static func closeLast() -> Bool {
+        guard let last = open.popLast() else { return false }
+        last.close()
+        return true
+    }
+}
+
+private struct ClosesOnEscape: ViewModifier {
+    let close: () -> Void
+    @State private var id = UUID()
+    func body(content: Content) -> some View {
+        content.onAppear { OpenToolLists.opened(id, close: close) }.onDisappear { OpenToolLists.closed(id) }
+    }
+}
+
+private extension View {
+    /// For the content of a toolbar's popover: Esc closes it.
+    func closesOnEscape(_ close: @escaping () -> Void) -> some View { modifier(ClosesOnEscape(close: close)) }
+}
+
 /// A group of tools: the pinned ones as buttons, and the group's name underneath, which opens
 /// the whole group.
 struct ToolGroup: View {
@@ -168,6 +196,7 @@ struct ToolGroup: View {
                 }
                 .environment(\.toolsOnTint, false)
                 .environment(\.toolTitles, true)
+                .closesOnEscape { listOpen = false }
                 .onDisappear {
                     let action = queued
                     queued = nil
@@ -450,6 +479,7 @@ private struct PinnedTool: View {
                 .toolTip(tool.arrowHelp ?? "Choose how to draw the \(tool.title.lowercased())")
                 .accessibilityLabel("\(tool.title) options")
                 .popover(isPresented: $modesOpen, arrowEdge: ToolListMetrics.arrowEdge) {
+                    Group {
                     if tool.modesAsMenu {
                         ModeList(tool: tool, isPinned: nil, togglePin: nil) { modesOpen = false; $0.action() }
                     } else {
@@ -465,6 +495,8 @@ private struct PinnedTool: View {
                     .environment(\.toolsOnTint, false)
                     .padding(DS.Spacing.space3)
                     }
+                    }
+                    .closesOnEscape { modesOpen = false }
                 }
             }
             .padding(.trailing, inline ? DS.Spacing.space2 : 0)
@@ -685,6 +717,8 @@ private struct ToolGroupRow: View {
         .popover(isPresented: Binding(get: { subOpen }, set: { if !$0 { closeSub() } }), arrowEdge: ToolListMetrics.subArrowEdge) {
             ModeList(tool: tool, isPinned: isPinned, togglePin: togglePin) { closeSub(); run($0) }
                 .onHover(perform: onSubHover)
+                .closesOnEscape(closeSub)
+                .interactiveDismissDisabled()  // a click on its own row counted as a click outside, and shut it for good
         }
         .onHover { hovering = $0; onHover($0) }
     }
@@ -781,7 +815,9 @@ private extension View {
     /// Shows a tool's popover on this view, if it has one.
     @ViewBuilder func toolPopover(_ popover: ToolPopover?) -> some View {
         if let popover {
-            self.popover(isPresented: popover.isPresented, arrowEdge: ToolListMetrics.arrowEdge) { popover.content }
+            self.popover(isPresented: popover.isPresented, arrowEdge: ToolListMetrics.arrowEdge) {
+                popover.content.closesOnEscape { popover.isPresented.wrappedValue = false }
+            }
         } else {
             self
         }

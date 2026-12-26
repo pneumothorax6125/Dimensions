@@ -610,7 +610,7 @@ extension DocumentModel {
     // MARK: creating features from the selection
 
     /// A new step that joins, made to join what it reaches, or to be a body of its own when that is nothing.
-    private func joining(_ feature: Feature) -> Feature { result?.settingJoin(of: feature) ?? feature }
+    private func joining(_ feature: Feature) -> Feature { result?.settingJoin(of: feature, hidden: document.hidden) ?? feature }
 
     /// Creates the tool's feature from the selection. False if something is still missing;
     /// `confirmed` (Return) accepts defaults for optional inputs.

@@ -113,6 +113,16 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     }
     override var acceptsFirstResponder: Bool { allowsFocus }
 
+    /// What waited for a click in the view at the last update: a tool, or the choice of a sketch plane.
+    private var waitingFor: String?
+    /// A tool that starts waiting for a click takes the keyboard, so Esc and Return reach it whatever had the keyboard before (a size
+    /// field, or nothing at all in a new part). Only as it starts: a field clicked while it waits keeps the keyboard.
+    func waiting(for tool: String?) {
+        guard tool != waitingFor else { return }
+        waitingFor = tool
+        if tool != nil, allowsFocus, let window, window.firstResponder !== self { window.makeFirstResponder(self) }
+    }
+
     /// Whether a point (in this view) is on the toolbar strip at the top, which drags the window.
     private func isOnToolbar(_ p: NSPoint) -> Bool { topInset > 0 && p.y < topInset }
 
@@ -822,7 +832,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
 
     func requestPick(at p: NSPoint) {
         guard let renderer else { return }
-        renderer.edgesPickable = model?.edgesCanBePicked ?? true
+        setWhatCanBePicked(in: renderer)
         // Nothing waiting to be drawn: the picture on screen is what the pointer is over. (While sketching or picking for a tool, what
         // is drawn follows the pointer itself.)
         let follows = model.map { $0.sketchSession != nil || $0.pendingTool != nil || $0.isPickingSketchPlane } ?? false
@@ -838,8 +848,14 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
               askedPose != renderer.camera.pose else { return }
         askedPose = renderer.camera.pose
         guard pickedPose != askedPose else { return }
-        renderer.edgesPickable = model?.edgesCanBePicked ?? true
+        setWhatCanBePicked(in: renderer)
         renderer.pickRequest = pickPixel(lastPoint)
+    }
+
+    private func setWhatCanBePicked(in renderer: Renderer) {
+        renderer.edgesPickable = model?.edgesCanBePicked ?? true
+        guard let tool = model?.pendingTool else { renderer.curvePickWidth = Renderer.sharedCurvePickWidth; return }
+        renderer.curvePickWidth = !tool.accepts(.sketchCurve) ? 0 : tool.accepts(.region) ? Renderer.sharedCurvePickWidth : Renderer.onlyCurvePickWidth
     }
     /// The camera `pickAgainAfterMove` last looked at, so each place it stops at is asked about once.
     private var askedPose: CameraPose?
@@ -1486,6 +1502,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     override func keyDown(with event: NSEvent) {
         guard let model else { return super.keyDown(with: event) }
         let plainKey = event.modifierFlags.intersection([.command, .control, .option]).isEmpty
+        if plainKey, event.keyCode == 53, OpenToolLists.closeLast() { return }
         if let session = model.sketchSession, plainKey {
             if session.pendingText == nil, Shortcuts.matches(.sketchPanel, event) {                      // the shortcut panel's key (Space)
                 if !event.isARepeat { model.showSketchShortcuts.toggle() }
@@ -1629,7 +1646,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         // Where each label goes: on its anchor, or for a radius or diameter standing clear of the curve; and
         // never on top of a label placed before it (dimensions first, then the lighter measured sizes).
         var placed: [CGRect] = []
-        let drawing = model.sketchSession?.tool.placesPoints ?? false
+        let clicksThrough = model.sketchSession.map { !$0.tool.clicksOpenSizes } ?? false
         for l in wanted {
             let view: DimensionLabelView
             if let existing = labels[l.id] {
@@ -1653,7 +1670,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             view.isReference = l.reference
             view.isDimension = l.isDimension
             view.isEditingHighlight = l.editing
-            view.passesClicks = l.passesClicks || drawing  // a draw tool's click may land on a value: it places a point there
+            view.passesClicks = l.passesClicks || clicksThrough  // the tool's click may land on a value: it is meant for what is under it
             if view.toolTip != tip { view.toolTip = tip }
             guard let p = renderer.camera.project(l.world, viewSize: bounds.size) else {
                 view.isHidden = true
@@ -1862,6 +1879,8 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         }.first
         for h in handles {
             guard let field = handleFields[h.slot], let text = model.handleFieldText(for: h.slot) else { continue }
+            // The same field for another size (a hole's depth gone, its first field is the diameter's): what it holds is no answer to that.
+            let otherSize = field.caption != h.label && field.currentEditor() != nil && handleFieldFeatures[h.slot]?.text != text
             field.caption = h.label
             let size = NSSize(width: 110 + field.captionRoom, height: 24)
             // Not while typing in it: a new step's field opens under the pointer, and the tip would cover Cancel and Create.
@@ -1875,7 +1894,12 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
                 window?.makeFirstResponder(self)
                 if field.currentEditor() != nil { field.abortEditing() }
             }
-            if reset || otherFeature { handleFieldFeatures[h.slot] = (h.featureID, text); field.stringValue = text }
+            if otherSize, !otherFeature {
+                handlePreviewTask?.cancel()
+                field.abortEditing()
+                window?.makeFirstResponder(self)
+            }
+            if reset || otherFeature || otherSize { handleFieldFeatures[h.slot] = (h.featureID, text); field.stringValue = text }
             if field.currentEditor() == nil { field.stringValue = text }
             if field.currentEditor() == nil { handleFieldFeatures[h.slot] = (h.featureID, text) }
             field.textColor = model.previewInvalid && h.slot == model.activeHandleSlot ? .systemRed : .labelColor
@@ -2980,6 +3004,8 @@ struct ViewportView: NSViewRepresentable {
         if model.traceStatus.standsStill != still { Task { @MainActor in model.traceStatus.standsStill = still } }  // not while the view updates
         view.allowsFocus = context.environment.isEnabled
         if !view.allowsFocus, view.window?.firstResponder === view { view.window?.makeFirstResponder(nil) }
+        let waiting = model.isPickingSketchPlane ? "Sketch" : model.pendingTool?.rawValue
+        Task { @MainActor in view.waiting(for: waiting) }  // not while the view updates: a field that ends its editing changes the model
         view.panelInsets = panelInsets  // before any fit below
         view.chromeTop = chromeTop
         let c = context.coordinator
@@ -3019,7 +3045,7 @@ struct ViewportView: NSViewRepresentable {
         // added later doesn't pull the camera to itself.
         if c.fitRevision != fitRevision {
             c.fitRevision = fitRevision
-            if let b = model.explodedSceneBounds {
+            if let b = model.fitBounds {
                 view.updateCameraInsets()
                 renderer.camera.fit(min: b.min, max: b.max, aspect: view.viewAspect)
             }
@@ -3070,7 +3096,7 @@ struct ViewportView: NSViewRepresentable {
                 renderer.camera.fit(min: lo, max: hi, aspect: view.viewAspect)
             case .standard(let v):
                 renderer.camera.setStandard(v)
-                if let b = model.explodedSceneBounds {
+                if let b = model.fitBounds {
                     view.updateCameraInsets()
                     renderer.camera.fit(min: b.min, max: b.max, aspect: view.viewAspect)
                 }
