@@ -128,20 +128,35 @@ private struct FabPill: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 0) {
-                Text(title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
-                    .fixedSize()
-                    .padding(.leading, size * 0.35)
-                Icon(icon, size: size * 0.42, renderedStroke: Icon.toolStroke)
-                    .frame(width: size, height: size)
-            }
-            .foregroundStyle(highlighted ? Color.white : Color.primary)
-            .contentShape(Capsule())
-            .fabGlass(highlighted: highlighted, accent: accent, id: glassID, in: namespace)
+            FabPillLabel(icon: icon, title: title, size: size, highlighted: highlighted)
+                .contentShape(Capsule())
+                .fabGlass(highlighted: highlighted, accent: accent, id: glassID, in: namespace)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// What a pill says: its name and its glyph.
+struct FabPillLabel: View {
+    let icon: String
+    let title: String
+    let size: CGFloat
+    let highlighted: Bool
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.leading, size * 0.35)
+            Icon(icon, size: size * 0.42, renderedStroke: Icon.toolStroke)
+                .frame(width: size, height: size)
+        }
+        .foregroundStyle(highlighted ? Color.white : Color.primary)
+        // The glyph's accent parts would vanish on the accent-filled pill: they take its ink, faded, as on Sketch's toolbar.
+        .environment(\.toolsOnTint, highlighted)
+        .environment(\.toolsInk, .white)
     }
 }
 
