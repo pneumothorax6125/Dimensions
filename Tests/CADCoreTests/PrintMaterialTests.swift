@@ -30,8 +30,9 @@ import Testing
         #expect(abs(pla.strength * pla.layerFactor - 31) < 1e-9, "Bambu's Z tensile strength")
     }
 
-    @Test func tpuIsTooSoft() {
-        #expect(PrintMaterial.forFilament(line: "TPU 95A") == nil)
+    @Test func tpuIsJudgedByHowItBends() {
+        #expect(PrintMaterial.forFilament(line: "TPU 95A")?.soft == true && PrintMaterial.forFilament(line: "TPU for AMS")?.youngsModulus == 67)
+        #expect(["PLA Basic", "PETG HF", "ABS", "PC", "PAHT-CF"].allSatisfy { PrintMaterial.forFilament(line: $0)?.soft == false })
     }
 
     @Test func anUnknownFilamentIsTakenForPLA() {

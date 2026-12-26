@@ -28,9 +28,13 @@ public struct PrintMaterial: Sendable, Equatable {
     /// PLA's 1.5 is A DESIGN VALUE: printed PLA is reported at roughly 1.3 to 2 times its tensile strength in compression
     /// (it varies with infill and direction more than the tensile figure does); 1.5 stays on the careful side.
     public var compressionFactor: Double
+    /// Rubbery: it bends out of shape long before it breaks, so `strength` is the stress up to which the test can be trusted, not
+    /// where it breaks, and the result talks about bending.
+    public var soft = false
 
     public init(name: String, youngsModulus: Double, poisson: Double, strength: Double, layerFactor: Double,
-                heldFraction: Double = 0.3, compressionFactor: Double = 1) {
+                heldFraction: Double = 0.3, compressionFactor: Double = 1, soft: Bool = false) {
+        self.soft = soft
         self.name = name; self.youngsModulus = youngsModulus; self.poisson = poisson
         self.strength = strength; self.layerFactor = layerFactor; self.heldFraction = heldFraction
         self.compressionFactor = compressionFactor
@@ -48,15 +52,22 @@ public struct PrintMaterial: Sendable, Equatable {
     static let pc = PrintMaterial(name: "PC", youngsModulus: 2110, poisson: 0.37, strength: 55, layerFactor: 34.0 / 55)    // PC V3.0
     static let pa = PrintMaterial(name: "PA", youngsModulus: 3860, poisson: 0.35, strength: 88, layerFactor: 64.0 / 88)    // PAHT-CF V2.0
 
+    /// TPU 95A from UltiMaker's sheet (V2.01), measured at small stretches, which is what this test works out: 67 MPa stiff, 4.1 MPa
+    /// (3.8 to 4.3 by print direction) when bent to 9–10 % stretch. Past that rubber no longer answers in a straight line, so 4 MPa is the limit here; it breaks only
+    /// at 24 MPa along the layers and 6.4 across them, both above it (hence no layer factor). Bambu's own sheet (TPU 95A V3.0)
+    /// gives 9.2 MPa stiffness with no word on the stretch it was read at; makes differ. Poisson's ratio is really nearer 0.5; 0.45
+    /// keeps the elements from locking up.
+    static let tpu = PrintMaterial(name: "TPU", youngsModulus: 67, poisson: 0.45, strength: 4, layerFactor: 1, soft: true)
+
     /// Steel, for checking the solver against textbook answers.
     public static let steelForTests = PrintMaterial(name: "Steel", youngsModulus: 210_000, poisson: 0.3, strength: 250, layerFactor: 1,
                                                     heldFraction: 1)
 
-    /// The material of a filament line ("PLA Basic", "PETG HF"); no line is PLA. TPU is nil: too soft to simulate as a
-    /// stiff solid. A plastic not in the table is taken for PLA, and says so.
+    /// The material of a filament line ("PLA Basic", "PETG HF"); no line is PLA. TPU is `soft`. A plastic not in the
+    /// table is taken for PLA, and says so.
     public static func forFilament(line: String?) -> PrintMaterial? {
         let words = (line ?? "").uppercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
-        let table: [(String, PrintMaterial?)] = [("PETG", .petg), ("PET", .petg), ("ABS", .abs), ("ASA", .asa), ("TPU", nil),
+        let table: [(String, PrintMaterial?)] = [("PETG", .petg), ("PET", .petg), ("ABS", .abs), ("ASA", .asa), ("TPU", .tpu),
                                                  ("PC", .pc), ("PA", .pa)]
         // The first word that names a plastic decides ("PAHT-CF" is a PA); a PLA one is PLA, not PA.
         for word in words {

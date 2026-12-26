@@ -294,21 +294,20 @@ private struct StrengthResult: View {
     let test: StressSetup
 
     var body: some View {
-        let o = outcome, worst = o.margin(longTerm: test.longTerm)
+        let o = outcome, answer = StressPanel.answer(o, longTerm: test.longTerm)
         let lines = StressPanel.marginLines(margin: o.margin, layerMargin: o.layerMargin, bendsTooFar: o.bendsTooFar,
                                             longTerm: test.longTerm, material: o.material)
         VStack(alignment: .leading, spacing: DS.Spacing.space5) {
-            PanelVerdict(words: lines.verdict, value: "\(StressPanel.times(worst))×", tone: StressPanel.tone(worst),
-                         line: StressPanel.plainLine(worst, longTerm: test.longTerm))
+            PanelVerdict(words: answer.verdict, value: answer.value, tone: answer.tone, line: answer.line)
             ForEach(warnings(o), id: \.self) { PanelMessage($0) }
             VStack(alignment: .leading, spacing: DS.Spacing.space3) {
-                Text(StressPanel.advice(worst, layersFirst: o.layerMargin < o.margin)).fixedSize(horizontal: false, vertical: true)
+                Text(answer.advice).fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    if StressPanel.tone(worst) != .good {
+                    if answer.tone != .good {
                         Button("Change It in Design") { model.setWorkspace(.design) }.help("The test runs again by itself when you come back")
                     }
                     // A tight part may be good enough for its owner; one that may break isn't sent on.
-                    if StressPanel.tone(worst) != .bad {
+                    if answer.tone != .bad {
                         Button("Next: Print") { model.setWorkspace(.print) }.help("See how it lies on the bed and what may go wrong when printing it")
                     }
                 }
@@ -318,7 +317,7 @@ private struct StrengthResult: View {
                 Button("Show Weakest Spot") { model.showWeakestSpot() }
                     .disabled(o.weakestNode == nil)
                     .help("Turn the view to where the part gives way first")
-                if StressPanel.tone(worst) != .good {
+                if answer.tone != .good, !o.material.soft {  // a TPU part's margin and a stiff one's don't compare
                     Button("What Would Fix It") { model.tryStressFixes() }
                         .disabled(model.stressRunning)
                         .help("Try another filament, more walls and another side down, and compare. The part isn't changed")
