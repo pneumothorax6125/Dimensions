@@ -184,6 +184,7 @@ extension DocumentModel {
         add("Export Picture…", "File", keywords: "save image render screenshot png jpeg transparent") { self.exportImageWithDialog() }
         #if os(macOS)
         add("Drawing With Sizes…", "File", keywords: "pdf page paper print views front top side dimensions plan sheet technical blueprint") { self.openDrawing() }
+        add("Assembly Page…", "File", keywords: "pdf hardware shopping list buy screws bolts nuts exploded instructions bom") { self.saveAssemblyPage() }
         #endif
         add("Import STEP…", "File", keywords: "open", shortcut: .importSTEP) { self.importSTEP() }
         add("Import STL…", "File", keywords: "open mesh") { self.importSTL() }
