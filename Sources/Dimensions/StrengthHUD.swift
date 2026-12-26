@@ -260,7 +260,7 @@ struct StrengthFaceBar: View {
             .controlSize(.small)
             .padding(.horizontal, DS.Spacing.space4)
             .padding(.vertical, DS.Spacing.space3)
-            .panelMaterial(in: .rect(cornerRadius: DS.Radius.xl2))
+            .floatingMaterial(in: .rect(cornerRadius: DS.Radius.xl2))
             .fixedSize()
             .id(faces)  // a new pick starts at Fixed here / Push again
         }

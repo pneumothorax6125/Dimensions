@@ -568,7 +568,7 @@ struct LinkedPartNotice: View {
         .padding(DS.Spacing.space5)
         .frame(maxWidth: 380)
         .fixedSize(horizontal: false, vertical: true)
-        .panelMaterial(in: .rect(cornerRadius: DS.Radius.window))
+        .floatingMaterial(in: .rect(cornerRadius: DS.Radius.window))
     }
 }
 

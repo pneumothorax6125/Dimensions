@@ -53,7 +53,7 @@ struct FeatureHUD: View {
             }
             .touchControls()
             .padding(DS.Spacing.space3)
-            .panelMaterial(in: .rect(cornerRadius: DS.Radius.xl2))
+            .floatingMaterial(in: .rect(cornerRadius: DS.Radius.xl2))
             .fixedSize()
         }
     }
@@ -183,7 +183,7 @@ struct SketchPatternHUD: View {
             }
             .touchControls()
             .padding(DS.Spacing.space3)
-            .panelMaterial(in: .rect(cornerRadius: DS.Radius.xl2))
+            .floatingMaterial(in: .rect(cornerRadius: DS.Radius.xl2))
             .fixedSize()
         } else if let session = model.sketchSession, let setup = session.patternSetup {
             VStack(alignment: .leading, spacing: DS.Spacing.space2) {
@@ -215,7 +215,7 @@ struct SketchPatternHUD: View {
             }
             .touchControls()
             .padding(DS.Spacing.space3)
-            .panelMaterial(in: .rect(cornerRadius: DS.Radius.xl2))
+            .floatingMaterial(in: .rect(cornerRadius: DS.Radius.xl2))
             .fixedSize()
         }
     }
@@ -256,7 +256,7 @@ struct SketchMirrorBar: View {
             .touchControls()
             .padding(.horizontal, DS.Spacing.space4)
             .padding(.vertical, DS.Spacing.space2)
-            .panelMaterial(in: Capsule())
+            .floatingMaterial(in: Capsule())
             .fixedSize()
             .transition(.opacity)
         }
@@ -312,7 +312,7 @@ struct FeatureDoneBar: View {
             .touchControls()
             .padding(.horizontal, DS.Spacing.space4)
             .padding(.vertical, DS.Spacing.space2)
-            .panelMaterial(in: .capsule)
+            .floatingMaterial(in: .capsule)
             .fixedSize()
             .transition(.opacity)
         }

@@ -457,7 +457,7 @@ struct LoadingCard: View {
             if let cancel { Button("Cancel", role: .cancel, action: cancel) }
         }
         .padding(DS.Spacing.space8)
-        .panelMaterial(in: .rect(cornerRadius: DS.Radius.window))
+        .floatingMaterial(in: .rect(cornerRadius: DS.Radius.window))
         .accessibilityElement(children: cancel == nil ? .combine : .contain)
     }
 }

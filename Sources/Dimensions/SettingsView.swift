@@ -177,7 +177,7 @@ struct SettingsView: View {
                 }
             }
             Section("Mouse") {
-                bindingsGrid(note: "The left button only navigates on empty space; on a face, an edge or a handle it selects or drags that. ⌃-click is a right-click on a Mac, and ⌘ with a button adds to the selection.") {
+                bindingsGrid(note: "The left button only navigates on empty space; on a face, an edge or a handle it selects or drags that. ⌃-click is a right-click on a Mac, and ⌘ with a button adds to the selection. Roll turns the picture like a sheet of paper, in a sketch only.") {
                     bindingsRow("Left button", $navigation.left, unavailable: [.control, .command])
                     bindingsRow("Right button", $navigation.right, unavailable: [.command])
                     bindingsRow("Middle button", $navigation.middle, unavailable: [.command])

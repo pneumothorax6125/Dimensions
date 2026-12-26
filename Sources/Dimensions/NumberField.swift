@@ -18,18 +18,26 @@ struct NumberField: View {
     var live = true
 
     @State private var draft = ""
+    /// The last text the field wrote itself. It is never handed on: only what someone typed is.
+    @State private var written = ""
+    /// The number handed on last, since the field last showed its value.
+    @State private var handed: Double?
     /// What was handed on and has not come back as `value` yet. A value that comes back is no reason to write over what is typed since.
     @State private var sent: [Double] = []
+    /// Counts the times typing ended. The value is read back when the view has been made again: `value` can still be the one from
+    /// before the last key while Return is handled, and writing that back took the last digit off.
+    @State private var ended = 0
     @FocusState private var focused: Bool
 
     var body: some View {
         TextField(title, text: $draft)
             .focused($focused)
-            .onAppear { draft = Self.text(value, digits: digits) }
+            .onAppear { show(value) }
             .onChange(of: draft) { if focused, live { hand() } }
-            .onChange(of: value) {
-                if focused, let i = sent.lastIndex(of: value) { sent.removeSubrange(...i) } else { settle() }
+            .onChange(of: value) { _, now in
+                if focused, let i = sent.lastIndex(of: now) { sent.removeSubrange(...i) } else { show(now) }
             }
+            .onChange(of: ended) { show(value) }
             .onChange(of: focused) { if !focused { finish() } }
             .onSubmit(finish)
     }
@@ -37,20 +45,23 @@ struct NumberField: View {
     /// Return, or the field is left: the number typed is the value, and is shown as it was taken.
     private func finish() {
         hand()
-        settle()
+        ended += 1
     }
 
     private func hand() {
-        guard let typed = Self.number(in: draft), draft != Self.text(value, digits: digits) else { return }
+        guard draft != written, let typed = Self.number(in: draft) else { return }
         let v = limit(typed)
-        guard v != value else { return }
+        guard v != handed ?? value else { return }
+        handed = v
         sent.append(v)
         value = v
     }
 
-    private func settle() {
+    private func show(_ v: Double) {
         sent = []
-        draft = Self.text(value, digits: digits)
+        handed = nil
+        written = Self.text(v, digits: digits)
+        draft = written
     }
 
     static func number(in text: String) -> Double? {

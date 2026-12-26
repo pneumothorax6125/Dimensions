@@ -40,6 +40,44 @@ import simd
         #expect(model.hovered == nil)
     }
 
+    /// Project refused an edge that was clicked right after the pointer got to it: the click didn't wait to hear what is there.
+    @Test func projectWaitsToHearWhatIsUnderAQuickClick() async throws {
+        var d = CADDocument()
+        d.features = [
+            Feature(id: "box", name: "Box1", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "20 mm", length: "20 mm", height: "20 mm"))),
+            Feature(id: "sk", name: "Sketch1", .sketch(SketchFeature(plane: .face(FaceRef(body: "box", face: "box.right")), sketch: Sketch()))),
+        ]
+        let model = DocumentModel(document: d)
+        func settle() async throws {
+            try await Task.sleep(for: .milliseconds(5))
+            for _ in 0..<1000 where model.isRegenerating || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        try await settle()
+        model.editSketch("sk")
+        try await settle()
+        model.setSketchTool(.projectEdge)
+        let body = try #require(model.meshes.firstIndex { $0.id == "box" })
+        let edge = try #require(model.meshes[body].mesh.edgeNames.firstIndex(of: "box.left|box.top"))
+
+        let view = ViewportMTKView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), device: nil)
+        let renderer = try #require(Renderer())
+        view.device = renderer.device
+        view.renderer = renderer
+        view.model = model
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        let scale = window.backingScaleFactor
+        view.pickResult(0, at: SIMD2(10, 10))  // where the pointer was before: nothing there
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            view.perform(type == .leftMouseDown ? #selector(NSView.mouseDown(with:)) : #selector(NSView.mouseUp(with:)),
+                         with: NSEvent.mouseEvent(with: type, location: NSPoint(x: 400, y: 300), modifierFlags: [], timestamp: 0,
+                                                  windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!)
+        }
+        #expect(model.sketchSession?.message == nil, "it doesn't refuse before it knows")
+        view.pickResult(PickID(body: body, edge: edge).raw, at: SIMD2(Int(400 * scale), Int(300 * scale)))
+        #expect(model.sketchSession?.sketch.projections.map(\.edge) == [EdgeRef(body: "box", edge: "box.left|box.top")])
+    }
+
     /// The middle of a line opened its size instead of picking the line for a tangent circle, a trim, an extension or a projection.
     @Test func aToolThatPicksCurvesGetsTheLineUnderItsSize() {
         for tool in [SketchTool.circle2Tangent, .circle3Tangent, .trim, .extend, .projectEdge, .intersect, .projectAgain, .line] {

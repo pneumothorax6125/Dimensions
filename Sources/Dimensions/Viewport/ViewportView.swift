@@ -1067,6 +1067,13 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         sketchDrag = false
         if model?.sketchSession != nil {
             let additive = event.modifierFlags.contains(.shift) || event.modifierFlags.contains(.command)
+            if let tool = model?.sketchSession?.tool, SketchTool.references.contains(tool) {  // they take the edge or body under the pointer
+                sketchDrag = true
+                whenPicked(at: p) { [weak self] in
+                    if self?.model?.sketchSession?.tool == tool { self?.sketchEvent(.down, at: p, additive: additive) }
+                }
+                return
+            }
             sketchDrag = sketchEvent(.down, at: p, additive: additive)
             if !sketchDrag, model?.sketchSession?.tool == .select, !dragRollsSketch(event) {  // empty space: a drag selects what it covers
                 marqueeStart = p
@@ -1312,15 +1319,19 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         }
         let additive = event.modifierFlags.contains(.shift) || event.modifierFlags.contains(.command)
         let single = event.modifierFlags.contains(.option)  // one letter of a text, not all of it
+        whenPicked(at: p) { [weak self] in self?.performClick(at: p, additive: additive, single: single) }
+    }
+
+    /// A click acts on what is under the pointer now: if the last move's pick hasn't come back (or was for
+    /// another pixel, or from before the view moved), this asks again and does `action` when it arrives.
+    private func whenPicked(at p: NSPoint, _ action: @escaping () -> Void) {
+        guard let renderer else { return }
         let pixel = pickPixel(p)
-        // The click acts on what is under the pointer now: if the last move's pick hasn't come back (or was for
-        // another pixel, or from before the view moved), ask again and click when it arrives.
         let inside = pixel.x >= 0 && pixel.y >= 0 && p.x <= bounds.width && p.y <= bounds.height
         if (pickedPixel == pixel && pickedPose == renderer.camera.pose) || !inside {
             pendingClick = nil
-            performClick(at: p, additive: additive, single: single)
+            action()
         } else {
-            let action: () -> Void = { [weak self] in self?.performClick(at: p, additive: additive, single: single) }
             pendingClick = (pixel, action)
             requestPick(at: p)
             // Should the pick never come back, click on what is known.

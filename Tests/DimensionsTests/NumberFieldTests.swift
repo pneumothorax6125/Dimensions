@@ -75,6 +75,30 @@ extension KeyWindowTests {
             window.close()
         }
 
+        /// In the real bar Return took the last digit off again: 60 kg was tested as 6.
+        @Test(arguments: [true, false]) func returnKeepsEveryDigitOfAWeight(_ slowly: Bool) async throws {
+            let box = Feature(id: "a", name: "Post", .primitive(PrimitiveFeature(kind: .box, plane: .xy, height: "40 mm", operation: .newBody)))
+            let model = DocumentModel(document: CADDocument(features: [box]))
+            try await Task.sleep(for: .milliseconds(5))
+            for _ in 0..<1000 where model.isRegenerating || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
+            model.openTest(.strength)
+            model.click(PickID(body: 0, face: 0), additive: false)
+            model.pushOnSelectedFaces(amount: 1, unit: .kilograms, direction: .down)
+            model.click(PickID(body: 0, face: 0), additive: false)
+            let window = try await open(StrengthFaceBar(model: model))
+            let host = try #require(window.contentView)
+            for typed in ["60", "125", "4"] {
+                fields(in: host).first?.selectText(nil)
+                await settle()
+                for c in typed { key(window, String(c)); if slowly { await settle() } }
+                key(window, "\r", code: 36)
+                await settle()
+                #expect(model.activeStressTest?.pushes.first?.amount == Double(typed))
+                #expect(fields(in: host).first?.stringValue == typed)
+            }
+            window.close()
+        }
+
         /// A height in Print's rows: every key made another row of it, and the second digit went nowhere.
         @Test func aHeightOfTwoDigitsCanBeTyped() async throws {
             let box = Feature(id: "a", name: "Post", .primitive(PrimitiveFeature(kind: .box, plane: .xy, height: "40 mm", operation: .newBody)))

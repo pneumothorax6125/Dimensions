@@ -102,7 +102,7 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .arc: return "Arc from centre"
         case .polygon: return "Polygon (corners on a circle)"
         case .slot: return "Slot"
-        case .bezier: return "Smooth curve through points"
+        case .bezier: return "Curve through points"
         case .projectEdge: return "Project"
         default: return rawValue
         }
