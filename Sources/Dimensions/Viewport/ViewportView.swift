@@ -886,7 +886,8 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         let inWorkspace = model?.workspace == .mold || model?.workspace == .split
         let choosing = inWorkspace && model?.choosingWorkspaceBody == true
         if inWorkspace, !choosing || ![.face, .edge].contains(PickID(raw: raw).kind) { raw = 0 }
-        guard let renderer, renderer.hovered != raw else { return }
+        // A rebuild clears the view's own light but not the model's, so nothing under the pointer still has to be told to the model.
+        guard let renderer, renderer.hovered != raw || (raw == 0 && model?.hovered != nil) else { return }
         renderer.hovered = raw
         model?.hover(raw == 0 || inWorkspace ? nil : PickID(raw: raw))
         updateHoverGroup()

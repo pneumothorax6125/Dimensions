@@ -175,14 +175,25 @@ struct BodySizeRows: View {
     let shape: KBody
     var volume = false
 
+    /// The size, and the body it was measured on: a new body is measured again.
+    @State private var measured: (of: ObjectIdentifier, size: SIMD3<Double>)?
+
+    /// The real box, not the quick one, which is far too big round curved faces. Measured away from the main thread: it can take a
+    /// while on free-form faces.
+    static func box(of shape: KBody) async -> (min: SIMD3<Double>, max: SIMD3<Double>)? {
+        await Task.detached(priority: .userInitiated) { shape.exactBounds }.value
+    }
+
     var body: some View {
         let units = MeasureUnits(us: Preferences.unitSystemSetting.isUS)
-        if let box = shape.bounds {
-            let e = box.max - box.min
-            LabeledContent("Size X", value: units.length(e.x))
-            LabeledContent("Size Y", value: units.length(e.y))
-            LabeledContent("Size Z", value: units.length(e.z))
-        }
+        let e = measured?.of == ObjectIdentifier(shape) ? measured?.size : nil
+        LabeledContent("Size X", value: e.map { units.length($0.x) } ?? "…")
+            .task(id: ObjectIdentifier(shape)) {
+                guard let box = await Self.box(of: shape), !Task.isCancelled else { return }
+                measured = (ObjectIdentifier(shape), box.max - box.min)
+            }
+        LabeledContent("Size Y", value: e.map { units.length($0.y) } ?? "…")
+        LabeledContent("Size Z", value: e.map { units.length($0.z) } ?? "…")
         if volume { LabeledContent("Volume", value: units.volume(shape.volume)) }
     }
 }
