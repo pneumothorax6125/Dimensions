@@ -92,6 +92,17 @@ import simd
         #expect(front.faceNames.contains { $0.hasPrefix("gate") }, "\(front.faceNames)")
     }
 
+    /// A stud on a plate, with the pour hole on the plate: the stud's top fills last and has no way out for the air.
+    @Test func aTopTheAirCannotLeaveIsSaid() throws {
+        let part = try box(40, 20, 10).boolean(try box(8, 8, 8, at: SIMD3(12, 0, 8)), SK_FUSE)
+        let trapped = MoldBuilder.build(setup { $0.gatePoint = MoldPoint(-10, 0, 10) }, part: part, in: RegenResult())
+        #expect(trapped.isBuilt && trapped.warnings.contains { $0.contains("Air will be trapped") }, "\(trapped.error ?? "") \(trapped.warnings)")
+        let vented = MoldBuilder.build(setup { $0.gatePoint = MoldPoint(-10, 0, 10); $0.vents = [MoldPoint(12, 0, 16)] }, part: part, in: RegenResult())
+        #expect(vented.isBuilt && vented.warnings.isEmpty, "\(vented.warnings)")
+        let highest = MoldBuilder.build(setup(), part: part, in: RegenResult())
+        #expect(highest.isBuilt && highest.warnings.isEmpty, "the hole at the highest point lets it out itself: \(highest.warnings)")
+    }
+
     @Test func aVentIsCutAlongUp() throws {
         let withVent = MoldBuilder.build(setup { $0.vents = [MoldPoint(5, 0, 18)] }, part: try box(30, 20, 20), in: RegenResult())
         let without = MoldBuilder.build(setup(), part: try box(30, 20, 20), in: RegenResult())

@@ -213,7 +213,7 @@ struct PanelMaterialBackground<S: Shape>: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if style == .glass, #available(macOS 26.0, iOS 26.0, *) {
             content
-                .background(shape.fill(.black.opacity(overStudioFloor && colorScheme == .dark ? 0.45 : 0)))
+                .background(shape.fill(.black.opacity(overStudioFloor && colorScheme == .dark ? 0.7 : 0)))
                 .glassEffect(thickness.glass, in: shape)
         } else {
             content

@@ -2748,8 +2748,10 @@ final class DocumentModel {
     /// sketches with pickable profiles and curves, plus the origin planes and the drag handle.
     func sketchOverlay() -> SketchOverlay {
         var o = SketchOverlay()
-        o.images = imageDraws()
-        o.imageBorder = imageBorder()
+        if !rendersWithoutSketchesAndPlanes {  // a picture that was traced from is not part of the part
+            o.images = imageDraws()
+            o.imageBorder = imageBorder()
+        }
         if let session = sketchSession {
             // The other sketches first, dimmed and not pickable: something to place this one against.
             // Project Edge can click their curves, to bring them into this sketch.

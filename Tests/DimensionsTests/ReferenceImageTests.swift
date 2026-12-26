@@ -79,6 +79,19 @@ import UniformTypeIdentifiers
         #expect(model.imageFeatures.map(\.id) == [f.id])
     }
 
+    /// A picture that was traced from is not part of the thing being photographed, nor of what is printed.
+    @Test func renderAndPrintLeaveThePictureOut() async throws {
+        let model = DocumentModel()
+        try await settle(model)
+        #expect(model.insertImage(from: try pngFile("a.png", width: 20, height: 20), on: .xy, at: .zero))
+        try await settle(model)
+        #expect(model.sketchOverlay().images.count == 1 && !model.sketchOverlay().imageBorder.isEmpty)
+        model.setRenderView(true)
+        #expect(model.sketchOverlay().images.isEmpty && model.sketchOverlay().imageBorder.isEmpty)
+        model.setRenderView(false)
+        #expect(model.sketchOverlay().images.count == 1, "it returns when the view is off")
+    }
+
     @Test func aFileThatIsNotAnImageIsRefused() async throws {
         let model = DocumentModel()
         try await settle(model)

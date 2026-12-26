@@ -307,8 +307,19 @@ public enum PrintSplitBuilder {
             let tool = ConnectorTool(kind: kind, size: size, depth: depth, clearance: clr, separate: setup.separate && kind.canBeSeparate)
             for axis in 0..<3 {
                 let others = (0..<3).filter { $0 != axis }
+                var cutBeforeHasConnectors = false
                 for k in cuts[axis].indices {
                     let plane = cuts[axis][k]
+                    // The next cuts end the pieces beside this one: a connector must not come out there, nor meet the one of the cut before.
+                    let ahead = k + 1 < cuts[axis].count ? cuts[axis][k + 1] - plane : .infinity
+                    let behind = k > 0 ? plane - cuts[axis][k - 1] : .infinity
+                    let taken = cutBeforeHasConnectors ? tool.reachFront - skin : 0
+                    cutBeforeHasConnectors = false
+                    if tool.reachFront > ahead || tool.reachBehind + taken > behind {
+                        let thin = tool.reachFront > ahead ? ahead : behind
+                        out.warnings.append("No room for a \(kind.title.lowercased()) on the \(cutWords(axis, at: plane)): the piece beside it is only \(text(thin)) thick. Use a shorter connector, or move a cut.")
+                        continue
+                    }
                     var groups: [[Int]: (behind: [Int], front: [Int])] = [:]
                     for (i, cell) in cells.enumerated() where cell.index[axis] == k || cell.index[axis] == k + 1 {
                         let key = others.map { cell.index[$0] }
@@ -350,6 +361,7 @@ public enum PrintSplitBuilder {
                         out.warnings.append("No room for a \(kind.title.lowercased()) on the \(cutWords(axis, at: plane)): it is too small or too thin. Use a smaller connector, or glue it flat.")
                     }
                     out.connectorCount += placed
+                    cutBeforeHasConnectors = placed > 0
                 }
             }
         }
@@ -712,7 +724,7 @@ private struct ConnectorTool {
     }
 
     /// How deep into the piece in front, and into the one behind, the connector and the wall under it reach.
-    private var reachFront: Double {
+    var reachFront: Double {
         switch kind {
         case .pin, .key: depth + clearance + PrintSplitBuilder.skin
         case .dowel: depth / 2 + clearance + PrintSplitBuilder.skin
@@ -721,7 +733,7 @@ private struct ConnectorTool {
         case .none: 0
         }
     }
-    private var reachBehind: Double {
+    var reachBehind: Double {
         switch kind {
         case .dowel: depth / 2 + clearance + PrintSplitBuilder.skin
         case .magnet: depth + clearance + PrintSplitBuilder.skin

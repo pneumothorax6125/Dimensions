@@ -135,8 +135,8 @@ struct DocumentWindow: View {
         documentContent
         .toolbar {
             // The open parts, right of the window buttons, in place of the system's tab bar (see `WindowTabStrip`).
-            TabStripToolbarItem(chrome: chrome, layout: tabStrip)
-            SectionedToolbar(sections: nativeSections, titled: titled)
+            TabStripToolbarItem(chrome: chrome, layout: tabStrip, overStudioFloor: model.renderView)
+            SectionedToolbar(sections: nativeSections, titled: titled, overStudioFloor: model.renderView)
             if showsTools {
                 ToolbarItem(placement: .primaryAction) { UndoRedoButtons(model: model, ink: nil) }
             }
@@ -2995,6 +2995,8 @@ struct SectionedToolbar: ToolbarContent {
     let sections: [ToolSection]
     /// Whether Finish Sketch keeps its title (dropped on a narrow window).
     var titled = true
+    /// Over Render's floor, where the glass needs its dark backing to be read (as the panels there have).
+    var overStudioFloor = false
 
     var body: some ToolbarContent {
         // With no tools (Mold before a body is chosen) an empty middle keeps Undo at the right, where it always is.
@@ -3021,7 +3023,9 @@ struct SectionedToolbar: ToolbarContent {
     }
 
     private func item(_ i: Int) -> some ToolbarContent {
-        ToolbarItem(id: sections[i].id, placement: .principal) { Self.content(sections[i], titled: titled) }
+        ToolbarItem(id: sections[i].id, placement: .principal) {
+            Self.content(sections[i], titled: titled).environment(\.overStudioFloor, overStudioFloor)
+        }
     }
 
     /// What a section shows in the toolbar: on macOS 26 in a glass capsule of the app's own (`chromeGroup`), not the system's,

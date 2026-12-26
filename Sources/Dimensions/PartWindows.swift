@@ -395,6 +395,7 @@ struct TabStripLayout: Equatable {
 struct TabStripToolbarItem: ToolbarContent {
     let chrome: WindowChrome
     let layout: TabStripLayout
+    var overStudioFloor = false
 
     var body: some ToolbarContent {
         if #available(macOS 26.0, *) {
@@ -405,7 +406,9 @@ struct TabStripToolbarItem: ToolbarContent {
     }
 
     private var item: some ToolbarContent {
-        ToolbarItem(id: "tabs", placement: .navigation) { WindowTabStrip(chrome: chrome, layout: layout) }
+        ToolbarItem(id: "tabs", placement: .navigation) {
+            WindowTabStrip(chrome: chrome, layout: layout).environment(\.overStudioFloor, overStudioFloor)
+        }
     }
 }
 

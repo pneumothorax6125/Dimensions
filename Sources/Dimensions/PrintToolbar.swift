@@ -183,7 +183,9 @@ struct PrinterMenuLabel: View {
     var isGuess = false
 
     static func shortName(_ title: String) -> String {
-        guard let maker = PrinterPreset.makers.first(where: { title.hasPrefix($0 + " ") }) else { return title }
+        guard let maker = PrinterPreset.makers.first(where: { title.hasPrefix($0 + " ") }) else {
+            return title.prefix(1).uppercased() + title.dropFirst()  // "your printer", which is written for the middle of a sentence
+        }
         return String(title.dropFirst(maker.count + 1))
     }
 
@@ -202,5 +204,6 @@ struct PrinterMenuLabel: View {
         }
         .frame(maxWidth: 260, minHeight: ToolListMetrics.toolMinHeight)  // no printer's name is this long; a typed one could be
         .padding(.horizontal, DS.Spacing.space5)
+        .contentShape(.rect)  // the gaps between the words open it too
     }
 }

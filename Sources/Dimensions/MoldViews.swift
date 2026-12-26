@@ -394,7 +394,7 @@ private struct MoldInspector: View {
                     size("Diameter", mold.gateDiameter, mold, "Change Pour Hole") { $0.gateDiameter = $1 }
                     LabeledContent("Position") {
                         HStack(spacing: DS.Spacing.space3) {
-                            Text(mold.gatePoint == nil ? "Highest point" : "Placed by hand").foregroundStyle(.secondary)
+                            Text(mold.gatePoint == nil ? "Highest point" : "By hand").foregroundStyle(.secondary)
                             if mold.gatePoint != nil {
                                 Button("Reset") { model.updateMold(mold.id, "Reset Pour Hole") { $0.gatePoint = nil } }.controlSize(.small)
                             }
