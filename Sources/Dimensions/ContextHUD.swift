@@ -293,6 +293,15 @@ struct FeatureDoneBar: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
+                // Through all and To face have no size to drag, so no panel with this button; and their message asks for it.
+                if let flipped = model.isFlipped(id) {
+                    Toggle(isOn: Binding(get: { flipped }, set: { _ in model.toggleFlip(id) })) {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .toggleStyle(.button)
+                    .help("Flip the direction")
+                    .accessibilityLabel("Flip Direction")
+                }
                 if model.newFeature == id {
                     Button("Cancel") { model.cancelNewFeature() }
                         .help("Take this new step out again")

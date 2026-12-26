@@ -250,7 +250,15 @@ import Testing
         var pf = ProjectFeature(sketch: "sk", profiles: [], target: "post")
         #expect(pf.mode == .emboss && pf.signedHeight == "1 mm")
         pf.setHeight("-2 mm")
-        #expect(pf.mode == .deboss && pf.height == "2 mm" && pf.signedHeight == "-(2 mm)")
+        #expect(pf.mode == .deboss && pf.height == "2 mm" && pf.signedHeight == "-2 mm")
+        pf.setHeight("-(wall + 1 mm)")
+        #expect(pf.height == "wall + 1 mm" && pf.signedHeight == "-(wall + 1 mm)")
+        pf.setHeight(pf.signedHeight)  // Return in a field that shows it
+        #expect(pf.height == "wall + 1 mm", "brackets don't pile up")
+        pf.setHeight("-(a) * (b)")
+        #expect(pf.height == "(a) * (b)")
+        pf.setSize("3 mm")  // beside the Type list, which says which way
+        #expect(pf.mode == .deboss && pf.height == "3 mm")
         pf.setHeight("relief * 2")
         #expect(pf.mode == .emboss && pf.height == "relief * 2")
         pf.setHeight("-relief")

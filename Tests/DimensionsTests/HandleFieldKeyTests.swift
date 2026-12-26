@@ -177,6 +177,39 @@ import Testing
         #expect(hole.diameter == "5 mm")
     }
 
+    /// A size changed in the Inspector while the field on the part had the focus: the field kept the old one, and Return put it back.
+    @Test func aFieldNobodyTypedInFollowsTheInspector() async throws {
+        var document = CADDocument()
+        document.features = [Feature(id: "b", name: "Box1", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "40", length: "40", height: "20 mm")))]
+        let model = DocumentModel(document: document)
+        try await settle(model)
+        model.selectedFeature = "b"
+        let view = ViewportMTKView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), device: nil)
+        let renderer = try #require(Renderer())
+        view.device = renderer.device
+        view.renderer = renderer
+        view.model = model
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        view.draw(view.bounds)
+        let frameView = try #require(window.contentView?.superview)
+        let field = try #require(allSubviews(of: frameView).compactMap { $0 as? ValueField }.first { $0.stringValue == "20 mm" })
+        window.makeFirstResponder(field)
+        #expect(field.currentEditor() != nil)
+        model.updateFeature("b", "Height") { feature in
+            guard case .primitive(var p) = feature.kind else { return }
+            p.height = "30 mm"
+            feature.kind = .primitive(p)
+        }
+        try await settle(model)
+        view.draw(view.bounds)
+        #expect(field.stringValue == "30 mm")
+        #expect(field.currentEditor() != nil, "still ready to be typed in")
+        key(window, "\r", code: 36)
+        guard case .primitive(let p)? = model.document.features.last?.kind else { Issue.record("expected a box"); return }
+        #expect(p.height == "30 mm")
+    }
+
     /// A hole shows two fields side by side.They held only numbers, so there was no telling the depth from the diameter.
     @Test func eachOfAHolesFieldsSaysWhatItSets() async throws {
         var document = CADDocument()

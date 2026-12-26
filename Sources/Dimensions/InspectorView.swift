@@ -1840,7 +1840,8 @@ struct ProjectInspector: View {
             Picker("Type", selection: Binding(get: { project.mode }, set: { m in edit.update("Change Type") { $0.mode = m } })) {
                 ForEach(ProjectMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
-            edit.row("Height", project.signedHeight, "Edit Height") { $0.setHeight($1) }
+            // Type says which way, so the size needs no sign here.
+            edit.row(project.mode == .deboss ? "Depth" : "Height", project.height, "Edit Height") { $0.setSize($1) }
             Toggle("Flip direction", isOn: Binding(get: { project.flipped }, set: { v in edit.update("Flip") { $0.flipped = v } }))
             Toggle("True size on round faces", isOn: Binding(get: { project.wrap ?? false }, set: { v in edit.update("Change Wrapping") { $0.wrap = v } }))
                 .help("Wraps the profiles round a cylinder like a label on a can, so letters keep their size. Off throws them on from the side, which stretches them where the surface turns away.")

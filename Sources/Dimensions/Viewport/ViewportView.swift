@@ -1904,8 +1904,14 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
                 window?.makeFirstResponder(self)
             }
             if reset || otherFeature || otherSize { handleFieldFeatures[h.slot] = (h.featureID, text); field.stringValue = text }
-            if field.currentEditor() == nil { field.stringValue = text }
-            if field.currentEditor() == nil { handleFieldFeatures[h.slot] = (h.featureID, text) }
+            let editor = field.currentEditor()
+            // In hand but not typed in: a size changed elsewhere (the Inspector, Undo) shows here too, or Return puts the old one back.
+            let untouched = model.handleDraft == nil && field.stringValue == handleFieldFeatures[h.slot]?.text
+            if editor == nil || (untouched && field.stringValue != text) {
+                field.stringValue = text
+                handleFieldFeatures[h.slot] = (h.featureID, text)
+                editor?.selectAll(nil)
+            }
             field.textColor = model.previewInvalid && h.slot == model.activeHandleSlot ? .systemRed : .labelColor
             let tip = h.anchor
             var anchor = renderer.camera.project(SIMD3(Float(tip.x), Float(tip.y), Float(tip.z)), viewSize: bounds.size)
