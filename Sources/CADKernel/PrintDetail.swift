@@ -77,7 +77,7 @@ public struct PrintDetail: Equatable, Sendable {
             // Flat: all its triangles look the same way.
             guard area > 1e-6, simd_length(normal) > 0.9999 * area else { continue }
             let n = simd_normalize(normal), x = simd_normalize(simd_cross(n, abs(n.z) < 0.9 ? SIMD3(0, 0, 1) : SIMD3(1, 0, 0))), y = simd_cross(n, x)
-            var sides: [Side] = [], around = 0.0, up = 0, down = 0, step = 0.0
+            var sides: [Side] = [], around = 0.0, up = 0, down = 0, step = 0.0, beside: Set<Int> = []
             for t in list {
                 let c = corners(t)
                 for k in 0..<3 {
@@ -86,12 +86,17 @@ public struct PrintDetail: Equatable, Sendable {
                           let far = corners(other).first(where: { $0 != i && $0 != j }) else { continue }
                     let rise = simd_dot(p[far] - p[i], n)
                     if rise > 1e-3 { up += 1 } else if rise < -1e-3 { down += 1 }
-                    step = max(step, abs(rise))
+                    beside.insert(face(other))
                     around += simd_length(p[j] - p[i])
                     sides.append(Side(a: SIMD2(simd_dot(p[i], x), simd_dot(p[i], y)), b: SIMD2(simd_dot(p[j], x), simd_dot(p[j], y)), held: rise > 1e-3))
                 }
             }
             guard around > 0 else { continue }
+            // How far the faces round it go, all of each: the first triangle of a rounded edge is only a sliver of it.
+            if down == sides.count || up == sides.count {
+                let level = simd_dot(p[corners(list[0])[0]], n)
+                for g in beside { for t in ofFace[g] ?? [] { for c in corners(t) { step = max(step, abs(simd_dot(p[c], n) - level)) } } }
+            }
             flats[mesh.faceNames[f]] = Flat(span: Self.span(sides), width: 2 * area / around, area: area,
                                             raised: down == sides.count, sunk: up == sides.count, step: step)
         }

@@ -123,8 +123,10 @@ public struct PrinterWatch: Equatable, Sendable {
         guard state == .finished || state == .failed, before != state, !report.job.isEmpty else { return nil }
         // Over before the app looked: only told when the printer knows when it began, or an old print would be noted as today's.
         guard let began = job?.began ?? report.started else { return nil }
-        return FinishedPrint(id: "\(report.job)|\(Int((report.started ?? began).timeIntervalSince1970))", name: report.job, date: began,
-                             seconds: job.flatMap { $0.gap || $0.began == nil ? nil : now.timeIntervalSince(began) },
+        // A printer's clock can be ahead of this Mac's: then its start says nothing.
+        let sane = began <= now
+        return FinishedPrint(id: "\(report.job)|\(Int((report.started ?? began).timeIntervalSince1970))", name: report.job, date: sane ? began : now,
+                             seconds: job.flatMap { $0.gap || $0.began == nil || !sane ? nil : now.timeIntervalSince(began) },
                              stoppedAt: state == .failed ? job?.percent ?? report.percent : nil,
                              trays: (job?.trays ?? []).sorted().compactMap { report.trays[$0] })
     }

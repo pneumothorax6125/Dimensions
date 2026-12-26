@@ -52,6 +52,11 @@ import Testing
         let told = late.take(report("FINISH", job: "Old", started: 1_799_990_000), now: t0), old = try #require(told)
         #expect(old.date == Date(timeIntervalSince1970: 1_799_990_000) && old.seconds == nil)
         #expect(!w.report.trays.isEmpty && !late.report.state!.printing)
+        // The printer's clock is ahead.
+        var ahead = PrinterWatch()
+        _ = ahead.take(report("RUNNING", job: "Hook", started: 1_800_090_000), now: t0)
+        let wrong = ahead.take(report("FINISH"), now: t0 + 60), odd = try #require(wrong)
+        #expect(odd.seconds == nil && odd.date == t0 + 60, "\(odd)")
         for bad in ["", "nonsense", "[]", #"{"print":{"ams":{"ams":[{"id":"x"},{"id":"1e300","tray":[{"id":"-5"}]}]},"mc_percent":1e99}}"#] { _ = late.take(Data(bad.utf8), now: t0) }
     }
 
