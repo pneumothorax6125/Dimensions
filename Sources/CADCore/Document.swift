@@ -1192,6 +1192,8 @@ public struct CADDocument: Codable, Hashable, Sendable {
     /// Print ▸ This Side Down: the flat face of a body the user put on the bed, by the body. A body without one is put down on its
     /// best side. Print placement only, too.
     public var printDown: [FeatureID: String] = [:]
+    /// For each body the face that has to look good when it is printed (Print ▸ Compare Sides).
+    public var printGoodFaces: [FeatureID: String] = [:]
     /// Print ▸ Print settings: what the user chose for this part; the rest is as picked in Bambu Studio.
     public var printChoices = PrintChoices()
     /// Print ▸ Test Piece: the spots that have to fit, and how their test pieces fitted. They change nothing that is built.
@@ -1203,7 +1205,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         self.parameters = parameters; self.features = features
     }
 
-    private enum CodingKeys: String, CodingKey { case version, parameters, features, rollback, hidden, locked, bodyNames, bodyColors, bodyMaterials, bodyFilaments, bodyRoughness, bodyOpacity, faceAppearance, folders, folderOf, browserOrder, parameterFolders, parameterFolderOf, molds, printSplits, variants, stressTests, motion, referenceBodies, printedPieces, printTurn, printDown, printChoices, fitSpots, drawing, thumbnail }
+    private enum CodingKeys: String, CodingKey { case version, parameters, features, rollback, hidden, locked, bodyNames, bodyColors, bodyMaterials, bodyFilaments, bodyRoughness, bodyOpacity, faceAppearance, folders, folderOf, browserOrder, parameterFolders, parameterFolderOf, molds, printSplits, variants, stressTests, motion, referenceBodies, printedPieces, printTurn, printDown, printGoodFaces, printChoices, fitSpots, drawing, thumbnail }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -1234,6 +1236,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         printedPieces = try c.decodeIfPresent(Set<FeatureID>.self, forKey: .printedPieces) ?? []
         printTurn = try c.decodeIfPresent(Double.self, forKey: .printTurn) ?? 0
         printDown = try c.decodeIfPresent([FeatureID: String].self, forKey: .printDown) ?? [:]
+        printGoodFaces = try c.decodeIfPresent([FeatureID: String].self, forKey: .printGoodFaces) ?? [:]
         printChoices = try c.decodeIfPresent(PrintChoices.self, forKey: .printChoices) ?? PrintChoices()
         fitSpots = try c.decodeIfPresent([FitSpot].self, forKey: .fitSpots) ?? []
         drawing = try c.decodeIfPresent(DrawingSheet.self, forKey: .drawing) ?? DrawingSheet()
@@ -1268,6 +1271,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         if !printedPieces.isEmpty { try c.encode(printedPieces.sorted(), forKey: .printedPieces) }
         if printTurn != 0 { try c.encode(printTurn, forKey: .printTurn) }
         if !printDown.isEmpty { try c.encode(printDown, forKey: .printDown) }
+        if !printGoodFaces.isEmpty { try c.encode(printGoodFaces, forKey: .printGoodFaces) }
         if !printChoices.isEmpty { try c.encode(printChoices, forKey: .printChoices) }
         if !fitSpots.isEmpty { try c.encode(fitSpots, forKey: .fitSpots) }
         if !drawing.isEmpty { try c.encode(drawing, forKey: .drawing) }
@@ -1300,6 +1304,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         d.printedPieces = []
         d.printTurn = 0  // where it sits on the bed is only for printing
         d.printDown = [:]
+        d.printGoodFaces = [:]
         d.printChoices = PrintChoices()
         d.fitSpots = []
         d.drawing = DrawingSheet()

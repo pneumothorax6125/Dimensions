@@ -30,10 +30,17 @@ struct PrintToolbar: View {
         return [
             ToolSection("side") {
                 MoldGroup(title: "This Side Down") {
-                    ToolButton(title: "This Side Down", icon: "side-down", active: model.pickingSideDown,
+                    ToolButton(title: "This Side Down", icon: "side-down", active: model.pickingSideDown && !model.pickingGoodFace,
                                help: nothing ? "Show a body first: there is nothing to put on the bed"
                                    : "Click the flat face that should lie on the bed. The design doesn't change") { model.toggleSideDownPick() }
                         .disabled(nothing)
+                    PopoverToolButton(title: "Compare Sides", icon: "compare-sides",
+                                      help: nothing ? "Show a body first: there is nothing to put on the bed"
+                                          : "What each side down costs: supports, strength, and how the face you care about comes out",
+                                      shown: $model.showSideCompare, marked: model.pickingGoodFace) {
+                        SideComparePanel(model: model, close: $0)
+                    }
+                    .disabled(nothing)
                 }
             },
             ToolSection("fit") {
