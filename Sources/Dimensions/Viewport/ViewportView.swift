@@ -896,7 +896,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
 
     private func applyPick(_ result: UInt32) {
         var raw = hoveredPlaneLabel?.pickID.raw ?? result
-        if raw != 0, model?.isLockedPick(PickID(raw: raw)) == true { raw = 0 }  // a locked body or sketch is not there to hover
+        if raw != 0, model?.passesOver(PickID(raw: raw)) == true { raw = 0 }  // a locked body or sketch is not there to hover
         // The Mold and Split scenes are not the part's: nothing in them is picked, except while a body is being chosen: then the faces of
         // the bodies light up (whole), though the model's own hover is left alone.
         let inWorkspace = model?.workspace == .mold || model?.workspace == .split

@@ -669,7 +669,7 @@ struct Sidebar: View {
                         }
                         HeaderIconButton(systemImage: "plus", help: "Add a parameter") {
                             model.parametersOpen = true  // show the new one
-                            model.addParameter()
+                            model.addParameterToName()
                         }
                     }
                 }) {
@@ -871,7 +871,8 @@ struct ParametersList: View {
     private func row(_ p: Parameter) -> some View {
         ParameterRow(model: model, parameter: p, selected: false,
                          active: focused == p.name || renaming == p.name, renaming: renamingBinding(p.name),
-                         valueFocused: focusBinding(p.name), tabbed: { moveFocus(from: p.name, backwards: $0) })
+                         valueFocused: focusBinding(p.name), tabbed: { moveFocus(from: p.name, backwards: $0) },
+                         named: { name in DispatchQueue.main.async { focused = name } })  // once the renamed row is there
                 // The ring stays well inside the row: the list clips its rows (a ring on the edge lost its corners), so the row has room
                 // all round (padding) and the ring is drawn a little way in from the edge of that room (negative outset).
                 .padding(.horizontal, 8)
@@ -934,6 +935,12 @@ struct ParametersList: View {
         })
         .onChange(of: model.pendingParameterFolderRename) {
             if let id = model.pendingParameterFolderRename { renamingFolder = id; model.pendingParameterFolderRename = nil }
+        }
+        .onChange(of: model.pendingParameterRename, initial: true) {  // initial: + also opens a closed panel
+            guard let name = model.pendingParameterRename else { return }
+            query = ""  // a search would hide it
+            renaming = name
+            model.pendingParameterRename = nil
         }
         .contextMenu(forSelectionType: String.self) { tags in
             if tags.isEmpty {
@@ -1773,6 +1780,8 @@ struct InlineNameField: View {
     let name: String
     let commit: (String) -> Void
     let cancel: () -> Void
+    /// Tab pressed, with the name typed, once it is kept; nil leaves Tab to the system.
+    var tabbed: ((String) -> Void)?
     @State private var draft = ""
     @State private var done = false
     /// The field has had the keyboard; losing it before that (the row settling after a context menu closes) isn't a click away.
@@ -1789,6 +1798,12 @@ struct InlineNameField: View {
                 DispatchQueue.main.async { focused = true }
             }
             .onSubmit { finish(keep: true) }
+            .onKeyPress(keys: [.tab], phases: [.down]) { _ in
+                guard let tabbed else { return .ignored }
+                finish(keep: true)
+                tabbed(draft)
+                return .handled
+            }
             .platformExit { finish(keep: false) }
             .onChange(of: focused) { if focused { hadFocus = true } else if hadFocus { finish(keep: true) } }
     }
@@ -2000,6 +2015,8 @@ struct ParameterRow: View {
     @Binding var valueFocused: Bool
     /// Tab or Shift-Tab pressed in the value field.
     let tabbed: (Bool) -> Void
+    /// Tab pressed in the name field: the keyboard goes on to the value of the parameter with this name (the new one).
+    let named: (String) -> Void
     @Environment(\.accent) private var accent
     /// Why the last rename was refused (a taken or invalid name).
     @State private var renameError: String?
@@ -2065,7 +2082,9 @@ struct ParameterRow: View {
                     InlineNameField(name: parameter.name, commit: { new in
                         renameError = model.renameParameter(parameter.name, to: new)
                         renaming = false
-                    }, cancel: { renaming = false })
+                    }, cancel: { renaming = false }, tabbed: { typed in
+                        if model.document.parameters.contains(where: { $0.name == typed }) { named(typed) }  // not when it was refused
+                    })
                     .font(.body.monospaced())
                 } else {
                     // Drawn like a text field, so it reads as editable; the whole stretch up to the value is the handle.
@@ -2113,7 +2132,7 @@ struct ParameterRow: View {
                 .help("Length, angle or plain number")
             }
             if let renameError {
-                Text(renameError).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                Text(renameError).font(.caption).foregroundStyle(.red).lineLimit(3).fixedSize(horizontal: false, vertical: true)
             }
             ExpressionField(text: scrub?.expression ?? parameter.expression, excluding: parameter.name, nudges: true,
                             focusRequest: $valueFocused, tabbed: tabbed) { model.setParameter(parameter.name, expression: $0) }

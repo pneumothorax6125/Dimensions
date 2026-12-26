@@ -858,6 +858,18 @@ final class DocumentModel {
         return document.locked.contains(id)
     }
 
+    /// Whether the pointer passes over a pick without lighting it up: something locked, or a body while a sketch tool is used that
+    /// does nothing with it.
+    func passesOver(_ pick: PickID) -> Bool {
+        if isLockedPick(pick) { return true }
+        guard let tool = sketchSession?.tool else { return false }
+        switch pick.kind {
+        case .face: return tool != .intersect
+        case .edge: return ![.projectEdge, .projectAgain, .intersect].contains(tool)
+        default: return false
+        }
+    }
+
     /// Bodies and sketches that own what's selected in the viewport: highlighted in the browser.
     /// The body selected as a whole (from the browser), if that's what's selected.
     var selectedBody: FeatureID? {
@@ -1033,6 +1045,12 @@ final class DocumentModel {
         }
     }
 
+    /// The panel's + button: a new parameter whose name has the keyboard, ready to be typed.
+    func addParameterToName() {
+        addParameter()
+        pendingParameterRename = document.parameters.last?.name
+    }
+
     /// Marks a parameter as a guess that is still to be measured, or takes the mark off.
     func setToMeasure(_ name: String, _ on: Bool) {
         mutate(on ? "Mark \(name) to Measure" : "Mark \(name) Measured") { doc in
@@ -1097,6 +1115,8 @@ final class DocumentModel {
     var pendingFolderRename: String?
     /// The same for a folder just made in the Parameters list.
     var pendingParameterFolderRename: String?
+    /// A parameter just made with +, whose name the Parameters list opens for typing.
+    var pendingParameterRename: String?
 
     /// Makes a folder (inside `parent`, or at the top), with these items in it, and returns its id.
     @discardableResult
