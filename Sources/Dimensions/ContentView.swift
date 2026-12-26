@@ -2881,7 +2881,7 @@ struct DesignToolbar: View {
                 }
                 #if os(macOS)
                 modes.append(GroupTool(id: "bedEdge", title: "Bed Edge Bevel", icon: "bed-edge",
-                                       help: "Bevel the edge that stands on the bed, where the first layers are pressed wide", enabled: model.canBevelBedEdge) { model.bevelBedEdge() })
+                                       help: "Bevel the edge that stands on the bed, where the first layers are pressed wide", enabled: model.mayBevelBedEdge) { model.bevelBedEdge() })
                 #endif
             }
             return GroupTool(id: tool.id, title: tool.rawValue, icon: icon, help: help, shortcut: Shortcuts.label(.tool(tool)),

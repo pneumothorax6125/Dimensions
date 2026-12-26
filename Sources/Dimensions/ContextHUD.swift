@@ -134,7 +134,8 @@ struct FeatureHUD: View {
             }
             // No default-button shortcut: it would take Return from the size field before the
             // field could store what was typed. Return in the field already means OK.
-            Button(FinishTitle.of(new: model.newFeature == id)) { model.finishFeatureEdit() }
+            // A move or a turn makes nothing, so it is never "Create".
+            Button(FinishTitle.of(new: model.newFeature == id && model.transformAxis(id) == nil)) { model.finishFeatureEdit() }
                 .help(FinishTitle.help(new: model.newFeature == id))
         }
     }
