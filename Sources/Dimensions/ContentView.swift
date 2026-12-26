@@ -2836,10 +2836,20 @@ struct DesignToolbar: View {
                     GroupTool(id: mode.rawValue, title: mode.shortTitle, icon: mode.symbol, help: mode.help,
                               active: model.extrudeMode == mode) { model.chooseExtrudeMode(mode) }
                 }
+            } else if tool == .printShape {  // a list by name: the shapes have nothing to do with each other
+                modes = PrintShapeFeature.Style.allCases.map { style in
+                    GroupTool(id: style.rawValue, title: style.title, icon: style.symbol, help: style.help,
+                              active: model.pendingTool == .printShape && model.printShapeStyle == style) { model.startPrintShape(style) }
+                }
+                #if os(macOS)
+                modes.append(GroupTool(id: "bedEdge", title: "Bed Edge Bevel", icon: "bed-edge",
+                                       help: "Bevel the edge that stands on the bed, where the first layers are pressed wide", enabled: model.canBevelBedEdge) { model.bevelBedEdge() })
+                #endif
             }
             return GroupTool(id: tool.id, title: tool.rawValue, icon: icon, help: help, shortcut: Shortcuts.label(.tool(tool)),
-                             active: model.pendingTool == tool, modes: modes, menu: tool == .hole ? AnyView(holePresets) : nil,
-                             arrowHelp: tool == .hole ? "Ready-made holes for screws, heat-set inserts and magnets" : nil) { model.run(tool) }
+                             active: model.pendingTool == tool, modes: modes, modesAsMenu: tool == .printShape, opensModes: tool == .printShape,
+                             menu: tool == .hole ? AnyView(holePresets) : nil,
+                             arrowHelp: tool == .hole ? "Ready-made holes for screws, heat-set inserts and magnets" : tool == .printShape ? "Choose the shape" : nil) { model.run(tool) }
         } + more, holdsOut: holdsOut)
     }
 

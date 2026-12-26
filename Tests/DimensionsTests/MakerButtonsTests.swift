@@ -56,7 +56,7 @@ import Testing
         let model = try await box()
         let groups = DesignToolbar(model: model).groups
         #expect(groups.map(\.title) == ["Create", "Shapes", "Modify", "Fittings", "Construct", "Inspect"])
-        let fittings = ["Add Bolt", "Snap Lid", "Hinge", "Screw Post"]
+        let fittings = ["Add Bolt", "Snap Lid", "Hinge", "Screw Post", "Print Shape"]
         let group = try group("design.fittings", model)
         #expect(group.tools.map(\.title) == fittings && group.defaults == fittings)
         #expect(try !self.group("design.modify", model).tools.contains { fittings.contains($0.title) })

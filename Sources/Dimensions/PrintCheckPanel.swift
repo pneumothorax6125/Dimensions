@@ -109,7 +109,8 @@ struct PrintCheckPanel: View {
         case "FEATURE_ERROR": ("Open the Step", { model.showFinding(f) })
         case "TOO_BIG" where model.fittingPrintTurn != nil, "NEEDS_ROTATING": ("Turn to Fit", { model.fitDiagonally() })
         case "TOO_BIG": ("Split It…", { model.setWorkspace(.split) })
-        case "OVERHANG", "ROUND_OVERHANG", "SIDEWAYS_HOLE", "THIN_WALL", "NARROW_GAP", "BOLT_FIT": ("Show in Design", { model.showInDesign(f) })
+        case "SIDEWAYS_HOLE": ("Make Teardrop", { model.makeTeardrop(f) })
+        case "OVERHANG", "ROUND_OVERHANG", "THIN_WALL", "NARROW_GAP", "BOLT_FIT": ("Show in Design", { model.showInDesign(f) })
         default: nil
         }
     }

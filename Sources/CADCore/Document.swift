@@ -940,6 +940,7 @@ public struct Feature: Codable, Hashable, Sendable, Identifiable {
         case snapLid(SnapLidFeature)
         case hinge(HingeFeature)
         case screwPost(ScrewPostFeature)
+        case printShape(PrintShapeFeature)
         case thread(ThreadFeature)
         case primitive(PrimitiveFeature)
         case pipe(PipeFeature)
@@ -983,6 +984,7 @@ public struct Feature: Codable, Hashable, Sendable, Identifiable {
         case .snapLid: return "Snap Lid"
         case .hinge: return "Hinge"
         case .screwPost: return "Screw Post"
+        case .printShape(let p): return p.style.title
         case .thread: return "Thread"
         case .primitive(let p): return p.kind.rawValue
         case .pipe: return "Pipe"
@@ -1006,7 +1008,7 @@ public struct Feature: Codable, Hashable, Sendable, Identifiable {
     /// Sketches this feature is built from (they are hidden once used, as in other CAD tools).
     public var sketchesUsed: [FeatureID] {
         switch kind {
-        case .sketch, .fillet, .chamfer, .hole, .bolt, .snapLid, .hinge, .screwPost, .thread, .primitive, .move, .rotate, .scale, .combine, .plane, .mirror, .pattern,
+        case .sketch, .fillet, .chamfer, .hole, .bolt, .snapLid, .hinge, .screwPost, .printShape, .thread, .primitive, .move, .rotate, .scale, .combine, .plane, .mirror, .pattern,
              .shell, .draft, .importBody, .image, .layOnFloor: return []
         case .split(let f): if case .profile(let sketch) = f.tool { return [sketch] } else { return [] }
         case .project(let p): return [p.sketch]
@@ -1033,7 +1035,7 @@ public struct Feature: Codable, Hashable, Sendable, Identifiable {
         case .mirror(let m): return m.operation == .newBody
         case .pattern(let p): return p.operation == .newBody
         case .importBody, .bolt, .snapLid: return true
-        case .sketch, .fillet, .chamfer, .rib, .hole, .hinge, .screwPost, .thread, .move, .rotate, .scale, .combine, .split, .layOnFloor, .plane, .shell, .draft, .project, .image: return false
+        case .sketch, .fillet, .chamfer, .rib, .hole, .hinge, .screwPost, .printShape, .thread, .move, .rotate, .scale, .combine, .split, .layOnFloor, .plane, .shell, .draft, .project, .image: return false
         }
     }
 }

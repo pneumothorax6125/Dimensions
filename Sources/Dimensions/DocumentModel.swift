@@ -222,6 +222,8 @@ final class DocumentModel {
     }
     /// The ready-made hole (a screw's, an insert's, a magnet's) the next click with the Hole tool places; nil: a plain one.
     var holePreset: HolePreset?
+    /// What the Print Shape tool makes: the one chosen last.
+    var printShapeStyle = PrintShapeFeature.Style.grip
     /// The Split tool has its bodies and waits for the face, plane or profile to split them with.
     var splitBodies: [FeatureID]?
     /// What the Pattern tool repeats: whole bodies, or features (a projection, cut, join or hole).
@@ -3237,7 +3239,7 @@ final class DocumentModel {
                 return h
             }
             return handle("Length", start, along, tw.distance)
-        case .sketch, .bolt, .snapLid, .hinge, .screwPost, .sweep, .loft, .combine, .split, .layOnFloor, .mirror, .pattern, .importBody:
+        case .sketch, .bolt, .snapLid, .hinge, .screwPost, .printShape, .sweep, .loft, .combine, .split, .layOnFloor, .mirror, .pattern, .importBody:
             return nil
         }
     }
@@ -3273,6 +3275,7 @@ final class DocumentModel {
         // A bolt with a hole of its own moves over its face the same way; one in a hole there already stays in it.
         case .bolt(let b) where !b.inHole: return (id, HoleFeature(face: b.face, u: b.u, v: b.v))
         case .screwPost(let p): return (id, HoleFeature(face: p.face, u: p.u, v: p.v))
+        case .printShape(let p) where p.hasPlace: return (id, HoleFeature(face: p.face, u: p.u, v: p.v))
         default: return nil
         }
     }
@@ -3359,6 +3362,7 @@ final class DocumentModel {
         let name = switch document.features.first(where: { $0.id == id })?.kind {
         case .bolt?: "Move Bolt"
         case .screwPost?: "Move Post"
+        case .printShape(let s)?: "Move \(s.style.title)"
         default: "Move Hole"
         }
         mutate(name) { Self.setHolePosition(uv, of: id, in: &$0) }
@@ -3371,6 +3375,7 @@ final class DocumentModel {
         case .hole(var h): h.u = u; h.v = v; doc.features[i].kind = .hole(h)
         case .bolt(var b): b.u = u; b.v = v; doc.features[i].kind = .bolt(b)
         case .screwPost(var p): p.u = u; p.v = v; doc.features[i].kind = .screwPost(p)
+        case .printShape(var p): p.u = u; p.v = v; doc.features[i].kind = .printShape(p)
         default: break
         }
     }
@@ -3789,7 +3794,7 @@ final class DocumentModel {
         case .twistSweep(var t):
             if slot == Self.taperSlot { t.endAngle = text } else { t.distance = text }
             doc.features[i].kind = .twistSweep(t)
-        case .sketch, .bolt, .snapLid, .hinge, .screwPost, .sweep, .loft, .combine, .split, .layOnFloor, .mirror, .importBody:
+        case .sketch, .bolt, .snapLid, .hinge, .screwPost, .printShape, .sweep, .loft, .combine, .split, .layOnFloor, .mirror, .importBody:
             break
         }
     }

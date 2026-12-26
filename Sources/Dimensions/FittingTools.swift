@@ -10,7 +10,7 @@ import simd
 
 extension DocumentModel {
     /// Adds a lid, hinge or post with its parameters in one step, if it can be made. Otherwise says why, and changes nothing.
-    private func addFitting(_ feature: Feature, _ parameters: [Parameter], refusal title: String) -> Bool {
+    func addFitting(_ feature: Feature, _ parameters: [Parameter], refusal title: String) -> Bool {
         guard let result else { return false }
         var candidate = document
         candidate.parameters += parameters
@@ -211,7 +211,7 @@ extension DocumentModel {
 // MARK: - Inspectors
 
 /// Small print at the end of an inspector.
-private struct FittingNote: View {
+struct FittingNote: View {
     let text: String
     init(_ text: String) { self.text = text }
 

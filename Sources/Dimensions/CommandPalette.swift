@@ -216,6 +216,7 @@ extension DocumentModel {
         "Fillet": "round edge", "Chamfer": "bevel edge", "Hole": "drill bore countersink", "Shell": "hollow",
         "Thread": "screw bolt", "Add Bolt": "screw nut washer insert fastener",
         "Snap Lid": "box cover cap top click fit closure", "Hinge": "print in place joint pin fold door flap", "Screw Post": "standoff boss pillar m3 pilot hole mount board",
+        "Print Shape": "teardrop knurl grip texture honeycomb lighten living hinge ball joint socket captive nut bridge sacrificial",
         "Move": "translate rotate turn", "Scale": "resize", "Combine": "join union cut subtract merge",
         "Cut Body Apart": "split cut divide", "Lay on Floor": "flat orient print", "Mirror": "reflect symmetry", "Pattern": "array copies",
         "Measure": "distance ruler", "Canvas": "image picture reference", "Round Corner": "fillet", "Spline": "curve bezier",

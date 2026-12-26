@@ -71,6 +71,7 @@ struct InspectorView: View {
                 case .snapLid(let f): SnapLidInspector(model: model, id: id, lid: f)
                 case .hinge(let f): HingeInspector(model: model, id: id, hinge: f)
                 case .screwPost(let f): ScrewPostInspector(model: model, id: id, post: f)
+                case .printShape(let f): PrintShapeInspector(model: model, id: id, shape: f)
                 case .thread(let f): ThreadInspector(model: model, id: id, thread: f)
                 case .primitive(let f): PrimitiveInspector(model: model, id: id, primitive: f)
                 case .pipe(let f): PipeInspector(model: model, id: id, pipe: f)

@@ -1,0 +1,94 @@
+// Print Shapes: changes to a part that only make sense because it is 3D printed. A pointed roof for a hole on its side, a thin layer to
+// bridge the ledge of an upside-down counterbore, grooves to grip, a honeycomb to save plastic, a strip thin enough to bend, a ball and
+// its socket, and a pocket that a nut is put in while the printer waits. One kind of step with a style, as they are all alike in the
+// timeline: a face, and a few sizes. They are built in CADKernel (PrintShapeBuilder).
+// Copyright © 2026 pneumothorax6125
+// SPDX-License-Identifier: GPL-3.0-or-later
+import Foundation
+
+public struct PrintShapeFeature: Codable, Hashable, Sendable {
+    public enum Style: String, Codable, CaseIterable, Sendable {
+        case teardrop, bridge, grip, honeycomb, livingHinge, ball, socket, nutPocket
+
+        public var title: String {
+            switch self {
+            case .teardrop: "Teardrop Hole"
+            case .bridge: "Bridge Layer"
+            case .grip: "Grip Grooves"
+            case .honeycomb: "Honeycomb"
+            case .livingHinge: "Living Hinge"
+            case .ball: "Ball Joint"
+            case .socket: "Ball Socket"
+            case .nutPocket: "Buried Nut"
+            }
+        }
+    }
+
+    /// One of the sizes a style has, as the inspector and the parameters name it.
+    public struct Size: Sendable {
+        public var field: Field
+        public var title: String
+        public var parameter: String
+        public var note: String
+        init(_ field: Field, _ title: String, _ parameter: String, _ note: String) {
+            self.field = field; self.title = title; self.parameter = parameter; self.note = note
+        }
+    }
+    public enum Field: String, Sendable { case size, depth, gap, margin }
+
+    public var style: Style
+    /// The face it is made on: the wall of the hole (teardrop, nutPocket), the ledge (bridge), or the face it goes on.
+    public var face: FaceRef
+    /// Which way is up when it prints, in the design: three numbers. For the teardrop's point and the nut's way in.
+    public var up: [Double]
+    /// Where on the face (livingHinge, ball, socket).
+    public var u: String
+    public var v: String
+    public var size: String
+    public var depth: String
+    public var gap: String
+    public var margin: String
+    /// The living hinge goes the other way across the face.
+    public var turned: Bool
+    /// The screw a nut is for.
+    public var screw: String?
+
+    public init(style: Style, face: FaceRef, up: [Double] = [0, 0, 1], u: String = "0 mm", v: String = "0 mm", size: String = "0 mm",
+                depth: String = "0 mm", gap: String = "0 mm", margin: String = "0 mm", turned: Bool = false, screw: String? = nil) {
+        self.style = style; self.face = face; self.up = up; self.u = u; self.v = v
+        self.size = size; self.depth = depth; self.gap = gap; self.margin = margin; self.turned = turned; self.screw = screw
+    }
+
+    public subscript(field: Field) -> String {
+        get { switch field { case .size: size; case .depth: depth; case .gap: gap; case .margin: margin } }
+        set { switch field { case .size: size = newValue; case .depth: depth = newValue; case .gap: gap = newValue; case .margin: margin = newValue } }
+    }
+
+    /// Whether it sits at a point of its face.
+    public var hasPlace: Bool { [.livingHinge, .ball, .socket].contains(style) }
+
+    /// The sizes this style uses; the others are left alone.
+    public static func sizes(of style: Style) -> [Size] {
+        switch style {
+        case .teardrop: []
+        case .bridge: [Size(.depth, "Thickness", "BridgeThickness", "How thick the layer over the hole is: one printed layer. Push the screw or a drill through it after printing")]
+        case .grip: [Size(.gap, "From groove to groove", "GripSpacing", "How far apart the grip grooves are"),
+                     Size(.depth, "Depth", "GripDepth", "How deep the grip grooves are"),
+                     Size(.margin, "Plain edge", "GripEdge", "How much is left smooth at the edges of the grip")]
+        case .honeycomb: [Size(.size, "Hole width", "HoneycombHole", "How wide each honeycomb hole is, from flat side to flat side"),
+                          Size(.gap, "Wall between", "HoneycombWall", "How thick the walls between the honeycomb holes are"),
+                          Size(.margin, "Solid edge", "HoneycombEdge", "How much is left solid round the honeycomb"),
+                          Size(.depth, "Depth", "HoneycombDepth", "How deep the honeycomb goes")]
+        case .livingHinge: [Size(.size, "Width of the strip", "BendWidth", "How wide the thin strip is that bends. Wider bends further"),
+                            Size(.depth, "Thickness of the strip", "BendThickness", "How thick the strip is that bends: two or three printed layers")]
+        case .ball: [Size(.size, "Ball", "BallSize", "How big the ball of the joint is"),
+                     Size(.depth, "Neck", "BallNeck", "How long the neck under the ball is. Longer lets it swing further")]
+        case .socket: [Size(.size, "Ball", "BallSize", "How big the ball of the joint is"),
+                       Size(.gap, "Gap round the ball", "BallGap", "The gap between the ball and its socket. More makes the joint looser"),
+                       Size(.depth, "Wall", "SocketWall", "How thick the wall of the socket is. Thinner snaps on more easily")]
+        case .nutPocket: [Size(.size, "Pocket width", "NutPocketWidth", "How wide the pocket for the nut is, from flat side to flat side"),
+                          Size(.gap, "Pocket height", "NutPocketHeight", "How high the pocket for the nut is"),
+                          Size(.depth, "Plastic over the nut", "NutCover", "How much plastic is over the nut")]
+        }
+    }
+}

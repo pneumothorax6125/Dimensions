@@ -120,6 +120,11 @@ struct FeatureDescriber {
             out["u"] = length(f.u); out["v"] = length(f.v); out["diameter"] = length(f.diameter)
             if let h = f.height { out["height"] = length(h) } else { out["height"] = .text("up_to_rim"); out["below_rim"] = length(f.below) }
             out["hole_diameter"] = length(f.hole); out["hole_depth"] = length(f.depth)
+        case .printShape(let f):
+            out["shape"] = .text(Self.snake(f.style.rawValue)); out["face"] = faces([f.face])
+            if f.hasPlace { out["u"] = length(f.u); out["v"] = length(f.v) }
+            for s in PrintShapeFeature.sizes(of: f.style) { out[Self.snake(s.field.rawValue)] = length(f[s.field]) }
+            if let screw = f.screw { out["screw"] = .text(screw) }
         case .thread(let f):
             out["faces"] = faces(f.faces)
             out["standard"] = .text(f.standard.rawValue); out["size"] = .text(f.size)

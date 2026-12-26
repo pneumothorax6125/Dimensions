@@ -256,7 +256,7 @@ public enum Regenerator {
         let features = Array(doc.activeFeatures)
         var hasher = Hasher()
         hasher.combine(doc.bodyNames)
-        if features.contains(where: { switch $0.kind { case .bolt, .snapLid, .hinge, .screwPost: true; default: false } }) {
+        if features.contains(where: { switch $0.kind { case .bolt, .snapLid, .hinge, .screwPost, .printShape: true; default: false } }) {
             r.referenceBodies = doc.referenceBodies
             hasher.combine(doc.referenceBodies)
         }
@@ -403,6 +403,7 @@ public enum Regenerator {
                 case .snapLid(let f): try snapLid(f, feature, &r)
                 case .hinge(let f): try hinge(f, feature, &r)
                 case .screwPost(let f): try screwPost(f, feature, &r)
+                case .printShape(let f): try printShape(f, feature, &r)
                 case .thread(let f): try thread(f, feature, &r)
                 case .primitive(let f): try primitive(f, feature, &r)
                 case .pipe(let f): try pipe(f, feature, &r)
@@ -442,6 +443,8 @@ public enum Regenerator {
             case .snapLid(let f): try snapLid(f, feature, &r)
             case .hinge(let f): try hinge(f, feature, &r)
             case .screwPost(let f): try screwPost(f, feature, &r)
+            case .printShape(let f): try printShape(f, feature, &r)
+            case .chamfer(let f): try edgeFeature(f, feature, fillet: false, &r)
             default: break
             }
             return nil

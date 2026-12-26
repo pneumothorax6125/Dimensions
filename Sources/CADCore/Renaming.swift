@@ -87,6 +87,10 @@ extension Feature.Kind {
             f.u = change(f.u); f.v = change(f.v); f.diameter = change(f.diameter); f.height = f.height.map(change); f.below = change(f.below)
             f.hole = change(f.hole); f.depth = change(f.depth)
             self = .screwPost(f)
+        case .printShape(var f):
+            if f.hasPlace { f.u = change(f.u); f.v = change(f.v) }
+            for s in PrintShapeFeature.sizes(of: f.style) { f[s.field] = change(f[s.field]) }
+            self = .printShape(f)
         case .thread(var f): f.length = f.length.map(change); f.tolerance = f.tolerance.map(change); self = .thread(f)
         case .primitive(var f):
             f.u = change(f.u); f.v = change(f.v); f.width = change(f.width); f.length = change(f.length)
@@ -221,6 +225,7 @@ extension Feature {
         case .snapLid(let f): add(f.rim.body)
         case .hinge(let f): add(f.face.body); add(f.other.body)
         case .screwPost(let f): add(f.face.body)
+        case .printShape(let f): add(f.face.body)
         case .thread(let f): add(f.face.body)
         case .primitive(let f): add(f.plane.feature); add(f.target)
         case .pipe(let f): add(f.path.sketch); add(f.target)
@@ -284,6 +289,7 @@ extension Feature {
         case .snapLid(let f): out.insert(f.rim.body)
         case .hinge(let f): out.insert(f.face.body); out.insert(f.other.body)
         case .screwPost(let f): out.insert(f.face.body)
+        case .printShape(let f): out.insert(f.face.body)
         case .thread(let f): out.insert(f.face.body)
         case .primitive(let f): if f.operation != .newBody { add(f.target) }
         case .pipe(let f): if f.operation != .newBody { add(f.target) }
