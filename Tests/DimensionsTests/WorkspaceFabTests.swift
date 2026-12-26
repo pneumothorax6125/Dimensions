@@ -25,6 +25,35 @@ import Testing
         #expect((ends.max() ?? 0) - (ends.min() ?? 0) < 0.5, "their glyphs stand under each other")
     }
 
+    /// The current workspace's pill is filled with the accent, where the accent half of Render's glyph could not be seen.
+    @Test func theGlyphShowsWholeOnTheCurrentWorkspacesPill() throws {
+        let accent = Color(red: 0.3, green: 0.46, blue: 0.93)
+        func draw(_ workspace: Workspace) throws -> NSBitmapImageRep {
+            let pill = FabPillLabel(icon: workspace.symbol, title: workspace.rawValue, size: 40, highlighted: true)
+                .background(accent, in: Capsule())
+                .environment(\.accent, accent)
+            let renderer = ImageRenderer(content: pill)
+            renderer.scale = 4
+            return NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+        }
+        let image = try draw(.render)
+        // The glyph is centred in the 40 pt square at the pill's right end; its halves are either side of the middle.
+        let middle = CGPoint(x: CGFloat(image.pixelsWide) - 80, y: 80)
+        func red(_ dx: CGFloat, _ dy: CGFloat = 0) throws -> CGFloat {
+            try #require(image.colorAt(x: Int(middle.x + dx), y: Int(middle.y + dy))?.usingColorSpace(.sRGB)).redComponent
+        }
+        let paper = try red(0, 60), ink = try red(-14), accentHalf = try red(14)
+        #expect(ink > 0.95, "the ink half is white: \(ink)")
+        #expect(accentHalf > paper + 0.25, "the accent half stands out from the pill: \(accentHalf) on \(paper)")
+        #expect(accentHalf < ink - 0.1, "and is still told from the ink half: \(accentHalf)")
+
+        guard let dir = ProcessInfo.processInfo.environment["RENDER_DUMP_DIR"] else { return }
+        for workspace in Workspace.switchable {
+            let png = try #require(try draw(workspace).representation(using: .png, properties: [:]))
+            try png.write(to: URL(fileURLWithPath: dir + "/pill-\(workspace.rawValue).png"))
+        }
+    }
+
     /// ⌘3 and ⌘4 were shown on the button but belonged to no menu item, so they did nothing.
     @Test func everyWorkspaceOnTheButtonIsInTheWindowMenu() {
         let listed = Workspace.inWindowMenu
