@@ -175,7 +175,7 @@ extension DocumentModel {
     }
 
     /// The same turn between −180° and 180°, both of which stay as they are: they are the two ends of the slider.
-    private static func keptTurn(_ degrees: Double) -> Double {
+    static func keptTurn(_ degrees: Double) -> Double {
         var d = degrees.truncatingRemainder(dividingBy: 360)
         if d > 180 { d -= 360 } else if d < -180 { d += 360 }
         return abs(d) < 1e-9 ? 0 : d

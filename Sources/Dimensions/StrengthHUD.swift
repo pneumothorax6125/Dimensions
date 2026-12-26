@@ -207,7 +207,7 @@ struct StrengthWeightControls: View {
 
     var body: some View {
         HStack(spacing: DS.Spacing.space2) {
-            TextField("Amount", value: $amount, format: .number.precision(.fractionLength(0...2)))
+            NumberField(title: "Amount", value: $amount, limit: { max(0, $0) })
                 .frame(width: 52)
                 .multilineTextAlignment(.trailing)
                 .help("How heavy, or how hard it pushes")
@@ -282,9 +282,9 @@ struct StrengthFaceBar: View {
                 if test.pushes[i].spread == .stiff {
                     HStack(spacing: DS.Spacing.space1) {
                         Text("Sits").foregroundStyle(.secondary)
-                        TextField("Height", value: Binding(get: { test.pushes[i].height },
-                                                           set: { v in model.editStressPush(i) { $0.height = max(0, v) } }),
-                                  format: .number.precision(.fractionLength(0...1)))
+                        NumberField(title: "Height", value: Binding(get: { test.pushes[i].height },
+                                                                    set: { v in model.editStressPush(i) { $0.height = v } }),
+                                    digits: 1, limit: { max(0, $0) })
                             .frame(width: 44)
                             .multilineTextAlignment(.trailing)
                         Text("mm up").foregroundStyle(.secondary)

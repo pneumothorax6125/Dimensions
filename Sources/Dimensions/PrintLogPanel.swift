@@ -192,7 +192,7 @@ struct PrintLogPanel: View {
 
     private func grams(_ value: Binding<Double>) -> some View {
         HStack(spacing: DS.Spacing.space1) {
-            TextField("Grams left", value: value, format: .number.precision(.fractionLength(0)))
+            NumberField(title: "Grams left", value: value, digits: 0, limit: { max(0, $0) })
                 .labelsHidden().frame(width: 52).multilineTextAlignment(.trailing)
             Text("g").foregroundStyle(.secondary)
         }

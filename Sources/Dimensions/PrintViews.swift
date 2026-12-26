@@ -86,8 +86,8 @@ private struct TurnOnBedRows: View {
                     if !editing, let turn = model.printTurnPreview { model.setPrintTurn(turn) }
                 }
                     .labelsHidden()
-                TextField("Angle", value: Binding(get: { model.printTurn }, set: { note = nil; model.setPrintTurn($0) }),
-                          format: .number.precision(.fractionLength(0...1)))
+                NumberField(title: "Angle", value: Binding(get: { model.printTurn }, set: { note = nil; model.setPrintTurn($0) }),
+                            digits: 1, limit: { DocumentModel.keptTurn($0) })
                     .labelsHidden()
                     .frame(width: 48)
                     .multilineTextAlignment(.trailing)

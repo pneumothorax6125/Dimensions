@@ -2953,6 +2953,8 @@ struct ViewportView: NSViewRepresentable {
     let sceneRevision: Int
     let overlayRevision: Int
     let highlighted: [UInt32]
+    /// What is picked. Not the same as what is lit: faces pointed at in Test are lit already, and picking them has to bring their bar.
+    let picked: [PickID]
     let fitRevision: Int
     let cameraRevision: Int
     let orthographic: Bool

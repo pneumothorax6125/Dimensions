@@ -532,7 +532,7 @@ private struct LayerRangeRow: View {
     }
 
     private func field(_ name: String, _ value: Double, _ set: @escaping (inout LayerRange, Double) -> Void) -> some View {
-        TextField(name, value: Binding(get: { value }, set: { v in change { set(&$0, v) } }), format: .number.precision(.fractionLength(0...2)))
+        NumberField(title: name, value: Binding(get: { value }, set: { v in change { set(&$0, v) } }), live: false)
             .labelsHidden()
             .frame(width: 46)
             .multilineTextAlignment(.trailing)
@@ -548,11 +548,11 @@ private struct ColorChangeRow: View {
         let top = model.printHeight(of: change.body) ?? change.height
         HStack(spacing: DS.Spacing.space4) {
             Text(title).lineLimit(1)
-            TextField("Height", value: Binding(get: { change.height }, set: { h in
+            NumberField(title: "Height", value: Binding(get: { change.height }, set: { h in
                 var c = change
-                c.height = model.layerEnd(h)
+                c.height = h
                 model.replace(change, with: c)
-            }), format: .number.precision(.fractionLength(0...2)))
+            }), limit: { model.layerEnd($0) }, live: false)
                 .labelsHidden()
                 .frame(width: 52)
                 .multilineTextAlignment(.trailing)

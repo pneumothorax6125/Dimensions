@@ -247,7 +247,7 @@ struct DocumentWindow: View {
     private var documentContent: some View {
         DocumentPanels(model: model, guide: guide, viewport:
                         ViewportView(model: model, sceneRevision: model.sceneRevision, overlayRevision: model.overlayRevision,
-                             highlighted: model.highlighted, fitRevision: model.fitRevision,
+                             highlighted: model.highlighted, picked: model.selection, fitRevision: model.fitRevision,
                              cameraRevision: model.cameraCommand?.revision ?? 0, orthographic: model.orthographic,
                              visualStyle: model.visualStyle, printPreview: model.printPreview,
                              printLayer: model.printLayer, printNozzle: model.printNozzle,
