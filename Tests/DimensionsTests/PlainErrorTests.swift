@@ -59,6 +59,8 @@ import Testing
                 == "The faces this step used are gone after an earlier change. Click Pick Again and choose them.")
         #expect(FeatureErrorWords.plain("edge not found: E3", canPickAgain: false)
                 == "The edges this step used are gone after an earlier change. Undo that change, or delete this step and make it again.")
+        #expect(FeatureErrorWords.plain("edge not found: E3", canPickAgain: false, inSketch: true).contains("Clean Up Stale Projections"),
+                "deleting the sketch would throw the rest of the drawing away")
         #expect(FeatureErrorWords.plain("Fillet could not be built: OpenCascade failed inside it. A slightly different size may work", canPickAgain: false)
                 == "This shape couldn't be made at this size. Try a slightly smaller or larger value.")
         #expect(FeatureErrorWords.plain("kernel: BRep_API: command not done", canPickAgain: false)

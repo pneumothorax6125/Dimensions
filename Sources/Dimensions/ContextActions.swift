@@ -537,7 +537,9 @@ extension DocumentModel {
         guard let error = result?.errors[id] else { return nil }
         let parts = error.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
         let text = parts.count == 2 && parts[0].lowercased() == featureKindWord(id) ? parts[1] : error
-        return FeatureErrorWords.plain(text, canPickAgain: canPickAgain(id))
+        var inSketch = false
+        if case .sketch? = document.features.first(where: { $0.id == id })?.kind { inSketch = true }
+        return FeatureErrorWords.plain(text, canPickAgain: canPickAgain(id), inSketch: inSketch)
     }
 
     private func featureKindWord(_ id: FeatureID) -> String {

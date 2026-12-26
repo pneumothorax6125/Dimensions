@@ -5,9 +5,13 @@ import Foundation
 /// Why a step doesn't build, in words the user can act on. The kernel's own words ("edge not found: plate.end|…",
 /// "kernel: BRep_API: command not done") stay in the result for the assistant, which can read them; the screen shows these.
 enum FeatureErrorWords {
-    nonisolated static func plain(_ raw: String, canPickAgain: Bool) -> String {
+    nonisolated static func plain(_ raw: String, canPickAgain: Bool, inSketch: Bool = false) -> String {
         let lower = raw.lowercased()
         let lost = lower.contains("face not found") ? "faces" : lower.contains("edge not found") ? "edges" : nil
+        if inSketch, lost == "edges" {  // lines brought in from a body: the rest of the drawing is fine
+            return "Some edges this sketch brought in are gone after an earlier change. "
+                + "Undo that change, or edit the sketch and choose Create ▸ References ▸ Clean Up Stale Projections."
+        }
         if let lost {
             return "The \(lost) this step used are gone after an earlier change. "
                 + (canPickAgain ? "Click Pick Again and choose them." : "Undo that change, or delete this step and make it again.")
