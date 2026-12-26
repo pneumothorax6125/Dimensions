@@ -23,6 +23,8 @@ import Testing
         doc.drawing.added = [size]
         doc.drawing.leftOut = ["width", "b/h.wall"]
         doc.drawing.plain = true
+        doc.drawing.behindAll = true
+        doc.drawing.added[0].page = "b"
         #expect(try JSONDecoder().decode(CADDocument.self, from: JSONEncoder().encode(doc)) == doc)
     }
 

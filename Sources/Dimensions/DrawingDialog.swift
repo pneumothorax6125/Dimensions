@@ -10,7 +10,10 @@ import SwiftUI
 
 struct DrawingDialog: View {
     @Bindable var model: DocumentModel
-    @State private var part: PartDrawing?
+    /// The drawings made so far, in the pages' order: they come one after the other.
+    @State private var made: [(body: FeatureID?, part: PartDrawing)]
+    /// The page looked at: a body's own, or nil for everything together.
+    @State private var shown: FeatureID?
     @State private var problem: String?
     /// The first of two points picked.
     @State private var first: Picked?
@@ -22,11 +25,17 @@ struct DrawingDialog: View {
     /// `part`: a drawing already made, for a test that looks at the window.
     init(model: DocumentModel, part: PartDrawing? = nil) {
         self.model = model
-        _part = State(initialValue: part)
+        _made = State(initialValue: part.map { [(nil, $0)] } ?? [])
     }
 
+    private var part: PartDrawing? { made.first { $0.body == shown }?.part }
+    /// Every page has been made.
+    private var ready: Bool { made.map(\.body) == model.drawingPages }
+    /// Every page, for the PDF and the printer.
+    private var all: [DrawingPage] { made.map { model.drawingPage($0.part, of: $0.body) } }
+
     var body: some View {
-        let page = part.map(model.drawingPage)
+        let page = part.map { model.drawingPage($0, of: shown) }
         HStack(spacing: 0) {
             ZStack {
                 Color(nsColor: .underPageBackgroundColor)
@@ -50,13 +59,19 @@ struct DrawingDialog: View {
         .task(id: model.drawnBodies) {
             // The part can change while this is open (Claude can work on it): the page follows.
             do {
-                let made = try await model.makeDrawing()
-                guard !Task.isCancelled else { return }
-                part = made
-                (first, choices, problem) = (nil, [], nil)
+                for (i, body) in model.drawingPages.enumerated() {
+                    let new = try await model.makeDrawing(of: body)
+                    guard !Task.isCancelled else { return }
+                    if i == 0 {  // until now the old pages were still there to see
+                        made = []
+                        if !model.drawingPages.contains(shown) { shown = nil }
+                        (first, choices, problem) = (nil, [], nil)
+                    }
+                    made.append((body, new))
+                }
             } catch is CancellationError {
             } catch {
-                part = nil
+                made = []
                 problem = "The drawing could not be made. Check that no step of the part has a problem, then try again."
             }
         }
@@ -65,11 +80,12 @@ struct DrawingDialog: View {
     private func side(_ page: DrawingPage?) -> some View {
         VStack(alignment: .leading, spacing: DS.Spacing.space5) {
             Text("Drawing With Sizes").font(.headline)
+            if model.drawingPages.count > 1 { pagePicker }
             if !choices.isEmpty, let part {
                 Text("Which size?")
                 ForEach(choices) { c in
                     Button("\(c.kind.title): \(Self.value(c, part))") {
-                        model.addToDrawing(c, on: part)
+                        model.addToDrawing(c, on: part, of: shown)
                         choices = []
                         first = nil
                     }
@@ -86,10 +102,12 @@ struct DrawingDialog: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Toggle("Show edges behind the part (dashed)", isOn: Binding(get: { !model.document.drawing.plain }, set: { on in
-                model.mutate("Edges Behind the Part") { $0.drawing.plain = !on }
+            // The page of everything together has its own choice: there the dashed lines of every part inside would show through.
+            Toggle("Show edges behind the part (dashed)", isOn: Binding(get: { together ? model.document.drawing.behindAll : !model.document.drawing.plain }, set: { on in
+                model.mutate("Edges Behind the Part") { if together { $0.drawing.behindAll = on } else { $0.drawing.plain = !on } }
             }))
-            Text("Only the bodies that are shown are drawn, without bolts and bodies for reference." + (page.map { " A4, scale \($0.scale.title)." } ?? ""))
+            Text("Only the bodies that are shown are drawn, without bolts and bodies for reference." + (page.map { " A4, scale \($0.scale.title)." } ?? "")
+                 + (model.drawingPages.count > 1 ? " The PDF has all \(model.drawingPages.count) pages." : ""))
                 .font(.callout)
                 .foregroundStyle(.tertiary)
             HStack {
@@ -98,14 +116,43 @@ struct DrawingDialog: View {
                 }
                 .keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Print…") { page.map(model.printDrawing) }
-                    .disabled(page == nil)
-                Button("Save PDF…") { page.map(model.saveDrawing) }
+                Button("Print…") { model.printDrawing(all) }
+                    .disabled(!ready)
+                Button("Save PDF…") { model.saveDrawing(all) }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(page == nil)
+                    .disabled(!ready)
             }
         }
         .padding(DS.Spacing.windowMargin)
+    }
+
+    /// The page looked at is the one of several bodies together.
+    private var together: Bool { shown == nil && model.drawingPages.count > 1 }
+
+    /// Which page is looked at: a menu of them all, and one back or on.
+    private var pagePicker: some View {
+        let pages = model.drawingPages, at = pages.firstIndex(of: shown) ?? 0
+        return HStack(spacing: DS.Spacing.space3) {
+            Button { turn(to: pages[at - 1]) } label: { Icon("chevron-left", size: 12) }
+                .disabled(at == 0)
+                .accessibilityLabel("Previous page")
+                .help("Previous page")
+            Picker("Page", selection: Binding(get: { shown }, set: turn)) {
+                ForEach(Array(pages.enumerated()), id: \.element) { i, body in
+                    Text("\(i + 1). \(model.drawingPageTitle(body))").tag(body)
+                }
+            }
+            .labelsHidden()
+            Button { turn(to: pages[at + 1]) } label: { Icon("chevron-right", size: 12) }
+                .disabled(at + 1 >= pages.count)
+                .accessibilityLabel("Next page")
+                .help("Next page")
+        }
+    }
+
+    private func turn(to body: FeatureID?) {
+        shown = body
+        (first, choices) = (nil, [])
     }
 
     /// One size: an automatic one with a tick, an added one with a cross.
@@ -138,7 +185,8 @@ struct DrawingDialog: View {
 
     private static func value(_ s: DrawingSize, _ part: PartDrawing) -> String {
         guard case .between(_, _, let v)? = part.measure(s) else { return "" }
-        return MeasureUnits(us: Preferences.unitSystemSetting.isUS).length(v)
+        let units = MeasureUnits(us: Preferences.unitSystemSetting.isUS)
+        return units.sheet(v) + (units.us ? " in" : " mm")
     }
 
     private func clicked(_ hit: DrawingTargets.Hit?, _ part: PartDrawing, _ page: DrawingPage) {
@@ -155,7 +203,7 @@ struct DrawingDialog: View {
             found = targets.sizes(from: a.spot, to: spot, in: view)
         case nil: break
         }
-        if found.count == 1 { model.addToDrawing(found[0], on: part) }
+        if found.count == 1 { model.addToDrawing(found[0], on: part, of: shown) }
         if found.count > 1 { choices = found }
         first = nil
     }

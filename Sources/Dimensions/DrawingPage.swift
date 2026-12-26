@@ -62,15 +62,22 @@ extension DrawingPage {
     }
 
     /// The page as a PDF of its true size.
-    func pdf(title: String) -> Data? {
+    func pdf(title: String) -> Data? { Self.pdf([self], title: title) }
+
+    /// Pages as one PDF, each of its true size, upright or on its side.
+    static func pdf(_ pages: [DrawingPage], title: String) -> Data? {
         let data = NSMutableData()
-        var box = CGRect(x: 0, y: 0, width: size.x * Self.pointsPerMM, height: size.y * Self.pointsPerMM)
-        guard let consumer = CGDataConsumer(data: data as CFMutableData),
-              let c = CGContext(consumer: consumer, mediaBox: &box, [kCGPDFContextTitle: title, kCGPDFContextCreator: "Dimensions"] as CFDictionary) else { return nil }
-        c.beginPDFPage(nil)
-        c.scaleBy(x: Self.pointsPerMM, y: Self.pointsPerMM)
-        draw(in: c)
-        c.endPDFPage()
+        func box(_ p: DrawingPage) -> CGRect { CGRect(x: 0, y: 0, width: p.size.x * pointsPerMM, height: p.size.y * pointsPerMM) }
+        guard var first = pages.first.map(box), let consumer = CGDataConsumer(data: data as CFMutableData),
+              let c = CGContext(consumer: consumer, mediaBox: &first, [kCGPDFContextTitle: title, kCGPDFContextCreator: "Dimensions"] as CFDictionary) else { return nil }
+        for page in pages {
+            var media = box(page)
+            let bytes = Data(bytes: &media, count: MemoryLayout<CGRect>.size)
+            c.beginPDFPage([kCGPDFContextMediaBox: bytes] as CFDictionary)
+            c.scaleBy(x: pointsPerMM, y: pointsPerMM)
+            page.draw(in: c)
+            c.endPDFPage()
+        }
         c.closePDF()
         return data as Data
     }

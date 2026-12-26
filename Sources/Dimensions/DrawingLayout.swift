@@ -115,6 +115,25 @@ struct DrawingLayout {
         var thread: (String) -> String? = { _ in nil }
         /// Bodies that are in the part but not on the page.
         var notShown: Set<FeatureID> = []
+        /// The body whose own page this is; nil for the page of everything together.
+        var body: FeatureID?
+        /// Which page this is, and of how many.
+        var number = 1
+        var count = 1
+
+        /// A length on the page: to a tenth of a millimetre, and under 10 mm (a hole, a gap) to a hundredth. No printer is finer.
+        func size(_ mm: Double) -> String { units.sheet(mm) }
+        /// What an overall size is called in `DrawingSheet.leftOut`.
+        func overall(_ id: String) -> String { body.map { "\($0)/\(id)" } ?? id }
+    }
+
+    /// The page shows several bodies together: just what it looks like and how large it is. Their holes and what is behind are on their
+    /// own pages, where one can tell what belongs to what.
+    private static func isTogether(_ d: PartDrawing, _ words: Words) -> Bool { words.body == nil && d.bodies.count > 1 }
+
+    /// Whether an added size belongs on the page. One added on a body's own page stays when that body is the only one shown.
+    static func isOn(_ s: DrawingSize, _ d: PartDrawing, _ body: FeatureID?) -> Bool {
+        s.page == body || (body == nil && d.bodies.count == 1 && s.page.map(d.bodies.contains) ?? false)
     }
 
     // Paper millimetres. Home printers leave up to 6 mm along the edges white.
@@ -194,12 +213,11 @@ struct DrawingLayout {
 
     private static func sizes(_ d: PartDrawing, _ sheet: DrawingSheet, _ words: Words) -> (sizes: [Size], entries: [DrawingPage.Entry]) {
         var sizes: [Size] = [], entries: [DrawingPage.Entry] = []
-        let u = words.units
 
         // The overall sizes, once each: width and height at the front, depth at the side.
-        func overall(_ id: String, _ title: String, _ axis: Int, _ view: DrawingView, upright: Bool) {
-            let lo = view.project(d.lo), hi = view.project(d.hi)
-            let text = (d.roundAbout.map { $0 != axis } ?? false ? "Ø" : "") + u.number(d.extent[axis])
+        func overall(_ name: String, _ title: String, _ axis: Int, _ view: DrawingView, upright: Bool) {
+            let id = words.overall(name), lo = view.project(d.lo), hi = view.project(d.hi)
+            let text = (d.roundAbout.map { $0 != axis } ?? false ? "Ø" : "") + words.size(d.extent[axis])
             let on = !sheet.leftOut.contains(id)
             entries.append(.init(id: id, title: title, value: text, state: on ? .shown : .off, keys: [id]))
             if on { sizes.append(Size(id: id, view: view, shape: .row(upright: upright, lo, upright ? SIMD2(lo.x, hi.y) : SIMD2(hi.x, lo.y)), text: text, overall: true)) }
@@ -208,17 +226,17 @@ struct DrawingLayout {
         overall("depth", "Depth", 1, .right, upright: false)
         overall("height", "Height", 2, .front, upright: true)
 
-        for h in d.holes {
+        for h in isTogether(d, words) ? [] : d.holes {
             let id = "holes " + h.faces[0]
             let count = max(h.centers.count, 1)
-            let text = (count > 1 ? "\(count)× " : "") + h.bores.map { bore($0, words) }.joined(separator: " · ")
+            let text = hole(h, words)
             let on = !h.faces.contains(where: sheet.leftOut.contains)
             entries.append(.init(id: id, title: count > 1 ? "Holes" : "Hole", value: text, state: on ? .shown : .off, keys: h.faces))
             guard on, let view = h.view else { continue }  // one at an angle is said in a note
             sizes.append(Size(id: id, view: view, shape: .circles(h.centers, radius: h.bores[0].diameter / 2), text: text, isHoles: true, count: count))
         }
 
-        for s in sheet.added {
+        for s in sheet.added where isOn(s, d, words.body) {
             let title = "\(s.kind.title), \(s.view.title.lowercased())"
             guard let m = d.measure(s) else {
                 // A body that is hidden, or there for reference, isn't on the page; its sizes come back with it.
@@ -229,15 +247,15 @@ struct DrawingLayout {
             let shape: Size.Shape, text: String
             switch m {
             case .between(let a, let b, let value):
-                text = u.number(value)
+                text = words.size(value)
                 let v = b - a
                 switch s.kind {
                 case .across: shape = .row(upright: false, a, b)
                 case .up: shape = .row(upright: true, a, b)
                 default: shape = abs(v.y) < 1e-6 ? .row(upright: false, a, b) : abs(v.x) < 1e-6 ? .row(upright: true, a, b) : .slant(a, b)
                 }
-            case .circle(let c, let radius): (shape, text) = (.circles([c], radius: radius), "Ø" + u.number(2 * radius))
-            case .arc(_, let radius, let at): (shape, text) = (.point(at), "R" + u.number(radius))
+            case .circle(let c, let radius): (shape, text) = (.circles([c], radius: radius), "Ø" + words.size(2 * radius))
+            case .arc(_, let radius, let at): (shape, text) = (.point(at), "R" + words.size(radius))
             }
             entries.append(.init(id: s.id, title: title, value: text, state: .shown, added: true))
             sizes.append(Size(id: s.id, view: s.view, shape: shape, text: text))
@@ -245,11 +263,20 @@ struct DrawingLayout {
         return (sizes, entries)
     }
 
-    /// "Ø6.5, 3 deep", or "M8x1.25 thread, 12 deep".
-    static func bore(_ b: DrawingHoles.Bore, _ words: Words) -> String {
-        var s = "Ø" + words.units.number(b.diameter)
-        if let step = b.thread { s = words.thread(step).map { "\($0) thread" } ?? "threaded, \(s) inside" }
-        return s + (b.depth.map { ", \(words.units.number($0)) deep" } ?? "")
+    /// "2× Ø6, 5 deep", "M8x1.25 thread, 12 deep", and for a hole that gets wider: "4× Ø4.5 hole, Ø8 recess 3 deep".
+    static func hole(_ h: DrawingHoles, _ words: Words) -> String {
+        let count = h.centers.count > 1 ? "\(h.centers.count)× " : ""
+        func width(_ b: DrawingHoles.Bore) -> String {
+            let s = "Ø" + words.size(b.diameter)
+            return b.thread.map { step in words.thread(step).map { "\($0) thread" } ?? "threaded, \(s) inside" } ?? s
+        }
+        func deep(_ b: DrawingHoles.Bore) -> String? { b.depth.map { "\(words.size($0)) deep" } }
+        guard h.bores.count > 1 else { return count + [width(h.bores[0]), deep(h.bores[0])].compactMap { $0 }.joined(separator: ", ") }
+        return count + h.bores.enumerated().map { i, b in
+            // The narrowest is the hole; one with a depth of its own is sunk into the face, one without is a wider stretch further in.
+            let kind = b.thread != nil ? nil : i == 0 ? "hole" : b.depth != nil ? "recess" : "wider part"
+            return [width(b), kind, deep(b)].compactMap { $0 }.joined(separator: " ")
+        }.joined(separator: ", ")
     }
 
     /// What has to be said in words, above the strip at the bottom.
@@ -258,7 +285,7 @@ struct DrawingLayout {
         let angled = d.holes.filter { h in h.view == nil && entries.contains { $0.keys == h.faces && $0.state == .shown } }
         if !angled.isEmpty {
             // As many as fit one line, whatever the part.
-            let shown = angled.prefix(3).map { h in (h.centers.count > 1 ? "\(h.centers.count)× " : "") + h.bores.map { bore($0, words) }.joined(separator: " · ") }
+            let shown = angled.prefix(3).map { hole($0, words) }
             out.append("At an angle to these views: " + shown.joined(separator: "; ") + (angled.count > 3 ? "; and \(angled.count - 3) more" : ""))
         }
         if dropped > 0 { out.append("\(dropped) more hole \(dropped == 1 ? "size" : "sizes") did not fit on this page.") }
@@ -514,14 +541,15 @@ struct DrawingLayout {
         out.views = page.views.mapValues { v in
             .init(origin: v.origin, corner: v.corner + by, box: DrawingBox(lo: v.box.lo + by, hi: v.box.hi + by), factor: v.factor)
         }
+        let together = Self.isTogether(drawing, words)
         for (view, lines) in drawing.lines {
             let v = out.views[view]!
             out.strokes += lines.filter { !$0.hidden }.map { .init(points: $0.points.map(v.toPage), style: .edge) }
-            guard !sheet.plain else { continue }
+            guard together ? sheet.behindAll : !sheet.plain else { continue }
             out.strokes += Self.legible(lines.filter(\.hidden).map { $0.points.map(v.toPage) }).map { .init(points: $0, style: .hidden) }
         }
         // A small cross in the middle of each round hole, where a drill goes.
-        for h in drawing.holes {
+        for h in together ? [] : drawing.holes {
             guard let view = h.view, let v = out.views[view] else { continue }
             let arm = min(h.bores[0].diameter / 2 * scale.factor * 0.6, 1.5)
             for c in h.centers {
@@ -585,7 +613,8 @@ extension DrawingPage {
 
         let room = end - 50 - 6 - left
         write(Self.cut(words.name, 5, bold: true, to: room), at: SIMD2(left, top - 7), 5, bold: true)
-        write("Scale \(scale.title) · Sizes in \(words.units.us ? "inches" : "mm") · \(words.date)", at: SIMD2(left, top - 12.5), 3)
+        let page = words.count > 1 ? " · Page \(words.number) of \(words.count)" : ""
+        write("Scale \(scale.title) · Sizes in \(words.units.us ? "inches" : "mm") · \(words.date)\(page)", at: SIMD2(left, top - 12.5), 3)
     }
 
     /// The text as far as it fits.
