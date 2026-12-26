@@ -58,7 +58,11 @@ import Testing
         #expect(groups.map(\.title) == ["Create", "Shapes", "Modify", "Fittings", "Construct", "Inspect"])
         let fittings = ["Add Bolt", "Snap Lid", "Hinge", "Screw Post", "Print Shape"]
         let group = try group("design.fittings", model)
-        #expect(group.tools.map(\.title) == fittings && group.defaults == fittings)
+        #expect(group.tools.map(\.title) == fittings + ["Ready-Made Parts"] && group.defaults == fittings, "the ready-made parts wait in the list")
+        let ready = try #require(group.tools.last)
+        #expect(ready.modes.map(\.title) == ReadyMadePart.allCases.map(\.title))
+        ready.modes.last?.action()
+        #expect(model.wantedPart == ReadyMadePart.allCases.last)
         #expect(try !self.group("design.modify", model).tools.contains { fittings.contains($0.title) })
         for tool in DesignTool.allCases where fittings.contains(tool.rawValue) { #expect(DesignTool.modifiers.contains(tool), "still in the Modify menu") }
     }

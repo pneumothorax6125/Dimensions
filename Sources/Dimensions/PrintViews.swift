@@ -35,6 +35,9 @@ struct PrintColumn: View {
                         Section("On the bed") { TurnOnBedRows(model: model) }
                         if !model.nutPausesOnBed.isEmpty { Section("Nuts to put in") { NutPauseRows(model: model) } }
                         Section("Time and filament") { FilamentRows(model: model) }
+                        if !model.filamentAdvice.isEmpty {
+                            Section("Good to know about \(model.filamentLabel == "filament" ? "these filaments" : model.filamentLabel)") { FilamentAdviceRows(model: model) }
+                        }
                         Section("Print settings") { PrintChoiceRows(model: model) }
                     }
                     if model.printPreview, model.visualStyle.isShaded {
@@ -133,6 +136,7 @@ struct FilamentRows: View {
             caption("With \(PrintCheckPanel.settingsText(of: model)). A slicer's number can differ by a fifth.")
             if case .failed(let why) = status { caption("No printing time: \(why)") }
         }
+        SpoolRow(model: model)
     }
 
     static func supportText(_ e: PrintEstimate) -> String {
