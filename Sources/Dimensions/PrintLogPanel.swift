@@ -266,7 +266,7 @@ struct PrinterLinkRows: View {
                 }
                 Text(link.words).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
-                DisclosureGroup("Fill This In from the Printer") {
+                FoldedRows("Fill This In from the Printer") {
                     VStack(alignment: .leading, spacing: DS.Spacing.space3) {
                         Text("For a Bambu Lab printer on this network. Its address and access code are on the printer's screen, in the network settings. "
                             + "Dimensions only reads: it notes each print and what is left on Bambu spools in the AMS, while it is open.")

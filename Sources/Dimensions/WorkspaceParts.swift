@@ -10,6 +10,41 @@ import CADCore
 import CADKernel
 import SwiftUI
 
+/// Rows folded away under a title. A click anywhere on the title opens them: a plain DisclosureGroup only takes one on its small arrow.
+struct FoldedRows<Content: View>: View {
+    let title: String
+    let content: () -> Content
+    @State private var open = false
+
+    init(_ title: String, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.content = content
+    }
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $open) {
+            content()
+        } label: {
+            Text(title)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+                .onTapGesture { withAnimation { open.toggle() } }
+        }
+    }
+}
+
+/// Buttons side by side where all their words fit, else one above the other.
+struct SideBySideOrStacked<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack { content }
+            VStack(alignment: .leading, spacing: DS.Spacing.space3) { content }
+        }
+    }
+}
+
 /// What a result means. A colour is never used for anything else, and never without the words beside it.
 enum PanelTone {
     case good, caution, bad, plain

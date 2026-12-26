@@ -132,7 +132,7 @@ private struct MotionForm: View {
                 }
             }
             if !setup.parameter.isEmpty {
-                Section { DisclosureGroup("More options") { options(setup) } }
+                Section { FoldedRows("More options") { options(setup) } }
             }
         }
         .formStyle(.grouped)

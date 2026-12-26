@@ -26,6 +26,8 @@ private struct StrengthTestList: View {
     @Bindable var model: DocumentModel
     @State private var renaming: StressSetup?
     @State private var newName = ""
+    /// The list has the keyboard: ⌫ deletes the chosen test, the arrows go to the next. A click alone doesn't give it to a list here.
+    @FocusState private var focused: Bool
 
     var body: some View {
         if model.document.stressTests.isEmpty {
@@ -44,6 +46,11 @@ private struct StrengthTestList: View {
                         if model.stressRunningIDs.contains(test.id) { ProgressView().controlSize(.small) }
                         else if test.id == weakest { Text("Weakest").font(.subheadline.weight(.medium)) }
                     }
+                    .contentShape(.rect)
+                    .simultaneousGesture(TapGesture().onEnded {
+                        model.chooseStressTest(test.id)
+                        focused = true
+                    })
                     .tag(test.id)
                     .contextMenu {
                         Button("Duplicate") { model.duplicateStressTest(test.id) }
@@ -54,6 +61,7 @@ private struct StrengthTestList: View {
                 }
             }
             .listStyle(.sidebar)
+            .focused($focused)
             .onDeleteCommand { if let id = model.activeStressTest?.id { model.deleteStressTest(id) } }
             .alert("Rename Test", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { test in
                 TextField("Name", text: $newName)
@@ -159,9 +167,9 @@ private struct StrengthForm: View {
                          value: test.held.count == 1 ? "1 face" : "\(test.held.count) faces", faces: test.held)
             } else if !desk.isEmpty {
                 facesRow(icon: "lock.fill", color: StrengthMarkView.heldColor, text: "Stands on the desk", value: "", faces: desk)
-                Text(StressPanel.onDeskLine).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text(StressPanel.noFlatBottom).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if test.held.isEmpty {
+                Text(StressPanel.fixedLine(test, onDesk: !desk.isEmpty)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if !test.held.isEmpty || test.tape {
                 Toggle("With double-sided tape (VHB)", isOn: bind(test, \.tape, "Held by Tape", "Held Fast"))
@@ -170,12 +178,16 @@ private struct StrengthForm: View {
             }
         }
         Section {
-            Picker("Down when in use", selection: Binding(get: { test.down }, set: { model.setStressDown($0) })) {
-                ForEach(StressSetup.Down.allCases, id: \.self) { Text(StressPanel.title(of: $0)).tag($0) }
+            LabeledContent("Down when in use") {  // the words give way, not the choice: "Toward t…" was all four of them
+                Picker("Down when in use", selection: Binding(get: { test.down }, set: { model.setStressDown($0) })) {
+                    ForEach(StressSetup.Down.allCases, id: \.self) { Text(StressPanel.title(of: $0)).tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
             }
             .help("Which way is down once the part is in use, as the front view shows it. A key holder drawn lying flat "
                 + "but hung on a wall has its down toward the front. Weights pushing Down hang this way.")
-            DisclosureGroup("More options") {
+            FoldedRows("More options") {
                 Toggle("Count the part's own weight", isOn: bind(test, \.ownWeight, "Count Own Weight", "Leave Out Own Weight"))
                     .help("It matters for a long arm or a big shelf; for most small parts it is tiny next to what they carry.")
                 if model.bodies.count > 1 || !test.glueTouching {
@@ -294,7 +306,7 @@ private struct StrengthResult: View {
     let test: StressSetup
 
     var body: some View {
-        let o = outcome, answer = StressPanel.answer(o, longTerm: test.longTerm)
+        let o = outcome, answer = StressPanel.answer(o, longTerm: test.longTerm, tape: test.tape)
         let lines = StressPanel.marginLines(margin: o.margin, layerMargin: o.layerMargin, bendsTooFar: o.bendsTooFar,
                                             longTerm: test.longTerm, material: o.material)
         VStack(alignment: .leading, spacing: DS.Spacing.space5) {
@@ -313,7 +325,8 @@ private struct StrengthResult: View {
                 }
             }
             .font(.callout)
-            HStack {
+            // One above the other where they don't fit side by side: they were cut to "Show Weakest…" and "What Would Fi…".
+            SideBySideOrStacked {
                 Button("Show Weakest Spot") { model.showWeakestSpot() }
                     .disabled(o.weakestNode == nil)
                     .help("Turn the view to where the part gives way first")
@@ -327,7 +340,7 @@ private struct StrengthResult: View {
             legend
             Text(StressPanel.estimateLine(o)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        DisclosureGroup("Details") {
+        FoldedRows("Details") {
             VStack(alignment: .leading, spacing: DS.Spacing.space3) {
                 if o.parts.count > 1 { parts(o) }
                 ForEach(details(o, lines), id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) }
