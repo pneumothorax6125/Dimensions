@@ -86,4 +86,6 @@ SimplMaker builds on other free software, whose licenses are shown under **Dimen
   The stress test's solver is Dimensions' own. CalculiX (GPL-2) is built by `scripts/build-calculix.sh` only to check that
   solver in the tests; it is never part of the app.
 - [Sparkle](https://sparkle-project.org) for updates (MIT) and the [TelemetryDeck SDK](https://github.com/TelemetryDeck/SwiftSDK) (MIT).
-- The toolbar icons are from [Lucide](https://lucide.dev) (ISC; parts from Feather, MIT).
+- The small line icons are from [Lucide](https://lucide.dev) (ISC; parts from Feather, MIT).
+- The letters of Drawing With Sizes are [Instrument Sans](https://github.com/Instrument/instrument-sans) (SIL Open Font License 1.1; the
+  text is in `Sources/Dimensions/Resources/Fonts/OFL.txt`).

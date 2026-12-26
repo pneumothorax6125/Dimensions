@@ -104,6 +104,12 @@ enum AboutPanel {
                   license: "ISC License; Feather portions MIT License.",
                   url: "https://lucide.dev",
                   notice: LicenseTexts.lucide + "\n\n" + LicenseTexts.feather),
+        Component(name: "Instrument Sans",
+                  role: "The letters of Drawing With Sizes.",
+                  copyright: "Copyright 2022 The Instrument Sans Project Authors.",
+                  license: "SIL Open Font License 1.1.",
+                  url: "https://github.com/Instrument/instrument-sans",
+                  notice: DrawingFont.licence),
     ]
 
     /// Built the first time the panel opens: the license texts are long.
