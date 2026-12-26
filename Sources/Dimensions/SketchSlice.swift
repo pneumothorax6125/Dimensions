@@ -2,6 +2,7 @@
 // between walls), the sketch starts with the slice on, which cuts that part away so the plane can be reached.
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
+import CADCore
 import CADKernel
 import Foundation
 import simd
@@ -61,6 +62,35 @@ extension DocumentModel {
         let valid = (0..<(n * n)).filter { !onPlane[$0] }
         guard valid.count >= n else { return false }
         return Double(valid.filter { front[$0] }.count) / Double(valid.count) >= 0.5
+    }
+
+    /// The body the plane cuts at a point of it: the cut surface Slice View shows there can't be picked. A body holds the point when
+    /// a line from it along the normal leaves through an odd number of triangles.
+    func bodyCut(at uv: SIMD2<Double>, in f: Frame) -> FeatureID? {
+        func local(_ p: SIMD3<Double>) -> SIMD3<Double> {
+            let d = p - f.origin
+            return SIMD3(simd_dot(d, f.xAxis) - uv.x, simd_dot(d, f.yAxis) - uv.y, simd_dot(d, f.normal))
+        }
+        for m in visibleMeshes where !isLocked(m.id) {
+            let p = m.mesh.positions, idx = m.mesh.indices
+            var crossings = 0
+            for t in 0..<(idx.count / 3) {
+                func corner(_ k: Int) -> SIMD3<Double> {
+                    let i = Int(idx[t * 3 + k]) * 3
+                    return local(SIMD3(Double(p[i]), Double(p[i + 1]), Double(p[i + 2])))
+                }
+                let a = corner(0), b = corner(1), c = corner(2)
+                // An edge counts when it spans the point's height; one end in, the other out, so two triangles never both take it.
+                func side(_ s: SIMD3<Double>, _ e: SIMD3<Double>) -> Bool {
+                    (s.y > 0) != (e.y > 0) && (e.x - s.x) * -s.y / (e.y - s.y) + s.x > 0
+                }
+                guard (side(a, b) != side(b, c)) != side(c, a) else { continue }
+                let n = simd_cross(b - a, c - a)
+                if abs(n.z) > 1e-12, simd_dot(n, a) / n.z > 0 { crossings += 1 }
+            }
+            if crossings % 2 == 1 { return m.id }
+        }
+        return nil
     }
 
     /// A sketch has just opened on this plane: the slice is on if the plane is hidden, and the first time that

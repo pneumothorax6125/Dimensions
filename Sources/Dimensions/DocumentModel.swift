@@ -2310,6 +2310,16 @@ final class DocumentModel {
     /// The origin planes are offered while choosing where to sketch or where to put a primitive.
     var showsOriginPlanes: Bool { isPickingSketchPlane || pendingTool?.showsPlanes == true }
 
+    /// A session for drawing in a new sketch or one opened again, able to ask where its plane cuts a body (Intersect).
+    private func newSession(_ id: FeatureID, _ frame: Frame, _ sketch: Sketch) -> SketchSession {
+        let session = SketchSession(featureID: id, frame: frame, sketch: sketch, parameters: parameterValues)
+        session.sectionsOf = { [weak self] body in
+            guard let self, let session = self.sketchSession, let b = self.result?.body(body) else { return [] }
+            return Regenerator.sectionSnaps(of: b, id: body, frame: session.frame)
+        }
+        return session
+    }
+
     func beginSketch(on plane: PlaneRef) {
         ensureDesignWorkspace()
         let frame: Frame
@@ -2322,7 +2332,7 @@ final class DocumentModel {
         }
         isPickingSketchPlane = false
         let feature = Feature(name: document.nextName("Sketch"), .sketch(SketchFeature(plane: plane, sketch: Sketch())))
-        sketchSession = SketchSession(featureID: feature.id, frame: frame, sketch: Sketch(), parameters: parameterValues)
+        sketchSession = newSession(feature.id, frame, Sketch())
         updateSketchReferences()
         selection = []
         selectedFeature = feature.id
@@ -2374,11 +2384,7 @@ final class DocumentModel {
         }
         isPickingSketchPlane = false
         pendingTool = nil
-        sketchSession = SketchSession(featureID: id, frame: frame, sketch: sf.sketch, parameters: parameterValues)
-        sketchSession?.sectionsOf = { [weak self] body in
-            guard let self, let session = self.sketchSession, let b = self.result?.body(body) else { return [] }
-            return Regenerator.sectionSnaps(of: b, id: body, frame: session.frame)
-        }
+        sketchSession = newSession(id, frame, sf.sketch)
         selection = []
         selectedFeature = id
         regenerate()
@@ -2627,6 +2633,7 @@ final class DocumentModel {
         // The curve of another sketch under the cursor counts as an edge too (Project Edge brings either in).
         m.edge = m.pick.flatMap(edgeRef(of:)) ?? m.pick.flatMap(curve(of:)).map { EdgeRef(body: $0.sketch, edge: $0.curve) }
         if let pick = m.pick, pick.isFace || pick.isEdge, pick.body >= 0, pick.body < meshes.count { m.body = meshes[pick.body].id }  // Intersect
+        if m.body == nil, m.phase == .down, session.tool == .intersect, sketchSlice, let uv = m.uv { m.body = bodyCut(at: uv, in: session.frame) }
         let r = session.handle(m)
         if m.phase != .moved || !session.clicks.isEmpty || session.anglePicks != nil || (session.tool == .gear && session.gearActive == nil) { overlayRevision += 1 }  // the ghost gear and a placing angle follow the cursor
         commitSketch(r.commit)

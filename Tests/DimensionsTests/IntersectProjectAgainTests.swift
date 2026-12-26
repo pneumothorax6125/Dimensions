@@ -66,6 +66,32 @@ import Testing
         #expect(session.sketch.projections.isEmpty)
     }
 
+    /// Intersect only worked in a sketch opened again: in a new one it said the plane doesn't cut the body.
+    @Test func intersectWorksInANewSketch() async throws {
+        var d = cylinder()
+        d.features.removeLast()
+        let model = DocumentModel(document: d)
+        try await settle(model)
+        model.beginSketch(on: .plane("pl"))
+        try await Task.sleep(for: .milliseconds(100))
+        try await settle(model)
+        let body = try #require(model.meshes.firstIndex { $0.id == "c" })
+        model.setSketchTool(.intersect)
+        _ = model.sketchMouse(SketchMouse(phase: .down, uv: nil, pick: PickID(body: body, face: 0)))
+        #expect(model.sketchSession?.sketch.projections.count == 1, "\(model.sketchSession?.message ?? "no message")")
+    }
+
+    /// With Slice View on, the body shows its cut surface, and that is where one clicks: nothing is picked there.
+    @Test func intersectTakesAClickOnTheCutSurface() async throws {
+        let (model, session) = try await editing(cylinder())
+        #expect(model.sketchSlice)
+        model.setSketchTool(.intersect)
+        _ = model.sketchMouse(SketchMouse(phase: .down, uv: SIMD2(14, 3), pick: nil))
+        #expect(session.sketch.projections.isEmpty, "beside the body there is nothing to cut")
+        _ = model.sketchMouse(SketchMouse(phase: .down, uv: SIMD2(4, 3), pick: nil))
+        #expect(session.sketch.projections.count == 1, "\(session.message ?? "no message")")
+    }
+
     @Test func aPickedBodyReachesIntersectThroughTheDocument() async throws {
         let (model, session) = try await editing(cylinder())
         let body = try #require(model.meshes.firstIndex { $0.id == "c" })
