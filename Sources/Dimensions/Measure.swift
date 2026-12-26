@@ -26,6 +26,8 @@ struct MeasureUnits: Equatable {
 
     /// A number of mm (or, in a US system, of inches) without its unit, for a drawing that says it once.
     func number(_ mm: Double) -> String { us ? trimmed(mm / 25.4, 4) : trimmed(mm, 3) }
+    /// The same as finely as a printer can follow, for a drawing: tenths of a millimetre, under 10 mm hundredths (thousandths of an inch).
+    func sheet(_ mm: Double) -> String { us ? trimmed(mm / 25.4, 3) : trimmed(mm, abs(mm) < 9.995 ? 2 : 1) }
     /// The same with its unit.
     func length(_ mm: Double) -> String { number(mm) + (us ? " in" : " mm") }
     func area(_ mm2: Double) -> String { us ? trimmed(mm2 / 645.16, 4) + " in²" : trimmed(mm2, 2) + " mm²" }

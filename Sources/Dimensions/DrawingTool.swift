@@ -9,7 +9,7 @@ import PDFKit
 import simd
 
 extension DocumentModel {
-    /// File ▸ Drawing With Sizes…: one page with the front, top and right side of the shown bodies.
+    /// File ▸ Drawing With Sizes…: a page with the front, top and right side of the shown bodies together, then a page for each of them.
     func openDrawing() {
         guard !printBodies.isEmpty else {
             alert = onlyShownForReference ?? (bodies.isEmpty
@@ -25,8 +25,9 @@ extension DocumentModel {
     }
 
     /// Works the views out from the shown bodies, away from the main thread: a part with threads takes seconds.
-    func makeDrawing() async throws -> PartDrawing {
-        let shown = printBodies
+    /// `body`: just that one, for its own page.
+    func makeDrawing(of body: FeatureID? = nil) async throws -> PartDrawing {
+        let shown = printBodies.filter { body == nil || $0.id == body }
         let work = Task.detached(priority: .userInitiated) {
             guard KernelActivity.shared.begin() else { throw CancellationError() }  // the app is quitting
             defer { KernelActivity.shared.end() }
@@ -38,9 +39,23 @@ extension DocumentModel {
     /// The bodies the page is of: a new one of these means the page has to be made again.
     var drawnBodies: [ObjectIdentifier] { printBodies.map { ObjectIdentifier($0.body) } }
 
-    func drawingPage(_ d: PartDrawing) -> DrawingPage {
-        var words = DrawingLayout.Words(name: partName, date: Date().formatted(date: .abbreviated, time: .omitted),
+    /// The pages in their order: everything together (nil), then each shown body by itself. A lone body has one page.
+    var drawingPages: [FeatureID?] {
+        let shown = printBodies.map(\.id)
+        return [nil] + (shown.count > 1 ? shown.map { $0 } : [])
+    }
+
+    /// What a page is called in the list of pages.
+    func drawingPageTitle(_ body: FeatureID?) -> String { body.map(bodyName) ?? "Whole Thing" }
+
+    /// `body`: the page is that body's own, and `d` the drawing of it alone.
+    func drawingPage(_ d: PartDrawing, of body: FeatureID? = nil) -> DrawingPage {
+        let pages = drawingPages
+        var words = DrawingLayout.Words(name: body.map { "\(partName): \(bodyName($0))" } ?? partName, date: Date().formatted(date: .abbreviated, time: .omitted),
                                         units: MeasureUnits(us: Preferences.unitSystemSetting.isUS))
+        words.body = body
+        words.count = pages.count
+        words.number = (pages.firstIndex(of: body) ?? 0) + 1
         words.notShown = Set(bodies.map(\.id)).subtracting(d.bodies)
         let features = document.features
         words.thread = { Self.threadName($0, in: features) }
@@ -63,9 +78,14 @@ extension DocumentModel {
 
     // MARK: the sizes
 
-    func addToDrawing(_ size: DrawingSize, on part: PartDrawing) {
+    /// Adds a size to the page of `body` (nil: of everything together).
+    func addToDrawing(_ size: DrawingSize, on part: PartDrawing, of body: FeatureID? = nil) {
         let sheet = document.drawing
-        guard let new = part.measure(size), !sheet.added.contains(where: { $0.isSame(as: size) || Self.saysTheSame($0, size, on: part) }) else { return }
+        var size = size
+        size.page = body
+        guard let new = part.measure(size), !sheet.added.contains(where: {
+            DrawingLayout.isOn($0, part, body) && ($0.isSame(as: size) || Self.saysTheSame($0, size, on: part))
+        }) else { return }
         // The whole width again, from an edge along the front, says nothing new either.
         if case .between(let a, let b, let value) = new, let row = Self.row(size, a, b) {
             let whole: (id: String, axis: Int)? = switch (size.view, row.axis) {
@@ -74,7 +94,7 @@ extension DocumentModel {
             case (.right, 0): ("depth", 1)
             default: nil
             }
-            if let whole, abs(value - part.extent[whole.axis]) < 1e-6, !sheet.leftOut.contains(whole.id) { return }
+            if let whole, abs(value - part.extent[whole.axis]) < 1e-6, !sheet.leftOut.contains(body.map { "\($0)/\(whole.id)" } ?? whole.id) { return }
         }
         mutate("Add Size to Drawing") { $0.drawing.added.append(size) }
     }
@@ -111,19 +131,19 @@ extension DocumentModel {
     // MARK: PDF and paper
 
     /// Asks where to put the PDF and writes it.
-    func saveDrawing(_ page: DrawingPage) {
+    func saveDrawing(_ pages: [DrawingPage]) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
         panel.nameFieldStringValue = "\(CADService.safeFileName(partName)) drawing.pdf"
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        writeDrawing(page, to: url)
+        writeDrawing(pages, to: url)
     }
 
     @discardableResult
-    func writeDrawing(_ page: DrawingPage, to url: URL) -> Bool {
+    func writeDrawing(_ pages: [DrawingPage], to url: URL) -> Bool {
         do {
-            guard let data = page.pdf(title: partName) else { throw CocoaError(.fileWriteUnknown) }
+            guard let data = DrawingPage.pdf(pages, title: partName) else { throw CocoaError(.fileWriteUnknown) }
             try data.write(to: url, options: .atomic)
             lastExport = (documentRevision, [url])
             return true
@@ -133,20 +153,21 @@ extension DocumentModel {
         }
     }
 
-    /// The system's print window, set to A4 and to the page's true size.
-    func printDrawing(_ page: DrawingPage) {
-        guard let operation = Self.printOperation(page, title: partName) else { return }
+    /// The system's print window, set to A4 and to the pages' true size.
+    func printDrawing(_ pages: [DrawingPage]) {
+        guard let operation = Self.printOperation(pages, title: partName) else { return }
         operation.run()
     }
 
-    static func printOperation(_ page: DrawingPage, title: String) -> NSPrintOperation? {
-        guard let data = page.pdf(title: title), let pdf = PDFDocument(data: data), let info = NSPrintInfo.shared.copy() as? NSPrintInfo else { return nil }
+    static func printOperation(_ pages: [DrawingPage], title: String) -> NSPrintOperation? {
+        guard let page = pages.first, let data = DrawingPage.pdf(pages, title: title), let pdf = PDFDocument(data: data), let info = NSPrintInfo.shared.copy() as? NSPrintInfo else { return nil }
         info.paperSize = NSSize(width: DrawingPage.a4.x * DrawingPage.pointsPerMM, height: DrawingPage.a4.y * DrawingPage.pointsPerMM)
         info.orientation = page.size.x > page.size.y ? .landscape : .portrait
         info.topMargin = 0; info.bottomMargin = 0; info.leftMargin = 0; info.rightMargin = 0
         info.scalingFactor = 1
-        // Never fitted to the paper: the scale on the page would be wrong.
-        let operation = pdf.printOperation(for: info, scalingMode: .pageScaleNone, autoRotate: false)
+        // Never fitted to the paper: the scale on the page would be wrong. Pages that lie the other way than the first are turned.
+        let mixed = pages.contains { ($0.size.x > $0.size.y) != (page.size.x > page.size.y) }
+        let operation = pdf.printOperation(for: info, scalingMode: .pageScaleNone, autoRotate: mixed)
         operation?.jobTitle = title
         return operation
     }

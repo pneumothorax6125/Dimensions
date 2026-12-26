@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import AppKit
 import CADCore
-import CADKernel
+@testable import CADKernel
 import Foundation
 import PDFKit
 import simd
@@ -174,7 +174,7 @@ enum DrawingParts {
     @Test func theOverallAndHoleSizesAreThereByThemselves() async throws {
         let plate = try await loaded(DrawingParts.plate), page = plate.drawingPage(try await plate.makeDrawing())
         #expect(value(page, "Width") == "80" && value(page, "Depth") == "50" && value(page, "Height") == "8")
-        #expect(Set(page.entries.dropFirst(3).map(\.value)) == ["4× Ø4.5 · Ø8, 3 deep", "2× Ø6, 5 deep", "Ø20"])
+        #expect(Set(page.entries.dropFirst(3).map(\.value)) == ["4× Ø4.5 hole, Ø8 recess 3 deep", "2× Ø6, 5 deep", "Ø20"])
         #expect(page.entries.allSatisfy { e in e.state == .shown && page.texts.contains { $0.id == e.id && $0.string == e.value } })
 
         let flange = try await loaded(DrawingParts.flange), round = flange.drawingPage(try await flange.makeDrawing())
@@ -187,14 +187,83 @@ enum DrawingParts {
 
         let table = try await loaded(DrawingParts.table), large = table.drawingPage(try await table.makeDrawing())
         #expect(value(large, "Width") == "1400" && value(large, "Depth") == "700" && value(large, "Height") == "740" && large.scale.factor <= 0.1)
-        #expect(value(large, "Hole") == "Ø35", "one behind the other: one circle on the page")
+    }
+
+    /// First everything together, without what is inside; then each part by itself, with its own sizes.
+    @Test func severalPartsGetAPageEachAfterTheOneOfThemAll() async throws {
+        let model = try await loaded(DrawingParts.boxWithLid)
+        #expect(model.drawingPages == [nil, "b", "lid"])
+        var pages: [DrawingPage] = []
+        for body in model.drawingPages { pages.append(model.drawingPage(try await model.makeDrawing(of: body), of: body)) }
+        let all = pages[0], box = pages[1], lid = pages[2]
+        #expect(all.entries.map(\.title) == ["Width", "Depth", "Height"] && value(all, "Height") == "43")
+        #expect(!all.strokes.contains { $0.style == .hidden } && box.strokes.contains { $0.style == .hidden })
+        #expect(value(box, "Height") == "40" && value(box, "Hole") == "Ø12" && value(box, "Holes") == nil)
+        #expect(value(lid, "Height") == "3" && value(lid, "Holes") == "2× Ø3.4" && value(lid, "Hole") == nil)
+        for (i, p) in pages.enumerated() { #expect(p.texts.contains { $0.string.hasSuffix("Page \(i + 1) of 3") }) }
+        #expect(lid.texts.contains { $0.bold && $0.string.hasSuffix(": " + model.bodyName("lid")) })
+
+        // One PDF, each page of its own true size.
+        let pdf = try #require(DrawingPage.pdf(pages, title: "Box").flatMap(PDFDocument.init(data:)))
+        #expect(pdf.pageCount == 3)
+        for (i, p) in pages.enumerated() {
+            let paper = try #require(pdf.page(at: i)).bounds(for: .mediaBox).size
+            #expect(abs(paper.width / 72 * 25.4 - p.size.x) < 0.01 && abs(paper.height / 72 * 25.4 - p.size.y) < 0.01, "page \(i + 1): \(paper)")
+        }
+
+        // A lone part keeps its one page.
+        let plate = try await loaded(DrawingParts.plate), one = plate.drawingPage(try await plate.makeDrawing())
+        #expect(plate.drawingPages == [nil] && !one.texts.contains { $0.string.contains("Page ") } && one.strokes.contains { $0.style == .hidden })
+    }
+
+    /// What is changed on one page stays off the others.
+    @Test func eachPageKeepsItsOwnChanges() async throws {
+        let model = try await loaded(DrawingParts.boxWithLid)
+        let whole = try await model.makeDrawing(), lid = try await model.makeDrawing(of: "lid")
+        func all() -> DrawingPage { model.drawingPage(whole) }
+        func own() -> DrawingPage { model.drawingPage(lid, of: "lid") }
+        model.takeOffDrawing(try #require(own().entries.first { $0.title == "Width" }))
+        #expect(own().entries[0].state == .off && all().entries[0].state == .shown)
+
+        let screw = try #require(lid.edges.first { $0.kind == .circle })
+        let size = DrawingSize(view: .top, kind: .round, from: .init(edge: screw.ref, place: .center))
+        model.addToDrawing(size, on: lid, of: "lid")
+        #expect(own().entries.last?.added == true && !all().entries.contains(where: \.added))
+        model.addToDrawing(size, on: whole)
+        #expect(all().entries.last?.added == true && model.document.drawing.added.count == 2, "it can be on both")
+
+        // With the box hidden the lid is all there is: its size is still there.
+        model.setHidden(["b"], true)
+        #expect(model.drawingPages == [nil])
+        #expect(model.drawingPage(try await model.makeDrawing()).entries.contains(where: \.added))
+
+        model.mutate("") { $0.drawing.behindAll = true }
+        #expect(all().strokes.contains { $0.style == .hidden })
+    }
+
+    /// 51.726 says more than any printer can do; a clearance of 0.15 has to stay what it is.
+    @Test func sizesAreAsFineAsAPrinter() {
+        let mm = MeasureUnits()
+        #expect([51.726, 20.401, 112, 45.0001, 9.999, 3.45, 0.15, 9.96].map(mm.sheet) == ["51.7", "20.4", "112", "45", "10", "3.45", "0.15", "9.96"])
+        #expect(MeasureUnits(us: true).sheet(25.4 * 1.2346) == "1.235")
+    }
+
+    @Test func aHoleThatWidensIsSaidInWords() {
+        func hole(_ bores: [DrawingHoles.Bore], _ n: Int = 1) -> String {
+            DrawingLayout.hole(DrawingHoles(view: .top, bores: bores, centers: (0..<n).map { SIMD2(Double($0), 0) }, faces: ["b/f"]), .init(name: "", date: ""))
+        }
+        #expect(hole([.init(diameter: 2.5, depth: 20.401), .init(diameter: 3.4), .init(diameter: 6, depth: 3)], 2)
+            == "2× Ø2.5 hole 20.4 deep, Ø3.4 wider part, Ø6 recess 3 deep")
+        #expect(hole([.init(diameter: 5.5, depth: 8)]) == "Ø5.5, 8 deep" && hole([.init(diameter: 1.2)]) == "Ø1.2")
     }
 
     @Test func nothingIsWrittenOverAnythingElse() async throws {
         for (name, doc) in DrawingParts.all {
             let model = try await loaded(doc)
-            let page = model.drawingPage(try await model.makeDrawing())
-            #expect(faults(page).isEmpty, "\(name): \(faults(page))")
+            for body in model.drawingPages {
+                let page = model.drawingPage(try await model.makeDrawing(of: body), of: body)
+                #expect(faults(page).isEmpty, "\(name), \(body ?? "all"): \(faults(page))")
+            }
         }
     }
 
@@ -346,7 +415,7 @@ enum DrawingParts {
     @Test func paperIsPrintedAtItsTrueSize() async throws {
         let model = try await loaded(DrawingParts.plate)
         let page = model.drawingPage(try await model.makeDrawing())
-        let info = try #require(DocumentModel.printOperation(page, title: "Plate")).printInfo
+        let info = try #require(DocumentModel.printOperation([page], title: "Plate")).printInfo
         #expect(info.scalingFactor == 1 && info.orientation == (page.size.x > page.size.y ? .landscape : .portrait))
         let paper = info.paperSize
         #expect(abs(max(paper.width, paper.height) - 841.9) < 1.5 && abs(min(paper.width, paper.height) - 595.3) < 1.5, "\(paper)")
@@ -357,8 +426,8 @@ enum DrawingParts {
         let page = model.drawingPage(try await model.makeDrawing())
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).pdf")
         defer { try? FileManager.default.removeItem(at: url) }
-        #expect(model.writeDrawing(page, to: url) && PDFDocument(url: url)?.pageCount == 1 && model.lastExport?.files == [url])
-        #expect(!model.writeDrawing(page, to: URL(fileURLWithPath: "/no such folder/a.pdf")) && model.alert != nil)
+        #expect(model.writeDrawing([page], to: url) && PDFDocument(url: url)?.pageCount == 1 && model.lastExport?.files == [url])
+        #expect(!model.writeDrawing([page], to: URL(fileURLWithPath: "/no such folder/a.pdf")) && model.alert != nil)
     }
 
     /// The views are made in the background; what is left for the main thread, at each click, has to be quick even for a part with
@@ -389,9 +458,11 @@ enum DrawingParts {
                 for v in DrawingView.allCases { for e in part.edges.prefix(14) { for s in targets.sizes(of: e.ref, in: v) { model.addToDrawing(s, on: part) } } }
             }
             let page = model.drawingPage(part)
-            try #require(page.pdf(title: name)).write(to: dir.appendingPathComponent("\(name).pdf"))
-            guard name == "plate" else { continue }
-            let gone = DrawingSpot(edge: EdgeRef(body: "p", edge: "gone"), place: .center)
+            var pages = [page]
+            for body in model.drawingPages.dropFirst() { pages.append(model.drawingPage(try await model.makeDrawing(of: body), of: body)) }
+            try #require(DrawingPage.pdf(pages, title: name)).write(to: dir.appendingPathComponent("\(name).pdf"))
+            guard name == "box with lid" else { continue }
+            let gone = DrawingSpot(edge: EdgeRef(body: "b", edge: "gone"), place: .center)
             model.mutate("") { $0.drawing.added.append(DrawingSize(view: .top, kind: .round, from: gone)) }
             let host = NSHostingView(rootView: DrawingDialog(model: model, part: part).background(Color(nsColor: .windowBackgroundColor)))
             host.frame = NSRect(origin: .zero, size: host.fittingSize)
