@@ -65,7 +65,7 @@ import simd
         #expect(model.document == document, "nothing is changed by trying")
         #expect(model.stressOutcome?.margin == outcome.margin, "the result on screen stays")
         let fixes = try #require(model.activeStressFixes)
-        #expect(fixes.tried.count == 3 && fixes.tried.allSatisfy { $0.margin != nil }, "\(fixes.tried)")
+        #expect(fixes.tried.count == 4 && fixes.tried.allSatisfy { $0.margin != nil }, "\(fixes.tried)")
         #expect(fixes.tried.map { $0.margin ?? 0 } == fixes.tried.map { $0.margin ?? 0 }.sorted(by: >), "best first")
         let walls = try #require(fixes.tried.first { if case .walls = $0.kind { true } else { false } })
         #expect(walls.title == "4 walls instead of 2")
@@ -92,6 +92,24 @@ import simd
         let after = try #require(model.stressOutcome).margin(longTerm: false)
         #expect(abs(after - (side.margin ?? 0)) < 0.02 * after, "the margin is the one that was promised: \(after) against \(side)")
         #expect(model.activeStressFixes == nil, "the comparison was about the run before")
+    }
+
+    /// Only the foot, where it is worked hardest, printed solid: it helps, and the next run gives the margin that was promised.
+    @Test func theWeakestSpotPrintedSolidKeepsItsPromise() async throws {
+        let model = try await post()
+        model.tryStressFixes()
+        await model.stressTask?.value
+        let fixes = try #require(model.activeStressFixes)
+        let fix = try #require(fixes.tried.first { if case .solidSpot = $0.kind { true } else { false } })
+        #expect(StressFix.helps(fix.margin ?? 0, over: fixes.now), "\(fix) against \(fixes.now)")
+        model.useStressFix(fix)
+        await model.stressTask?.value
+        let spot = try #require(model.solidSpots.first)
+        #expect(model.solidSpots.count == 1 && spot.z < 25 && spot.walls == 4, "\(spot)")
+        let after = try #require(model.stressOutcome).margin(longTerm: false)
+        #expect(!model.stressStale && abs(after - (fix.margin ?? 0)) < 0.02 * after, "\(after) against \(fix)")
+        model.removeSolidSpot(spot)
+        #expect(model.stressStale && model.document.printChoices.isEmpty)
     }
 
     @Test func aSideChosenInPrintMakesTheResultOutOfDate() async throws {

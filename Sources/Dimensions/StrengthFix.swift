@@ -15,6 +15,8 @@ struct StressFix: Equatable, Identifiable {
         case walls(Int)
         /// The body and the flat face to put on the bed.
         case side(FeatureID, String)
+        /// Only the weakest spot printed solid, the rest as it is.
+        case solidSpot(SolidSpot)
     }
 
     var kind: Kind
@@ -125,6 +127,13 @@ extension DocumentModel {
             more.walls *= Double(more.wallLoops) / Double(fill.wallLoops)
             tries.append(Try(kind: .walls(more.wallLoops), title: "\(more.wallLoops) walls instead of \(fill.wallLoops)", filament: line, fill: more, layersUp: ups))
         }
+        if !fill.isSolid, let k = outcome.weakestNode {
+            // Big enough to spread the load past the spot, and still a small part of the whole.
+            let spot = SolidSpot(body: weakest.id, at: outcome.mesh.nodes[k], radius: min(max(8, 0.12 * outcome.diagonal), 30), walls: fill.wallLoops + 2)
+            var stronger = fill
+            stronger.solidSpots.append(spot)
+            tries.append(Try(kind: .solidSpot(spot), title: "Only the weakest spot printed solid", filament: line, fill: stronger, layersUp: ups))
+        }
         if let side = Self.otherSides(of: body, outcome, weakest).first {
             var turned = ups
             turned[weakest.id] = -side.down
@@ -188,8 +197,35 @@ extension DocumentModel {
             mutate("This Side Down") { $0.printDown[body] = face }
             overlayRevision += 1
             if stressTestMissing == nil { runStressTest() }
+        case .solidSpot(let spot):
+            mutate("Print Weakest Spot Solid") { $0.printChoices.solidSpots = ($0.printChoices.solidSpots ?? []) + [spot] }
+            overlayRevision += 1
+            if stressTestMissing == nil { runStressTest() }
         case .filament, .walls: break
         }
+    }
+
+    // MARK: spots printed solid
+
+    /// The spots of the bodies there are.
+    var solidSpots: [SolidSpot] { (document.printChoices.solidSpots ?? []).filter { spot in bodies.contains { $0.id == spot.body } } }
+
+    /// For each body its solid spots where they are in the file: `poses` moves each body there; none leaves it as drawn.
+    func solidSpots(of bodies: [FeatureID], poses: [PrintLayout.Pose] = []) -> [[SolidSpot]] {
+        let all = document.printChoices.solidSpots ?? []
+        return bodies.enumerated().map { n, id in
+            all.filter { $0.body == id }.map { spot in
+                SolidSpot(body: id, at: n < poses.count ? poses[n].point(spot.at) : spot.at, radius: spot.radius, walls: spot.walls)
+            }
+        }
+    }
+
+    func removeSolidSpot(_ spot: SolidSpot) {
+        mutate("Remove Solid Spot") { doc in
+            let left = (doc.printChoices.solidSpots ?? []).filter { $0 != spot }
+            doc.printChoices.solidSpots = left.isEmpty ? nil : left
+        }
+        overlayRevision += 1
     }
 }
 
@@ -208,6 +244,7 @@ extension StressPanel {
         case .filament: "Choose it under Colour & Filament."
         case .walls: "Set it in Bambu Studio, or ask the print service for it."
         case .side: nil
+        case .solidSpot: "It goes along in the 3MF file, and Bambu Studio prints it that way. Costs little filament."
         }
     }
 

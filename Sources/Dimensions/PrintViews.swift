@@ -16,7 +16,7 @@ struct PrintSidebar: View {
             if model.isHidden(body.id) { return "Hidden, so not printed" }
             if model.isReference(body.id) { return "Only a reference, not printed" }
             guard let way = scene?.way(of: body.id)?.words else { return nil }
-            return way.prefix(1).uppercased() + way.dropFirst() + (model.pickedDown(of: body) != nil ? ", as you picked" : "")
+            return way.prefix(1).uppercased() + way.dropFirst() + (model.userDown(of: body) != nil ? ", as you picked" : model.pickedDown(of: body) != nil ? ", so the nut can go in" : "")
         }) { EmptyView() } items: { EmptyView() }
     }
 }
@@ -33,7 +33,8 @@ struct PrintColumn: View {
                     Section { PrintCheckResult(model: model) }
                     if model.printScene != nil {
                         Section("On the bed") { TurnOnBedRows(model: model) }
-                        Section("Filament") { FilamentRows(model: model) }
+                        if !model.nutPausesOnBed.isEmpty { Section("Nuts to put in") { NutPauseRows(model: model) } }
+                        Section("Time and filament") { FilamentRows(model: model) }
                         Section("Print settings") { PrintChoiceRows(model: model) }
                     }
                     if model.printPreview, model.visualStyle.isShaded {
@@ -41,6 +42,7 @@ struct PrintColumn: View {
                     }
                 }
                 .formStyle(.grouped)
+                .task(id: model.estimateQuestion) { await model.estimatePrint() }
                 PrintFooter(model: model)
             }
         }
@@ -99,17 +101,60 @@ private struct TurnOnBedRows: View {
     }
 }
 
-/// How much filament the shown bodies take, and in what.
-private struct FilamentRows: View {
+/// How long the print takes and how much filament, and in what: Bambu Studio's own numbers once it has sliced the part, the app's
+/// estimate of the filament until then.
+struct FilamentRows: View {
     let model: DocumentModel
 
     var body: some View {
-        if let grams = model.filamentGrams() {
+        let status = model.printEstimator.status
+        if case .ready(let e) = status {
+            LabeledContent("Time", value: "About \(PrintEstimate.timeText(e.seconds))")
+            LabeledContent(model.filamentLabel, value: PrintCheckPanel.gramsText(e.grams))
+            LabeledContent("Of that, supports", value: Self.supportText(e))
+            if let cost = PrintCheckPanel.costText(e.grams) { LabeledContent("Cost", value: "About \(cost)") }
+            if e.plates > 1 { LabeledContent("Plates", value: "\(e.plates)") }
+            caption("Sliced by Bambu Studio" + (model.printEstimator.settingsWords.map { " with \($0)" } ?? "") + "."
+                + (e.preparing >= 60 ? " \(PrintEstimate.timeText(e.preparing)) of the time is heating up and getting ready." : ""))
+        } else if let grams = model.filamentGrams() {
+            if status == .working {
+                LabeledContent("Time") {
+                    HStack(spacing: DS.Spacing.space3) {
+                        Text("Slicing…").foregroundStyle(.secondary)
+                        ProgressView().controlSize(.small)
+                    }
+                }
+            }
             LabeledContent(model.filamentLabel, value: "About \(PrintCheckPanel.gramsText(grams))")
             if let cost = PrintCheckPanel.costText(grams) { LabeledContent("Cost", value: "About \(cost)") }
-            Text("With \(PrintCheckPanel.settingsText(of: model)).A slicer's number can differ by a fifth.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            caption("With \(PrintCheckPanel.settingsText(of: model)). A slicer's number can differ by a fifth.")
+            if case .failed(let why) = status { caption("No printing time: \(why)") }
         }
+    }
+
+    static func supportText(_ e: PrintEstimate) -> String {
+        e.supportGrams < 0.05 ? "None" : "\(PrintCheckPanel.gramsText(e.supportGrams)) (\(max(1, Int((100 * e.supportGrams / e.grams).rounded()))) %)"
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The nuts that go in while it prints: at what height the printer has to wait, and how to tell it. Bambu Studio takes a pause only from
+/// its own files, so this one is set there by hand.
+private struct NutPauseRows: View {
+    let model: DocumentModel
+
+    var body: some View {
+        if model.hasTurnedNutPocket {
+            PanelMessage("As the part lies now, a nut's pocket doesn't open upwards, so the nut can't be put in. Turn it back, or make the pocket again.")
+        }
+        ForEach(Array(model.nutPausesOnBed.enumerated()), id: \.offset) { _, pause in
+            LabeledContent(pause.screw.map { "\($0) nut" } ?? "Nut", value: "Pause at \(String(format: "%.1f", pause.height)) mm")
+        }
+        Text("In Bambu Studio, slice, drag the layer slider at the right to that height, right-click its handle and choose Add Pause. When the printer waits, put the nut in and go on.")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -124,6 +169,19 @@ private struct PrintChoiceRows: View {
         row("Infill", [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.8, 1], \.infill, usual: picked?.infill.map(Self.percent)) { Self.percent($0) }
         row("Layer height", DocumentModel.printLayerHeights, \.layerHeight, usual: picked.map { Self.mm($0.layerHeight) }) { Self.mm($0) }
         row("Supports", [true, false], \.supports, usual: nil) { $0 ? "On" : "Off" }
+        row("Brim", PrintChoices.Brim.allCases, \.brim, usual: nil) { Self.words($0) }
+            .help("A flat rim round the first layer, which holds the part to the bed. You peel it off afterwards")
+        row("Seam", BambuStudioProcess.Seam.allCases, \.seam, usual: picked.map { Self.words($0.seam) }) { Self.words($0) }
+            .help("Where each layer starts and ends, seen as a line up the outside. At the back: on the side away from you on the bed")
+        ForEach(model.solidSpots, id: \.self) { spot in
+            LabeledContent("Solid spot") {
+                HStack(spacing: DS.Spacing.space4) {
+                    Text("\(String(format: "%g", (2 * spot.radius).rounded())) mm, in \(model.bodyName(spot.body))").foregroundStyle(.secondary)
+                    Button("Remove") { model.removeSolidSpot(spot) }.controlSize(.small)
+                }
+            }
+            .help("Printed solid because the strength test found it the weakest. It stays where it is when the design changes: run the test again then")
+        }
         Text(chosen.isEmpty ? "What you choose here is kept with the part and goes along to Bambu Studio."
             : "Kept with the part. In Bambu Studio they are each object's own settings (Objects, in the left panel).")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -131,6 +189,21 @@ private struct PrintChoiceRows: View {
 
     static func percent(_ v: Double) -> String { "\(Int((v * 100).rounded())) %" }
     static func mm(_ v: Double) -> String { String(format: "%g mm", v) }
+    static func words(_ b: PrintChoices.Brim) -> String {
+        switch b {
+        case .auto: "Where it is needed"
+        case .outside: "Round the outside"
+        case .none: "None"
+        }
+    }
+    static func words(_ s: BambuStudioProcess.Seam) -> String {
+        switch s {
+        case .aligned: "In one line"
+        case .nearest: "Wherever is nearest"
+        case .back: "At the back"
+        case .random: "Scattered"
+        }
+    }
 
     /// `usual`: what Bambu Studio has picked, when it is known. A value kept in the part that isn't among `values` is offered too.
     private func row<V: Hashable & Sendable>(_ title: String, _ values: [V], _ field: WritableKeyPath<PrintChoices, V?> & Sendable, usual: String?,

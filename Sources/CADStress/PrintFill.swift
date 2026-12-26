@@ -21,6 +21,8 @@ public struct PrintFill: Sendable, Equatable {
     public var infill: Double
     /// How many walls, for the panel's words.
     public var wallLoops: Int
+    /// The spots printed solid. The walls the slicer lays round them inside the part are not counted, which is on the careful side.
+    public var solidSpots: [SolidSpot] = []
 
     public init(wallLoops: Int, lineWidth: Double, top: Double, bottom: Double, infill: Double) {
         self.wallLoops = wallLoops
@@ -53,6 +55,17 @@ public struct PrintFill: Sendable, Equatable {
 
     /// For each element of a body's mesh that isn't all skin: ∫ s λi λj over it, per volume, with s the stiffness at a spot as a
     /// share of solid plastic's and λ the volume coordinates. `up`: the way the print is built up.
+    /// `body`: whose mesh it is, for its solid spots. An element counts as in one when its middle is.
+    public func moments(_ mesh: TetMesh, up: SIMD3<Double>, body: FeatureID) -> [Int: simd_double4x4] {
+        let spots = solidSpots.filter { $0.body == body }, all = moments(mesh, up: up)
+        guard !spots.isEmpty else { return all }
+        return all.filter { e, _ in
+            let n = mesh.elements[e].n
+            let middle = (0..<4).reduce(SIMD3<Double>.zero) { $0 + mesh.nodes[Int(n[$1])] } / 4
+            return !spots.contains { simd_distance($0.at, middle) < $0.radius }
+        }
+    }
+
     public func moments(_ mesh: TetMesh, up: SIMD3<Double>) -> [Int: simd_double4x4] {
         guard !isSolid, !mesh.elements.isEmpty else { return [:] }
         let up = simd_normalize(up)
