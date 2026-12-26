@@ -137,8 +137,10 @@ public enum PrintLayout {
 
         public init(_ body: KBody) { self.body = body }
 
+        /// The tight box round it.
+        public var box: (min: SIMD3<Double>, max: SIMD3<Double>)? { tightBounds(body) }
         /// Its tight box's size, mm.
-        public var size: SIMD3<Double> { tightBounds(body).map { $0.max - $0.min } ?? .zero }
+        public var size: SIMD3<Double> { box.map { $0.max - $0.min } ?? .zero }
 
         mutating func rotate(about centre: SIMD3<Double>, axis: SIMD3<Double>, angle: Double) throws {
             body = try body.rotated(about: centre, axis: axis, angle: angle)
@@ -216,8 +218,23 @@ public enum PrintLayout {
         return out
     }
 
-    /// The same, for bodies already laid flat.
-    public static func plates(_ flat: [Laid], bed: SIMD3<Double>, turn: Double = 0, groups: [[Int]]? = nil) throws -> Plates {
+    /// The bodies as often as they are printed: the first of each in the order given, then the further copies, each of which says which
+    /// body it is one of. Parts that go together (`groups`) are copied together, as often as the one that is wanted most.
+    public static func copies(_ counts: [Int], groups: [[Int]]? = nil) -> (sources: [Int], groups: [[Int]]?) {
+        let groups = groups ?? counts.indices.map { [$0] }
+        var sources = Array(counts.indices), all = groups
+        for group in groups {
+            for _ in 1..<max(1, group.map { counts[$0] }.max() ?? 1) {
+                all.append(group.indices.map { sources.count + $0 })
+                sources += group
+            }
+        }
+        return (sources, all)
+    }
+
+    /// The same, for bodies already laid flat. `places`: where the user put each body (that of a group's first counts for the group);
+    /// the ones without a place go on plates of their own after those.
+    public static func plates(_ flat: [Laid], bed: SIMD3<Double>, turn: Double = 0, groups: [[Int]]? = nil, places: [PrintPlace?] = []) throws -> Plates {
         var bodies = flat
         let groups = groups ?? bodies.indices.map { [$0] }
         func box(_ group: [Int]) -> (min: SIMD3<Double>, max: SIMD3<Double>)? { tightBounds(group.map { bodies[$0].body }) }
@@ -233,24 +250,34 @@ public enum PrintLayout {
         }
         let boxes = groups.map { box($0) ?? (min: .zero, max: .zero) }
         let dims = boxes.map { $0.max - $0.min }
-        let packed = PrintSplitBuilder.pack(dims, in: bed, gap: gap)
-        var plates = Array(repeating: 0, count: bodies.count)
+        var plates = Array(repeating: 0, count: bodies.count), taken = 0, loose: [Int] = []
+        for (g, group) in groups.enumerated() {
+            guard let first = group.first, first < places.count, let place = places[first] else { loose.append(g); continue }
+            let plate = max(0, place.plate), middle = corner(ofPlate: plate, bed: bed) + SIMD2(place.x, place.y)
+            taken = max(taken, plate + 1)
+            for i in group {
+                plates[i] = plate
+                try bodies[i].translate(SIMD3(middle.x - (boxes[g].min.x + boxes[g].max.x) / 2, middle.y - (boxes[g].min.y + boxes[g].max.y) / 2, 0))
+            }
+        }
+        guard !loose.isEmpty else { return Plates(bodies: bodies, plate: plates, count: taken) }
+        let packed = PrintSplitBuilder.pack(loose.map { dims[$0] }, in: bed, gap: gap)
         for plate in 0..<packed.plates {
-            let members = groups.indices.filter { packed.plate[$0] == plate }
+            let members = loose.indices.filter { packed.plate[$0] == plate }
             guard !members.isEmpty else { continue }
             // What is on the plate, to centre it.
             var extent = SIMD2<Double>(0, 0)
-            for g in members { extent = simd_max(extent, packed.at[g] + SIMD2(dims[g].x, dims[g].y)) }
-            let start = SIMD2(bed.x, bed.y) / 2 - extent / 2 + corner(ofPlate: plate, bed: bed)
-            for g in members {
-                let target = start + packed.at[g]
+            for m in members { extent = simd_max(extent, packed.at[m] + SIMD2(dims[loose[m]].x, dims[loose[m]].y)) }
+            let start = SIMD2(bed.x, bed.y) / 2 - extent / 2 + corner(ofPlate: taken + plate, bed: bed)
+            for m in members {
+                let g = loose[m], target = start + packed.at[m]
                 for i in groups[g] {
-                    plates[i] = plate
+                    plates[i] = taken + plate
                     try bodies[i].translate(SIMD3(target.x - boxes[g].min.x, target.y - boxes[g].min.y, 0))
                 }
             }
         }
-        return Plates(bodies: bodies, plate: plates, count: packed.plates)
+        return Plates(bodies: bodies, plate: plates, count: taken + packed.plates)
     }
 
     /// The tight box round several bodies.

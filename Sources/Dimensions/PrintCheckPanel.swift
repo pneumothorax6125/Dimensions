@@ -264,7 +264,7 @@ extension DocumentModel {
         guard !shown.isEmpty else { return nil }
         return shown.reduce(0) { total, b in
             let (volume, area) = bodyVolumeAndArea(b)
-            return total + FilamentEstimate.grams(volume: volume, area: area, density: FilamentEstimate.density(line: filamentLine(of: b.id)),
+            return total + Double(document.printPlan.count(of: b.id)) * FilamentEstimate.grams(volume: volume, area: area, density: FilamentEstimate.density(line: filamentLine(of: b.id)),
                                                   infill: infill, walls: walls)
         }
     }

@@ -23,6 +23,7 @@ extension DocumentModel {
         let pixels = (width: 1850, height: 1650)
         var options = SnapshotOptions()
         options.explode = 0.6
+        options.only = meshes.map(\.id).filter { !isHidden($0) }  // as drawn, whatever the workspace shows
         guard let picture = try? await ViewportSnapshot.render(self, direction: .iso, width: pixels.width, height: pixels.height, axes: false, options: options),
               let source = CGImageSourceCreateWithData(picture.png as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
         return AssemblyPage(title: partName, date: Date().formatted(date: .abbreviated, time: .omitted), picture: image,

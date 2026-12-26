@@ -32,6 +32,7 @@ struct PrintColumn: View {
                 Form {
                     Section { PrintCheckResult(model: model) }
                     if model.printScene != nil {
+                        Section("Pieces") { PrintPieceRows(model: model) }
                         Section("On the bed") { TurnOnBedRows(model: model) }
                         if !model.nutPausesOnBed.isEmpty { Section("Nuts to put in") { NutPauseRows(model: model) } }
                         Section("Time and filament") { FilamentRows(model: model) }

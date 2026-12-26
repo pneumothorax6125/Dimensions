@@ -345,6 +345,11 @@ final class DocumentModel {
     #if os(macOS)
     /// The bodies as they print (PrintScene.swift), kept until something about them changes.
     @ObservationIgnored var printSceneCache: PrintScene?
+    /// The one on the plate being dragged, by its place in the scene, and how far (PrintPlanTool.swift).
+    var plateDrag: PlateDrag?
+    /// Print ▸ Arrange is on: dragging a body moves it over the plate instead of turning the view.
+    var arrangingPlate = false
+    @ObservationIgnored var fastenerWaysCache: (key: [ObjectIdentifier], value: [FeatureID: SIMD3<Double>])?
     @ObservationIgnored var sideComparisonCache: (key: SideComparisonKey, value: SideComparison)?
     @ObservationIgnored var printMeshCache: (key: PrintScene.Key, revision: Int, meshes: [BodyMesh])?
     #endif
@@ -4165,16 +4170,25 @@ final class DocumentModel {
     /// Writes bodies to a file, alerting if that fails. False if it did. `layOut` (STL and 3MF) turns each body onto its best side
     /// for printing and places them side by side on the bed of the printer chosen in the Settings; the part itself is not changed.
     @discardableResult
-    func write(_ bodies: [BodyResult], format: ExportFormat, to url: URL, layOut: Bool = false) -> Bool {
+    func write(_ bodies: [BodyResult], format: ExportFormat, to url: URL, layOut: Bool = false, copies: Bool = true) -> Bool {
         do {
-            let source = bodies.map(\.body)
-            var kernel = source, poses: [PrintLayout.Pose] = []
+            var bodies = bodies, kernel = bodies.map(\.body), poses: [PrintLayout.Pose] = []
             if layOut && format != .step {
-                let bed = Preferences.printerVolume, groups = printGroups(bodies)
-                let laid = try PrintLayout.plates(PrintLayout.laid(source, bed: bed, downs: bodies.map(pickedDown), groups: groups), bed: bed,
-                                                  turn: document.printTurn, groups: groups).bodies
-                kernel = laid.map(\.body)
-                poses = laid.map(\.pose)
+                let plan = document.printPlan
+                let key = PrintScene.Key(bodies: bodies.map { ObjectIdentifier($0.body) }, ids: bodies.map(\.id), bed: Preferences.printerVolume,
+                                         turn: document.printTurn, downs: bodies.map(pickedDown), copies: bodies.map { copies ? plan.count(of: $0.id) : 1 },
+                                         // Where the user put them only counts for the plate they were looking at.
+                                         places: bodies.map { copies && bodies.map(\.id) == printBodies.map(\.id) ? plan.places[$0.id] ?? [] : [] })
+                let scene = try makePrintScene(bodies, key: key)
+                kernel = scene.plates.bodies.map(\.body)
+                poses = scene.plates.bodies.map(\.pose)
+                var seen: [FeatureID: Int] = [:]
+                bodies = scene.sources.map { i in
+                    var b = bodies[i]
+                    seen[b.id, default: 0] += 1
+                    if seen[b.id]! > 1 { b.name += " \(seen[b.id]!)" }
+                    return b
+                }
             }
             switch format {
             case .stl: try KBody.exportSTL(kernel, to: url)
