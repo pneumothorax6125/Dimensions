@@ -572,6 +572,8 @@ struct StatusBar: View {
             hintText(DocumentModel.sketchPlanePrompt + " · Esc to cancel")
         } else if model.pickingSideDown {
             hintText(model.sideDownPrompt + " · Esc to cancel")
+        } else if model.paintBrush != nil {
+            hintText(model.paintPrompt + " · Esc when done")
         } else if model.pickingFitSpot {
             hintText(model.fitSpotPrompt + " · Esc to cancel")
         } else if model.makingMove != nil {

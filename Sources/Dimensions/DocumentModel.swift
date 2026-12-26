@@ -351,7 +351,13 @@ final class DocumentModel {
     var arrangingPlate = false
     @ObservationIgnored var fastenerWaysCache: (key: [ObjectIdentifier], value: [FeatureID: SIMD3<Double>])?
     @ObservationIgnored var sideComparisonCache: (key: SideComparisonKey, value: SideComparison)?
-    @ObservationIgnored var printMeshCache: (key: PrintScene.Key, revision: Int, meshes: [BodyMesh])?
+    @ObservationIgnored var printMeshCache: (key: PrintScene.Key, revision: Int, changes: [ColorChange], meshes: [BodyMesh], parts: [PrintPart])?
+    /// Print ▸ Paint is on: what a click on a face does (PrintPaint.swift).
+    var paintBrush: PaintBrush?
+    var showPaint = false
+    @ObservationIgnored var vaseCache: (key: PrintScene.Key, problem: String?)?
+    /// Why the last click painted nothing.
+    var paintNote: String?
     #endif
     /// The printer bed is drawn: turned on in the View menu, or always while Print is open.
     var printerBedShown: Bool { showPrinterBed || workspace == .print }
@@ -1421,6 +1427,7 @@ final class DocumentModel {
     func faceLooks(for visible: [BodyMesh]) -> [[Int: Renderer.FaceLook]] {
         if workspace == .mold, moldCheckView { return moldCheckLooks(for: visible) }
         #if os(macOS)
+        if let looks = paintLooks(for: visible) { return looks }
         if let tints = strengthTints(for: visible) { return tints }
         #endif
         let previewing = faceColorPreview != nil || faceRoughnessPreview != nil
@@ -2063,6 +2070,7 @@ final class DocumentModel {
         }
         if pickingSideDown { return pickSideDown(pick) }
         #if os(macOS)
+        if paintBrush != nil { return paintFace(pick) }
         if pickingFitSpot { return pickFitSpot(pick) }
         #endif
         if makingMove != nil { return pickPieceToMove(pick) }
@@ -4196,7 +4204,7 @@ final class DocumentModel {
             case .threeMF:
                 try ThreeMF.write(zip(bodies, kernel).map { b, body in
                     (name: b.name, body: body, color: document.bodyColors[b.id], faceColors: faceColors(of: b.id))
-                }, to: url, choices: document.printChoices, spots: solidSpots(of: bodies.map(\.id), poses: poses))
+                }, to: url, choices: document.printChoices, spots: solidSpots(of: bodies.map(\.id), poses: poses), ids: bodies.map(\.id))
             }
             return true
         } catch {

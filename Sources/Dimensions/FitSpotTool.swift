@@ -233,8 +233,7 @@ extension DocumentModel {
             doc.bodyColors[id] = document.bodyColors[from]
             if let bottom = piece.bottom { doc.printDown[id] = bottom }
         }
-        doc.printChoices = document.printChoices
-        doc.printChoices.solidSpots = nil  // they are about the whole part
+        doc.printChoices = document.printChoices.withoutPlaces  // those are about the whole part
         return doc
     }
 

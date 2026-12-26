@@ -200,6 +200,38 @@ extension Regenerator {
             tool = try B.solid(holes, on: Frame(origin: frame.origin + 0.5 * n, normal: n, xAxis: frame.xAxis), along: -n, distance: deep + 0.51, id: feature.id)
             operation = .cut
 
+        case .lattice:
+            let (frame0, n) = try flat(), frame = frame0.upright
+            let side = try mm(f.size), strut = try mm(f.gap), edge = try mm(f.margin), deep = try mm(f.depth)
+            guard side >= 3, strut >= 0.4, deep >= 0.1 else { throw KernelError(message: "the triangles have to be at least 3 mm long, with struts of at least 0.4 mm between them") }
+            let rim = try B.rim(of: name, on: body, in: frame)
+            guard let lo = rim.map({ simd_min($0.a, $0.b) }).reduce(nil, { a, b in a.map { simd_min($0, b) } ?? b }),
+                  let hi = rim.map({ simd_max($0.a, $0.b) }).reduce(nil, { a, b in a.map { simd_max($0, b) } ?? b }) else { throw KernelError(message: "the face is empty") }
+            // The struts' middles make a net of triangles; each hole is one of them, smaller by half a strut all round.
+            let pitch = side + strut * 3.0.squareRoot(), row = pitch * 3.0.squareRoot() / 2, corner = side / 3.0.squareRoot()
+            let middle = (lo + hi) / 2, columns = Int((hi.x - lo.x) / pitch / 2) + 2, rows = Int((hi.y - lo.y) / row / 2) + 1
+            guard (2 * columns + 1) * (2 * rows + 1) * 2 <= 4 * B.most else { throw KernelError(message: "that is too many triangles: make them longer") }
+            func fits(_ t: [SIMD2<Double>]) -> Bool {
+                let sides = t.indices.map { (a: t[$0], b: t[($0 + 1) % 3]) }
+                return t.allSatisfy { p in B.inside(p, rim) && rim.allSatisfy { B.distance(p, $0) >= edge - 1e-6 } }
+                    && rim.allSatisfy { r in !B.inside(r.a, sides) && sides.allSatisfy { B.distance(r.a, $0) >= edge - 1e-6 } }
+            }
+            var holes: [[SIMD2<Double>]] = []
+            for j in -rows...rows {
+                for k in -columns...columns {
+                    let start = middle + SIMD2((Double(k) + (j % 2 == 0 ? 0 : 0.5)) * pitch, Double(j) * row)
+                    // One with its point up, standing on this row, and one hanging from the next.
+                    for (c, turn) in [(start + SIMD2(0, -row / 6), 0.5 * Double.pi), (start + SIMD2(pitch / 2, row / 6), -0.5 * Double.pi)] {
+                        let t = (0..<3).map { c + corner * SIMD2(cos(turn + 2 * .pi * Double($0) / 3), sin(turn + 2 * .pi * Double($0) / 3)) }
+                        if fits(t) { holes.append(t) }
+                    }
+                }
+            }
+            guard !holes.isEmpty else { throw KernelError(message: "no triangle fits on this face: make the triangles or the solid edge smaller") }
+            guard holes.count <= B.most else { throw KernelError(message: "that is \(holes.count) triangles: make them longer") }
+            tool = try B.solid(holes, on: Frame(origin: frame.origin + 0.5 * n, normal: n, xAxis: frame.xAxis), along: -n, distance: deep + 0.51, id: feature.id)
+            operation = .cut
+
         case .livingHinge:
             let (frame, n) = try flat(), wide = try mm(f.size), web = try mm(f.depth), at = SIMD2(try mm(f.u), try mm(f.v))
             guard wide >= 0.5, web >= 0.1 else { throw KernelError(message: "the strip has to be at least 0.5 mm wide and 0.1 mm thick") }

@@ -115,6 +115,7 @@ extension DocumentModel {
         #if os(macOS)
         arrangingPlate = false
         plateDrag = nil
+        endPainting()
         #endif
         dropUnusableEdges()
         // The timeline goes on the way into Split, Print, Test or Mold, and comes back (if it was open) on the way out of them.
