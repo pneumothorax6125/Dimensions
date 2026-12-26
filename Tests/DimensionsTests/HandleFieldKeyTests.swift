@@ -343,6 +343,21 @@ import Testing
         #expect(abs((turned.max.x - turned.min.x) - (before.max.y - before.min.y)) < 1e-6, "the preview shows it turned")
     }
 
+    /// "It can't be zero": a move typed back to nothing was refused, and so was Return on a pasted copy, which starts at 0.
+    @Test func aMoveOrTurnMayBeZero() async throws {
+        let m = try await model()
+        m.run(.move)
+        m.click(PickID(body: 0, face: 0), additive: false)
+        try await settle(m)
+        let id = try #require(m.selectedFeature)
+        #expect(m.commitHandle("0 mm"), "\(m.handleProblem ?? "")")
+        #expect(m.commitHandle("12") && m.commitHandle("0"), "\(m.handleProblem ?? "")")
+        guard case .move(let mf)? = m.document.features.last?.kind else { Issue.record("expected a move"); return }
+        #expect(mf.dx == "0 mm")
+        m.setRotating(true, of: id)
+        #expect(m.commitHandle("0"), "\(m.handleProblem ?? "")")
+    }
+
     @Test func switchingAxisKeepsWhatWasTyped() async throws {
         let m = try await model()
         m.run(.move)

@@ -3219,8 +3219,10 @@ final class DocumentModel {
         case .move(let mf):
             guard let middle = manipulatorMiddle(id, mf) else { return nil }
             let dir = Regenerator.direction(mf.arrow)
-            if mf.rotating { return handle("Rotate \(mf.arrow.rawValue)", middle, dir, mf.turn(mf.arrow), unit: .angle, negative: true) }
-            return handle("Move \(mf.arrow.rawValue)", middle, dir, mf.distance(mf.arrow), negative: true)
+            var h = mf.rotating ? handle("Rotate \(mf.arrow.rawValue)", middle, dir, mf.turn(mf.arrow), unit: .angle, negative: true)
+                : handle("Move \(mf.arrow.rawValue)", middle, dir, mf.distance(mf.arrow), negative: true)
+            h.allowsZero = true  // back where it was, or not along this axis
+            return h
         case .rotate(let rf):
             guard let inputs = result.featureInputs[id], let center = Regenerator.center(of: Array(inputs.values)),
                   let box = inputs.values.first?.bounds else { return nil }

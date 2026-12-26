@@ -216,6 +216,12 @@ import simd
 
         model.click(try pick(model, "a.top"), additive: false)
         #expect(!model.deleteSelected() && model.document.features.count == 1, "a picked face is not a step")
+        // A body picked in the browser: the same as its own menu's Delete, which ⌫ only answered with a beep.
+        model.selection = [PickID(wholeBody: 0)]
+        let before = model.document
+        #expect(model.deleteSelected() && model.document.features.isEmpty)
+        model.mutate("Put it back") { $0 = before }
+        try await settle(model)
         model.selection = []
         model.selectedFeature = "a"
         model.setWorkspace(.print)

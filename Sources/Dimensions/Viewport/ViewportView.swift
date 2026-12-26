@@ -2547,11 +2547,13 @@ extension DocumentModel {
     }
 
     /// Edit ▸ Delete (⌫): what is selected in an open sketch, else the selected step of the timeline. False when there is nothing
-    /// to delete: nothing selected, a face or a body picked (which is no step), or a locked step.
+    /// to delete: nothing selected, a face picked (which is no step), or a locked step. A whole body picked in the browser is the
+    /// step it is named after, as in its own menu.
     @discardableResult
     func deleteSelected() -> Bool {
         if deleteInSketch() { return true }
-        guard !workspace.hidesTimeline, pendingTool == nil, selection.isEmpty, let step = selectedFeature, !isLocked(step),
+        let picked = selectedBody ?? (selection.isEmpty ? selectedFeature : nil)
+        guard !workspace.hidesTimeline, pendingTool == nil, let step = picked, !isLocked(step),
               document.index(of: step) != nil else { return false }
         askThenDeleteFeature(step)
         return true
