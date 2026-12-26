@@ -173,6 +173,9 @@ extension DocumentModel {
         }
 #endif
         if let open {
+            for part in ReadyMadePart.allCases {
+                add("New \(part.title)", "File", keywords: "ready made template storage drawer box grid extrusion profile corner") { open(part.document) }
+            }
             add("New Fit Test", "File", keywords: "clearance gap peg slide tolerance print") { open(.fitTest()) }
             for size in BoltSize.all {
                 add("New Bolt Fit Test \(size.name)", "File", keywords: "screw nut insert hole size press slip tolerance print") { open(.boltFitTest(size)) }

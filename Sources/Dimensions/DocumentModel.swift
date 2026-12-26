@@ -676,6 +676,8 @@ final class DocumentModel {
     /// The name given to a part that has no file yet (see `namePart`).
     var unsavedName: String?
     var alert: AlertInfo?
+    /// A ready-made part asked for with the toolbar's button: the window opens it as a part of its own and clears this.
+    var wantedPart: ReadyMadePart?
     /// What an AI client connected to Dimensions is doing to this part right now ("Creating Box1"), shown in the
     /// status bar so the user can tell the model is being changed from outside. Nil when nothing is. Not saved.
     var aiActivity: String?
