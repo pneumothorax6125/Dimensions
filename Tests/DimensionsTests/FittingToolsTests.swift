@@ -602,7 +602,7 @@ import simd
         var old = CADDocument()
         old.features = openBox
         let text = String(decoding: try JSONEncoder().encode(old), as: UTF8.self)
-        #expect(!["snapLid", "hinge", "screwPost"].contains { text.contains($0) })
+        #expect(!["snapLid", "hinge", "screwPost", "printShape"].contains { text.contains($0) })
     }
 
     /// Renaming a parameter reaches into the new steps.

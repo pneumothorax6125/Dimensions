@@ -23,6 +23,7 @@ extension Feature {
         case .snapLid: return DesignTool.snapLid.symbol
         case .hinge: return DesignTool.hinge.symbol
         case .screwPost: return DesignTool.screwPost.symbol
+        case .printShape(let p): return p.style.symbol
         case .thread: return DesignTool.thread.symbol
         case .pipe: return DesignTool.pipe.symbol
         case .move: return DesignTool.move.symbol

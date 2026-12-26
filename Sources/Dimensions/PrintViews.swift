@@ -92,6 +92,10 @@ private struct TurnOnBedRows: View {
             Button("Reset") { note = nil; model.setPrintTurn(0) }.disabled(model.document.printTurn == 0)
         }
         if let note { Text(note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+        if model.canBevelBedEdge {
+            Button("Bevel the Bottom Edge") { model.bevelBedEdge() }
+                .help("The first layers are pressed a little wide on the bed. A 0.4 mm bevel round the bottom keeps them from sticking out. It is a step in the design, which you can change or delete")
+        }
     }
 }
 
