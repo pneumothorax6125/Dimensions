@@ -56,7 +56,7 @@ import simd
         let plate = [box(60, 40, 3)]
         let cases: [(PrintShapeFeature.Style, [Feature], SIMD3<Double>, SIMD3<Double>)] = [
             (.teardrop, sideways, SIMD3(0, 0, 15), SIMD3(0, 1, 0)), (.bridge, bored, SIMD3(0, 0, 2), SIMD3(1, 0, 0)), (.grip, plate, SIMD3(0, 0, 50), down),
-            (.honeycomb, plate, SIMD3(0, 0, 50), down), (.livingHinge, plate, SIMD3(10, 0, 50), down), (.ball, plate, SIMD3(0, 0, 50), down),
+            (.honeycomb, plate, SIMD3(0, 0, 50), down), (.lattice, plate, SIMD3(0, 0, 50), down), (.livingHinge, plate, SIMD3(10, 0, 50), down), (.ball, plate, SIMD3(0, 0, 50), down),
             (.socket, plate, SIMD3(0, 0, 50), down), (.nutPocket, upright, SIMD3(0, 0, 15), SIMD3(1, 0, 0)),
         ]
         #expect(Set(cases.map(\.0)) == Set(PrintShapeFeature.Style.allCases))

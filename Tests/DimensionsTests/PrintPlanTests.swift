@@ -126,6 +126,107 @@ import simd
         #expect(model.progressWords(of: changed) == "Changed since it was printed" && !model.isPrinted(changed))
     }
 
+    // MARK: colours and painting
+
+    private func click(_ model: DocumentModel, _ body: Int, _ face: String) throws {
+        let n = try #require(model.meshes[body].mesh.faceNames.firstIndex(of: face))
+        model.click(PickID(body: model.meshes[body].index, face: n), additive: false)
+    }
+
+    @Test func aColourChangeShowsOnThePlateAndGoesInTheFile() async throws {
+        let model = try await boxes()
+        model.addColorChange(to: "a")
+        let change = try #require(model.document.printChoices.colorChanges(of: "a").first)
+        #expect(change.height == 5 || abs(change.height - 5) < 0.11, "\(change)")
+        #expect(model.document.bodyColors["a"] != nil && model.document.bodyColors["a"] != change.color, "what is under it needs a colour as well")
+        #expect(model.printShownMeshes.map(\.id) == ["a", "a", "b"] && model.shownColors == [model.document.bodyColors["a"], change.color, nil])
+        let zs = model.printShownMeshes[1].mesh.positions.enumerated().filter { $0.offset % 3 == 2 }.map(\.element)
+        #expect(abs((zs.min() ?? 0) - Float(change.height)) < 1e-3 && abs((zs.max() ?? 0) - 10) < 1e-3)
+        #expect(model.printSlots.count == 2 && model.colorCost.changes > 15, "B beside it stays on the first filament, so they swap in every layer from there")
+        model.mutate("Hide") { $0.hidden.insert("b") }
+        #expect(model.printShownMeshes.count == 2 && model.colorCost.changes == 1, "\(model.colorCost)")
+        // The two swap places.
+        model.setSlot(1, of: change.color)
+        #expect(model.printSlots.first == change.color && model.printSlots.count == 2)
+        model.replace(change, with: ColorChange(body: "a", height: 50, color: change.color))
+        #expect(model.printShownMeshes.count == 1 && model.colorCost.changes == 0, "over the top of it")
+    }
+
+    @Test func paintedFacesAreKeptAndTakenOffAgain() async throws {
+        let model = try await boxes()
+        model.startPainting(.fuzzy)
+        try click(model, 0, "a.right")
+        #expect(model.facePaint == [FacePaint(body: "a", face: "a.right", fuzzy: true)])
+        #expect(model.paintLooks(for: model.visibleMeshes)?.first?.count == 1)
+        model.startPainting(.ironed)
+        try click(model, 0, "a.right")
+        #expect(model.paintNote?.contains("straight up") == true && model.facePaint.first?.ironed == false)
+        try click(model, 0, "a.top")
+        #expect(model.facePaint.count == 2)
+        model.startPainting(.plain)
+        try click(model, 0, "a.right")
+        try click(model, 0, "a.top")
+        #expect(model.facePaint.isEmpty && model.document.printChoices.isEmpty)
+        let blue = BodyColor(hex: "#0000FF")!
+        model.startPainting(.color(blue))
+        try click(model, 0, "a.top")
+        #expect(model.faceColors(of: "a") == ["a.top": blue])
+        model.setWorkspace(.design)
+        #expect(model.paintBrush == nil)
+    }
+
+    @Test func finerLayersAndVases() async throws {
+        let model = try await boxes()
+        model.addLayerRange(to: "a")
+        let range = try #require(model.document.printChoices.layerRanges(of: "a").first)
+        #expect(range.to == 10 && abs(range.from - 5) < 0.11 && range.layer < model.printLayerHeight)
+        model.replace(range, with: LayerRange(body: "a", from: 9, to: 8, layer: 0.1))
+        #expect(model.document.printChoices.layerRanges(of: "a") == [range], "the wrong way round")
+        #expect(model.vaseProblem?.contains("one vase on a plate") == true)
+        model.mutate("Hide") { $0.hidden.insert("b") }
+        #expect(model.vaseProblem == nil, "\(model.vaseProblem ?? "")")
+        model.startPainting(.open)
+        try click(model, 0, "a.right")
+        #expect(model.paintNote?.contains("lying down") == true && model.facePaint.isEmpty)
+        try click(model, 0, "a.top")
+        #expect(model.facePaint.first?.open == true)
+
+        // A tube is hollow: only its outside would be printed.
+        var d = CADDocument()
+        d.features = [Feature(id: "a", name: "A", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "40 mm", length: "40 mm", height: "10 mm"))),
+                      Feature(id: "s", name: "S", .shell(ShellFeature(body: "a", faces: [FaceRef(body: "a", face: "a.top")], thickness: "2 mm")))]
+        let cup = DocumentModel(document: d)
+        try await settle(cup)
+        cup.setWorkspace(.print)
+        #expect(cup.vaseProblem?.contains("hollow") == true)
+    }
+
+    @Test func anInlayPrintsInsideItsBody() async throws {
+        let model = try await boxes()
+        var s = Sketch()
+        s.addRectangle(5, 5, 15, 15)
+        model.mutate("Sketch") { $0.addFeature(Feature(id: "s", name: "S", .sketch(SketchFeature(plane: .face(FaceRef(body: "a", face: "a.top")), sketch: s)))) }
+        try await settle(model)
+        model.selectedFeature = "s"
+        #expect(model.inlaySketch?.sketch == "s")
+        let before = try #require(model.bodies.first?.body.volume)
+        model.makeInlay()
+        try await settle(model)
+        try #require(model.result?.errors.isEmpty == true && model.bodies.count == 3, "\(model.result?.errors ?? [:])")
+        let inlay = try #require(model.bodies.first { model.isInlay($0.id) })
+        #expect(abs(inlay.body.volume + model.bodies[0].body.volume - before) < 0.01, "it fills the pocket exactly")
+        let b = try #require(inlay.body.bounds), a = try #require(model.bodies[0].body.bounds)
+        #expect(abs(b.max.z - a.max.z) < 1e-6, "flush with the face")
+        let scene = try #require(model.printScene)
+        #expect(scene.groups.count == 2)
+        #expect(model.printSlots.count == 2 && model.colorCost.changes >= 2)
+        let url = FileManager.default.temporaryDirectory.appending(path: "inlay-\(UUID().uuidString).3mf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(model.write(model.printBodies, format: .threeMF, to: url, layOut: true))
+        let text = String(decoding: try Data(contentsOf: url), as: UTF8.self)
+        #expect(text.components(separatedBy: "<item ").count - 1 == 2, "the inlay is no object of its own")
+    }
+
     @Test func aBoltLiftsOffOverItsHead() {
         let boxes: [(min: SIMD3<Float>, max: SIMD3<Float>)] = [(SIMD3(0, 0, 0), SIMD3(40, 40, 20)), (SIMD3(0, 0, 20), SIMD3(40, 40, 24)), (SIMD3(17, 17, 12), SIMD3(23, 23, 27))]
         let out = ExplodedView.offsets(boxes: boxes, amount: 0.6, fasteners: [nil, nil, SIMD3(0, 0, 1)])

@@ -86,7 +86,7 @@ import Testing
     @Test func thePrintToolsAreAllThere() async throws {
         let model = try await box()
         model.setWorkspace(.print)
-        #expect(PrintToolbar(model: model).sections.map(\.id) == ["printer", "filament", "preview", "split", "side", "fit", "order", "drawing"])
+        #expect(PrintToolbar(model: model).sections.map(\.id) == ["printer", "filament", "preview", "split", "side", "paint", "fit", "order", "drawing"])
         #expect(PrintToolbar.statusText(model).hasPrefix("About "))
     }
 }

@@ -47,6 +47,17 @@ struct PrintToolbar: View {
                         .disabled(nothing)
                 }
             },
+            ToolSection("paint") {
+                MoldGroup(title: "Paint") {
+                    PopoverToolButton(title: "Paint", icon: "paint",
+                                      help: nothing ? "Show a body first: there is nothing to paint"
+                                          : "Print single faces in another colour, rough, ironed, or without supports",
+                                      shown: Binding(get: { model.showPaint }, set: { model.togglePaint($0) }), marked: model.paintBrush != nil) {
+                        PaintPanel(model: model, close: $0)
+                    }
+                    .disabled(nothing)
+                }
+            },
             ToolSection("fit") {
                 MoldGroup(title: "Fit") {
                     PopoverToolButton(title: "Fit", icon: "fit", help: "How much room your printer needs between parts that slide together") {

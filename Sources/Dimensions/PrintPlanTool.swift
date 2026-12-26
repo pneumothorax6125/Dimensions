@@ -22,7 +22,7 @@ extension DocumentModel {
     /// The bodies that print together with this one, itself included.
     private func printMates(of body: FeatureID) -> [FeatureID] {
         let ids = bodies.map(\.id)
-        return result?.printGroups(of: ids).first { $0.contains { ids[$0] == body } }?.map { ids[$0] } ?? [body]
+        return printGroups(of: ids).first { $0.contains { ids[$0] == body } }?.map { ids[$0] } ?? [body]
     }
 
     func setPrintCount(_ n: Int, of body: FeatureID) {
@@ -40,6 +40,7 @@ extension DocumentModel {
         arrangingPlate.toggle()
         plateDrag = nil
         if arrangingPlate, pickingSideDown { toggleSideDownPick() }
+        if arrangingPlate { endPainting() }
     }
 
     /// Takes hold of what the ray hits first on the plates. `body`: the one under the pointer, when it is known.

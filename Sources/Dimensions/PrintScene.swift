@@ -102,13 +102,27 @@ extension DocumentModel {
     /// What the viewport draws in Print.
     var printShownMeshes: [BodyMesh] {
         guard let scene = printScene else { return [] }
-        if let kept = printMeshCache, kept.key == scene.key, kept.revision == sceneRevision { return kept.meshes }
+        let changes = document.printChoices.colorChanges ?? []
+        if let kept = printMeshCache, kept.key == scene.key, kept.revision == sceneRevision, kept.changes == changes { return kept.meshes }
         let byID = Dictionary(meshes.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        // The bodies in the design's order, then the further copies: as `placedOrder` counts them.
-        let shown = scene.placedOrder(of: meshes.map(\.id)).compactMap { i in
-            byID[scene.placedIDs[i]].map { m in BodyMesh(index: m.index, id: m.id, name: m.name, mesh: m.mesh.moved(scene.plates.bodies[i].pose)) }
+        // The bodies in the design's order, then the further copies: as `placedOrder` counts them. One that changes colour on the way up
+        // is drawn in a piece for each colour.
+        var shown: [BodyMesh] = [], parts: [PrintPart] = []
+        for i in scene.placedOrder(of: meshes.map(\.id)) {
+            guard let m = byID[scene.placedIDs[i]] else { continue }
+            let mesh = m.mesh.moved(scene.plates.bodies[i].pose), low = Float(scene.box(i)?.min.z ?? 0), high = Float(scene.box(i)?.max.z ?? 0)
+            let own = document.printChoices.colorChanges(of: m.id).filter { $0.height > 0 && low + Float($0.height) < high }
+            if own.isEmpty {
+                shown.append(BodyMesh(index: m.index, id: m.id, name: m.name, mesh: mesh)); parts.append(PrintPart(placed: i))
+                continue
+            }
+            for k in 0...own.count {
+                let from = k == 0 ? -Float.greatestFiniteMagnitude : low + Float(own[k - 1].height), to = k == own.count ? Float.greatestFiniteMagnitude : low + Float(own[k].height)
+                shown.append(BodyMesh(index: m.index, id: m.id, name: m.name, mesh: mesh.between(from, to)))
+                parts.append(PrintPart(placed: i, color: k == 0 ? nil : own[k - 1].color))
+            }
         }
-        printMeshCache = (scene.key, sceneRevision, shown)
+        printMeshCache = (scene.key, sceneRevision, changes, shown, parts)
         return shown
     }
 

@@ -247,9 +247,9 @@ extension DocumentModel {
         if workspace == .mold { return moldOpenOffsets }
         if workspace == .split { return splitOpenOffsets }
         #if os(macOS)
-        if workspace == .print, let drag = plateDrag, let scene = printScene {  // what is being dragged over the plate
+        if workspace == .print, let drag = plateDrag, !printShownMeshes.isEmpty, let parts = printMeshCache?.parts {  // what is being dragged over the plate
             let by = SIMD3<Float>(Float(drag.by.x), Float(drag.by.y), 0)
-            return scene.placedOrder(of: meshes.map(\.id)).map { drag.moving.contains($0) ? by : .zero }
+            return parts.map { drag.moving.contains($0.placed) ? by : .zero }
         }
         #endif
         guard explodeOn, sketchSession == nil, pendingTool == nil else { return [] }

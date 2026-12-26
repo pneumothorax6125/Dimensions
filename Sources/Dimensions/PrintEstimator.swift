@@ -21,7 +21,17 @@ import simd
     struct Question: Equatable {
         var scene: PrintScene.Key
         var choices: PrintChoices
+        var colors: Colors
         var presets: BambuStudioSlicer.Presets?
+    }
+
+    /// The colours it is printed in: for each one on the plates its own and its faces', and what is on each filament.
+    struct Colors: Equatable, Sendable {
+        var bodies: [BodyColor?] = []
+        var faces: [[String: BodyColor]] = []
+        var slots: [BodyColor?] = []
+        /// Another filament is needed for another colour.
+        var isMixed: Bool { slots.count > 1 }
     }
 
     private(set) var status = Status.idle
@@ -57,14 +67,21 @@ import simd
     }
 
     /// Works it out once nothing has changed for a moment. Cancelling the task stops Bambu Studio.
-    func run(_ scene: PrintScene, choices: PrintChoices, spots: [[SolidSpot]]) async {
-        let question = Question(scene: scene.key, choices: choices, presets: presets())
+    func run(_ scene: PrintScene, choices: PrintChoices, spots: [[SolidSpot]], colors: Colors = Colors()) async {
+        var picked = presets()
+        if choices.vase == true { picked?.choices = choices }  // the one setting Bambu Studio has for a whole plate only
+        if colors.isMixed, let first = picked?.filaments.first {
+            picked?.filaments = Array(repeating: first, count: colors.slots.count)
+            picked?.colors = colors.slots.map { $0?.hex ?? "#808080" }
+        }
+        let question = Question(scene: scene.key, choices: choices, colors: colors, presets: picked)
         if question == answered { return }
         answered = nil
         status = .working
         do {
             try await Task.sleep(for: pause)
-            let estimate = try await Self.slice(scene.plates.bodies.map(\.body), choices: choices, spots: spots, presets: question.presets, slicer: slicer)
+            let estimate = try await Self.slice(scene.plates.bodies.map(\.body), ids: scene.placedIDs, choices: choices, spots: spots, colors: colors,
+                                                presets: question.presets, slicer: slicer)
             try Task.checkCancellation()
             answered = question
             status = .ready(estimate)
@@ -75,13 +92,14 @@ import simd
         }
     }
 
-    @concurrent private static func slice(_ bodies: [KBody], choices: PrintChoices, spots: [[SolidSpot]], presets: BambuStudioSlicer.Presets?,
-                                          slicer: Slicer) async throws -> PrintEstimate {
+    @concurrent private static func slice(_ bodies: [KBody], ids: [FeatureID], choices: PrintChoices, spots: [[SolidSpot]], colors: Colors,
+                                          presets: BambuStudioSlicer.Presets?, slicer: Slicer) async throws -> PrintEstimate {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("dimensions-estimate-\(UUID().uuidString).3mf")
         defer { try? FileManager.default.removeItem(at: file) }
-        // Without the colours: Bambu Studio's command line knows only the filament picked in it, and stops at a second one.
-        try ThreeMF.write(bodies.enumerated().map { (name: "Body \($0.offset + 1)", body: $0.element, color: nil, faceColors: [:]) }, to: file,
-                          deflection: 0.05, choices: choices, spots: spots)
+        // One colour is left out: Bambu Studio's command line then takes the filament picked in it.
+        try ThreeMF.write(bodies.enumerated().map { n, body in
+            (name: "Body \(n + 1)", body: body, color: colors.isMixed ? colors.bodies[n] : nil, faceColors: colors.isMixed ? colors.faces[n] : [:])
+        }, to: file, deflection: 0.05, choices: choices, spots: spots, ids: ids)
         try Task.checkCancellation()
         return try await slicer(file, presets)
     }
@@ -92,16 +110,23 @@ extension DocumentModel {
     struct EstimateQuestion: Equatable {
         var scene: PrintScene.Key?
         var choices: PrintChoices
+        var colors: PrintEstimator.Colors
         var asked: Int
     }
 
     var estimateQuestion: EstimateQuestion {
-        EstimateQuestion(scene: printScene?.key, choices: document.printChoices, asked: printEstimator.asked)
+        EstimateQuestion(scene: printScene?.key, choices: document.printChoices, colors: estimateColors, asked: printEstimator.asked)
+    }
+
+    private var estimateColors: PrintEstimator.Colors {
+        guard let scene = printScene else { return .init() }
+        return .init(bodies: scene.placedIDs.map(printColor), faces: scene.placedIDs.map(faceColors), slots: printSlots)
     }
 
     func estimatePrint() async {
         guard let scene = printScene else { return }
-        await printEstimator.run(scene, choices: document.printChoices, spots: solidSpots(of: scene.placedIDs, poses: scene.plates.bodies.map(\.pose)))
+        await printEstimator.run(scene, choices: document.printChoices, spots: solidSpots(of: scene.placedIDs, poses: scene.plates.bodies.map(\.pose)),
+                                 colors: estimateColors)
     }
 
     /// Where the printer has to wait for a nut, in mm over the bed, lowest first.

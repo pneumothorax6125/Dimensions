@@ -1525,6 +1525,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             else if model.pickingRenderFocus { model.togglePickingRenderFocus() }
             else if model.isPickingSketchPlane { model.cancelSketchPlanePick() }
             else if model.pickingSideDown { model.endSideDownPick() }
+            else if model.paintBrush != nil { model.endPainting() }
             else if model.pickingFitSpot { model.endFitSpotPick() }
             else if model.makingMove != nil { model.endMakingMove() }
             else if model.pendingTool != nil { model.cancelTool() }
@@ -2994,8 +2995,8 @@ struct ViewportView: NSViewRepresentable {
             view.pickedPixel = nil  // a click asks again what is under the pointer, which may have moved away
         }
         // Every update: a colour being picked changes nothing else.
-        renderer.bodyColors = model.visibleMeshes.map { m in
-            model.displayColor(of: m.id).map { c -> SIMD4<Float> in
+        renderer.bodyColors = model.shownColors.map { color in
+            color.map { c -> SIMD4<Float> in
                 let (r, g, b) = c.components
                 return SIMD4(Float(r), Float(g), Float(b), 1)
             }

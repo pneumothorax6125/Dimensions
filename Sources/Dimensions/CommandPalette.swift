@@ -129,6 +129,11 @@ extension DocumentModel {
         #if os(macOS)
         if workspace == .print, !printBodies.isEmpty {
             add("This Side Down", "Print", keywords: "lay on bed orientation flip rotate face") { self.toggleSideDownPick() }
+            add("Paint Faces", "Print", keywords: "colour color fuzzy skin rough iron smooth support blocker enforcer multicolour ams") { self.togglePaint(true) }
+            add("Arrange the Plate", "Print", keywords: "move drag bed layout copies") { self.toggleArrangingPlate() }
+        }
+        if inlaySketch != nil {
+            add("Colour Inlay", "Model", keywords: "two colours text label multicolour ams flat lettering") { self.makeInlay() }
         }
         if !printBodies.isEmpty {
             add("Test Piece", "Print", keywords: "fit spot tight loose clearance gap cut out small print try") { self.startFitPiece() }

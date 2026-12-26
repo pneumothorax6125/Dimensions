@@ -16,6 +16,7 @@ extension PrintShapeFeature.Style {
         case .bridge: "bridge-layer"
         case .grip: "grip"
         case .honeycomb: "honeycomb"
+        case .lattice: "lattice"
         case .livingHinge: "living-hinge"
         case .ball: "ball-joint"
         case .socket: "ball-socket"
@@ -29,6 +30,7 @@ extension PrintShapeFeature.Style {
         case .bridge: "One thin layer over the small hole of an upside-down counterbore, so that its ledge has something to print on. You push the screw through it"
         case .grip: "Grooves round a knob or across a flat face, to hold it better"
         case .honeycomb: "Six-sided holes over a flat face, to save plastic and time"
+        case .lattice: "Triangular holes with straight struts between them: lighter than a honeycomb and stiffer when it is pulled or pushed"
         case .livingHinge: "A strip across a flat plate, thin enough to bend"
         case .ball: "A ball on a neck: half of a joint that turns every way"
         case .socket: "The cup a ball snaps into: the other half of the joint"
@@ -42,6 +44,7 @@ extension PrintShapeFeature.Style {
         case .bridge: "Click inside the counterbored hole, on its wall or its ledge"
         case .grip: "Click the side of a round part, or a flat face, to put grooves on"
         case .honeycomb: "Click the flat face the honeycomb goes through"
+        case .lattice: "Click the flat face the lattice goes through"
         case .livingHinge: "Click the flat plate where it should bend"
         case .ball: "Click the flat face the ball stands on"
         case .socket: "Click the flat face the socket stands on"
@@ -56,6 +59,7 @@ extension PrintShapeFeature.Style {
         case .bridge: "After printing, push the screw or a drill through the thin layer."
         case .grip: "Upright grooves print cleanest: stand a knob on its end."
         case .honeycomb: "Only whole holes are made, so the edge stays solid. The part gets weaker: try it in Test."
+        case .lattice: "Print it lying flat, so the struts are drawn in one go. Only whole triangles are made. Try it in Test."
         case .livingHinge: "TPU and PETG bend many times, PLA only a few before it breaks. Print it flat, with the strip on the bed."
         case .ball: "Make its socket with Ball Socket: both use the same ball size. They print apart and snap together."
         case .socket: "The four fingers give way when the ball is pushed in. Print it with the opening up."
@@ -114,7 +118,7 @@ extension DocumentModel {
             face.face = ledge
         case .grip:
             if (try? body.faceFrame(clicked.face)) == nil, let round { face = round }
-        case .honeycomb, .livingHinge, .ball, .socket:
+        case .honeycomb, .lattice, .livingHinge, .ball, .socket:
             guard (try? body.faceFrame(clicked.face)) != nil else { return refuse("Click a flat face.") }
         }
 
@@ -164,7 +168,9 @@ extension DocumentModel {
         case .honeycomb:
             // Right through the plate, with walls of four lines.
             return ([.size: 8, .gap: max(1.6, (4 * line * 10).rounded() / 10), .margin: 3, .depth: tidy(Regenerator.thickness(of: body, under: face.face, at: p) ?? 3)], nil)
-        case .livingHinge: return ([.size: 4, .depth: tidy(max(3 * layer, 0.4))], nil)
+        case .lattice:
+            return ([.size: 14, .gap: max(1.6, (4 * line * 10).rounded() / 10), .margin: 3, .depth: tidy(Regenerator.thickness(of: body, under: face.face, at: p) ?? 3)], nil)
+        case .livingHinge: return ([.size: 4,.depth: tidy(max(3 * layer, 0.4))], nil)
         case .ball: return ([.size: 12, .depth: 4], nil)
         case .socket: return ([.size: 12, .gap: fit, .depth: 2], nil)
         case .nutPocket:
