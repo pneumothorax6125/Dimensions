@@ -9,10 +9,10 @@ import UniformTypeIdentifiers
 
 /// The kinds of file the window takes by drop, and what each becomes.
 enum DroppedFileKind {
-    case model   // STEP or STL: a body of its own
+    case model   // STEP, STL or 3MF: a body of its own
     case drawing // SVG or DXF: a sketch
 
-    static let modelExtensions = ["step", "stp", "stl"]
+    static let modelExtensions = ["step", "stp", "stl", "3mf"]
     static let drawingExtensions = ["svg", "dxf"]
     static let allExtensions = modelExtensions + drawingExtensions
     /// Parts (SimplMaker's too): opened in a window of their own rather than imported.
@@ -42,7 +42,7 @@ extension DocumentModel {
         if !unknown.isEmpty {
             let names = unknown.prefix(3).map(\.lastPathComponent).joined(separator: ", ")
             alert = AlertInfo(title: unknown.count <= 3 ? "\(names) can't be imported" : "\(names) and \(unknown.count - 3) more can't be imported",
-                              message: "Dimensions opens its own parts, and imports STEP (.step, .stp) and STL (.stl) files as bodies, and SVG and DXF files as sketches.")
+                              message: "Dimensions opens its own parts, and imports STEP (.step, .stp), STL (.stl) and 3MF (.3mf) files as bodies, and SVG and DXF files as sketches.")
         }
         #if os(macOS)
         if !parts.isEmpty { openParts(parts) }

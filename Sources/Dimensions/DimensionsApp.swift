@@ -188,7 +188,7 @@ struct DimensionsCommands: Commands {
             Menu("Import") {
                 Button("STEP…") { model?.importSTEP() }
                     .shortcut(.importSTEP)
-                Button("STL…") { model?.importSTL() }
+                Button("STL or 3MF…") { model?.importSTL() }
                 Button("SVG as Sketch…") { model?.importSVG() }
                 Button("DXF as Sketch…") { model?.importDXF() }
                 Button("Outline From Photo…") { model?.openPhotoOutline() }

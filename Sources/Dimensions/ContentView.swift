@@ -2780,14 +2780,14 @@ struct DesignToolbar: View {
             GroupTool(id: "Import \(title)", title: title, icon: icon, help: help, enabled: !model.isImporting, action: action)
         }
         var modes = [kind("STEP…", "file-box", "A model from another CAD program, as a body") { model.importSTEP() },
-                     kind("STL…", "file-mesh", "A model made of triangles, as from Printables, as a body") { model.importSTL() },
+                     kind("STL or 3MF…", "file-mesh", "A model made of triangles, as from Printables or MakerWorld, as a body you can cut holes and text into. Small holes in it are closed") { model.importSTL() },
                      kind("SVG as Sketch…", "file-curve", "A drawing's outlines, as a sketch") { model.importSVG() },
                      kind("DXF as Sketch…", "file-plan", "A flat CAD drawing, as a sketch") { model.importDXF() }]
         #if os(macOS)
         modes += [kind("Outline From Photo…", "camera", "A real object, photographed on a sheet of paper, as a sketch at its real size") { model.openPhotoOutline() },
                   kind("Linked Part…", "linked-part", "Another Dimensions part, as a copy that can follow it when it changes") { model.insertLinkedPart() }]
         #endif
-        return GroupTool(id: "Import", title: "Import", icon: "download", help: "Bring in a file: STEP or STL as a body, SVG, DXF or a photo as a sketch, another part as a linked copy",
+        return GroupTool(id: "Import", title: "Import", icon: "download", help: "Bring in a file: STEP, STL or 3MF as a body, SVG, DXF or a photo as a sketch, another part as a linked copy",
                          enabled: !model.isImporting, modes: modes, modesAsMenu: true, opensModes: true, arrowHelp: "Choose the kind of file") {}
     }
 
