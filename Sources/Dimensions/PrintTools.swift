@@ -82,6 +82,8 @@ struct OrderSummary: Equatable {
         var size: SIMD3<Double>
         var filament: String
         var color: String?
+        /// Those of painted faces and of changes at a height: more filaments to load.
+        var moreColors: [String] = []
         /// How many of it are in the file.
         var count = 1
 
@@ -113,7 +115,11 @@ struct OrderSummary: Equatable {
         [v.x, v.y, v.z].map { String(format: "%g", ($0 * 10).rounded() / 10) }.joined(separator: " × ") + " mm"
     }
 
-    static func material(_ piece: Piece) -> String { piece.filament + (piece.color.map { ", \($0)" } ?? "") }
+    static func material(_ piece: Piece) -> String {
+        guard !piece.moreColors.isEmpty else { return piece.filament + (piece.color.map { ", \($0)" } ?? "") }
+        let all = [piece.color ?? "any colour"] + piece.moreColors
+        return "\(piece.filament), \(all.dropLast().joined(separator: ", ")) and \(all.last!)"
+    }
 
     /// As one message to paste.
     var text: String {
@@ -139,9 +145,11 @@ extension DocumentModel {
         if single { grams /= Double(count) }
         let process = printProcess
         let pieces = zip(printBodies, scene.flat).map { body, laid in
-            let line = filamentLine(of: body.id)
+            let line = filamentLine(of: body.id), own = displayColor(of: body.id)
+            let more = Set(faceColors(of: body.id).values).union(document.printChoices.colorChanges(of: body.id).compactMap(\.color))
             return OrderSummary.Piece(name: body.name, size: laid.size, filament: line ?? "PLA",
-                                      color: displayColor(of: body.id).map { Self.colorName($0, line: line) },
+                                      color: own.map { Self.colorName($0, line: line) },
+                                      moreColors: more.filter { $0 != own }.map { Self.colorName($0, line: line) }.sorted(),
                                       count: single ? 1 : document.printPlan.count(of: body.id))
         }
         return OrderSummary(part: partName, pieces: pieces, layer: printLayerHeight,
@@ -206,6 +214,7 @@ struct OrderPanel: View {
             Text(name)
             Spacer(minLength: DS.Spacing.space5)
             Text(value).foregroundStyle(.secondary).multilineTextAlignment(.trailing).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)  // else "(4.8 g each)" is cut off instead of going on a second line
         }
     }
 }
