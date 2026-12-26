@@ -58,6 +58,11 @@ public struct HolePreset: Identifiable, Hashable, Sendable {
     /// by what the Bolt Fit Test found.
     public static func all(fit: Double, bolts: BoltTestResults = .init()) -> [HolePreset] {
         (bolts.isEmpty ? standard : made(bolts)).map { p in
+            if p.group == bearingGroup, let d = p.headDiameter.flatMap({ Double($0.replacingOccurrences(of: " mm", with: "")) }) {
+                var out = p  // pressed in, so with half the room of something that slides
+                out.headDiameter = String(format: "%g mm", ((d + fit) * 100).rounded() / 100)
+                return out
+            }
             guard p.group == magnetGroup, let d = Double(p.diameter.replacingOccurrences(of: " mm", with: "")) else { return p }
             var out = p
             out.diameter = String(format: "%g mm", ((d + 2 * fit) * 100).rounded() / 100)
@@ -66,6 +71,7 @@ public struct HolePreset: Identifiable, Hashable, Sendable {
     }
 
     static let magnetGroup = "Magnet pocket"
+    static let bearingGroup = "Ball bearing seat"
 
     private static let standard = made(.init())
 
@@ -108,6 +114,12 @@ public struct HolePreset: Identifiable, Hashable, Sendable {
         for (d, h) in [(5.0, 2.0), (6.0, 2.0), (6.0, 3.0), (8.0, 2.0), (8.0, 3.0), (10.0, 2.0), (10.0, 3.0), (12.0, 3.0)] {
             out.append(HolePreset(id: "magnet-\(Int(d))x\(Int(h))", group: magnetGroup, title: "\(Int(d)) × \(Int(h)) mm magnet",
                                   kind: .simple, diameter: mm(d), depth: mm(h + 0.2), tipAngle: "0 deg"))
+        }
+        // The bearing lies in the wide part and rests on its outer ring only: the hole under it is halfway between bore and outside, or a
+        // little more, so that the inner ring and the shaft turn free.
+        for (name, bore, outside, width) in [("623", 3.0, 10.0, 4.0), ("624", 4, 13, 5), ("625", 5, 16, 5), ("608", 8, 22, 7), ("6000", 10, 26, 8), ("6001", 12, 28, 8)] {
+            out.append(HolePreset(id: "bearing-\(name)", group: bearingGroup, title: "\(name) bearing, \(mm(bore)) shaft", kind: .counterbore,
+                                  diameter: mm((bore + outside) / 2 + 1), depth: nil, tipAngle: "118 deg", headDiameter: mm(outside), headDepth: mm(width)))
         }
         return out
     }

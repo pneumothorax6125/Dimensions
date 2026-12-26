@@ -7,7 +7,13 @@ import Testing
 @Suite struct HolePresetTests {
     @Test func presetsHaveUniqueIdsAndGroups() {
         #expect(Set(HolePreset.all.map(\.id)).count == HolePreset.all.count)
-        #expect(HolePreset.groups == ["Screw goes through", "Screw cuts into the plastic", "Heat-set insert", "Magnet pocket"])
+        #expect(HolePreset.groups == ["Screw goes through", "Screw cuts into the plastic", "Heat-set insert", "Magnet pocket", "Ball bearing seat"])
+    }
+
+    @Test func aBearingRestsOnItsOuterRing() throws {
+        let p = try #require(HolePreset.preset("bearing-608"))
+        #expect(p.kind == .counterbore && p.headDiameter == "22.2 mm" && p.headDepth == "7 mm" && p.diameter == "16 mm" && p.depth == nil)
+        #expect(HolePreset.preset("bearing-608", fit: 0.1)?.headDiameter == "22.1 mm")
     }
 
     @Test func anInsertPocketIsFlatBottomedAndKeepsWhereTheHoleIs() throws {

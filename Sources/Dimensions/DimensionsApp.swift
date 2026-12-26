@@ -203,6 +203,11 @@ struct DimensionsCommands: Commands {
                 .shortcut(.export)
                 .disabled(model == nil)
             Button("Open in Bambu Studio") { model?.openInBambuStudio() }.disabled(model == nil)
+            Menu("New Ready-Made Part") {
+                ForEach(ReadyMadePart.allCases) { part in
+                    Button(part.title) { PartWindows.open { newDocument { CADFile(document: part.document) } } }
+                }
+            }
             Button("New Fit Test") { PartWindows.open { newDocument { CADFile(document: .fitTest()) } } }
             Menu("New Bolt Fit Test") {
                 ForEach(BoltSize.all) { size in

@@ -2742,7 +2742,7 @@ struct DesignToolbar: View {
         return [group("Create", id: "design.create", DesignTool.shapes, defaults: [.extrude, .revolve, .sweep, .loft], more: [importFile]),
                 group("Shapes", id: "design.shapes", DesignTool.primitives, defaults: [.box, .cylinder, .sphere]),
                 group("Modify", id: "design.modify", modify, defaults: modify.filter { !inTheList.contains($0) }),
-                group("Fittings", id: "design.fittings", fittings, defaults: fittings, holdsOut: 4),
+                group("Fittings", id: "design.fittings", fittings, defaults: fittings, more: [readyMadeParts], holdsOut: 4),
                 group("Construct", id: "design.construct", DesignTool.construct, defaults: [.plane, .mirror, .pattern, .canvas]),
                 group("Inspect", id: "design.inspect", DesignTool.inspect, defaults: DesignTool.inspect, more: [explodedView, compareSize])]
     }
@@ -2762,6 +2762,16 @@ struct DesignToolbar: View {
         #endif
         return GroupTool(id: "Import", title: "Import", icon: "download", help: "Bring in a file: STEP or STL as a body, SVG, DXF or a photo as a sketch, another part as a linked copy",
                          enabled: !model.isImporting, modes: modes, modesAsMenu: true, opensModes: true, arrowHelp: "Choose the kind of file") {}
+    }
+
+    /// File ▸ New Ready-Made Part.
+    private var readyMadeParts: GroupTool {
+        let modes = ReadyMadePart.allCases.map { part in
+            GroupTool(id: "Ready \(part.rawValue)", title: part.title, icon: part == .cornerBracket ? "corner-bracket" : part == .gridPlate ? "grid-plate" : "grid-bin",
+                      help: part.help) { model.wantedPart = part }
+        }
+        return GroupTool(id: "Ready-Made Parts", title: "Ready-Made Parts", icon: "grid-bin", help: "Start a new part from a Gridfinity bin or baseplate, or a bracket for 2020 extrusion",
+                         modes: modes, modesAsMenu: true, opensModes: true, arrowHelp: "Choose the part") {}
     }
 
     /// View ▸ Exploded View.
@@ -2864,6 +2874,20 @@ struct DesignToolbar: View {
         case .trimmed, .named:
             return [ToolSection("solo") { SoloTool(tool: solo) }]
                 + groups.map { $0.section(layout) }
+        }
+    }
+}
+
+/// Opens the ready-made part the toolbar's button asked for, as a part of its own.
+private struct ReadyMadeOpener: View {
+    let model: DocumentModel
+    @Environment(\.newDocument) private var newDocument
+
+    var body: some View {
+        Color.clear.onChange(of: model.wantedPart) { _, part in
+            guard let part else { return }
+            model.wantedPart = nil
+            PartWindows.open { newDocument { CADFile(document: part.document) } }
         }
     }
 }
@@ -3109,6 +3133,7 @@ private struct DocumentDialogs: ViewModifier {
             } message: { p in
                 Text("This size comes from the expression “\(p.expression)”. Using the dragged value replaces it with a fixed number, so it will no longer follow your parameters.")
             }
+            .background { ReadyMadeOpener(model: model) }
             .sheet(isPresented: Binding(get: { model.showExportImage }, set: { model.showExportImage = $0 })) {
                 ExportImageDialog(model: model)
             }
