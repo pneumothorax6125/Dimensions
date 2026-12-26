@@ -119,6 +119,7 @@ struct CreateHoleOperation: AIOperation {
 
         var hole = HoleFeature(face: ref, u: uText ?? "0 mm", v: vText ?? "0 mm", kind: kind, diameter: diameter, depth: depth)
         hole.screw = screw
+        hole.hardware = sizedBy
         if let tipAngle {
             guard depth != nil else { throw AIError(.invalidArguments, "tip_angle only applies to a blind hole (one with a depth).") }
             _ = try AIValues.evaluate(tipAngle, kind: .angle, field: "tip_angle", positive: false, values: values)

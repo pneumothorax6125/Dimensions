@@ -37,6 +37,25 @@ enum ExplodeDirection: String, CaseIterable, Identifiable {
 }
 
 enum ExplodedView {
+    /// The meshes themselves moved apart, for a picture that is not the view's.
+    static func apart(_ meshes: [BodyMesh], amount: Double) -> [BodyMesh] {
+        let boxes = meshes.map { m -> (min: SIMD3<Float>, max: SIMD3<Float>) in
+            var lo = SIMD3<Float>(repeating: .greatestFiniteMagnitude), hi = -lo
+            let p = m.mesh.positions
+            for i in stride(from: 0, to: p.count, by: 3) {
+                let v = SIMD3(p[i], p[i + 1], p[i + 2])
+                lo = simd_min(lo, v); hi = simd_max(hi, v)
+            }
+            return p.isEmpty ? (.zero, .zero) : (lo, hi)
+        }
+        return zip(meshes, offsets(boxes: boxes, amount: amount, direction: .auto)).map { m, d in
+            var m = m
+            for i in m.mesh.positions.indices { m.mesh.positions[i] += d[i % 3] }
+            for i in m.mesh.segments.indices { m.mesh.segments[i] += d[i % 3] }
+            return m
+        }
+    }
+
     /// Bodies whose middles lie this close along an axis (as a share of the part's length on it) are one layer.
     static let layerTolerance: Float = 0.02
     /// How long the bodies take to slide apart or back together.

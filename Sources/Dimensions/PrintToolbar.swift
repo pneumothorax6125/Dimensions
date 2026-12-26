@@ -67,6 +67,10 @@ struct PrintToolbar: View {
                                       help: nothing ? "Show a body first: there is nothing to order"
                                           : "Material, colour, settings and weight, to send to a print service") { _ in OrderPanel(model: model) }
                         .disabled(nothing)
+                    PopoverToolButton(title: "To Buy", icon: "to-buy",
+                                      help: "The screws, nuts, inserts, magnets and bearings this part needs, and a page that shows how it goes together") { _ in
+                        HardwarePanel(model: model)
+                    }
                     PopoverToolButton(title: "Prints & Spools", icon: "print-log",
                                       help: "What you printed and how it went, and how much is left on each spool") { _ in PrintLogPanel(model: model) }
                 }
