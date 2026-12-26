@@ -90,6 +90,16 @@ struct BedFit: Equatable {
 
 #if os(macOS)
 extension DocumentModel {
+    /// View ▸ Show Printer Bed. Turned on, the whole bed comes into view: it is far bigger than most parts, and round one that
+    /// fills the view nothing of it would show. A sketch being drawn keeps its view.
+    func togglePrinterBed() {
+        showPrinterBed.toggle()
+        guard showPrinterBed, workspace != .print, sketchSession == nil, let (_, _, lo, hi, middle) = bedPlacement else { return }
+        let corners = [SIMD3(lo.x, lo.y, lo.z), SIMD3(hi.x, lo.y, lo.z), SIMD3(hi.x, hi.y, lo.z), SIMD3(lo.x, hi.y, lo.z)].map { bedPoint($0, about: middle) }
+        let part = explodedSceneBounds.map { [$0.min, $0.max] } ?? []
+        send(.fit(min: (corners + part).reduce(corners[0], simd_min), max: (corners + part).reduce(corners[0], simd_max)))
+    }
+
     /// The boxes of the shown bodies that get printed, as modelled: a reference body stands for a real thing and never goes on the bed.
     private var printedBoxes: [(min: SIMD3<Float>, max: SIMD3<Float>)] {
         let shown = visibleMeshes.filter { !isReference($0.id) }
@@ -109,12 +119,20 @@ extension DocumentModel {
 
     /// Where the bed goes round the part, before it is turned: the box of the shown bodies centred on it, standing on it, the bed
     /// turned a quarter when only that fits. `lo`/`hi` are as for an unturned part; the bed is then turned by −printTurn about
-    /// `middle` (the part stays as modelled in the view, so the bed turns the other way round it). Nil with nothing to print.
+    /// `middle` (the part stays as modelled in the view, so the bed turns the other way round it). With nothing to print it lies
+    /// round the origin in Design, and is nil elsewhere.
     /// `text` and `fits` go by each body on its own, as Print lays them, not by the box round all of them.
     private var bedPlacement: (text: String, fits: Bool, lo: SIMD3<Float>, hi: SIMD3<Float>, middle: SIMD2<Float>)? {
         guard printerBedShown else { return nil }
         let boxes = printedBoxes
-        guard let first = boxes.first else { return nil }
+        guard let first = boxes.first else {
+            guard workspace == .design else { return nil }
+            // Nothing to print yet: the bed lies round the origin, to design on.
+            let v = Preferences.printerVolume
+            let half = SIMD3<Float>(Float(v.x) / 2, Float(v.y) / 2, 0)
+            let text = "Bed of the \(Preferences.printerTitle) · " + [v.x, v.y, v.z].map(AIValues.number).joined(separator: " × ") + " mm"
+            return (text, true, -half, half + SIMD3(0, 0, Float(v.z)), .zero)
+        }
         func size(_ b: (min: SIMD3<Float>, max: SIMD3<Float>)) -> SIMD3<Double> { SIMD3<Double>(b.max - b.min) }
         let b = boxes.dropFirst().reduce(first) { (simd_min($0.min, $1.min), simd_max($0.max, $1.max)) }
         let bed = Preferences.printerVolume

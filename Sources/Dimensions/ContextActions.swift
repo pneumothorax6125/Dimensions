@@ -368,7 +368,7 @@ extension DocumentModel {
     /// only air, and one that goes into the body joins nothing. Only for an extrude to one side of a body's face, which tells
     /// where the material is, and not when it reaches another body on its way out.
     private func turnsRound(_ id: FeatureID, from old: BodyOperation, to new: BodyOperation) -> Bool {
-        guard new == .cut || (old == .cut && new == .join), let feature = document.features.first(where: { $0.id == id }),
+        guard new == .cut || new == .join, let feature = document.features.first(where: { $0.id == id }),
               case .extrude(let e) = feature.kind, e.start == nil else { return false }
         var back = e.flipped
         switch e.extent {
@@ -379,9 +379,14 @@ extension DocumentModel {
         var on = e.face?.body
         if on == nil, case .sketch(let s)? = document.features.first(where: { $0.id == e.sketch })?.kind, case .face(let f) = s.plane { on = f.body }
         guard let on else { return false }
-        guard new == .cut else { return back }
-        guard !back else { return false }
         let shape = old == .newBody ? result?.body(id) : result?.toolRecords[id]?.tool
+        guard new == .cut else {
+            // Joined inwards after a cut; or after another choice in between, unless it comes out of the body somewhere.
+            guard back, old != .cut else { return back }
+            guard let mine = shape?.bounds, let its = result?.body(on)?.bounds else { return false }
+            return (0..<3).allSatisfy { mine.min[$0] >= its.min[$0] - 0.01 && mine.max[$0] <= its.max[$0] + 0.01 }
+        }
+        guard !back else { return false }
         guard let mine = shape?.bounds else { return true }
         return !bodies.contains { b in
             guard b.id != on, b.id != id, let its = b.body.bounds else { return false }

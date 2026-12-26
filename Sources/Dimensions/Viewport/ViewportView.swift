@@ -1858,7 +1858,11 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         if reset {
             // An option beside the fields changed the feature; what was typed is stored already.
             seenHandleFieldReset = model.handleFieldReset
-            if handleFields.values.contains(where: { $0.currentEditor() != nil }) { window?.makeFirstResponder(self) }  // ends editing with nothing left to store
+            for (slot, field) in handleFields where field.currentEditor() != nil {
+                handlePreviewTask?.cancel()
+                handleFieldFeatures[slot]?.text = field.stringValue  // or it is stored again, on whatever size the field is for by now
+                window?.makeFirstResponder(self)
+            }
         }
         var placed: [NSRect] = []
         // The room a hole's move dot needs around it (about 22 points each way), where no field goes.
@@ -3093,6 +3097,9 @@ struct ViewportView: NSViewRepresentable {
             case .lookFit(let lo, let hi, let normal):
                 view.updateCameraInsets()
                 renderer.camera.look(along: normal, at: (lo + hi) / 2)
+                renderer.camera.fit(min: lo, max: hi, aspect: view.viewAspect)
+            case .fit(let lo, let hi):
+                view.updateCameraInsets()
                 renderer.camera.fit(min: lo, max: hi, aspect: view.viewAspect)
             case .standard(let v):
                 renderer.camera.setStandard(v)

@@ -158,7 +158,7 @@ extension DocumentModel {
         add("Browser", "View", keywords: "sidebar show hide", shortcut: .browser, detail: state(showSidebar)) { self.showSidebar.toggle() }
         add("Timeline", "View", keywords: "history show hide", shortcut: .timeline, detail: state(showTimeline)) { self.showTimeline.toggle() }
         add("Printer Bed", "View", keywords: "show hide fit fits build volume plate printer size too big", detail: state(showPrinterBed)) {
-            self.showPrinterBed.toggle()
+            self.togglePrinterBed()
         }
         add("Build Volume Top", "View", keywords: "printer bed top layer ceiling height show hide", detail: state(showBedTop)) {
             self.showBedTop.toggle()

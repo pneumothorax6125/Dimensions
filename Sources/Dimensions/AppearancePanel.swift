@@ -235,6 +235,7 @@ struct AppearancePanel: View {
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
             }
             Text("Lower it to see through a body, in the normal view and the Render view. For clear, tinted glass pick the Glass material.").font(.caption).foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)  // all of it, not cut off after one line
         }
         .padding(.top, DS.Spacing.space2)
         .help("Double-click to make the bodies solid again")

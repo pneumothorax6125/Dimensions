@@ -139,7 +139,7 @@ import Testing
 
     /// With the depth's field in hand, a ready-made hole that goes through made that field the diameter's, still holding the
     /// depth: Return stored 10 mm as the diameter.
-    @Test func aFieldThatChangesItsMeaningShowsTheNewSize() async throws {
+    @Test(arguments: [nil, "12"]) func aFieldThatChangesItsMeaningShowsTheNewSize(typed: String?) async throws {
         var document = CADDocument()
         document.features = [Feature(id: "b", name: "Box1", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "40", length: "40", height: "20"))),
                              Feature(id: "h", name: "Hole1", .hole(HoleFeature(face: FaceRef(body: "b", face: "b.top"), u: "0", v: "0", diameter: "5 mm", depth: "10 mm")))]
@@ -158,8 +158,14 @@ import Testing
         let frameView = try #require(window.contentView?.superview)
         let field = try #require(allSubviews(of: frameView).compactMap { $0 as? ValueField }.first { $0.caption == "Depth" })
         window.makeFirstResponder(field)
+        if let typed {  // a depth typed and not yet entered: it was stored a second time, as the diameter
+            field.selectText(nil)
+            (field.currentEditor() as? NSTextView)?.insertText(typed, replacementRange: NSRange(location: NSNotFound, length: 0))
+            #expect(model.handleDraft == typed)
+        }
         model.updateFeature("h", "Hole") { feature in
             guard case .hole(var hole) = feature.kind else { return }
+            if let typed { #expect(hole.depth.map { $0.hasPrefix(typed) } == true) }
             hole.depth = nil
             feature.kind = .hole(hole)
         }

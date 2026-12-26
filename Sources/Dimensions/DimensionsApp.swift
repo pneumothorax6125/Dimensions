@@ -286,7 +286,7 @@ struct DimensionsCommands: Commands {
                 .shortcut(.browser)
             Button((model?.showTimeline ?? true) ? "Hide Timeline" : "Show Timeline") { LetterShortcut.perform(model) { model?.showTimeline.toggle() } }
                 .shortcut(.timeline)
-            Button((model?.showPrinterBed ?? false) ? "Hide Printer Bed" : "Show Printer Bed") { model?.showPrinterBed.toggle() }
+            Button((model?.showPrinterBed ?? false) ? "Hide Printer Bed" : "Show Printer Bed") { model?.togglePrinterBed() }
                 .disabled(model == nil)
             Button((model?.showBedTop ?? true) ? "Hide Build Volume Top" : "Show Build Volume Top") { model?.showBedTop.toggle() }
                 .disabled(!(model?.printerBedShown ?? false))
