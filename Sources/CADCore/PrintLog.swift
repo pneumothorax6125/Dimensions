@@ -11,6 +11,8 @@ public struct Spool: Codable, Hashable, Identifiable, Sendable {
     /// "Black", or whatever tells it apart; may be empty.
     public var name: String
     public var grams: Double
+    /// The number on its chip, when the printer has read it: then the printer says how much is left.
+    public var tag: String?
 
     public init(id: String = UUID().uuidString, filament: String, name: String = "", grams: Double = 1000) {
         self.id = id; self.filament = filament; self.name = name; self.grams = grams
@@ -44,6 +46,8 @@ public struct PrintLogEntry: Codable, Hashable, Identifiable, Sendable {
     public var note: String
     /// The spool it came off, when one was chosen.
     public var spool: String?
+    /// The printer's own print it is, when the printer told of it (FinishedPrint.id).
+    public var job: String?
 
     public init(id: String = UUID().uuidString, date: Date = Date(), part: String, printer: String, filament: String, grams: Double,
                 seconds: Double? = nil, settings: String, outcome: Outcome = .waiting, note: String = "", spool: String? = nil) {
@@ -57,6 +61,9 @@ public struct PrintLog: Codable, Hashable, Sendable {
     public private(set) var spools: [Spool] = []
     /// Newest first.
     public private(set) var entries: [PrintLogEntry] = []
+    /// What was last handed to the slicer, and the printer's prints that were noted. Nil in a log from before there was a printer.
+    var sentPrints: [PrintLogEntry]?
+    var jobs: [String]?
 
     /// Older prints than these are dropped.
     public static let most = 500
@@ -74,9 +81,14 @@ public struct PrintLog: Codable, Hashable, Sendable {
 
     /// Notes a print, and takes what it used off its spool.
     public mutating func add(_ entry: PrintLogEntry) {
+        insert(entry)
+        take(entry.grams, from: entry.spool)
+    }
+
+    /// Notes a print without touching its spool.
+    mutating func insert(_ entry: PrintLogEntry) {
         entries.insert(entry, at: 0)
         if entries.count > Self.most { entries.removeLast(entries.count - Self.most) }
-        take(entry.grams, from: entry.spool)
     }
 
     /// Takes a print out of the log again, as if it had not been printed.

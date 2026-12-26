@@ -143,6 +143,7 @@ extension DocumentModel {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent("\(CADService.safeFileName(name)).3mf")
         guard write(all, format: .threeMF, to: url, layOut: layOut) else { return }
+        if layOut, let entry = sentEntry(name: name) { Preferences.printLog.sent(entry) }
         NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in
             guard let error else { return }
             Task { @MainActor in self.alert = AlertInfo(title: "Bambu Studio didn't open the part", message: error.localizedDescription) }
