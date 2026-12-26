@@ -390,6 +390,8 @@ final class DocumentModel {
     var printProcess: BambuStudioProcess? { .effective(printSettings(), document.printChoices) }
     /// The layer height the part is printed at (0.2 mm when nothing says).
     var printLayerHeight: Double { printProcess.map(\.layerHeight).flatMap { $0 > 0.04 && $0 < 1 ? $0 : nil } ?? 0.2 }
+    /// How wide a line of plastic is (mm): as Bambu Studio lays it, else what the nozzle picked under Layers lays.
+    var printLineWidth: Double { printSettings()?.lineWidth ?? 1.05 * printNozzle }
     #if os(macOS)
     /// Opens parts dropped on the window, each in a window of its own (the tests only note them).
     @ObservationIgnored var openParts: ([URL]) -> Void = { OpenedFiles.open($0) }
