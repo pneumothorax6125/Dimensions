@@ -174,6 +174,11 @@ struct DocumentWindow: View {
             #if os(macOS)
             importPendingFile()
             Task { await model.checkOriginals() }
+            chrome.cameToFront = { [weak model] in
+                guard let model else { return }
+                if AIFeature.isAvailable { DocumentRegistry.shared.activate(model) }
+                Task { await model.checkOriginals() }  // an original may have been changed in another tab or window
+            }
             model.hostDocument = { [weak chrome] in chrome?.document }  // so an assistant can save the part
             model.nameHostDocument = { [weak chrome] in chrome?.nameUnsavedPart($0) }
             #endif
@@ -188,7 +193,6 @@ struct DocumentWindow: View {
         .onChange(of: guide.isActive) { if guide.isActive, model.workspace == .start { model.setWorkspace(.design) } }
         .onChange(of: activeState) {
             if AIFeature.isAvailable, activeState == .key { DocumentRegistry.shared.activate(model) }
-            if activeState == .key { Task { await model.checkOriginals() } }  // an original may have been changed in another window
         }
         .onChange(of: fileURL) { old, _ in
             model.fileURL = fileURL
