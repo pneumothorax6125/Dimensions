@@ -82,6 +82,10 @@ struct OrderSummary: Equatable {
         var size: SIMD3<Double>
         var filament: String
         var color: String?
+        /// How many of it are in the file.
+        var count = 1
+
+        var title: String { name + (count > 1 ? " × \(count)" : "") }
     }
 
     var part: String
@@ -117,8 +121,8 @@ struct OrderSummary: Equatable {
         if pieces.count == 1, let only = pieces.first {
             lines += ["Size: \(Self.sizeText(only.size))", "Material: \(Self.material(only))"]
         } else {
-            lines.append("Pieces in the file: \(pieces.count)")
-            lines += pieces.map { "- \($0.name): \(Self.sizeText($0.size)), \(Self.material($0))" }
+            lines.append("Pieces in the file: \(pieces.reduce(0) { $0 + $1.count })")
+            lines += pieces.map { "- \($0.title):\(Self.sizeText($0.size)), \(Self.material($0))" }
         }
         lines += ["Print settings: \(settings)", "Weight: \(weight)"]
         return lines.joined(separator: "\n")
@@ -127,13 +131,18 @@ struct OrderSummary: Equatable {
 
 extension DocumentModel {
     /// The shown bodies as an order; nil with nothing to print.
-    func orderSummary(quantity: Int = 1) -> OrderSummary? {
-        guard let scene = printScene, let grams = filamentGrams() else { return nil }
+    /// `quantity`: nil is as many as Print makes of a single body, else one set of everything on the plates.
+    func orderSummary(quantity: Int? = nil) -> OrderSummary? {
+        guard let scene = printScene, var grams = filamentGrams() else { return nil }
+        let single = printBodies.count == 1, count = printBodies.first.map { document.printPlan.count(of: $0.id) } ?? 1
+        let quantity = quantity ?? (single ? count : 1)
+        if single { grams /= Double(count) }
         let process = printProcess
         let pieces = zip(printBodies, scene.flat).map { body, laid in
             let line = filamentLine(of: body.id)
             return OrderSummary.Piece(name: body.name, size: laid.size, filament: line ?? "PLA",
-                                      color: displayColor(of: body.id).map { Self.colorName($0, line: line) })
+                                      color: displayColor(of: body.id).map { Self.colorName($0, line: line) },
+                                      count: single ? 1 : document.printPlan.count(of: body.id))
         }
         return OrderSummary(part: partName, pieces: pieces, layer: printLayerHeight,
                             walls: process?.wallLoops ?? FilamentEstimate.walls, infill: process?.infill ?? FilamentEstimate.infill,
@@ -148,7 +157,8 @@ extension DocumentModel {
 
 struct OrderPanel: View {
     let model: DocumentModel
-    @State private var quantity = 1
+    /// Nil until it is changed here.
+    @State private var quantity: Int?
     @State private var copied = false
 
     var body: some View {
@@ -156,7 +166,7 @@ struct OrderPanel: View {
             Text("Order Summary").font(.headline)
             if let order = model.orderSummary(quantity: quantity) {
                 Text("What a print service needs to know. Send it with the exported file.").foregroundStyle(.secondary)
-                Stepper("Quantity: \(quantity)", value: $quantity, in: 1...999)
+                Stepper("Quantity: \(order.quantity)", value: Binding(get: { order.quantity }, set: { quantity = $0 }), in: 1...999)
                 if order.pieces.count == 1, let only = order.pieces.first {
                     fact("Size", OrderSummary.sizeText(only.size))
                     fact("Material", OrderSummary.material(only))
@@ -164,7 +174,7 @@ struct OrderPanel: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: DS.Spacing.space4) {
                             ForEach(Array(order.pieces.enumerated()), id: \.offset) { _, p in
-                                fact(p.name, OrderSummary.sizeText(p.size) + "\n" + OrderSummary.material(p))
+                                fact(p.title, OrderSummary.sizeText(p.size) + "\n" + OrderSummary.material(p))
                             }
                         }
                     }

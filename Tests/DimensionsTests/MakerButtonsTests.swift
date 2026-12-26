@@ -36,7 +36,7 @@ import Testing
         let model = try await box()
         let create = try group("design.create", model), inspect = try group("design.inspect", model)
         #expect(create.defaults.contains("Import"))
-        #expect(create.tools.first { $0.id == "Import" }?.modes.map(\.title) == ["STEP…", "STL…", "SVG as Sketch…", "DXF as Sketch…", "Outline From Photo…", "Linked Part…"])
+        #expect(create.tools.first { $0.id == "Import" }?.modes.map(\.title) == ["STEP…", "STL or 3MF…", "SVG as Sketch…", "DXF as Sketch…", "Outline From Photo…", "Linked Part…"])
         #expect(inspect.defaults == ["Measure", "Section Analysis", "Exploded View", "Compare Size"])
         let coin = try #require(inspect.tools.first { $0.id == "Compare Size" }?.modes.first)
         coin.action()

@@ -32,6 +32,8 @@ struct PrintColumn: View {
                 Form {
                     Section { PrintCheckResult(model: model) }
                     if model.printScene != nil {
+                        Section("Pieces") { PrintPieceRows(model: model) }
+                        Section("Colours") { PrintColorRows(model: model) }
                         Section("On the bed") { TurnOnBedRows(model: model) }
                         if !model.nutPausesOnBed.isEmpty { Section("Nuts to put in") { NutPauseRows(model: model) } }
                         Section("Time and filament") { FilamentRows(model: model) }
@@ -180,6 +182,7 @@ private struct PrintChoiceRows: View {
             .help("A flat rim round the first layer, which holds the part to the bed. You peel it off afterwards")
         row("Seam", BambuStudioProcess.Seam.allCases, \.seam, usual: picked.map { Self.words($0.seam) }) { Self.words($0) }
             .help("Where each layer starts and ends, seen as a line up the outside. At the back: on the side away from you on the bed")
+        PrintSpecialRows(model: model)
         ForEach(model.solidSpots, id: \.self) { spot in
             LabeledContent("Solid spot") {
                 HStack(spacing: DS.Spacing.space4) {

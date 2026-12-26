@@ -73,13 +73,14 @@ extension CADService {
         while fm.fileExists(atPath: url.path) { url = directory.appendingPathComponent("\(base) \(n).\(format)"); n += 1 }  // never over an existing file
         let kernelBodies = chosen.map(\.body)
         let named = chosen.map { (name: $0.name, body: $0.body, color: model.document.bodyColors[$0.id], faceColors: model.faceColors(of: $0.id)) }
+        let ids = chosen.map(\.id)
         let target = url, choices = model.document.printChoices, spots = model.solidSpots(of: chosen.map(\.id))
         do {
             try await Task.detached(priority: .userInitiated) {
                 switch kind {
                 case .stl: try KBody.exportSTL(kernelBodies, to: target)
                 case .step: try KBody.exportSTEP(kernelBodies, to: target)
-                case .threeMF: try ThreeMF.write(named, to: target, choices: choices, spots: spots)
+                case .threeMF: try ThreeMF.write(named, to: target, choices: choices, spots: spots, ids: ids)
                 }
             }.value
         } catch {
@@ -110,8 +111,8 @@ struct ImportFileOperation: AIOperation {
             throw AIError(.invalidArguments, "path must be an absolute path (it starts with /).", reason: "For example /Users/me/Downloads/bracket.step.")
         }
         let url = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
-        guard ["step", "stp", "stl"].contains(url.pathExtension.lowercased()) else {
-            throw AIError(.invalidArguments, "Only STEP (.step, .stp) and STL (.stl) files can be imported, not \"\(url.pathExtension)\".")
+        guard ["step", "stp", "stl", "3mf"].contains(url.pathExtension.lowercased()) else {
+            throw AIError(.invalidArguments, "Only STEP (.step, .stp), STL (.stl) and 3MF (.3mf) files can be imported, not \"\(url.pathExtension)\".")
         }
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
@@ -121,14 +122,21 @@ struct ImportFileOperation: AIOperation {
         guard size > 0, size <= Self.maxBytes else {
             throw AIError(.invalidArguments, size == 0 ? "The file is empty." : "The file is too large (\(size / 1_000_000) MB; at most \(Self.maxBytes / 1_000_000) MB).")
         }
-        guard let data = try? Data(contentsOf: url) else {
+        guard let bytes = try? Data(contentsOf: url) else {
             throw AIError(.invalidArguments, "The file could not be read.", reason: "Dimensions may not be allowed to read that folder.")
         }
+        let part: ModelFile.Part
+        do {
+            part = try ModelFile(bytes, name: url.deletingPathExtension().lastPathComponent, one: true).parts[0]
+        } catch {
+            throw AIError(.invalidArguments, "The file could not be read: \((error as? KernelError)?.message ?? error.localizedDescription).")
+        }
+        let data = part.data
         let featureID = try AIValues.newFeatureID(id, in: doc)
         let featureName = doc.nextName("Import")
         doc.addFeature(Feature(id: featureID, name: featureName, .importBody(ImportFeature(fileName: url.lastPathComponent, data: data))))
         doc.bodyNames[featureID] = name?.trimmingCharacters(in: .whitespaces).nonEmpty ?? url.deletingPathExtension().lastPathComponent
         return OperationOutcome(featureID: featureID,
-                                message: "Imported \(url.lastPathComponent) (\(size / 1000) kB) as the body \(featureID). An STL must be watertight and is read in millimetres.")
+                                message: "Imported \(url.lastPathComponent) (\(size / 1000) kB) as the body \(featureID). An STL is read in millimetres." + (part.repair.map { " The mesh was not closed and has been repaired: \($0.words)." } ?? ""))
     }
 }

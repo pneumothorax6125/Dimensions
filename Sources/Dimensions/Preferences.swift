@@ -127,6 +127,15 @@ enum Preferences {
         get { printerStore.string(forKey: printLogKey).flatMap(PrintLog.init(text:)) ?? PrintLog() }
         set { printerStore.set(newValue.text, forKey: printLogKey) }
     }
+    /// Where the user's printer is on the network, and the certificate it showed the first time (PrinterLink).
+    static var printerAddress: String? {
+        get { printerStore.string(forKey: "printerAddress") }
+        set { printerStore.set(newValue, forKey: "printerAddress") }
+    }
+    static var printerCertificate: String? {
+        get { printerStore.string(forKey: "printerCertificate") }
+        set { printerStore.set(newValue, forKey: "printerCertificate") }
+    }
     /// The gap on each side that slides in this filament (nil: none was chosen, which counts as PLA): its own where a test piece found
     /// one, else the one for every filament.
     static func fitClearance(filament: String?) -> Double {

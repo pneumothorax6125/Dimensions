@@ -1643,6 +1643,7 @@ public enum Regenerator {
         // The face as it was before the cut: its centre doesn't move with the hole (see the move dot).
         r.featureInputs[feature.id] = [f.face.body: r.bodies[i].body]
         r.bodies[i].body = try r.bodies[i].body.boolean(tool, SK_CUT)
+        r.toolRecords[feature.id] = ToolRecord(tool: tool, operation: .cut, targets: [f.face.body])  // so a pattern can repeat it
     }
 
     static func thread(_ f: ThreadFeature, _ feature: Feature, _ r: inout RegenResult) throws {

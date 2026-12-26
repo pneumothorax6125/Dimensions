@@ -45,7 +45,16 @@ enum DesignChecker {
         var undersides: [Underside] = []
         /// The filament line it prints in; nil: none was given, which counts as PLA.
         var filament: String?
+        /// Its bridges, fine detail and sealed hollows.
+        var detail = PrintDetail()
+
+        func flat(_ faceID: String) -> PrintDetail.Flat? { detail.flats[String(faceID.dropFirst("face:\(id)/".count))] }
     }
+
+    /// The longest a roof held at both ends can be and come out straight, and the longest that prints without supports, only drooping.
+    static let straightBridge = 10.0, longestBridge = 25.0
+    /// Taller than this, something thin is a wall, not detail on a face.
+    static let tallestDetail = 3.0
 
     /// A cylinder face: its axis (a point on it and its direction), radius, where it runs along the axis, and whether it is
     /// the wall of a hole (material outside it) or the side of a shaft (material inside).
@@ -268,6 +277,7 @@ enum DesignChecker {
         }
 
         // Overhangs, in the orientation as modelled and turned upside down: the better one is named.
+        var trapped: Set<String> = []  // bodies whose sealed hollow needs supports in it
         for b in bodies where b.min.count == 3 {
             let list = flats(b)
             func area(upsideDown: Bool) -> (total: Double, faces: [Flat]) {
@@ -283,19 +293,94 @@ enum DesignChecker {
             let best = down.total < up.total * 0.5 ? down : up
             if best.total > 2 {
                 let flipped = best.faces == down.faces && down.total < up.total * 0.5
-                let worst = best.faces.sorted { $0.area > $1.area }.prefix(4)
-                // A level roof whose shorter side is 5 mm or less bridges without support.
-                let bridge = worst.allSatisfy { f in abs(f.n.z) > 0.99 && min(f.hi.x - f.lo.x, f.hi.y - f.lo.y) <= 5 }
-                out.append(DesignFinding(
-                    severity: bridge ? "note" : "warning", code: bridge ? "SHORT_BRIDGES" : "OVERHANG",
-                    message: bridge
-                        ? "\(label(b.id)) has short flat spans in the air (about the size of \(sizeWords(best.total)), \(num(best.total)) mm²)\(flipped ? " printed upside down" : ""). They are short enough to bridge."
-                        : "\(label(b.id)) has flat areas hanging in the air (about the size of \(sizeWords(best.total)), \(num(best.total)) mm²)\(flipped ? ", even printed upside down, its better way up" : ""). They will sag without supports. Turn the part, or add a 45° slope under them.",
-                    about: [b.id] + worst.map(\.id),
-                    fix: bridge ? nil : "Make the underside a 45° chamfer (create_chamfer), turn the part so a large flat face is down, or tell the user to print with supports."))
+                // How far each level roof spans between its walls. One 5 mm or less across holds whatever it hangs on.
+                let spans = best.faces.map { f -> (face: Flat, span: Double?) in
+                    guard abs(f.n.z) > 0.99 else { return (f, nil) }
+                    let narrow = min(f.hi.x - f.lo.x, f.hi.y - f.lo.y)
+                    return (f, b.flat(f.id)?.span ?? (narrow <= 5 ? narrow : nil))
+                }
+                let loose = spans.filter { $0.span == nil }.map(\.face), looseArea = loose.reduce(0) { $0 + $1.area }
+                let longest = spans.compactMap(\.span).max() ?? 0
+                if looseArea > 2 {
+                    out.append(DesignFinding(
+                        severity: "warning", code: "OVERHANG",
+                        message: "\(label(b.id)) has flat areas hanging in the air (about the size of \(sizeWords(looseArea)), \(num(looseArea)) mm²)\(flipped ? ", even printed upside down, its better way up" : ""). They will sag without supports. Turn the part, or add a 45° slope under them.",
+                        about: [b.id] + loose.sorted { $0.area > $1.area }.prefix(4).map(\.id),
+                        fix: "Make the underside a 45° chamfer (create_chamfer), turn the part so a large flat face is down, or tell the user to print with supports."))
+                } else if longest > straightBridge {
+                    let long = spans.filter { ($0.span ?? 0) > straightBridge }.sorted { $0.span! > $1.span! }.prefix(4).map(\.face.id)
+                    let sags = longest > longestBridge
+                    out.append(DesignFinding(
+                        severity: sags ? "warning" : "note", code: "LONG_BRIDGE",
+                        message: "\(label(b.id)) has a flat roof that spans \(num(longest)) mm between its walls\(flipped ? " printed upside down" : ""): "
+                            + (sags ? "too far to print in the air, it will sag without supports." : "it prints without supports, but its underside droops a little."),
+                        about: [b.id] + long,
+                        fix: "Keep a roof under \(num(straightBridge)) mm between walls: put a rib or a post under it, or slope it at 45°" + (sags ? ", or print it with supports." : ".")))
+                } else {
+                    out.append(DesignFinding(
+                        severity: "note", code: "SHORT_BRIDGES",
+                        message: "\(label(b.id)) has short flat spans in the air (about the size of \(sizeWords(best.total)), \(num(best.total)) mm²)\(flipped ? " printed upside down" : ""). They are short enough to bridge.",
+                        about: [b.id] + best.faces.sorted { $0.area > $1.area }.prefix(4).map(\.id)))
+                }
+                // A roof inside a sealed hollow: whatever holds it up while printing stays in there.
+                let inside = best.faces.filter { f in b.detail.hollows.contains { $0.faces.contains(String(f.id.dropFirst("face:\(b.id)/".count))) } }
+                if !inside.isEmpty, looseArea > 2 || longest > longestBridge { trapped.insert(b.id) }
             } else if down.total < up.total * 0.5, up.total > 2 {
                 out.append(DesignFinding(severity: "note", code: "PRINT_ORIENTATION", message: "\(label(b.id)) prints better upside down: then nothing hangs in the air.", about: [b.id]))
             }
+        }
+
+        // Sealed hollows: nothing in them can be taken out.
+        for b in bodies {
+            guard let biggest = b.detail.hollows.first else { continue }
+            let count = b.detail.hollows.count, needs = trapped.contains(b.id)
+            // A round roof counts as well: a sealed ball.
+            let round = out.contains { f in
+                f.code == "ROUND_OVERHANG" && f.about.contains { id in biggest.faces.contains { id == "face:\(b.id)/\($0)" } }
+            }
+            let size = biggest.volume < 1000 ? "\(num(biggest.volume)) mm³" : "\(num(biggest.volume / 1000)) cm³"
+            out.append(DesignFinding(severity: needs || round ? "warning" : "note", code: "SEALED_HOLLOW",
+                                     message: "\(label(b.id)) has \(count == 1 ? "a hollow" : "\(count) hollows") sealed inside (\(size)): "
+                                        + (needs || round ? "its roof needs supports, and they can never be taken out." : "nobody will be able to get into it once it is printed."),
+                                     about: [b.id] + biggest.faces.sorted().prefix(6).map { "face:\(b.id)/\($0)" },
+                                     fix: "Open it with a hole or cut the part in two, or fill it: the infill inside saves the plastic anyway."))
+        }
+
+        // Raised and cut-in detail too fine for the nozzle, or too shallow for the layers.
+        for b in bodies {
+            var fine: [(id: String, width: Double, sunk: Bool)] = [], shallow: [(id: String, step: Double)] = []
+            for f in flats(b) {
+                guard let d = b.flat(f.id), d.raised || d.sunk, d.area > 0.1, d.step <= tallestDetail else { continue }
+                if d.width < line { fine.append((f.id, d.width, d.sunk)) }
+                else if abs(f.n.z) > 0.99, d.step < 0.75 * layer { shallow.append((f.id, d.step)) }
+            }
+            if let least = fine.min(by: { $0.width < $1.width }) {
+                let cut = fine.allSatisfy(\.sunk)
+                out.append(DesignFinding(severity: "warning", code: "SMALL_DETAIL",
+                                         message: "\(label(b.id)) has \(cut ? "cut-in" : "raised") detail only \(num(least.width)) mm wide: finer than one line of the nozzle (\(num(line)) mm), so it "
+                                            + (cut ? "fills up or comes out ragged." : "is left out of the print."),
+                                         about: fine.sorted { $0.width < $1.width }.prefix(8).map(\.id),
+                                         fix: "Make its strokes \(num(2 * line)) mm wide or more: bigger or bolder text."))
+            }
+            if let least = shallow.min(by: { $0.step < $1.step }) {
+                out.append(DesignFinding(severity: "warning", code: "SHALLOW_DETAIL",
+                                         message: "\(label(b.id)) has detail only \(num(least.step)) mm deep or high, less than one \(num(layer)) mm layer: it disappears.",
+                                         about: shallow.sorted { $0.step < $1.step }.prefix(8).map(\.id),
+                                         fix: "Make it two or three layers, \(num(2 * layer)) to \(num(3 * layer)) mm."))
+            }
+        }
+
+        // Small holes pointing up: the line round one is pulled inwards.
+        for b in bodies {
+            let small = b.rounds.filter { $0.isHole && abs($0.axis.z) > 0.9 && $0.twelfths.nonzeroBitCount >= 11 && 2 * $0.radius < 5 * line }
+            guard let least = small.min(by: { $0.radius < $1.radius }) else { continue }
+            let d = 2 * least.radius, closes = d < 2 * line
+            out.append(DesignFinding(severity: closes ? "warning" : "note", code: "SMALL_HOLE",
+                                     message: "\(label(b.id)) has \(small.count == 1 ? "a hole" : "\(small.count) small holes, the smallest") \(num(d)) mm wide: "
+                                        + (closes ? "it closes up when printed." : "it comes out about 0.1 to 0.2 mm too small."),
+                                     about: small.sorted { $0.radius < $1.radius }.prefix(8).map(\.id),
+                                     fix: closes ? "Make it \(num(5 * line)) mm or wider, or mark its place with a dent and drill it."
+                                                 : "Draw it 0.2 mm wider, or drill it to size afterwards."))
         }
 
         // Thin walls, and gaps: flat faces facing away from each other (material between) or toward each other (air between).
@@ -409,7 +494,8 @@ extension DesignChecker {
         return BodyData(id: id, valid: body.isValid,
                         min: bounds.map { [$0.min.x, $0.min.y, $0.min.z] } ?? [], max: bounds.map { [$0.max.x, $0.max.y, $0.max.z] } ?? [],
                         faces: faces, rounds: rounds,
-                        undersides: mesh.map { Underside.read($0, body: id, pose: pose, flats: flat) } ?? [], filament: filament)
+                        undersides: mesh.map { Underside.read($0, body: id, pose: pose, flats: flat) } ?? [], filament: filament,
+                        detail: mesh.map(PrintDetail.init) ?? PrintDetail())
     }
 }
 

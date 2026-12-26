@@ -33,6 +33,7 @@ public struct HolePreset: Identifiable, Hashable, Sendable {
     /// Fills a hole's type and sizes in; where it is stays.
     public func apply(to hole: inout HoleFeature) {
         hole.screw = screw
+        hole.hardware = id
         hole.kind = kind
         hole.diameter = diameter
         hole.depth = depth

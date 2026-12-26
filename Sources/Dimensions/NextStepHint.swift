@@ -9,6 +9,9 @@ extension DocumentModel {
         // The panel of these two says what to do; only the hands are left to tell. In Motion a click presses, it picks no face.
         if workspace == .test, testMode == .motion { return bodies.isEmpty ? "" : "Drag to orbit" }
         if workspace == .test { return bodies.isEmpty ? "" : "Click a face to pick it · drag to orbit" }
+        #if os(macOS)
+        if workspace == .print, arrangingPlate { return "Drag a body over the plate, or onto the next plate · drag beside it to orbit" }
+        #endif
         if workspace == .print { return bodies.isEmpty ? "" : "Drag to orbit" }
         let extrude = Shortcuts.label(.tool(.extrude)) ?? "E"
         if sketchWaitingForSolid != nil {

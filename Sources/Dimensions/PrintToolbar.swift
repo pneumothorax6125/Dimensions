@@ -41,6 +41,21 @@ struct PrintToolbar: View {
                         SideComparePanel(model: model, close: $0)
                     }
                     .disabled(nothing)
+                    ToolButton(title: "Arrange", icon: "arrange", active: model.arrangingPlate,
+                               help: nothing ? "Show a body first: there is nothing on the plate"
+                                   : "Drag the bodies to where you want them on the plate, or onto the next one. It is kept with the part") { model.toggleArrangingPlate() }
+                        .disabled(nothing)
+                }
+            },
+            ToolSection("paint") {
+                MoldGroup(title: "Paint") {
+                    PopoverToolButton(title: "Paint", icon: "paint",
+                                      help: nothing ? "Show a body first: there is nothing to paint"
+                                          : "Print single faces in another colour, rough, ironed, or without supports",
+                                      shown: Binding(get: { model.showPaint }, set: { model.togglePaint($0) }), marked: model.paintBrush != nil) {
+                        PaintPanel(model: model, close: $0)
+                    }
+                    .disabled(nothing)
                 }
             },
             ToolSection("fit") {
@@ -67,6 +82,10 @@ struct PrintToolbar: View {
                                       help: nothing ? "Show a body first: there is nothing to order"
                                           : "Material, colour, settings and weight, to send to a print service") { _ in OrderPanel(model: model) }
                         .disabled(nothing)
+                    PopoverToolButton(title: "To Buy", icon: "to-buy",
+                                      help: "The screws, nuts, inserts, magnets and bearings this part needs, and a page that shows how it goes together") { _ in
+                        HardwarePanel(model: model)
+                    }
                     PopoverToolButton(title: "Prints & Spools", icon: "print-log",
                                       help: "What you printed and how it went, and how much is left on each spool") { _ in PrintLogPanel(model: model) }
                 }

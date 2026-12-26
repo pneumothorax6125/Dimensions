@@ -96,6 +96,29 @@ import Testing
         #expect(model.document.features.count == 1)
     }
 
+    @Test func a3MFWithTwoThingsBecomesTwoBodiesAndARepairIsSaid() async throws {
+        let model = DocumentModel()
+        try await settle(model)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let two = try [("Lid", 10.0), ("Box", 20)].map { (name: $0.0, body: try KBody.primitive(.box(width: $0.1, length: 10, height: 5), on: .xy, featureID: $0.0), color: BodyColor?.none, faceColors: [String: BodyColor]()) }
+        let url = dir.appendingPathComponent("Set.3mf")
+        try ThreeMF.write(two, to: url)
+        #expect(await model.importSTEP(from: url))
+        try await settle(model)
+        #expect(model.bodies.map(\.name) == ["Lid", "Box"] && model.alert == nil)
+        #expect(model.document.features.map(\.name) == ["Import1", "Import2"] || Set(model.document.features.map(\.name)).count == 2)
+
+        var mesh = try #require(TriangleMesh(stl: { let f = dir.appendingPathComponent("b.stl"); try KBody.exportSTL([two[1].body], to: f); return try Data(contentsOf: f) }()))
+        mesh.triangles.removeLast()
+        let open = dir.appendingPathComponent("Open.stl")
+        try mesh.stl.write(to: open)
+        #expect(await model.importSTEP(from: open))
+        try await settle(model)
+        #expect(model.alert?.message.contains("1 hole closed") == true, "\(model.alert?.message ?? "")")
+        #expect(abs((model.bodies.last?.body.volume ?? 0) - 1000) < 0.01)
+    }
+
     /// A sphere of 20 mm across written as a fine STL mesh, with more triangles than the importer is comfortable with.
     /// Made away from the main actor: the export takes about a second, and the tests running alongside need the main actor.
     @concurrent nonisolated private func bigSTL() async throws -> (url: URL, triangles: Int) {

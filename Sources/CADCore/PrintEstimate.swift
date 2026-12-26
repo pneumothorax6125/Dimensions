@@ -12,6 +12,10 @@ public struct PrintEstimate: Equatable, Sendable {
     public var grams: Double
     public var supportGrams: Double
     public var plates: Int
+    /// How often another filament is loaded once it prints. Nil when it was not counted.
+    public var filamentChanges: Int?
+    /// What is thrown away for the changes, the prime tower included.
+    public var purgedGrams = 0.0
 
     public init(seconds: Double, preparing: Double = 0, grams: Double, supportGrams: Double = 0, plates: Int = 1) {
         self.seconds = seconds; self.preparing = preparing; self.grams = grams; self.supportGrams = supportGrams; self.plates = plates
@@ -30,6 +34,9 @@ public struct PrintEstimate: Equatable, Sendable {
             seconds += total
             preparing += max(0, total - (plate["main_predication"] as? Double ?? total))
             self.grams += grams
+            if let changes = plate["filament_change_times"] as? Int { filamentChanges = (filamentChanges ?? 0) + changes }
+            // What does not end up in the part or its supports: pushed through for a change, or in the prime tower.
+            if filaments.count > 1 { purgedGrams += filaments.reduce(0) { $0 + max(0, ($1["total_used_g"] as? Double ?? 0) - ($1["main_used_g"] as? Double ?? 0)) } }
             let gcode = folder.appendingPathComponent("plate_\(plate["id"] as? Int ?? n + 1).gcode")
             if let paths = try? GCodeToolpaths(contentsOf: gcode) { supportGrams += grams * paths.supportShare }
         }

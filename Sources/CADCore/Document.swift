@@ -361,6 +361,8 @@ public struct HoleFeature: Codable, Hashable, Sendable {
     /// The screw a ready-made hole was picked for ("M3"), so Add Bolt puts that one in: a wide M3 hole is as wide as a narrow M4 one. Nil
     /// for any other hole, and in older files. It changes nothing that is built.
     public var screw: String?
+    /// The ready-made hole it was made from ("magnet-6x2"), for the list of what to buy. Nil for any other, and in older files.
+    public var hardware: String?
     public init(face: FaceRef, u: String, v: String, kind: HoleKind = .simple, diameter: String = "5 mm",
                 depth: String? = "10 mm", tipAngle: String = "118 deg", headDiameter: String = "9 mm",
                 headDepth: String = "3 mm", headAngle: String = "90 deg") {
@@ -1196,6 +1198,8 @@ public struct CADDocument: Codable, Hashable, Sendable {
     public var printGoodFaces: [FeatureID: String] = [:]
     /// Print ▸ Print settings: what the user chose for this part; the rest is as picked in Bambu Studio.
     public var printChoices = PrintChoices()
+    /// How many of each body are printed, where they lie on the plates and how far the printing is.
+    public var printPlan = PrintPlan()
     /// Print ▸ Test Piece: the spots that have to fit, and how their test pieces fitted. They change nothing that is built.
     public var fitSpots: [FitSpot] = []
     /// File ▸ Drawing With Sizes: the sizes the user added to the page and the automatic ones taken off. They change nothing that is built.
@@ -1205,7 +1209,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         self.parameters = parameters; self.features = features
     }
 
-    private enum CodingKeys: String, CodingKey { case version, parameters, features, rollback, hidden, locked, bodyNames, bodyColors, bodyMaterials, bodyFilaments, bodyRoughness, bodyOpacity, faceAppearance, folders, folderOf, browserOrder, parameterFolders, parameterFolderOf, molds, printSplits, variants, stressTests, motion, referenceBodies, printedPieces, printTurn, printDown, printGoodFaces, printChoices, fitSpots, drawing, thumbnail }
+    private enum CodingKeys: String, CodingKey { case version, parameters, features, rollback, hidden, locked, bodyNames, bodyColors, bodyMaterials, bodyFilaments, bodyRoughness, bodyOpacity, faceAppearance, folders, folderOf, browserOrder, parameterFolders, parameterFolderOf, molds, printSplits, variants, stressTests, motion, referenceBodies, printedPieces, printTurn, printDown, printGoodFaces, printChoices, printPlan, fitSpots, drawing, thumbnail }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -1238,6 +1242,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         printDown = try c.decodeIfPresent([FeatureID: String].self, forKey: .printDown) ?? [:]
         printGoodFaces = try c.decodeIfPresent([FeatureID: String].self, forKey: .printGoodFaces) ?? [:]
         printChoices = try c.decodeIfPresent(PrintChoices.self, forKey: .printChoices) ?? PrintChoices()
+        printPlan = try c.decodeIfPresent(PrintPlan.self, forKey: .printPlan) ?? PrintPlan()
         fitSpots = try c.decodeIfPresent([FitSpot].self, forKey: .fitSpots) ?? []
         drawing = try c.decodeIfPresent(DrawingSheet.self, forKey: .drawing) ?? DrawingSheet()
     }
@@ -1273,6 +1278,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         if !printDown.isEmpty { try c.encode(printDown, forKey: .printDown) }
         if !printGoodFaces.isEmpty { try c.encode(printGoodFaces, forKey: .printGoodFaces) }
         if !printChoices.isEmpty { try c.encode(printChoices, forKey: .printChoices) }
+        if !printPlan.isEmpty { try c.encode(printPlan, forKey: .printPlan) }
         if !fitSpots.isEmpty { try c.encode(fitSpots, forKey: .fitSpots) }
         if !drawing.isEmpty { try c.encode(drawing, forKey: .drawing) }
         // A picture of the part for Finder's Quick Look; given when saving, never part of the design itself.
@@ -1306,6 +1312,7 @@ public struct CADDocument: Codable, Hashable, Sendable {
         d.printDown = [:]
         d.printGoodFaces = [:]
         d.printChoices = PrintChoices()
+        d.printPlan = PrintPlan()
         d.fitSpots = []
         d.drawing = DrawingSheet()
         d.variants = []  // a version only matters once applied, as parameter values

@@ -49,6 +49,8 @@ struct SnapshotImage: Sendable {
     var height: Int
     /// For a section: where it cut and which side was cut away, in words.
     var section: String?
+    /// Where the middle of each body is in the picture, in pixels.
+    var middles: [FeatureID: CGPoint] = [:]
 }
 
 /// A cut through the bodies, as the Section Analysis tool makes: everything on one side of a plane square to an axis is cut away.
@@ -73,6 +75,8 @@ struct SnapshotOptions: Sendable {
     var grid = false
     /// A perspective camera instead of the orthographic one (for the tests too).
     var perspective = false
+    /// The bodies pulled apart, as the Exploded View does it: how far (0 to 1).
+    var explode: Double?
     /// The dark viewport palette (the recent parts list shows these in dark mode); the default is the light one.
     var dark = false
 }
@@ -118,7 +122,7 @@ enum ViewportSnapshot {
                        width: Int = 1024, height: Int = 768, axes: Bool = true, options: SnapshotOptions = SnapshotOptions()) async throws -> SnapshotImage {
         await acquire()
         defer { release() }
-        let meshes: [BodyMesh]
+        var meshes: [BodyMesh]
         if let only = options.only {
             meshes = model.meshes.filter { only.contains($0.id) }
             if let missing = only.first(where: { id in !model.meshes.contains { $0.id == id } }) {
@@ -127,6 +131,7 @@ enum ViewportSnapshot {
         } else {
             meshes = model.visibleMeshes
         }
+        if let amount = options.explode, meshes.count > 1 { meshes = ExplodedView.apart(meshes, amount: amount, fasteners: model.fastenerWays) }
         var sketchResults: [SketchResult] = []
         for id in options.sketches {
             guard let r = model.result?.sketches[id] else {
@@ -227,7 +232,13 @@ enum ViewportSnapshot {
         guard let png = Self.png(bgra: pixels, width: size.width, height: size.height) else {
             throw AIError(.invalidArguments, "The picture could not be saved as an image.")
         }
-        return SnapshotImage(png: png, width: size.width, height: size.height, section: sectionNote)
+        var middles: [FeatureID: CGPoint] = [:]
+        for m in meshes {
+            guard let b = Self.bounds(of: [m], sketches: []),
+                  let at = camera.project((b.min + b.max) / 2, viewSize: CGSize(width: size.width, height: size.height)) else { continue }
+            middles[m.id] = at
+        }
+        return SnapshotImage(png: png, width: size.width, height: size.height, section: sectionNote, middles: middles)
     }
 
     /// A view of `width` × `height` pixels in a window nobody sees, for one picture.
