@@ -15,7 +15,35 @@ enum StressPanel {
         if model.stressFailures[id] != nil { return "Couldn't be tested" }
         guard let o = model.stressOutcomes[id] else { return "Not run yet" }
         if model.stressStale(id) { return "Changed, run again" }
-        return verdict(o.margin(longTerm: model.document.stressTests.first { $0.id == id }?.longTerm ?? true))
+        return answer(o, longTerm: model.document.stressTests.first { $0.id == id }?.longTerm ?? true).verdict
+    }
+
+    /// The result at the top of the panel: how it stands, the number that counts, what it means and what to do.
+    struct Answer: Equatable {
+        var verdict: String, value: String?, tone: PanelTone, line: String, advice: String
+    }
+
+    static func answer(_ o: StressOutcome, longTerm: Bool) -> Answer {
+        let worst = o.margin(longTerm: longTerm)
+        if o.material.soft { return softAnswer(worst, maxBend: o.result.maxDisplacement, bendsTooFar: o.bendsTooFar, longTerm: longTerm) }
+        return Answer(verdict: verdict(worst), value: "\(times(worst))×", tone: tone(worst), line: plainLine(worst, longTerm: longTerm),
+                      advice: advice(worst, layersFirst: o.layerMargin < o.margin))
+    }
+
+    /// The same for TPU: what counts is how far it bends, since it does that long before it breaks. `worst` is against the
+    /// stretch the test can be trusted to.
+    static func softAnswer(_ worst: Double, maxBend: Double, bendsTooFar: Bool, longTerm: Bool) -> Answer {
+        let change = "If it should hold its shape, make it thicker or print it in PETG. If it is meant to bend, that is fine."
+        if bendsTooFar || worst < 1 {
+            return Answer(verdict: "Bends a lot", value: nil, tone: .caution,
+                          line: "TPU is rubbery: it bends far under this weight, further than this test can work out. It is unlikely to snap, but how far it goes only a printed piece can tell.",
+                          advice: change)
+        }
+        let mm = StrengthWeight.number(maxBend, digits: maxBend < 0.1 ? 3...3 : 1...1)
+        let line = "It gives about \(mm) mm at most under this weight" + (longTerm ? ", and slowly a bit more if the weight stays on." : " and springs back.")
+        return worst >= comfortable
+            ? Answer(verdict: "Keeps its shape", value: "\(mm) mm", tone: .good, line: line, advice: "Stiff enough for this weight. Now see how it prints.")
+            : Answer(verdict: "Gives a little", value: "\(mm) mm", tone: .caution, line: line, advice: change)
     }
 
     // MARK: the margin
@@ -46,6 +74,9 @@ enum StressPanel {
     /// Under every result: what kind of answer it is, and what it took for granted.
     static func estimateLine(_ o: StressOutcome) -> String {
         let fill = o.fill.map { $0.isSolid ? ", printed solid" : ", \(walls($0)) and \(Int(($0.infill * 100).rounded())) % infill" } ?? ""
+        if o.parts.contains(where: \.material.soft) {
+            return "An estimate, not a guarantee. It assumes \(o.material.name)\(fill). TPU differs a lot between makes: yours may bend several times more or less."
+        }
         return "An estimate, not a guarantee. It assumes \(o.material.name)\(fill). A bad print, heat or a knock can break it sooner."
     }
 
@@ -71,6 +102,13 @@ enum StressPanel {
                             material: PrintMaterial? = nil)
         -> (verdict: String, sentence: String, notes: [String]) {
         let f = heldFraction(longTerm: longTerm, material: material)
+        if let material, material.soft {
+            let worst = min(margin, layerMargin) * f
+            return (softAnswer(worst, maxBend: 0, bendsTooFar: bendsTooFar, longTerm: longTerm).verdict,
+                    "About \(times(worst)) times this weight stretches it by a tenth, as far as this test can be trusted"
+                        + (longTerm ? " (\(times(min(margin, layerMargin))) times in a short test)" : ""),
+                    bendsTooFar ? [bendsTooFarLine] : [])
+        }
         let solid = margin * f, worst = min(margin, layerMargin) * f
         var notes: [String] = []
         let sentence: String

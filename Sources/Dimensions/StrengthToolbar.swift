@@ -55,6 +55,7 @@ struct StrengthToolbar: View {
         guard let o = model.stressOutcome, !model.stressStale, model.stressFailures[test.id] == nil else {
             return "\(test.name): \(verdict.prefix(1).lowercased() + verdict.dropFirst())"
         }
+        if o.material.soft { return "\(test.name): \(verdict)" }
         return "\(test.name): \(verdict), safety margin \(StressPanel.times(o.margin(longTerm: test.longTerm)))×"
     }
 }
