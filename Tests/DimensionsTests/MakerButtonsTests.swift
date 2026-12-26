@@ -58,7 +58,7 @@ import Testing
         #expect(groups.map(\.title) == ["Create", "Shapes", "Modify", "Fittings", "Construct", "Inspect"])
         let fittings = ["Add Bolt", "Snap Lid", "Hinge", "Screw Post", "Print Shape"]
         let group = try group("design.fittings", model)
-        #expect(group.tools.map(\.title) == fittings + ["Ready-Made Parts"] && group.defaults == fittings, "the ready-made parts wait in the list")
+        #expect(group.tools.map(\.title) == fittings + ["Ready-Made Parts"] && group.defaults == fittings + ["Ready-Made Parts"], "all in the row")
         let ready = try #require(group.tools.last)
         #expect(ready.modes.map(\.title) == ReadyMadePart.allCases.map(\.title))
         ready.modes.last?.action()
