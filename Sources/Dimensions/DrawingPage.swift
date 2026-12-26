@@ -5,13 +5,32 @@ import CoreGraphics
 import CoreText
 import Foundation
 
+/// The letters of a drawing: Instrument Sans (SIL Open Font License, see Resources/Fonts/OFL.txt), which ships with the app and goes into
+/// the PDF, so that a page looks the same everywhere. Used from its file: it isn't offered to the rest of the system.
+enum DrawingFont {
+    private nonisolated(unsafe) static let cuts: [CTFontDescriptor] = HDRILibrary.resource("InstrumentSans", "ttf", in: "Fonts")
+        .flatMap { CTFontManagerCreateFontDescriptorsFromURL($0 as CFURL) as? [CTFontDescriptor] } ?? []
+
+    /// Helvetica, which every Mac has, should the file be missing.
+    static func font(_ size: Double, bold: Bool) -> CTFont {
+        let style = bold ? "Bold" : "Regular"
+        guard let cut = cuts.first(where: { CTFontDescriptorCopyAttribute($0, kCTFontStyleNameAttribute) as? String == style }) else {
+            return CTFontCreateWithName((bold ? "Helvetica-Bold" : "Helvetica") as CFString, size, nil)
+        }
+        return CTFontCreateWithFontDescriptor(cut, size, nil)
+    }
+
+    /// The text of its licence.
+    static var licence: String { HDRILibrary.resource("OFL", "txt", in: "Fonts").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "" }
+}
+
 extension DrawingPage {
     /// Points of a PDF in a millimetre of paper.
     static let pointsPerMM = 72 / 25.4
 
-    /// A text in the page's letters: Helvetica, which every Mac and every PDF reader has, at `size` millimetres.
+    /// A text in the page's letters, at `size` millimetres.
     static func line(_ s: String, _ size: Double, bold: Bool = false, color: CGColor = CGColor(gray: 0, alpha: 1)) -> CTLine {
-        let font = CTFontCreateWithName((bold ? "Helvetica-Bold" : "Helvetica") as CFString, size, nil)
+        let font = DrawingFont.font(size, bold: bold)
         let attributes = [kCTFontAttributeName: font, kCTForegroundColorAttributeName: color] as CFDictionary
         return CTLineCreateWithAttributedString(CFAttributedStringCreate(nil, s as CFString, attributes))
     }

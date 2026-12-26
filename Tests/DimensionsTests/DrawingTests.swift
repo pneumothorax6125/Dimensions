@@ -171,6 +171,31 @@ enum DrawingParts {
         #expect(data.range(of: Data("/Subtype /Image".utf8)) == nil && data.range(of: Data("/Subtype/Image".utf8)) == nil)
     }
 
+    /// The letters are the app's own font, regular and bold, and the PDF takes them along to a computer that doesn't have it.
+    @Test func thePDFIsSetInInstrumentSans() async throws {
+        for (bold, style) in [(false, "Regular"), (true, "Bold")] {
+            let font = DrawingFont.font(10, bold: bold)
+            #expect(CTFontCopyFamilyName(font) as String == "Instrument Sans" && CTFontCopyName(font, kCTFontStyleNameKey) as String? == style)
+            // Every sign a page can write: another font would step in for one that is missing.
+            var signs = Array("0123456789.,:×Ø·…% ABCMRSPabcdeghilmnoprstuwxz".utf16), glyphs = [CGGlyph](repeating: 0, count: signs.count)
+            #expect(CTFontGetGlyphsForCharacters(font, &signs, &glyphs, signs.count))
+        }
+        #expect(DrawingFont.licence.contains("SIL OPEN FONT LICENSE"))
+        let model = try await loaded(DrawingParts.plate)
+        let data = try #require(model.drawingPage(try await model.makeDrawing()).pdf(title: "Plate"))
+        let document = try #require(CGDataProvider(data: data as CFData).flatMap(CGPDFDocument.init)), page = try #require(document.page(at: 1)?.dictionary)
+        var resources: CGPDFDictionaryRef?, fonts: CGPDFDictionaryRef?
+        #expect(CGPDFDictionaryGetDictionary(page, "Resources", &resources))
+        #expect(CGPDFDictionaryGetDictionary(try #require(resources), "Font", &fonts))
+        var names: [String] = []
+        CGPDFDictionaryApplyBlock(try #require(fonts), { _, object, _ in
+            var font: CGPDFDictionaryRef?, name: UnsafePointer<CChar>?
+            if CGPDFObjectGetValue(object, .dictionary, &font), let font, CGPDFDictionaryGetName(font, "BaseFont", &name), let name { names.append(String(cString: name)) }
+            return true
+        }, nil)
+        #expect(!names.isEmpty && names.allSatisfy { $0.contains("InstrumentSans") }, "\(names)")
+    }
+
     @Test func theOverallAndHoleSizesAreThereByThemselves() async throws {
         let plate = try await loaded(DrawingParts.plate), page = plate.drawingPage(try await plate.makeDrawing())
         #expect(value(page, "Width") == "80" && value(page, "Depth") == "50" && value(page, "Height") == "8")

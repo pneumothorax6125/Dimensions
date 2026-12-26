@@ -19,7 +19,10 @@ enum HDRILibrary {
     /// of the app (bundle-app.sh copies it there).
     static let bundleName = "Dimensions_Dimensions.bundle"
 
-    static func url(of file: String) -> URL? {
+    static func url(of file: String) -> URL? { resource(file, "hdr", in: "HDRI") }
+
+    /// A file that ships with the app, in one of the folders of Resources.
+    static func resource(_ file: String, _ kind: String, in folder: String) -> URL? {
         var places: [URL] = []
         if let resources = Bundle.main.resourceURL { places.append(resources.appendingPathComponent(bundleName)) }
         places.append(Bundle.main.bundleURL.appendingPathComponent(bundleName))
@@ -28,7 +31,7 @@ enum HDRILibrary {
         places.append(code.deletingLastPathComponent().appendingPathComponent(bundleName))
         for place in places {
             guard let bundle = Bundle(url: place),
-                  let url = bundle.url(forResource: file, withExtension: "hdr", subdirectory: "HDRI") else { continue }
+                  let url = bundle.url(forResource: file, withExtension: kind, subdirectory: folder) else { continue }
             return url
         }
         return nil
