@@ -35,7 +35,7 @@ private struct StrengthTestList: View {
             List(selection: Binding(get: { model.activeStressTest?.id }, set: { if let id = $0 { model.chooseStressTest(id) } })) {
                 ForEach(model.document.stressTests) { test in
                     HStack(spacing: DS.Spacing.space3) {
-                        Icon("dumbbell", size: 14)
+                        Icon("test", size: 14)
                         VStack(alignment: .leading, spacing: 0) {
                             Text(test.name).lineLimit(1)
                             Text(StressPanel.verdict(of: test.id, model)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)

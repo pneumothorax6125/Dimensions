@@ -141,8 +141,7 @@ import simd
     }
 
     @Test func theToolHasItsKeyAndIcon() {
-        #expect(DesignTool.split.symbol == "split-body" && IconGlyphs.table["split-body"] != nil)
-        #expect(!SVGGlyph.parse(IconGlyphs.table["split-body"] ?? "").isEmpty)
+        #expect(DesignTool.split.symbol == "split-body" && ToolGlyphs.table["split-body"] != nil)
         #expect(DesignTool.modifiers.contains(.split))
         #expect(Shortcuts.label(.tool(.split)) == "⇧S", "\(Shortcuts.label(.tool(.split)) ?? "")")
     }

@@ -106,7 +106,7 @@ import simd
     }
 
     @Test func itHasAShortcutAndAnIconOfItsOwn() {
-        #expect(DesignTool.layOnFloor.symbol == "lay-on-floor" && IconGlyphs.table["lay-on-floor"] != nil)
+        #expect(DesignTool.layOnFloor.symbol == "lay-on-floor" && ToolGlyphs.table["lay-on-floor"] != nil)
         let chords = DesignTool.allCases.map { KeyChord($0.defaultKey, $0.defaultModifiers) }
         #expect(Set(chords).count == chords.count, "two tools share a shortcut")
     }

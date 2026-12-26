@@ -217,11 +217,10 @@ import Testing
         #expect(model.workspace == .render)
     }
 
-    /// The workspace list draws each workspace's glyph: a name that is neither in the icon set nor an SF Symbol would draw nothing.
+    /// The workspace list draws each workspace's icon: a name the app has no drawing for would show nothing.
     @Test func everyWorkspaceHasAGlyphAndWords() {
         for workspace in Workspace.allCases {
-            let known = IconGlyphs.table[workspace.symbol] != nil || NSImage(systemSymbolName: workspace.symbol, accessibilityDescription: nil) != nil
-            #expect(known, "\(workspace.rawValue): no glyph or SF Symbol called \(workspace.symbol)")
+            #expect(Icon.isDrawn(workspace.symbol), "\(workspace.rawValue): no icon called \(workspace.symbol)")
             #expect(!workspace.summary.isEmpty && !workspace.contents.isEmpty)
         }
     }

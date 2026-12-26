@@ -292,6 +292,6 @@ import simd
         let i = DesignTool.modifiers.firstIndex(of: .hole)!
         #expect(DesignTool.modifiers[i + 1] == .bolt)
         #expect(ShortcutCommand.tool(.bolt).defaultChord?.label == "⇧B" && ShortcutCommand.tool(.rib).defaultChord?.label == "B")
-        #expect(IconGlyphs.table[DesignTool.bolt.symbol] != nil)
+        #expect(ToolGlyphs.table[DesignTool.bolt.symbol] != nil)
     }
 }

@@ -4,21 +4,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
 
-/// Line-glyph icon (Lucide set standing in for SF Symbols; see IconGlyphs.swift and the design
-/// system's readme). Sizes like `Image`'s `.frame`; tints from the ambient `.foregroundStyle`.
+/// A tool icon (solid shapes, see ToolGlyphs.swift), or a line glyph for the everyday signs (Lucide set standing in for SF
+/// Symbols; see IconGlyphs.swift). Sizes like `Image`'s `.frame`; tints from the ambient `.foregroundStyle`.
 struct Icon: View {
     let name: String
     var size: CGFloat = 16
     var weight: Weight = .regular
-    /// When set, the stroke is this many points thick on screen whatever the icon's size (the glyph
+    /// When set, a line glyph's stroke is this many points thick on screen whatever the icon's size (the glyph
     /// grid is 24 units, so the stroke is drawn thicker on the grid the smaller the icon is shown).
+    /// Tool icons are solid shapes: they take neither this nor `weight`.
     var renderedStroke: CGFloat?
     @Environment(\.accent) private var accent
     @Environment(\.toolsOnTint) private var onTint
     @Environment(\.toolsInk) private var toolsInk
 
     /// How much of the glyph's accent parts show on a tinted toolbar, where they are drawn in the toolbar ink.
-    static let onTintAccentOpacity = 0.4
+    static let onTintAccentOpacity = 0.55
 
     /// The thickness of tool icons in the toolbars and their menus, in points as rendered.
     static let toolStroke: CGFloat = 1.2
@@ -48,9 +49,14 @@ struct Icon: View {
         self.renderedStroke = renderedStroke
     }
 
-    /// A name that is not one of the glyphs is taken for an SF Symbol (the Render workspace's), drawn at the glyph's size.
+    /// Whether the app draws this icon itself.
+    static func isDrawn(_ name: String) -> Bool { ToolGlyphs.table[name] != nil || IconGlyphs.table[name] != nil }
+
+    /// A name that is neither a tool icon nor a line glyph is taken for an SF Symbol, drawn at the glyph's size.
     @ViewBuilder var body: some View {
-        if IconGlyphs.table[name] == nil {
+        if let shapes = ToolGlyphShape.shapes(name) {
+            solid(shapes)
+        } else if IconGlyphs.table[name] == nil {
             Image(systemName: name)
                 .font(.system(size: size * 0.85, weight: .light))
                 .frame(width: size, height: size)
@@ -58,6 +64,26 @@ struct Icon: View {
         } else {
             glyph
         }
+    }
+
+    private func solid(_ shapes: [ToolGlyphShape]) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(shapes.indices, id: \.self) { i in
+                let shape = shapes[i]
+                if !shape.isAccent {
+                    shape.path.fill().opacity(shape.opacity)
+                } else if onTint {
+                    // The accent would vanish on the accent-coloured toolbar: draw it as faded ink.
+                    shape.path.fill(toolsInk).opacity(shape.opacity * Self.onTintAccentOpacity)
+                } else {
+                    shape.path.fill(accent).opacity(shape.opacity)
+                }
+            }
+        }
+        .frame(width: 24, height: 24, alignment: .topLeading)
+        .scaleEffect(size / 24)
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 
     private var glyph: some View {
@@ -121,6 +147,10 @@ struct SVGPathElement {
     var strokeWeight: Double = 1
     var cap: CGLineCap = .round
     var join: CGLineJoin = .round
+    /// Tool icons only: the piece is not drawn, but taken out of what was drawn before it (its outline, or its inside as well).
+    var cut: Cut?
+
+    enum Cut: String { case stroke, fill }
 }
 
 /// Parses the tiny, self-closing-tags-only SVG fragments in IconGlyphs.table into drawable paths.
@@ -159,6 +189,7 @@ enum SVGGlyph {
                     default: break
                     }
                     if attribute(attrs, "stroke-linejoin") == "miter" { elements[k].join = .miter }
+                    elements[k].cut = attribute(attrs, "cut").flatMap(SVGPathElement.Cut.init)
                 }
             }
 

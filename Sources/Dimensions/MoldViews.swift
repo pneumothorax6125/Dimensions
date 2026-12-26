@@ -164,10 +164,10 @@ struct MoldToolbar: View {
                         ToolButton(title: "Pour Hole", icon: "cone", active: model.moldPicking == .gate,
                                    help: model.moldPicking == .gate ? "Click on the body where the \(mold.casting.pourWord) goes in (Esc cancels)"
                                        : "The hole you pour the \(mold.casting.pourWord) in through. Place it by clicking on the body; it starts at the highest point.") { model.toggleMoldPick(.gate) }
-                        ToolButton(title: "Vent", icon: "circle-dot", active: model.moldPicking == .vent,
+                        ToolButton(title: "Vent", icon: "vent", active: model.moldPicking == .vent,
                                    help: model.moldPicking == .vent ? "Click on the body to add a vent; Esc when done"
                                        : "A vent is a small hole that lets air out while you pour. Add one by clicking on the body, at the top of a pocket that air would be trapped in") { model.toggleMoldPick(.vent) }
-                        ToolButton(title: "Auto Vents", icon: "waypoints",
+                        ToolButton(title: "Auto Vents", icon: "auto-vents",
                                    help: "Add a vent at the top of every lobe of the body that the pour hole does not reach: where air would be trapped") { model.addAutomaticVents() }
                             .disabled(!built)
                         ToolButton(title: "Clear Vents", icon: "circle-x", help: "Take away every vent") {
@@ -267,7 +267,7 @@ private struct MoldRow: View {
         let result = model.moldResults[mold.id]
         let bodyName = model.bodies.first { $0.id == mold.body }?.name ?? "missing body"
         HStack(spacing: DS.Spacing.space3) {
-            Icon("cuboid", size: 14)
+            Icon("mold", size: 14)
             VStack(alignment: .leading, spacing: 0) {
                 Text(mold.name).lineLimit(1)
                 Text(bodyName).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
@@ -298,7 +298,7 @@ private struct MoldBodyList: View {
             List {
                 ForEach(bodies) { body in
                     HStack(spacing: DS.Spacing.space3) {
-                        Icon("box", size: 14)
+                        Icon("cuboid", size: 14)
                         Text(body.name).lineLimit(1)
                         Spacer(minLength: 0)
                         Button("Make Mold") { model.makeMold(of: body.id) }

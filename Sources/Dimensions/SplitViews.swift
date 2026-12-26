@@ -156,7 +156,7 @@ private struct SplitRow: View {
         let result = model.splitResults[split.id]
         let bodyName = model.bodies.first { $0.id == split.body }?.name ?? "missing body"
         HStack(spacing: DS.Spacing.space3) {
-            Icon("puzzle", size: 14)
+            Icon("split-part", size: 14)
             VStack(alignment: .leading, spacing: 0) {
                 Text(split.name).lineLimit(1)
                 Text(result.map { $0.isBuilt ? "\(bodyName) · \($0.pieces.count) \($0.pieces.count == 1 ? "piece" : "pieces")" : bodyName } ?? bodyName)
@@ -188,7 +188,7 @@ private struct SplitBodyList: View {
             List {
                 ForEach(bodies) { body in
                     HStack(spacing: DS.Spacing.space3) {
-                        Icon("box", size: 14)
+                        Icon("cuboid", size: 14)
                         Text(body.name).lineLimit(1)
                         Spacer(minLength: 0)
                         Button("Split") { model.makeSplit(of: body.id) }

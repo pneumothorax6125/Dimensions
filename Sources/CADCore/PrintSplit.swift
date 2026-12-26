@@ -112,12 +112,12 @@ public enum ConnectorKind: String, Codable, CaseIterable, Sendable {
 
     public var symbol: String {
         switch self {
-        case .none: "minus"
-        case .pin: "circle-dot"
-        case .key: "square"
-        case .dovetail: "pyramid"
-        case .dowel: "cylinder"
-        case .magnet: "magnet"
+        case .none: "joint-flat"
+        case .pin: "joint-pin"
+        case .key: "joint-key"
+        case .dovetail: "joint-dovetail"
+        case .dowel: "joint-dowel"
+        case .magnet: "joint-magnet"
         }
     }
 
