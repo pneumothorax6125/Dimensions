@@ -213,10 +213,12 @@ import Testing
         for _ in 0..<2000 where model.motion.running { try await Task.sleep(for: .milliseconds(5)) }
         #expect(model.motion.playing?.presses == 10)
         var seen: Set<Int> = []
-        // For as long as it plays: with the other tests keeping the Mac busy, few frames come in a second.
-        while model.motion.playing != nil, seen.count <= 5 {
+        // With the other tests keeping the Mac busy, only a few looks may fit in one run of it: then it is played again.
+        let worst = try #require(model.motion.outcome?.hits.first?.worst)
+        for _ in 0..<2000 where seen.count <= 5 {
+            if model.motion.playing == nil { model.playMotion(endingAt: worst) }
             try await Task.sleep(for: .milliseconds(20))
-            if let z = bottom(model, "button") { seen.insert(Int(z * 100)) }
+            if model.motion.playing != nil, let z = bottom(model, "button") { seen.insert(Int(z * 100)) }
         }
         #expect(seen.count > 5, "it moves")
         model.stopMotionPlay()
