@@ -25,6 +25,17 @@ extension DocumentModel {
                              settings: settings.joined(separator: ", "), spool: spool)
     }
 
+    /// The same for what goes to Bambu Studio now, to know it by its name when the printer is done with it. Over several plates each is a
+    /// print of its own, and what one of them takes isn't known.
+    func sentEntry(name: String) -> PrintLogEntry? {
+        guard var e = logEntry(spool: nil) else { return nil }
+        e.part = name
+        var onePlate = printBodies.count == 1 && document.printPlan.count(of: printBodies[0].id) == 1
+        if case .ready(let estimate) = printEstimator.status { onePlate = estimate.plates == 1 }
+        if !onePlate { e.grams = 0; e.seconds = nil }
+        return e
+    }
+
     /// Whether the spools have enough for this print. Nil when none is of its filament, or it takes several filaments.
     func spoolLine(_ log: PrintLog) -> (text: String, enough: Bool)? {
         guard let grams = printGrams, let spool = log.spools(of: filamentLabel, for: grams).first else { return nil }
@@ -111,6 +122,8 @@ struct PrintLogPanel: View {
             VStack(alignment: .leading, spacing: DS.Spacing.space6) {
                 newPrint
                 Divider()
+                PrinterLinkRows(link: .shared)
+                Divider()
                 spools
                 Divider()
                 prints
@@ -155,6 +168,7 @@ struct PrintLogPanel: View {
                 HStack(spacing: DS.Spacing.space3) {
                     Text(s.title).lineLimit(1).help(s.title)
                     Spacer(minLength: 0)
+                    if s.tag != nil { Image(systemName: "sensor.tag.radiowaves.forward").foregroundStyle(.secondary).help("The printer reads what is left on this spool, to about 1 %") }
                     grams(Binding(get: { s.grams }, set: { v in change { $0.change(spool: s.id) { $0.grams = v } } }))
                     remove("Forget this spool. The prints that came off it stay in the log") { change { $0.removeSpool(s.id) } }
                 }
@@ -228,8 +242,48 @@ struct PrintLogPanel: View {
 
     /// "42 g of PETG, 2 h 5 min, 15 % infill and 2 walls, on a Bambu Lab P2S".
     static func words(_ e: PrintLogEntry) -> String {
-        ["\(PrintCheckPanel.gramsText(e.grams)) of \(e.filament)", e.seconds.map(PrintEstimate.timeText), e.settings, "on \(e.printer)"]
-            .compactMap { $0 }.joined(separator: ", ")
+        // The printer tells of a print, not of its weight: that is only known for what this app sent.
+        let what = e.grams > 0 ? "\(PrintCheckPanel.gramsText(e.grams)) of \(e.filament.isEmpty ? "filament" : e.filament)" : e.filament
+        return [what, e.seconds.map(PrintEstimate.timeText), e.settings, "on \(e.printer)"]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+}
+
+/// Connecting the printer, and what it is doing.
+struct PrinterLinkRows: View {
+    let link: PrinterLink
+    @State private var address = ""
+    @State private var code = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.space4) {
+            if link.isSetUp || link.status != .off {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Printer").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Button("Disconnect") { link.disconnect() }.controlSize(.small)
+                        .help("Stop listening to the printer and forget its access code. The prints and spools stay")
+                }
+                Text(link.words).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                DisclosureGroup("Fill This In from the Printer") {
+                    VStack(alignment: .leading, spacing: DS.Spacing.space3) {
+                        Text("For a Bambu Lab printer on this network. Its address and access code are on the printer's screen, in the network settings. "
+                            + "Dimensions only reads: it notes each print and what is left on Bambu spools in the AMS, while it is open.")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        TextField("Address", text: $address, prompt: Text("Address, such as 192.168.1.20"))
+                        SecureField("Access code", text: $code, prompt: Text("Access code"))
+                        Button("Connect") {
+                            link.setUp(address: address, code: code)
+                            code = ""
+                        }
+                        .disabled(address.isEmpty || code.isEmpty)
+                    }
+                    .labelsHidden()
+                    .padding(.top, DS.Spacing.space2)
+                }
+            }
+        }
     }
 }
 #endif
