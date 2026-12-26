@@ -160,14 +160,14 @@ extension DocumentModel {
     }
 
     static func printOperation(_ pages: [DrawingPage], title: String) -> NSPrintOperation? {
-        guard let page = pages.first, let data = DrawingPage.pdf(pages, title: title), let pdf = PDFDocument(data: data), let info = NSPrintInfo.shared.copy() as? NSPrintInfo else { return nil }
-        info.paperSize = NSSize(width: DrawingPage.a4.x * DrawingPage.pointsPerMM, height: DrawingPage.a4.y * DrawingPage.pointsPerMM)
-        info.orientation = page.size.x > page.size.y ? .landscape : .portrait
+        guard let data = DrawingPage.pdf(pages, title: title), let pdf = PDFDocument(data: data), let info = NSPrintInfo.shared.copy() as? NSPrintInfo else { return nil }
+        // The sheet as it lies in the printer, upright; the pages lie on their side on it.
+        info.paperSize = NSSize(width: DrawingPage.a4.y * DrawingPage.pointsPerMM, height: DrawingPage.a4.x * DrawingPage.pointsPerMM)
+        info.orientation = .landscape
         info.topMargin = 0; info.bottomMargin = 0; info.leftMargin = 0; info.rightMargin = 0
         info.scalingFactor = 1
-        // Never fitted to the paper: the scale on the page would be wrong. Pages that lie the other way than the first are turned.
-        let mixed = pages.contains { ($0.size.x > $0.size.y) != (page.size.x > page.size.y) }
-        let operation = pdf.printOperation(for: info, scalingMode: .pageScaleNone, autoRotate: mixed)
+        // Never fitted to the paper: the scale on the page would be wrong.
+        let operation = pdf.printOperation(for: info, scalingMode: .pageScaleNone, autoRotate: false)
         operation?.jobTitle = title
         return operation
     }

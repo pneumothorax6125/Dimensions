@@ -102,7 +102,8 @@ struct DrawingPage: Equatable, Sendable {
     var arrows: [Arrow] = []
     var entries: [Entry] = []
 
-    static let a4 = SIMD2<Double>(210, 297)
+    /// A4 on its side, as every page lies: a drawing's pages are read and printed the same way round.
+    static let a4 = SIMD2<Double>(297, 210)
 }
 
 struct DrawingLayout {
@@ -144,7 +145,7 @@ struct DrawingLayout {
     private static let row = 6.5
     private static let gap = 14.0
 
-    /// The page for a part: A4, upright or on its side, whichever takes the larger scale.
+    /// The page for a part: A4 on its side, at the largest scale that fits.
     static func page(_ d: PartDrawing, _ sheet: DrawingSheet, _ words: Words) -> DrawingPage {
         let all = sizes(d, sheet, words)
         func best(_ sizes: [Size], _ dropped: Int) -> DrawingPage {
@@ -156,13 +157,10 @@ struct DrawingLayout {
                 guard bare.x + bare.y + gap < 280, bare.y + bare.z < 280 else { continue }
                 layout.place(sizes)
                 let used = layout.used.size
-                let pages = [SIMD2(DrawingPage.a4.y, DrawingPage.a4.x), DrawingPage.a4]
-                let fits = pages.compactMap { page -> (SIMD2<Double>, Double)? in
-                    let room = SIMD2(page.x - 2 * margin, page.y - 2 * margin - strip - Double(notes.count) * 5)
-                    guard used.x <= room.x, used.y <= room.y else { return nil }
-                    return (page, max(used.x / room.x, used.y / room.y))
+                let page = DrawingPage.a4
+                if used.x <= page.x - 2 * margin, used.y <= page.y - 2 * margin - strip - Double(notes.count) * 5 {
+                    return layout.finished(page, sheet, notes, words, all.entries)
                 }
-                if let page = fits.min(by: { $0.1 < $1.1 - 1e-9 })?.0 { return layout.finished(page, sheet, notes, words, all.entries) }
             }
             // Larger than ten thousand times the page: nothing a home printer or a workshop makes.
             var layout = DrawingLayout(d, DrawingScale(paper: 1, real: 100_000))
