@@ -45,15 +45,16 @@ extension CADDocument {
 }
 
 extension DocumentModel {
-    /// Said when bodies go into a file standing as modelled, though the strength test takes them to be printed another way
-    /// up; nil when they stand as it takes them.
+    /// Said when bodies go into a file standing as modelled, though they print better another way up (which is how the strength
+    /// test, if there is one, takes them to be printed); nil when they stand that way already.
     func standsAnotherWay(_ bodies: [BodyResult], format: ExportFormat) -> String? {
         guard format != .step else { return nil }
         let bed = Preferences.printerVolume
         let turned = bodies.filter { (pickedDown(of: $0).map { -$0 } ?? StressRun.layersUp(of: $0.body, bed: bed)).z < 0.5 }.map(\.name)
         guard !turned.isEmpty else { return nil }
         let names = ListFormatter.localizedString(byJoining: turned), it = turned.count == 1 ? "it" : "them"
-        return "Written standing as modelled. The strength test takes \(names) to be printed lying on another side, so its numbers "
-            + "only hold that way up: turn \(it) in the slicer, or use File ▸ Export… with “Lay out for printing” ticked."
+        let why = document.stressTests.isEmpty ? "\(names) \(turned.count == 1 ? "prints" : "print") better lying on another side"
+            : "The strength test takes \(names) to be printed lying on another side, so its numbers only hold that way up"
+        return "Written standing as modelled. \(why): turn \(it) in the slicer, or choose “Laid out for printing” in File ▸ Export…"
     }
 }

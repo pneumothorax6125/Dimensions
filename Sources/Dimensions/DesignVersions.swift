@@ -35,9 +35,8 @@ struct VersionsMenu: View {
                 Text("No versions yet")
             }
             ForEach(variants) { v in
-                Button { model.useVersion(v.name) } label: {
-                    if v.name == active { Label(v.name, systemImage: "checkmark") } else { Text(v.name) }
-                }
+                // A toggle for its tick: a menu doesn't show a button's icon.
+                Toggle(v.name, isOn: Binding(get: { v.name == active }, set: { _ in model.useVersion(v.name) }))
             }
             Divider()
             Button("Save Current Sizes as a Version…") {
