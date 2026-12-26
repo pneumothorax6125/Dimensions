@@ -1,0 +1,232 @@
+// Print ▸ Prints & Spools: what was printed, in what and how it went, and how much is left on each spool. Also what Print says about the
+// part's filament, and whether a spool has enough left for it.
+// Copyright © 2026 pneumothorax6125
+// SPDX-License-Identifier: GPL-3.0-or-later
+#if os(macOS)
+import CADCore
+import Foundation
+import SwiftUI
+
+extension DocumentModel {
+    /// What the shown bodies take: Bambu Studio's number once it has sliced them, else the app's estimate.
+    var printGrams: Double? {
+        if case .ready(let e) = printEstimator.status { return e.grams }
+        return filamentGrams()
+    }
+
+    /// The print as the log would note it now.
+    func logEntry(spool: String?) -> PrintLogEntry? {
+        guard let grams = printGrams else { return nil }
+        var seconds: Double?
+        if case .ready(let e) = printEstimator.status { seconds = e.seconds }
+        var settings = [PrintCheckPanel.settingsText(infill: printProcess?.infill ?? FilamentEstimate.infill, walls: printProcess?.wallLoops ?? FilamentEstimate.walls, fromBambu: false)]
+        if let layer = printProcess?.layerHeight { settings.append(String(format: "%g mm layers", layer)) }
+        return PrintLogEntry(part: partName, printer: Preferences.printerTitle, filament: filamentLabel, grams: grams, seconds: seconds,
+                             settings: settings.joined(separator: ", "), spool: spool)
+    }
+
+    /// Whether the spools have enough for this print. Nil when none is of its filament, or it takes several filaments.
+    func spoolLine(_ log: PrintLog) -> (text: String, enough: Bool)? {
+        guard let grams = printGrams, let spool = log.spools(of: filamentLabel, for: grams).first else { return nil }
+        let left = PrintCheckPanel.gramsText(spool.grams)
+        return spool.grams >= grams ? ("\(left) of \(spool.title)", true)
+            : ("Not enough left: the fullest spool, \(spool.title), has \(left) and this takes \(PrintCheckPanel.gramsText(grams)).", false)
+    }
+
+    /// What to know about the filaments of the shown bodies; what the part is set to already is left out.
+    var filamentAdvice: [(filament: String, advice: [FilamentAdvice])] {
+        var lines: [String] = []
+        for b in printBodies { let l = filamentLine(of: b.id) ?? "PLA"; if !lines.contains(l) { lines.append(l) } }
+        return lines.map { line in
+            (line, FilamentAdvice.about(line, ownFit: Preferences.filamentFitResults[line] != nil).map { a in
+                var a = a
+                switch a.remedy {
+                case .walls(let n)?: if (printProcess?.wallLoops ?? 0) >= n { a.remedy = nil }
+                case .brim?: if document.printChoices.brim == .outside { a.remedy = nil }
+                case nil: break
+                }
+                return a
+            })
+        }.filter { !$0.1.isEmpty }
+    }
+
+    func follow(_ remedy: FilamentAdvice.Remedy) {
+        switch remedy {
+        case .walls(let n): setPrintChoice("Walls") { $0.walls = n }
+        case .brim: setPrintChoice("Brim") { $0.brim = .outside }
+        }
+    }
+}
+
+/// Print's words about the filament.
+struct FilamentAdviceRows: View {
+    let model: DocumentModel
+
+    var body: some View {
+        let all = model.filamentAdvice
+        ForEach(all, id: \.filament) { f in
+            if all.count > 1 { Text(f.filament).fontWeight(.medium) }
+            ForEach(f.advice, id: \.text) { a in
+                HStack(alignment: .firstTextBaseline, spacing: DS.Spacing.space4) {
+                    Text(a.text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    if let remedy = a.remedy {
+                        Spacer(minLength: 0)
+                        Button(remedy.title) { model.follow(remedy) }.controlSize(.small)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// "On the spool", under the filament's weight. Nothing without a spool of it.
+struct SpoolRow: View {
+    let model: DocumentModel
+    @AppStorage(Preferences.printLogKey) private var stored = ""
+
+    var body: some View {
+        if let line = model.spoolLine(PrintLog(text: stored) ?? PrintLog()) {
+            if line.enough { LabeledContent("On the spool", value: line.text) } else { PanelMessage(line.text) }
+        }
+    }
+}
+
+struct PrintLogPanel: View {
+    let model: DocumentModel
+    @AppStorage(Preferences.printLogKey) private var stored = ""
+    /// Nil: the one with enough left; "": none.
+    @State private var chosenSpool: String?
+    @State private var onlyThisPart = false
+    @State private var adding = Spool(filament: "", grams: 1000)
+
+    private var log: PrintLog { PrintLog(text: stored) ?? PrintLog() }
+    private func change(_ body: (inout PrintLog) -> Void) {
+        var l = log
+        body(&l)
+        stored = l.text
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DS.Spacing.space6) {
+                newPrint
+                Divider()
+                spools
+                Divider()
+                prints
+            }
+        }
+        .frame(maxHeight: 520)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: this print
+
+    @ViewBuilder private var newPrint: some View {
+        let grams = model.printGrams ?? 0, fitting = log.spools(of: model.filamentLabel, for: grams)
+        let spool = chosenSpool ?? fitting.first?.id ?? ""
+        VStack(alignment: .leading, spacing: DS.Spacing.space4) {
+            Text("Prints & Spools").font(.headline)
+            if let entry = model.logEntry(spool: log.spools.contains { $0.id == spool } ? spool : nil) {
+                Text(Self.words(entry)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if !log.spools.isEmpty {
+                    Picker("Spool", selection: Binding(get: { spool }, set: { chosenSpool = $0 })) {
+                        Text("None").tag("")
+                        ForEach(log.spools) { Text("\($0.title) (\(PrintCheckPanel.gramsText($0.grams)))").tag($0.id) }
+                    }
+                }
+                Button("I Printed This") { change { $0.add(entry) } }
+                    .help("Add it to the log" + (entry.spool == nil ? "" : ", and take what it used off the spool"))
+            } else {
+                Text("Show a body first: hidden ones aren't printed.").foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // MARK: spools
+
+    private var spools: some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.space4) {
+            Text("Spools").font(.subheadline.weight(.semibold))
+            ForEach(log.spools) { s in
+                HStack(spacing: DS.Spacing.space3) {
+                    Text(s.title).lineLimit(1).help(s.title)
+                    Spacer(minLength: 0)
+                    grams(Binding(get: { s.grams }, set: { v in change { $0.change(spool: s.id) { $0.grams = v } } }))
+                    remove("Forget this spool. The prints that came off it stay in the log") { change { $0.removeSpool(s.id) } }
+                }
+            }
+            HStack(spacing: DS.Spacing.space3) {
+                TextField("Filament", text: $adding.filament, prompt: Text(model.filamentLabel == "filament" ? "PLA Basic" : model.filamentLabel))
+                TextField("Colour", text: $adding.name, prompt: Text("Colour"))
+                grams($adding.grams)
+                Button("Add") {
+                    var s = adding
+                    s.filament = s.filament.trimmingCharacters(in: .whitespaces)
+                    if s.filament.isEmpty { s.filament = model.filamentLabel == "filament" ? "PLA Basic" : model.filamentLabel }
+                    change { $0.add(s) }
+                    adding = Spool(filament: "", grams: 1000)
+                }
+                .controlSize(.small)
+            }
+            .labelsHidden()
+        }
+    }
+
+    private func grams(_ value: Binding<Double>) -> some View {
+        HStack(spacing: DS.Spacing.space1) {
+            TextField("Grams left", value: value, format: .number.precision(.fractionLength(0)))
+                .labelsHidden().frame(width: 52).multilineTextAlignment(.trailing)
+            Text("g").foregroundStyle(.secondary)
+        }
+    }
+
+    private func remove(_ help: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: "xmark") }
+            .buttonStyle(.borderless).help(help).accessibilityLabel("Remove")
+    }
+
+    // MARK: the log
+
+    @ViewBuilder private var prints: some View {
+        let all = log.entries, shown = onlyThisPart ? all.filter { $0.part == model.partName } : all
+        VStack(alignment: .leading, spacing: DS.Spacing.space5) {
+            HStack {
+                Text("Printed").font(.subheadline.weight(.semibold))
+                Spacer()
+                if !all.isEmpty { Toggle("Only this part", isOn: $onlyThisPart).controlSize(.small) }
+            }
+            if shown.isEmpty {
+                Text(all.isEmpty ? "Nothing yet. After a print, click I Printed This and note how it went." : "This part has not been printed yet.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(shown.prefix(50)) { e in
+                VStack(alignment: .leading, spacing: DS.Spacing.space2) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(e.part).fontWeight(.medium).lineLimit(1)
+                        Spacer(minLength: 0)
+                        Text(e.date.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
+                        remove("Take it out of the log, and put what it used back on its spool") { change { $0.remove(e.id) } }
+                    }
+                    Text(Self.words(e)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Picker("How it went", selection: Binding(get: { e.outcome }, set: { v in change { $0.change(e.id) { $0.outcome = v } } })) {
+                        Text("Not said").tag(PrintLogEntry.Outcome.waiting)
+                        Text("Good").tag(PrintLogEntry.Outcome.good)
+                        Text("Problem").tag(PrintLogEntry.Outcome.problem)
+                    }
+                    .pickerStyle(.segmented).controlSize(.small).labelsHidden()
+                    TextField("Note", text: Binding(get: { e.note }, set: { v in change { $0.change(e.id) { $0.note = v } } }),
+                              prompt: Text(e.outcome == .problem ? "What went wrong?" : "A note for next time"))
+                        .labelsHidden()
+                }
+            }
+        }
+    }
+
+    /// "42 g of PETG, 2 h 5 min, 15 % infill and 2 walls, on a Bambu Lab P2S".
+    static func words(_ e: PrintLogEntry) -> String {
+        ["\(PrintCheckPanel.gramsText(e.grams)) of \(e.filament)", e.seconds.map(PrintEstimate.timeText), e.settings, "on \(e.printer)"]
+            .compactMap { $0 }.joined(separator: ", ")
+    }
+}
+#endif

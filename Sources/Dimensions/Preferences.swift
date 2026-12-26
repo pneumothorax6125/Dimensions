@@ -121,6 +121,12 @@ enum Preferences {
         get { printerStore.string(forKey: filamentFits).flatMap(FilamentFits.init) ?? FilamentFits() }
         set { printerStore.set(newValue.rawValue, forKey: filamentFits) }
     }
+    /// What was printed and the spools there are (PrintLog, as JSON).
+    static let printLogKey = "printLog"
+    static var printLog: PrintLog {
+        get { printerStore.string(forKey: printLogKey).flatMap(PrintLog.init(text:)) ?? PrintLog() }
+        set { printerStore.set(newValue.text, forKey: printLogKey) }
+    }
     /// The gap on each side that slides in this filament (nil: none was chosen, which counts as PLA): its own where a test piece found
     /// one, else the one for every filament.
     static func fitClearance(filament: String?) -> Double {
