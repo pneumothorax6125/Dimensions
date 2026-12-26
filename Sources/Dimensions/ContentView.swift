@@ -2115,6 +2115,7 @@ struct ParameterRow: View {
             }
             ExpressionField(text: scrub?.expression ?? parameter.expression, excluding: parameter.name, nudges: true,
                             focusRequest: $valueFocused, tabbed: tabbed) { model.setParameter(parameter.name, expression: $0) }
+                .printed(parameter.unit == .length ? .either : nil, whileTyping: true)
             if parameter.toMeasure {
                 HStack(spacing: DS.Spacing.space2) {
                     Label("Still to measure", systemImage: "ruler").foregroundStyle(.orange)
@@ -2342,7 +2343,31 @@ struct ExpressionField: View {
         self.commit = commit
     }
 
+    /// Says under the field how the size prints (PrintStepsHint); `typing`: only while the field has the keyboard.
+    private var prints: PrintedSize?
+    private var printsWhileTyping = false
+
+    func printed(_ kind: PrintedSize?, whileTyping: Bool = false) -> Self {
+        var field = self
+        field.prints = kind
+        field.printsWhileTyping = whileTyping
+        return field
+    }
+
     var body: some View {
+        if let prints, let completionModel {
+            VStack(alignment: .leading, spacing: DS.Spacing.space1) {
+                field
+                if focused || !printsWhileTyping {
+                    PrintStepsHint(model: completionModel, text: draft, kind: prints) { draft = $0; edited = false; commit($0) }
+                }
+            }
+        } else {
+            field
+        }
+    }
+
+    private var field: some View {
         TextField("expression", text: $draft)
             .labelsHidden()  // in a Form row the label beside the field would read "expression"
             .font(monospaced ? .body.monospaced() : .body)

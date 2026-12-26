@@ -420,6 +420,12 @@ struct ExtrudeInspector: View {
         }
     }
 
+    /// Whether the distance runs up the print or across it: from the plane the sketch is on.
+    private var prints: PrintedSize {
+        guard extrude.face == nil, case .sketch(let s)? = model.document.features.first(where: { $0.id == extrude.sketch })?.kind else { return .either }
+        return s.plane.printedOutward
+    }
+
     /// The size typed so far, kept when switching between the kinds that have one.
     private var size: String {
         switch extrude.extent {
@@ -476,12 +482,14 @@ struct ExtrudeInspector: View {
                     ExpressionField(text: d, preview: { v in preview { setDistance(&$0, from: d, to: v) } }) { v in
                         update("Edit Distance") { setDistance(&$0, from: d, to: v) }
                     }
+                    .printed(prints)
                 }
             case .symmetric(let d):
                 LabeledContent("Total") {
                     ExpressionField(text: d, preview: { v in preview { $0.extent = .symmetric(v) } }) { v in
                         update("Edit Distance") { $0.extent = .symmetric(v) }
                     }
+                    .printed(prints)
                 }
             case .twoSides(let d, let b):
                 LabeledContent("Distance 1") {
@@ -690,9 +698,11 @@ struct FeatureEdit<T> {
     }
 
     /// A labelled expression field that previews while typing and commits as one undo step.
-    func row(_ label: String, _ text: String, _ action: String, _ set: @escaping (inout T, String) -> Void) -> some View {
+    /// `prints`: how the size runs on the printer, said under it in lines or layers.
+    func row(_ label: String, _ text: String, _ action: String, prints: PrintedSize? = nil, _ set: @escaping (inout T, String) -> Void) -> some View {
         LabeledContent(label) {
             ExpressionField(text: text, preview: { v in preview { set(&$0, v) } }) { v in update(action) { set(&$0, v) } }
+                .printed(prints)
         }
     }
 
@@ -925,7 +935,7 @@ struct RibInspector: View {
 
     var body: some View {
         Section("Rib") {
-            edit.row("Thickness", rib.thickness, "Edit Thickness") { $0.thickness = $1 }
+            edit.row("Thickness", rib.thickness, "Edit Thickness", prints: .wall) { $0.thickness = $1 }
             PathSection(model: model, path: rib.path) { p in edit.update("Change Rib Curve") { $0.path = p } }
             Text("The rib grows from the curve to the body, and is as thick across the sketch plane.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -1191,12 +1201,12 @@ struct PrimitiveInspector: View {
         Section(primitive.kind.rawValue) {
             switch primitive.kind {
             case .box:
-                edit.row("Width", primitive.width, "Edit Width") { $0.width = $1 }
-                edit.row("Length", primitive.length, "Edit Length") { $0.length = $1 }
-                edit.row("Height", primitive.height, "Edit Height") { $0.height = $1 }
+                edit.row("Width", primitive.width, "Edit Width", prints: primitive.plane.printedAcross) { $0.width = $1 }
+                edit.row("Length", primitive.length, "Edit Length", prints: primitive.plane.printedAcross) { $0.length = $1 }
+                edit.row("Height", primitive.height, "Edit Height", prints: primitive.plane.printedOutward) { $0.height = $1 }
             case .cylinder:
                 edit.row("Diameter", primitive.diameter, "Edit Diameter") { $0.diameter = $1 }
-                edit.row("Height", primitive.height, "Edit Height") { $0.height = $1 }
+                edit.row("Height", primitive.height, "Edit Height", prints: primitive.plane.printedOutward) { $0.height = $1 }
             case .sphere:
                 edit.row("Diameter", primitive.diameter, "Edit Diameter") { $0.diameter = $1 }
             case .torus:
@@ -1231,7 +1241,7 @@ struct PipeInspector: View {
             edit.row("Diameter", pipe.diameter, "Edit Diameter") { $0.diameter = $1 }
             Toggle("Hollow", isOn: Binding(get: { pipe.wall != nil }, set: { v in edit.update("Change Pipe") { $0.wall = v ? "1 mm" : nil } }))
             if let wall = pipe.wall {
-                edit.row("Wall", wall, "Edit Wall") { $0.wall = $1 }
+                edit.row("Wall", wall, "Edit Wall", prints: .wall) { $0.wall = $1 }
             }
             PathSection(model: model, path: pipe.path) { p in edit.update("Change Path") { $0.path = p } }
             edit.operation(pipe.operation) { $0.operation = $1 }
@@ -1738,7 +1748,7 @@ struct ShellInspector: View {
 
     var body: some View {
         Section("Shell") {
-            edit.row("Thickness", shell.thickness, "Edit Thickness") { $0.thickness = $1 }
+            edit.row("Thickness", shell.thickness, "Edit Thickness", prints: .either) { $0.thickness = $1 }
             Toggle("Walls inside the body", isOn: Binding(get: { shell.inside }, set: { v in edit.update("Change Side") { $0.inside = v } }))
             LabeledContent("Open faces", value: "\(shell.faces.count)")
             StepFaceRows(model: model, id: id, faces: shell.faces, keep: "At least one face has to stay open") { i in
