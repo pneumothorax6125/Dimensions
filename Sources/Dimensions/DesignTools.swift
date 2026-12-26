@@ -609,6 +609,9 @@ extension DocumentModel {
 
     // MARK: creating features from the selection
 
+    /// A new step that joins, made to join what it reaches, or to be a body of its own when that is nothing.
+    private func joining(_ feature: Feature) -> Feature { result?.settingJoin(of: feature) ?? feature }
+
     /// Creates the tool's feature from the selection. False if something is still missing;
     /// `confirmed` (Return) accepts defaults for optional inputs.
     @discardableResult
@@ -636,37 +639,37 @@ extension DocumentModel {
             }
             guard let first = profiles.first else { return false }
             let refs = profiles.filter { $0.sketch == first.sketch }.map(\.ref)
-            add(Feature(name: document.nextName("Extrude"), .extrude(ExtrudeFeature(
-                sketch: first.sketch, profiles: refs, extent: newExtrudeExtent, operation: noBodies ? .newBody : .join))),
+            add(joining(Feature(name: document.nextName("Extrude"), .extrude(ExtrudeFeature(
+                sketch: first.sketch, profiles: refs, extent: newExtrudeExtent, operation: noBodies ? .newBody : .join)))),
                 note: leftOutNote(profilesOf: first.sketch, faces: facePicks.count))
         case .revolve:
             guard let first = profiles.first else { return false }
             let line = curves.first { $0.sketch == first.sketch && isLine($0.curve, in: $0.sketch) }
             if line == nil && waiting { return false }  // ask for the axis first
             let refs = profiles.filter { $0.sketch == first.sketch }.map(\.ref)
-            add(Feature(name: document.nextName("Revolve"), .revolve(RevolveFeature(
+            add(joining(Feature(name: document.nextName("Revolve"), .revolve(RevolveFeature(
                 sketch: first.sketch, profiles: refs, axis: line.map { .line($0.curve) } ?? defaultAxis(first.sketch),
-                operation: noBodies ? .newBody : .join))), note: leftOutNote(profilesOf: first.sketch))
+                operation: noBodies ? .newBody : .join)))), note: leftOutNote(profilesOf: first.sketch))
         case .sweep:
             guard let first = profiles.first, let path = pathRef(curves.filter { $0.sketch != first.sketch } + curves) else {
                 return false
             }
             let refs = profiles.filter { $0.sketch == first.sketch }.map(\.ref)
-            add(Feature(name: document.nextName("Sweep"), .sweep(SweepFeature(
-                sketch: first.sketch, profiles: refs, path: path, operation: noBodies ? .newBody : .join))),
+            add(joining(Feature(name: document.nextName("Sweep"), .sweep(SweepFeature(
+                sketch: first.sketch, profiles: refs, path: path, operation: noBodies ? .newBody : .join)))),
                 note: leftOutNote(profilesOf: first.sketch))
         case .twistSweep:
             guard let first = profiles.first else { return false }
             let refs = profiles.filter { $0.sketch == first.sketch }.map(\.ref)
-            add(Feature(name: document.nextName("Twist Sweep"), .twistSweep(TwistSweepFeature(
-                sketch: first.sketch, profiles: refs, operation: noBodies ? .newBody : .join))),
+            add(joining(Feature(name: document.nextName("Twist Sweep"), .twistSweep(TwistSweepFeature(
+                sketch: first.sketch, profiles: refs, operation: noBodies ? .newBody : .join)))),
                 note: leftOutNote(profilesOf: first.sketch))
         case .loft:
             var seen = Set<FeatureID>()
             let sections = profiles.filter { seen.insert($0.sketch).inserted }.map { LoftSection(sketch: $0.sketch, profile: $0.ref) }
             guard sections.count >= 2, !waiting else { return false }
-            add(Feature(name: document.nextName("Loft"), .loft(LoftFeature(
-                sections: sections, path: loftPath(for: sections.map(\.sketch)), operation: noBodies ? .newBody : .join))))
+            add(joining(Feature(name: document.nextName("Loft"), .loft(LoftFeature(
+                sections: sections, path: loftPath(for: sections.map(\.sketch)), operation: noBodies ? .newBody : .join)))))
         case .rib:
             guard !noBodies, let path = pathRef(curves) else { return false }
             add(Feature(name: document.nextName("Rib"), .rib(RibFeature(path: path, thickness: "2 mm"))))
