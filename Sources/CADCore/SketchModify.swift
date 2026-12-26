@@ -781,16 +781,21 @@ extension Sketch {
 
     // MARK: corner fillet
 
+    /// The two lines that make the corner at `p`, or nil when it is not a corner. When more than two end there, construction lines do
+    /// not count (the diagonal that keeps a rectangle centred): they stay at the old corner.
+    private func cornerLines(at p: EntityID) -> [SketchCurve]? {
+        let all = curves.filter { pointIDs(of: $0).contains(p) }
+        let corner = all.count == 2 ? all : all.filter { !$0.construction }
+        guard corner.count == 2, corner.allSatisfy({ if case .line = $0.geometry { return true }; return false }) else { return nil }
+        return corner
+    }
+
     /// Rounds the corner at point `p` where exactly two lines meet, with a tangent arc of `radius`
     /// (driven by `expression`). The corner point stays as a construction "virtual sharp" at the
     /// lines' intersection so dimensions to it still work. Returns the radius dimension id.
     public mutating func filletCorner(_ p: EntityID, radius: Double, expression: String) -> EntityID? {
         guard let pp = position(p) else { return nil }
-        let lines = curves.filter { c in
-            if case .line(let a, let b) = c.geometry { return a == p || b == p }
-            return false
-        }
-        guard lines.count == 2, curves.filter({ pointIDs(of: $0).contains(p) }).count == 2 else { return nil }
+        guard let lines = cornerLines(at: p) else { return nil }
         func farEnd(_ c: SketchCurve) -> SIMD2<Double>? {
             guard case .line(let a, let b) = c.geometry else { return nil }
             return position(a == p ? b : a)
@@ -846,11 +851,7 @@ extension Sketch {
     /// dimension (driven by `expression`). Returns that dimension's id.
     public mutating func chamferCorner(_ p: EntityID, distance d: Double, expression: String) -> EntityID? {
         guard let pp = position(p) else { return nil }
-        let lines = curves.filter { c in
-            if case .line(let a, let b) = c.geometry { return a == p || b == p }
-            return false
-        }
-        guard lines.count == 2, curves.filter({ pointIDs(of: $0).contains(p) }).count == 2 else { return nil }
+        guard let lines = cornerLines(at: p) else { return nil }
         func farEnd(_ c: SketchCurve) -> SIMD2<Double>? {
             guard case .line(let a, let b) = c.geometry else { return nil }
             return position(a == p ? b : a)
