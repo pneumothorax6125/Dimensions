@@ -31,10 +31,10 @@ enum FileRequest: Equatable, Identifiable {
     var contentTypes: [UTType] {
         switch self {
         case .step: return ["step", "stp"].compactMap { UTType(filenameExtension: $0) }
-        case .stl: return [UTType(filenameExtension: "stl") ?? .data]
+        case .stl: return ["stl", "3mf"].compactMap { UTType(filenameExtension: $0) }
         case .svg: return [.svg]
         case .dxf: return [UTType(filenameExtension: "dxf") ?? .data]
-        case .replaceImport: return ["step", "stp", "stl"].compactMap { UTType(filenameExtension: $0) }
+        case .replaceImport: return ["step", "stp", "stl", "3mf"].compactMap { UTType(filenameExtension: $0) }
         case .image, .replaceImage: return [.image]
         }
     }
@@ -43,7 +43,7 @@ enum FileRequest: Equatable, Identifiable {
     var title: String {
         switch self {
         case .step: return "Choose a STEP file (.step or .stp)"
-        case .stl: return "Choose an STL file"
+        case .stl: return "Choose an STL or 3MF file"
         case .svg: return "Choose an SVG file"
         case .dxf: return "Choose a DXF file"
         case .replaceImport: return "Choose the new version of the file"

@@ -59,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Updater.shared.start()
         RenameDocument.shared.start()
         Telemetry.start()
+        PrinterLink.shared.startIfSetUp()  // only when the user has connected one in Print ▸ Prints & Spools
         if AIFeature.isAvailable { AIConnection.shared.startIfEnabled() }  // only when the user has turned it on in Settings ▸ AI
     }
 
@@ -188,7 +189,7 @@ struct DimensionsCommands: Commands {
             Menu("Import") {
                 Button("STEP…") { model?.importSTEP() }
                     .shortcut(.importSTEP)
-                Button("STL…") { model?.importSTL() }
+                Button("STL or 3MF…") { model?.importSTL() }
                 Button("SVG as Sketch…") { model?.importSVG() }
                 Button("DXF as Sketch…") { model?.importDXF() }
                 Button("Outline From Photo…") { model?.openPhotoOutline() }
@@ -217,6 +218,7 @@ struct DimensionsCommands: Commands {
             Button("Test Piece…") { model?.startFitPiece() }.disabled(model?.printBodies.isEmpty ?? true)
             Button("Export Picture…") { model?.exportImageWithDialog() }.disabled(model == nil)
             Button("Drawing With Sizes…") { model?.openDrawing() }.disabled(model == nil)
+            Button("Assembly Page…") { model?.saveAssemblyPage() }.disabled(model?.printBodies.isEmpty ?? true)
         }
         CommandGroup(before: .toolbar) {
             Button("Command Palette…") { model?.showPalette.toggle() }

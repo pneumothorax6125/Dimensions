@@ -136,8 +136,8 @@ enum AIDesignGuide {
         across (the fit_clearance get_document's printing info gives, from the user's fit test; 0.2 mm a side unless found \
         otherwise, so a 6 mm pin gets 6.4). Very small holes (under 3 mm) get 0.1 mm more.
         Overhangs: a surface leaning more than 45° from vertical needs support. Use 45° chamfers instead of flat undersides \
-        (a chamfer under a bead, the top of a hole turned into a teardrop or chamfered). A flat roof over a gap of up to about 5 mm \
-        bridges; longer needs support. First layer: a 0.4–0.6 mm chamfer on the bottom edge keeps "elephant's foot" from squashing \
+        (a chamfer under a bead, the top of a hole turned into a teardrop or chamfered). A flat roof held by walls at both ends \
+        bridges: straight up to about 10 mm, drooping a little up to 25 mm; longer, or held at one end only, it needs support. First layer: a 0.4–0.6 mm chamfer on the bottom edge keeps "elephant's foot" from squashing \
         outwards; rounding the bottom edge with a radius works too.
         Orientation: the best face down is a large flat one. Lids print upside down (plate on the bed). Tall thin parts are weak \
         across the layer lines: strength is along the print, not across it.

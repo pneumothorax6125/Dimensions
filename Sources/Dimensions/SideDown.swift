@@ -30,7 +30,12 @@ extension DocumentModel {
     }
 
     /// Which of these bodies print together as they stand, because a hinge joins them.
-    func printGroups(_ bodies: [BodyResult]) -> [[Int]]? { result.flatMap { $0.hinges.isEmpty ? nil : $0.printGroups(of: bodies.map(\.id)) } }
+    func printGroups(_ bodies: [BodyResult]) -> [[Int]]? {
+        #if os(macOS)
+        if document.printChoices.inlays?.isEmpty == false { return printGroups(of: bodies.map(\.id)) }
+        #endif
+        return result.flatMap { $0.hinges.isEmpty ? nil : $0.printGroups(of: bodies.map(\.id)) }
+    }
 
     /// Which way the layers of each body with a picked side are stacked, for the strength test.
     var pickedLayersUp: [FeatureID: SIMD3<Double>] {
@@ -82,7 +87,12 @@ extension DocumentModel {
     func putDown(_ face: String, of body: FeatureID) {
         // Parts on one hinge turn over together, so the side picked last is the one that counts.
         let ids = bodies.map(\.id)
-        let mates = result?.printGroups(of: ids).first { $0.contains { ids[$0] == body } }?.map { ids[$0] } ?? []
+        #if os(macOS)
+        let groups = printGroups(of: ids)
+        #else
+        let groups = result?.printGroups(of: ids) ?? []
+        #endif
+        let mates = groups.first { $0.contains { ids[$0] == body } }?.map { ids[$0] } ?? []
         mutate("This Side Down") { doc in
             for id in mates { doc.printDown[id] = nil }
             doc.printDown[body] = face

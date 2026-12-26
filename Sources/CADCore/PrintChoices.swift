@@ -44,9 +44,21 @@ public struct PrintChoices: Codable, Hashable, Sendable {
     public var seam: BambuStudioProcess.Seam?
     /// Nil or empty: none.
     public var solidSpots: [SolidSpot]?
+    /// Every flat top is ironed: the hot nozzle goes over it once more.
+    public var ironing: Bool?
+    /// One wall that winds up without a seam, with no infill and no top: a vase.
+    public var vase: Bool?
+    public var colorChanges: [ColorChange]?
+    public var layerRanges: [LayerRange]?
+    public var facePaint: [FacePaint]?
+    /// Bodies printed as another colour inside a body: the inlay, then the body it lies in.
+    public var inlays: [FeatureID: FeatureID]?
+    /// Which filament (1 is the first) prints a colour, by the colour's hex. The others follow in the order they are used.
+    public var colorSlots: [String: Int]?
 
     public init(walls: Int? = nil, infill: Double? = nil, layerHeight: Double? = nil, supports: Bool? = nil, brim: Brim? = nil,
-                seam: BambuStudioProcess.Seam? = nil, solidSpots: [SolidSpot]? = nil) {
+                seam: BambuStudioProcess.Seam? = nil, solidSpots: [SolidSpot]? = nil, vase: Bool? = nil) {
+        self.vase = vase
         self.walls = walls; self.infill = infill; self.layerHeight = layerHeight; self.supports = supports
         self.brim = brim; self.seam = seam; self.solidSpots = solidSpots
     }
@@ -62,6 +74,11 @@ public struct PrintChoices: Codable, Hashable, Sendable {
         if let supports { out.append(("enable_support", supports ? "1" : "0")) }
         if let brim { out.append(("brim_type", brim.rawValue)) }
         if let seam { out.append(("seam_position", seam.rawValue)) }
+        if let ironing { out.append(("ironing_type", ironing ? "top" : "no ironing")) }
+        if vase == true {  // what Bambu Studio itself sets along with it
+            out.removeAll { ["wall_loops", "sparse_infill_density", "enable_support"].contains($0.key) }
+            out += [("spiral_mode", "1"), ("wall_loops", "1"), ("top_shell_layers", "0"), ("top_shell_thickness", "0"), ("sparse_infill_density", "0%"), ("enable_support", "0")]
+        }
         return out
     }
 }
@@ -70,12 +87,13 @@ extension BambuStudioProcess {
     /// The settings the part is really printed with: the ones picked in Bambu Studio (`base`; nil when it can't be read), with the
     /// part's own choices over them. Nil when neither says anything.
     public static func effective(_ base: BambuStudioProcess?, _ choices: PrintChoices) -> BambuStudioProcess? {
-        guard choices.walls != nil || choices.infill != nil || choices.layerHeight != nil || choices.supports != nil || choices.seam != nil else { return base }
+        guard choices.walls != nil || choices.infill != nil || choices.layerHeight != nil || choices.supports != nil || choices.seam != nil || choices.vase == true else { return base }
         var p = base ?? BambuStudioProcess(name: "This part", layerHeight: 0.2, lineWidth: 0.42)
         if let walls = choices.walls { p.wallLoops = walls }
         if let infill = choices.infill { p.infill = infill }
         if let layer = choices.layerHeight { p.layerHeight = layer }
         if let seam = choices.seam { p.seam = seam }
+        if choices.vase == true { p.wallLoops = 1; p.infill = 0 }
         return p
     }
 }

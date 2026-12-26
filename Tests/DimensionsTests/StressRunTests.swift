@@ -103,11 +103,19 @@ import CKernel
         #expect(margins.allSatisfy { abs($0 - beam) < 0.12 * beam }, "\(margins) against \(beam)")
     }
 
-    @Test func tpuIsRefused() throws {
-        let (body, held, pushed) = try Self.bar(100, 10, 10)
-        #expect(throws: StressError.unsupportedMaterial("TPU 95A")) {
-            try StressRun.run(Self.setup(held, pushed, kg: 1), body: body, filament: "TPU 95A")
-        }
+    /// TPU gives an answer about bending: right by the beam formula while it bends little, and owning up when it bends a lot.
+    @Test func tpuBendsByTheFormulaAndSaysWhenItCantTell() throws {
+        let (body, held, pushed) = try Self.bar(60, 10, 10)
+        let o = try StressRun.run(Self.setup(held, pushed, kg: 0.05), body: body, filament: "TPU 95A")
+        // F L³ / (3 E I) + F L / (κ G A), with E 67 MPa and ν 0.45.
+        let f = 0.05 * 9.80665, formula = f * 216_000 / (3 * 67 * 10_000 / 12) + f * 60 / (5.0 / 6 * 67 / 2.9 * 100)
+        #expect(abs(Self.tip(o, atX: 30) - formula) < 0.04 * formula, "\(Self.tip(o, atX: 30)) against \(formula)")
+        let light = StressPanel.answer(o, longTerm: false)
+        #expect(light.verdict == "Keeps its shape" && light.value == "0.6 mm" && light.tone == .good, "\(light)")
+        #expect(StressPanel.estimateLine(o).contains("TPU differs a lot between makes"))
+
+        let heavy = try StressPanel.answer(StressRun.run(Self.setup(held, pushed, kg: 1), body: body, filament: "TPU 95A"), longTerm: false)
+        #expect(heavy.verdict == "Bends a lot" && heavy.value == nil && heavy.tone == .caution, "\(heavy)")
     }
 
     /// A weight on a held face goes straight into the hold: the part feels nothing and the margin came out in the trillions.

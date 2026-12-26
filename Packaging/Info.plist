@@ -13,6 +13,7 @@
 	<key>LSMinimumSystemVersion</key><string>15.0</string>
 	<key>LSApplicationCategoryType</key><string>public.app-category.graphics-design</string>
 	<key>NSHighResolutionCapable</key><true/>
+	<key>NSLocalNetworkUsageDescription</key><string>To read from your 3D printer what it printed and how much filament is left, once you connect it in Prints &amp; Spools.</string>
 	<key>NSHumanReadableCopyright</key><string>Based on SimplMaker, copyright © 2026 Atle Mo. Free software under the GNU GPL v3 or later.</string>
 	<key>UTExportedTypeDeclarations</key>
 	<array>

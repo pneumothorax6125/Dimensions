@@ -8,7 +8,7 @@ import Foundation
 
 public struct PrintShapeFeature: Codable, Hashable, Sendable {
     public enum Style: String, Codable, CaseIterable, Sendable {
-        case teardrop, bridge, grip, honeycomb, livingHinge, ball, socket, nutPocket
+        case teardrop, bridge, grip, honeycomb, lattice, livingHinge, ball, socket, nutPocket
 
         public var title: String {
             switch self {
@@ -16,6 +16,7 @@ public struct PrintShapeFeature: Codable, Hashable, Sendable {
             case .bridge: "Bridge Layer"
             case .grip: "Grip Grooves"
             case .honeycomb: "Honeycomb"
+            case .lattice: "Lattice"
             case .livingHinge: "Living Hinge"
             case .ball: "Ball Joint"
             case .socket: "Ball Socket"
@@ -79,6 +80,10 @@ public struct PrintShapeFeature: Codable, Hashable, Sendable {
                           Size(.gap, "Wall between", "HoneycombWall", "How thick the walls between the honeycomb holes are"),
                           Size(.margin, "Solid edge", "HoneycombEdge", "How much is left solid round the honeycomb"),
                           Size(.depth, "Depth", "HoneycombDepth", "How deep the honeycomb goes")]
+        case .lattice: [Size(.size, "Triangle side", "LatticeHole", "How long the side of each triangular hole is"),
+                        Size(.gap, "Strut", "LatticeStrut", "How wide the struts between the triangles are"),
+                        Size(.margin, "Solid edge", "LatticeEdge", "How much is left solid round the lattice"),
+                        Size(.depth, "Depth", "LatticeDepth", "How deep the lattice goes")]
         case .livingHinge: [Size(.size, "Width of the strip", "BendWidth", "How wide the thin strip is that bends. Wider bends further"),
                             Size(.depth, "Thickness of the strip", "BendThickness", "How thick the strip is that bends: two or three printed layers")]
         case .ball: [Size(.size, "Ball", "BallSize", "How big the ball of the joint is"),

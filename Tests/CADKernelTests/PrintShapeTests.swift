@@ -103,6 +103,17 @@ import simd
         #expect(refusal([self.box(10, 10, 3)], shape(.honeycomb, "a.top") { $0.size = "8 mm"; $0.gap = "1.6 mm"; $0.margin = "3 mm"; $0.depth = "3 mm" }).contains("no hole fits"))
     }
 
+    @Test func aLatticeIsWholeTrianglesWithStrutsBetween() throws {
+        let sizes: (inout PrintShapeFeature) -> Void = { $0.size = "10 mm"; $0.gap = "1.6 mm"; $0.margin = "3 mm"; $0.depth = "3 mm" }
+        let (before, after, _) = try made([box(60, 40, 3)], shape(.lattice, "a.top", sizes))
+        let one = 100 * 3.0.squareRoot() / 4 * 3, count = (before.volume - after.volume) / one
+        #expect(abs(count - count.rounded()) < 1e-3 && count.rounded() >= 12, "\(count)")
+        #expect(after.faceNames.count == 6 + 3 * Int(count.rounded()), "none run into each other")
+        let base = [self.box(60, 40, 3)], h = try hole(4, in: "a.top", at: SIMD3(0, 0, 3), of: base)
+        let round = try made(base + [h], shape(.lattice, "a.top", sizes))
+        #expect((round.before.volume - round.after.volume) / one < count - 0.5, "the hole keeps its solid ring")
+    }
+
     @Test func aLivingHingeLeavesAThinStrip() throws {
         let (before, after, _) = try made([box(60, 40, 3)], shape(.livingHinge, "a.top", half: (30, 20)) { $0.size = "4 mm"; $0.depth = "0.6 mm" })
         #expect(abs(before.volume - after.volume - 4 * 40 * 2.4) < 0.01)

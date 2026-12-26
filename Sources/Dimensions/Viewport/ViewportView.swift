@@ -795,6 +795,8 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             return .pointingHand
         }
         if planeResizeDrag { return .closedHand }
+        if model.plateDrag != nil { return .closedHand }
+        if model.workspace == .print, model.arrangingPlate, model.hovered != nil { return .openHand }
         if let h = model.hovered, h.kind == .face || h.kind == .edge, let id = model.meshes[safe: h.body]?.id, model.canPressMotion(id) { return .pointingHand }
         if model.hovered?.kind == .handle || model.hovered?.kind == .planeEdge { return handleDrag || holeMoveDrag || sectionDrag || pathPlaneDrag ? .closedHand : .openHand }
         return .arrow
@@ -1050,6 +1052,11 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
                 marqueeStart = p
                 marqueeAdditive = additive
             }
+        } else if let renderer, let model, model.workspace == .print, model.arrangingPlate, renderer.hovered != 0,
+                  let body = model.meshes[safe: PickID(raw: renderer.hovered).body]?.id {
+            let ray = renderer.camera.ray(at: p, viewSize: bounds.size)
+            _ = model.beginPlateDrag(origin: SIMD3<Double>(ray.origin), direction: SIMD3<Double>(ray.direction), body: body)
+            updateCursor()
         } else if let renderer, renderer.hovered == PickID.moveHandle.raw {
             holeMoveDrag = true
             model?.beginHoleMove()
@@ -1088,6 +1095,11 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             let p = location(event)
             lastPoint = p
             sketchEvent(.dragged, at: p, additive: false)
+            return
+        }
+        if model?.plateDrag != nil, let renderer, let model {
+            let ray = renderer.camera.ray(at: location(event), viewSize: bounds.size)
+            model.dragOnPlate(origin: SIMD3<Double>(ray.origin), direction: SIMD3<Double>(ray.direction))
             return
         }
         if holeMoveDrag, let renderer, let model {
@@ -1204,6 +1216,12 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         defer { lastDrag = nil; rollDragRaw = nil; sketchDrag = false; handleDrag = false; holeMoveDrag = false; sectionDrag = false; pathPlaneDrag = false; planeResizeDrag = false; manipulatorDrag = nil; updateCursor() }
         if manipulatorDrag != nil {
             model?.endManipulatorDrag()
+            refreshOverlay()
+            return
+        }
+        if model?.plateDrag != nil {
+            model?.endPlateDrag()
+            updateCursor()
             refreshOverlay()
             return
         }
@@ -1507,6 +1525,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             else if model.pickingRenderFocus { model.togglePickingRenderFocus() }
             else if model.isPickingSketchPlane { model.cancelSketchPlanePick() }
             else if model.pickingSideDown { model.endSideDownPick() }
+            else if model.paintBrush != nil { model.endPainting() }
             else if model.pickingFitSpot { model.endFitSpotPick() }
             else if model.makingMove != nil { model.endMakingMove() }
             else if model.pendingTool != nil { model.cancelTool() }
@@ -2976,8 +2995,8 @@ struct ViewportView: NSViewRepresentable {
             view.pickedPixel = nil  // a click asks again what is under the pointer, which may have moved away
         }
         // Every update: a colour being picked changes nothing else.
-        renderer.bodyColors = model.visibleMeshes.map { m in
-            model.displayColor(of: m.id).map { c -> SIMD4<Float> in
+        renderer.bodyColors = model.shownColors.map { color in
+            color.map { c -> SIMD4<Float> in
                 let (r, g, b) = c.components
                 return SIMD4(Float(r), Float(g), Float(b), 1)
             }

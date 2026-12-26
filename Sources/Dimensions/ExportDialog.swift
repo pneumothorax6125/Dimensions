@@ -143,6 +143,7 @@ extension DocumentModel {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent("\(CADService.safeFileName(name)).3mf")
         guard write(all, format: .threeMF, to: url, layOut: layOut) else { return }
+        if layOut, let entry = sentEntry(name: name) { Preferences.printLog.sent(entry) }
         NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in
             guard let error else { return }
             Task { @MainActor in self.alert = AlertInfo(title: "Bambu Studio didn't open the part", message: error.localizedDescription) }
@@ -269,10 +270,14 @@ extension DocumentModel {
     @discardableResult
     func writeIndividually(_ bodies: [BodyResult], format: ExportFormat, into folder: URL, layOut: Bool = false) -> [URL] {
         let files = filesApart(bodies)
-        let urls = Self.exportFileURLs(for: files.map { $0.map(\.name).joined(separator: " and ") }, extension: format.fileExtension, in: folder)
+        // A file holds one of each; how many are wanted is in its name.
+        let urls = Self.exportFileURLs(for: files.map { file in
+            let n = layOut ? file.map { document.printPlan.count(of: $0.id) }.max() ?? 1 : 1
+            return file.map(\.name).joined(separator: " and ") + (n > 1 ? " x\(n)" : "")
+        }, extension: format.fileExtension, in: folder)
         var written: [URL] = []
         for (bodies, url) in zip(files, urls) {
-            guard write(bodies, format: format, to: url, layOut: layOut) else { break }
+            guard write(bodies, format: format, to: url, layOut: layOut, copies: false) else { break }
             written.append(url)
         }
         return written

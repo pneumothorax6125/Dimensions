@@ -1470,23 +1470,23 @@ enum AITools {
                 handler: { args in try await changeTool("create_image", service: service, args) }),
 
             MCPTool(
-                name: "import_file", title: "Import a STEP or STL file",
+                name: "import_file", title: "Import a STEP, STL or 3MF file",
                 description: """
-                Adds a STEP (.step, .stp) or STL (.stl) file from this Mac to the part as a body of its own, like Import. Use it to \
-                build on a part someone else made, or a mesh. An STL must be watertight and is read in millimetres; the file is stored \
-                inside the part, so it opens without the original. Only these file types are read, up to 100 MB.
+                Adds a STEP (.step, .stp), STL (.stl) or 3MF (.3mf) file from this Mac to the part as a body of its own, like Import. Use it to \
+                build on a part someone else made, or a mesh. A mesh with holes is repaired where that is possible, and the message says so; \
+                an STL is read in millimetres. Everything in a 3MF becomes one body. The file is stored inside the part, so it opens without the original. Only these file types are read, up to 100 MB.
 
                 Arguments: document_id; path (required: the absolute path of the file, such as /Users/me/Downloads/bracket.step); name \
                 (optional: the body's name, default the file's name); id (optional); expected_revision. Faces and edges of an imported body \
                 are named by the file, so read them with get_body before using them.
 
                 Changes the document (one undo step). Returns {success, document_id, revision, message, feature, changes, bodies}. Fails with \
-                INVALID_ARGUMENTS (not an absolute path, not a STEP/STL file, missing, too large), REBUILD_FAILED (the kernel cannot make a body \
-                of it, for instance an STL with holes), USER_BUSY or STALE_REVISION.
+                INVALID_ARGUMENTS (not an absolute path, not a STEP/STL/3MF file, missing, too large), REBUILD_FAILED (the kernel cannot make a body \
+                of it, for instance a mesh that can't be closed), USER_BUSY or STALE_REVISION.
                 """,
                 inputSchema: object([
                     "document_id": ["type": "string", "description": "The part to change, from list_documents."],
-                    "path": ["type": "string", "description": "Absolute path of a .step, .stp or .stl file."],
+                    "path": ["type": "string", "description": "Absolute path of a .step, .stp, .stl or .3mf file."],
                     "name": ["type": "string", "description": "The body's name (default the file's name)."],
                     "id": ["type": "string", "description": "Your own id for the feature: 1–40 letters, digits, _ or -."],
                     "expected_revision": expectedRevision,

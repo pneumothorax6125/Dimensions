@@ -45,6 +45,8 @@ public enum BambuStudioSlicer {
         public var filaments: [String]
         /// The part's own settings, over the process's.
         public var choices: PrintChoices
+        /// The colour of each filament ("#RRGGBB"), when there are several.
+        public var colors: [String] = []
         public init(machine: String, process: String, filaments: [String], choices: PrintChoices = PrintChoices()) {
             self.machine = machine; self.process = process; self.filaments = filaments; self.choices = choices
         }
@@ -153,7 +155,9 @@ public enum BambuStudioSlicer {
         } else if stl.pathExtension.lowercased() == "3mf" {  // several bodies: spread over the plates, each the way up it is
             placing = ["--arrange", "1", "--orient", "0"]
         }
-        let arguments = ["--slice", "0",
+        // Several colours: it works out what to purge between them from what they look like, and stops without that.
+        let colors = presets.colors.isEmpty ? [] : ["--filament-colour", presets.colors.joined(separator: ";")]
+        let arguments = colors + ["--slice", "0",
                          "--load-settings", settings.joined(separator: ";"),
                          "--load-filaments", filaments.joined(separator: ";"),
                          // A part that dips below the bed is lifted onto it, as Bambu Studio does when one is dropped in.

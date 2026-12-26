@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
 import Foundation
+import simd
 
 public enum ThreeMF {
     /// One body in the file.
@@ -15,32 +16,134 @@ public enum ThreeMF {
         public var faceColors: [String: BodyColor]
         /// Its spots printed solid, where they are in the file.
         public var solidSpots: [SolidSpot]
+        public var regions: Regions
+        /// Bodies printed as part of this one, in a colour of their own.
+        public var inlays: [Inlay]
 
-        public init(name: String, mesh: Mesh, color: BodyColor? = nil, faceColors: [String: BodyColor] = [:], solidSpots: [SolidSpot] = []) {
+        public init(name: String, mesh: Mesh, color: BodyColor? = nil, faceColors: [String: BodyColor] = [:], solidSpots: [SolidSpot] = [],
+                    regions: Regions = Regions(), inlays: [Inlay] = []) {
             self.name = name
             self.mesh = mesh
             self.color = color
             self.faceColors = faceColors
             self.solidSpots = solidSpots
+            self.regions = regions
+            self.inlays = inlays
         }
     }
 
-    /// The numbers the things in the file have. The bodies come first, from 2 (1 is the colours). A body with solid spots is put together
-    /// from its own mesh and a ball for each spot, under a number of its own, which is the one that is printed.
-    struct Numbers {
-        var whole: [Int]
-        var spots: [[Int]]
+    public struct Inlay {
+        public var name: String
+        public var mesh: Mesh
+        public var color: BodyColor?
+        public init(name: String, mesh: Mesh, color: BodyColor?) { self.name = name; self.mesh = mesh; self.color = color }
+    }
 
-        init(_ objects: [Object]) {
-            var next = objects.count + 2
-            whole = []; spots = []
-            for (n, object) in objects.enumerated() {
-                spots.append(object.solidSpots.indices.map { next + $0 })
-                next += object.solidSpots.count
-                whole.append(object.solidSpots.isEmpty ? n + 2 : next)
-                if !object.solidSpots.isEmpty { next += 1 }
+    /// What is different in one place of a body. Heights are over the body's lowest point, which is on the bed.
+    public struct Regions {
+        public var colorChanges: [ColorChange] = []
+        public var layerRanges: [LayerRange] = []
+        /// By the names of the faces in the body's mesh.
+        public var paint: [String: FacePaint] = [:]
+        /// The rooms behind the open faces, printed as bare infill.
+        public var open: [Mesh] = []
+
+        public init(colorChanges: [ColorChange] = [], layerRanges: [LayerRange] = [], paint: [String: FacePaint] = [:]) {
+            self.colorChanges = colorChanges; self.layerRanges = layerRanges; self.paint = paint
+        }
+
+        /// What `choices` say about a body.
+        public init(_ choices: PrintChoices, body: FeatureID) {
+            self.init(colorChanges: choices.colorChanges(of: body), layerRanges: choices.layerRanges(of: body),
+                      paint: Dictionary((choices.facePaint ?? []).filter { $0.body == body }.map { ($0.face, $0) }, uniquingKeysWith: { a, _ in a }))
+        }
+
+        public var isEmpty: Bool { colorChanges.isEmpty && layerRanges.isEmpty && paint.isEmpty }
+    }
+
+    /// A further mesh of an object: another body in it, or a shape inside which other settings hold.
+    struct Extra {
+        var name: String
+        var vertices: [SIMD3<Float>]
+        var triangles: [(Int, Int, Int)]
+        var isModifier: Bool
+        var settings: [(key: String, value: String)]
+    }
+
+    static func extras(_ object: Object, _ colors: [BodyColor?]) -> [Extra] {
+        func filament(_ c: BodyColor?) -> [(key: String, value: String)] {
+            c.flatMap { colors.firstIndex(of: $0) }.map { [("extruder", String($0 + 1))] } ?? []
+        }
+        var out = object.inlays.map { inlay -> Extra in
+            let (vertices, triangles) = welded(inlay.mesh)
+            return Extra(name: inlay.name, vertices: vertices, triangles: triangles.map { (Int($0.0), Int($0.1), Int($0.2)) }, isModifier: false, settings: filament(inlay.color))
+        }
+        out += object.solidSpots.map { spot in
+            let ball = ball(at: spot.at, radius: spot.radius)
+            return Extra(name: "Solid spot", vertices: ball.vertices, triangles: ball.triangles, isModifier: true, settings: spot.slicerSettings)
+        }
+        guard !object.regions.isEmpty, let whole = box(of: object.mesh, where: { _ in true }) else { return out }
+        // A box from each height to the next change, a little wider than the body.
+        for (k, change) in object.regions.colorChanges.enumerated() {
+            let next = object.regions.colorChanges.dropFirst(k + 1).first?.height
+            let from = whole.min.z + Float(change.height), to = next.map { whole.min.z + Float($0) } ?? whole.max.z + 1
+            guard to > from, from < whole.max.z else { continue }
+            let b = block(SIMD3(whole.min.x - 1, whole.min.y - 1, from), SIMD3(whole.max.x + 1, whole.max.y + 1, to))
+            out.append(Extra(name: "Colour from \(String(format: "%g", change.height)) mm", vertices: b.vertices, triangles: b.triangles, isModifier: true,
+                             settings: filament(change.color)))
+        }
+        for room in object.regions.open {
+            let (vertices, triangles) = welded(room)
+            out.append(Extra(name: "Open infill", vertices: vertices, triangles: triangles.map { (Int($0.0), Int($0.1), Int($0.2)) }, isModifier: true,
+                             settings: FacePaint.openSettings))
+        }
+        for (face, paint) in object.regions.paint.sorted(by: { $0.key < $1.key }) where paint.ironed {
+            guard let n = object.mesh.faceNames.firstIndex(of: face), let f = box(of: object.mesh, where: { $0 == n }) else { continue }
+            let b = block(f.min - SIMD3(0.5, 0.5, 0.5), f.max + SIMD3(0.5, 0.5, 0.5))
+            out.append(Extra(name: "Ironed face", vertices: b.vertices, triangles: b.triangles, isModifier: true, settings: [("ironing_type", "top")]))
+        }
+        return out
+    }
+
+    /// The room the triangles of some faces take.
+    public static func box(of mesh: Mesh, where wanted: (Int) -> Bool) -> (min: SIMD3<Float>, max: SIMD3<Float>)? {
+        var lo = SIMD3<Float>(repeating: .infinity), hi = -lo
+        for t in 0..<mesh.indices.count / 3 where wanted(t < mesh.triangleFace.count ? Int(mesh.triangleFace[t]) : -1) {
+            for k in 0..<3 {
+                let i = 3 * Int(mesh.indices[3 * t + k])
+                let p = SIMD3(mesh.positions[i], mesh.positions[i + 1], mesh.positions[i + 2])
+                lo = pointwiseMin(lo, p); hi = pointwiseMax(hi, p)
             }
         }
+        return lo.x <= hi.x ? (lo, hi) : nil
+    }
+
+    static func block(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> (vertices: [SIMD3<Float>], triangles: [(Int, Int, Int)]) {
+        let v = (0..<8).map { SIMD3($0 & 1 == 0 ? a.x : b.x, $0 & 2 == 0 ? a.y : b.y, $0 & 4 == 0 ? a.z : b.z) }
+        return (v, [(0, 2, 3), (0, 3, 1), (4, 5, 7), (4, 7, 6), (0, 1, 5), (0, 5, 4), (2, 6, 7), (2, 7, 3), (0, 4, 6), (0, 6, 2), (1, 3, 7), (1, 7, 5)])
+    }
+
+    /// The numbers the things in the file have. The bodies come first, from 2 (1 is the colours). A body with further meshes is put together
+    /// from its own mesh and those, under a number of its own, which is the one that is printed.
+    struct Numbers {
+        var whole: [Int]
+        var extras: [[Int]]
+
+        init(_ counts: [Int]) {
+            var next = counts.count + 2
+            whole = []; extras = []
+            for (n, count) in counts.enumerated() {
+                extras.append((0..<count).map { next + $0 })
+                next += count
+                whole.append(count == 0 ? n + 2 : next)
+                if count > 0 { next += 1 }
+            }
+        }
+    }
+
+    /// Bambu Studio's mark for a triangle painted whole with a filament (1 is the first): its own way of writing a brush stroke.
+    static func paintMark(_ filament: Int) -> String {
+        filament == 1 ? "4" : filament == 2 ? "8" : String(format: "%XC", filament - 3)
     }
 
     /// A ball as a closed mesh.
@@ -70,12 +173,16 @@ public enum ThreeMF {
     public static func data(_ objects: [Object], choices: PrintChoices = PrintChoices()) throws -> Data {
         let usable = objects.filter { !$0.mesh.indices.isEmpty }
         guard !usable.isEmpty else { throw KernelError(message: "3MF export: there is no surface to write") }
-        let model = Data(modelXML(usable).utf8)
+        let model = Data(modelXML(usable, choices).utf8)
         var zip = ZipWriter()
         zip.add("[Content_Types].xml", Data(contentTypes.utf8))
         zip.add("_rels/.rels", Data(rels.utf8))
         zip.add("3D/3dmodel.model", model)
-        if !choices.slicerSettings.isEmpty || usable.contains(where: { !$0.solidSpots.isEmpty }) { zip.add("Metadata/model_settings.config", Data(settingsXML(usable, choices).utf8)) }
+        let colors = colorList(usable, choices)
+        if !choices.slicerSettings.isEmpty || colors.count > 1 || usable.contains(where: { !$0.inlays.isEmpty || !$0.solidSpots.isEmpty || !$0.regions.isEmpty }) {
+            zip.add("Metadata/model_settings.config", Data(settingsXML(usable, choices).utf8))
+        }
+        if usable.contains(where: { !$0.regions.layerRanges.isEmpty }) { zip.add("Metadata/layer_config_ranges.xml", Data(layersXML(usable, choices).utf8)) }
         return zip.finish()
     }
 
@@ -87,43 +194,100 @@ public enum ThreeMF {
     /// then takes the name, the colour's filament and the list of the object's meshes from here too, so they are all repeated.
     static func settingsXML(_ objects: [Object], _ choices: PrintChoices) -> String {
         func entry(_ key: String, _ value: String) -> String { "<metadata key=\"\(key)\" value=\"\(escape(value))\"/>\n" }
-        let colors = colorList(objects), numbers = Numbers(objects)
+        let colors = colorList(objects, choices), extras = objects.map { extras($0, colors) }, numbers = Numbers(extras.map(\.count))
         var xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<config>\n"
         for (n, object) in objects.enumerated() {
             xml += "<object id=\"\(numbers.whole[n])\">\n" + entry("name", object.name)
             if let color = object.color, let index = colors.firstIndex(of: color) { xml += entry("extruder", String(index + 1)) }
             for s in choices.slicerSettings { xml += entry(s.key, s.value) }
             xml += "<part id=\"\(n + 2)\" subtype=\"normal_part\">\n" + entry("name", object.name) + "</part>\n"
-            for (spot, id) in zip(object.solidSpots, numbers.spots[n]) {
-                xml += "<part id=\"\(id)\" subtype=\"modifier_part\">\n" + entry("name", "Solid spot")
-                    + spot.slicerSettings.map { entry($0.key, $0.value) }.joined() + "</part>\n"
+            for (extra, id) in zip(extras[n], numbers.extras[n]) {
+                xml += "<part id=\"\(id)\" subtype=\"\(extra.isModifier ? "modifier_part" : "normal_part")\">\n" + entry("name", extra.name)
+                    + extra.settings.map { entry($0.key, $0.value) }.joined() + "</part>\n"
             }
             xml += "</object>\n"
         }
         return xml + "</config>\n"
     }
 
-    /// The colours in the file, in the order they are first used.
-    private static func colorList(_ objects: [Object]) -> [BodyColor] {
-        var colors: [BodyColor] = []
-        var seen = Set<BodyColor>()
-        for object in objects {
-            for c in (object.color.map { [$0] } ?? []) + object.faceColors.keys.sorted().map({ object.faceColors[$0]! }) where seen.insert(c).inserted {
-                colors.append(c)
+    /// Where an object's layers have a height of their own. Bambu Studio wants the whole height of the first range from the bed on.
+    static func layersXML(_ objects: [Object], _ choices: PrintChoices) -> String {
+        var xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<objects>\n"
+        for (n, object) in objects.enumerated() where !object.regions.layerRanges.isEmpty {
+            xml += "<object id=\"\(n + 1)\">\n"
+            for r in object.regions.layerRanges {
+                xml += "<range min_z=\"\(String(format: "%g", r.from))\" max_z=\"\(String(format: "%g", r.to))\">\n"
+                    + "<option opt_key=\"extruder\">0</option>\n<option opt_key=\"layer_height\">\(String(format: "%g", r.layer))</option>\n</range>\n"
             }
+            xml += "</object>\n"
         }
-        return colors
+        return xml + "</objects>\n"
+    }
+
+    /// The colours in the file by filament, the first one first: each on the filament the user chose for it, the rest in the order they are
+    /// first used. A filament nothing is printed with has none.
+    static func colorList(_ objects: [Object], _ choices: PrintChoices = PrintChoices()) -> [BodyColor?] {
+        slots(objects.flatMap { o in
+            // What has no colour is printed with the first filament, so that one is not another colour's.
+            (o.color.map { [$0] } ?? []) + o.faceColors.keys.sorted().map { o.faceColors[$0]! } + o.regions.colorChanges.map(\.color) + o.inlays.compactMap(\.color)
+        }, choices.colorSlots ?? [:])
+    }
+
+    /// The most filaments Bambu Studio takes in one print.
+    public static let mostFilaments = 16
+
+    /// Puts colours on filaments.
+    public static func slots(_ used: [BodyColor], _ chosen: [String: Int]) -> [BodyColor?] {
+        var colors: [BodyColor] = []
+        for c in used where !colors.contains(c) { colors.append(c) }
+        var out: [BodyColor?] = []
+        func put(_ c: BodyColor, _ slot: Int) {
+            while out.count <= slot { out.append(nil) }
+            out[slot] = c
+        }
+        var rest: [BodyColor] = []
+        for c in colors {
+            if let s = chosen[c.hex], (1...mostFilaments).contains(s), s > out.count || out[s - 1] == nil { put(c, s - 1) } else { rest.append(c) }
+        }
+        for c in rest { put(c, out.firstIndex { $0 == nil } ?? out.count) }
+        return out
     }
 
     /// Tessellates the bodies and writes them as one 3MF file. `deflection` is the chord error in mm. `spots`: for each body its spots
     /// printed solid, moved to where the body is in the file (`choices` has them in the design).
     public static func write(_ bodies: [(name: String, body: KBody, color: BodyColor?, faceColors: [String: BodyColor])], to url: URL,
-                             deflection: Double = 0.02, choices: PrintChoices = PrintChoices(), spots: [[SolidSpot]] = []) throws {
+                             deflection: Double = 0.02, choices: PrintChoices = PrintChoices(), spots: [[SolidSpot]] = [], ids: [FeatureID] = []) throws {
         let objects = try bodies.enumerated().map { n, b in
-            Object(name: b.name, mesh: try b.body.tessellate(linearDeflection: deflection), color: b.color, faceColors: b.faceColors,
-                   solidSpots: n < spots.count ? spots[n] : [])
+            var regions = n < ids.count ? Regions(choices, body: ids[n]) : Regions()
+            regions.open = regions.paint.values.filter(\.open).map(\.face).sorted().compactMap { openRoom(behind: $0, of: b.body) }
+            return Object(name: b.name, mesh: try b.body.tessellate(linearDeflection: deflection), color: b.color, faceColors: b.faceColors,
+                          solidSpots: n < spots.count ? spots[n] : [], regions: regions)
         }
-        try write(objects, to: url, choices: choices)
+        try write(ids.isEmpty ? objects : withInlays(objects, ids: ids, choices), to: url, choices: choices)
+    }
+
+    /// The room behind a flat face, right through the plate it is on, with a solid rim left round it. Nil when the face is gone or too small.
+    static func openRoom(behind face: String, of body: KBody) -> Mesh? {
+        guard let frame = try? body.faceFrame(face), let middle = try? body.faceOutlineCenter(face), let outline = try? body.faceOutline(face, offset: -FacePaint.openRim),
+              let thick = Regenerator.thickness(of: body, under: face, at: middle) ?? body.bounds.map({ simd_length($0.max - $0.min) }) else { return nil }
+        let n = simd_normalize(frame.normal)
+        guard let room = try? KBody.extrude([outline], direction: -n, distance: thick + 1, featureID: "open").translated(0.5 * n) else { return nil }
+        return try? room.tessellate(linearDeflection: 0.05)
+    }
+
+    /// Puts each inlay into the body it lies in: the first copy into the first, and so on.
+    static func withInlays(_ objects: [Object], ids: [FeatureID], _ choices: PrintChoices) -> [Object] {
+        var out: [Object?] = objects, seen: [FeatureID: Int] = [:]
+        for (n, id) in ids.enumerated() where n < objects.count {
+            guard let host = choices.inlays?[id], host != id else { continue }
+            let copy = seen[id, default: 0]
+            seen[id] = copy + 1
+            let hosts = ids.indices.filter { ids[$0] == host && $0 < objects.count }
+            guard copy < hosts.count else { continue }
+            out[hosts[copy]]?.inlays.append(Inlay(name: objects[n].name, mesh: objects[n].mesh, color: objects[n].color))
+            out[n] = nil
+        }
+        return out.compactMap { $0 }
     }
 
     // MARK: Parts
@@ -144,18 +308,18 @@ public enum ThreeMF {
         </Relationships>
         """
 
-    static func modelXML(_ objects: [Object]) -> String {
+    static func modelXML(_ objects: [Object], _ choices: PrintChoices = PrintChoices()) -> String {
         var xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
         xml += "<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\" xmlns:m=\"http://schemas.microsoft.com/3dmanufacturing/material/2015/02\">\n"
         xml += "<metadata name=\"Application\">Dimensions</metadata>\n<resources>\n"
 
         // Colours go in one colour group of the Materials extension (resource 1); objects point at their entry. Slicers
         // (Bambu Studio, OrcaSlicer) read these and ignore the core spec's base materials.
-        let colors = colorList(objects)
-        let colorIndex = Dictionary(uniqueKeysWithValues: colors.enumerated().map { ($0.element, $0.offset) })
+        let colors = colorList(objects, choices)
+        let colorIndex = Dictionary(uniqueKeysWithValues: colors.enumerated().compactMap { n, c in c.map { ($0, n) } })
         if !colors.isEmpty {
             xml += "<m:colorgroup id=\"1\">\n"
-            for c in colors { xml += "<m:color color=\"\(c.hex)FF\"/>\n" }
+            for c in colors { xml += "<m:color color=\"\(c?.hex ?? "#808080")FF\"/>\n" }
             xml += "</m:colorgroup>\n"
         }
 
@@ -166,33 +330,37 @@ public enum ThreeMF {
             xml += "<object \(attributes)>\n<mesh>\n"
             let (vertices, triangles, sources) = weldedWithSources(object.mesh)
             // A face with a colour of its own names it on each of its triangles; the others follow the object's.
-            let triangleColor: [Int?] = sources.map { source in
-                let face = source < object.mesh.triangleFace.count ? Int(object.mesh.triangleFace[source]) : -1
-                guard face >= 0, face < object.mesh.faceNames.count, let c = object.faceColors[object.mesh.faceNames[face]] else { return nil }
-                return colorIndex[c]
+            // The marks after it are Bambu Studio's own painting, for the colour and for what else is wanted of the face.
+            let faceMarks = object.mesh.faceNames.map { name -> String in
+                var out = ""
+                if let index = object.faceColors[name].flatMap({ colorIndex[$0] }) { out += " pid=\"1\" p1=\"\(index)\" paint_color=\"\(paintMark(index + 1))\"" }
+                if let paint = object.regions.paint[name] {
+                    if let support = paint.support { out += " paint_supports=\"\(support == .always ? "4" : "8")\"" }
+                    if paint.fuzzy { out += " paint_fuzzy_skin=\"4\"" }
+                }
+                return out
             }
             xml += "<vertices>\n"
             for v in vertices { xml += "<vertex x=\"\(number(v.x))\" y=\"\(number(v.y))\" z=\"\(number(v.z))\"/>\n" }
             xml += "</vertices>\n<triangles>\n"
             for (n, t) in triangles.enumerated() {
-                var extra = ""
-                if let index = triangleColor[n] { extra = " pid=\"1\" p1=\"\(index)\"" }
+                let face = sources[n] < object.mesh.triangleFace.count ? Int(object.mesh.triangleFace[sources[n]]) : -1
+                let extra = faceMarks.indices.contains(face) ? faceMarks[face] : ""
                 xml += "<triangle v1=\"\(t.0)\" v2=\"\(t.1)\" v3=\"\(t.2)\"\(extra)/>\n"
             }
             xml += "</triangles>\n</mesh>\n</object>\n"
         }
-        let numbers = Numbers(objects)
-        for (n, object) in objects.enumerated() where !object.solidSpots.isEmpty {
-            for (spot, id) in zip(object.solidSpots, numbers.spots[n]) {
-                let ball = ball(at: spot.at, radius: spot.radius)
-                xml += "<object id=\"\(id)\" name=\"Solid spot\" type=\"model\">\n<mesh>\n<vertices>\n"
-                for v in ball.vertices { xml += "<vertex x=\"\(number(v.x))\" y=\"\(number(v.y))\" z=\"\(number(v.z))\"/>\n" }
+        let extras = objects.map { extras($0, colors) }, numbers = Numbers(extras.map(\.count))
+        for (n, object) in objects.enumerated() where !extras[n].isEmpty {
+            for (extra, id) in zip(extras[n], numbers.extras[n]) {
+                xml += "<object id=\"\(id)\" name=\"\(escape(extra.name))\" type=\"model\">\n<mesh>\n<vertices>\n"
+                for v in extra.vertices { xml += "<vertex x=\"\(number(v.x))\" y=\"\(number(v.y))\" z=\"\(number(v.z))\"/>\n" }
                 xml += "</vertices>\n<triangles>\n"
-                for t in ball.triangles { xml += "<triangle v1=\"\(t.0)\" v2=\"\(t.1)\" v3=\"\(t.2)\"/>\n" }
+                for t in extra.triangles { xml += "<triangle v1=\"\(t.0)\" v2=\"\(t.1)\" v3=\"\(t.2)\"/>\n" }
                 xml += "</triangles>\n</mesh>\n</object>\n"
             }
             xml += "<object id=\"\(numbers.whole[n])\" name=\"\(escape(object.name))\" type=\"model\">\n<components>\n"
-            for id in [n + 2] + numbers.spots[n] { xml += "<component objectid=\"\(id)\"/>\n" }
+            for id in [n + 2] + numbers.extras[n] { xml += "<component objectid=\"\(id)\"/>\n" }
             xml += "</components>\n</object>\n"
         }
         xml += "</resources>\n<build>\n"

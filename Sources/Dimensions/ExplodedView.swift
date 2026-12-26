@@ -4,6 +4,8 @@
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
 import AppKit
+import CADCore
+import CADKernel
 import Foundation
 import simd
 import SwiftUI
@@ -37,6 +39,55 @@ enum ExplodeDirection: String, CaseIterable, Identifiable {
 }
 
 enum ExplodedView {
+    /// The meshes themselves moved apart, for a picture that is not the view's.
+    static func apart(_ meshes: [BodyMesh], amount: Double, fasteners: [FeatureID: SIMD3<Double>] = [:]) -> [BodyMesh] {
+        let boxes = meshes.map { m -> (min: SIMD3<Float>, max: SIMD3<Float>) in
+            var lo = SIMD3<Float>(repeating: .greatestFiniteMagnitude), hi = -lo
+            let p = m.mesh.positions
+            for i in stride(from: 0, to: p.count, by: 3) {
+                let v = SIMD3(p[i], p[i + 1], p[i + 2])
+                lo = simd_min(lo, v); hi = simd_max(hi, v)
+            }
+            return p.isEmpty ? (.zero, .zero) : (lo, hi)
+        }
+        return zip(meshes, offsets(boxes: boxes, amount: amount, fasteners: meshes.map { fasteners[$0.id].map { SIMD3<Float>($0) } })).map { m, d in
+            var m = m
+            for i in m.mesh.positions.indices { m.mesh.positions[i] += d[i % 3] }
+            for i in m.mesh.segments.indices { m.mesh.segments[i] += d[i % 3] }
+            return m
+        }
+    }
+
+    /// As Auto, but with the way each bolt, washer and nut comes off (nil: a part). The parts move apart without them, then each one
+    /// goes its own way until it is clear of everything in front of it, the smaller washers and nuts before the bolts.
+    static func offsets(boxes: [(min: SIMD3<Float>, max: SIMD3<Float>)], amount: Double, fasteners: [SIMD3<Float>?]) -> [SIMD3<Float>] {
+        let parts = boxes.indices.filter { fasteners[$0] == nil }
+        guard parts.count < boxes.count, !parts.isEmpty, amount > 0 else { return offsets(boxes: boxes, amount: amount, direction: .auto) }
+        var out = [SIMD3<Float>](repeating: .zero, count: boxes.count)
+        for (i, d) in zip(parts, offsets(boxes: parts.map { boxes[$0] }, amount: amount, direction: .auto)) { out[i] = d }
+        /// How far a box reaches along a way, from the origin.
+        func reach(_ b: (min: SIMD3<Float>, max: SIMD3<Float>), _ way: SIMD3<Float>) -> Float {
+            (0..<3).reduce(0) { $0 + max(b.min[$1] * way[$1], b.max[$1] * way[$1]) }
+        }
+        let lo = parts.map { boxes[$0].min }.reduce(boxes[parts[0]].min) { simd_min($0, $1) }, hi = parts.map { boxes[$0].max }.reduce(boxes[parts[0]].max) { simd_max($0, $1) }
+        let gap = Float(amount) * simd_reduce_max(hi - lo) * 0.15
+        func length(_ i: Int) -> Float { let w = fasteners[i]!; return reach(boxes[i], w) + reach(boxes[i], -w) }
+        var placed = parts
+        for i in boxes.indices.filter({ fasteners[$0] != nil }).sorted(by: { length($0) < length($1) }) {
+            let way = fasteners[i]!, low = -reach(boxes[i], -way)
+            // What is in front of it: seen along its way, the two boxes overlap.
+            let front = placed.filter { j in
+                let (a, b) = (boxes[i], boxes[j])
+                let shift = out[j] - simd_dot(out[j], way) * way
+                return (0..<3).allSatisfy { abs(way[$0]) > 0.7 || (a.min[$0] < b.max[$0] + shift[$0] && b.min[$0] + shift[$0] < a.max[$0]) }
+            }
+            let clear = front.map { reach((boxes[$0].min + out[$0], boxes[$0].max + out[$0]), way) }.max() ?? low
+            out[i] = max(0, clear + gap - low) * way
+            placed.append(i)
+        }
+        return out
+    }
+
     /// Bodies whose middles lie this close along an axis (as a share of the part's length on it) are one layer.
     static let layerTolerance: Float = 0.02
     /// How long the bodies take to slide apart or back together.
@@ -177,6 +228,16 @@ extension DocumentModel {
         return value
     }
 
+    /// The way each bolt, washer and nut comes off, kept until the bodies change: it is asked for on every frame of the slide.
+    var fastenerWays: [FeatureID: SIMD3<Double>] {
+        guard let result else { return [:] }
+        let key = result.bodies.filter { result.boltBodies.contains($0.id) }.map { ObjectIdentifier($0.body) }
+        if let kept = fastenerWaysCache, kept.key == key { return kept.value }
+        let value = result.fastenerWays
+        fastenerWaysCache = (key, value)
+        return value
+    }
+
     /// Whether there is anything to pull apart.
     var canExplode: Bool { visibleMeshes.count > 1 }
 
@@ -185,8 +246,16 @@ extension DocumentModel {
     var explodeOffsets: [SIMD3<Float>] {
         if workspace == .mold { return moldOpenOffsets }
         if workspace == .split { return splitOpenOffsets }
+        #if os(macOS)
+        if workspace == .print, let drag = plateDrag, !printShownMeshes.isEmpty, let parts = printMeshCache?.parts {  // what is being dragged over the plate
+            let by = SIMD3<Float>(Float(drag.by.x), Float(drag.by.y), 0)
+            return parts.map { drag.moving.contains($0.placed) ? by : .zero }
+        }
+        #endif
         guard explodeOn, sketchSession == nil, pendingTool == nil else { return [] }
-        let full = ExplodedView.offsets(boxes: bodyBoxes, amount: explodeAmount, direction: explodeDirection)
+        let ways = explodeDirection == .auto && result?.boltBodies.isEmpty == false ? fastenerWays : [:]
+        let full = ways.isEmpty ? ExplodedView.offsets(boxes: bodyBoxes, amount: explodeAmount, direction: explodeDirection)
+            : ExplodedView.offsets(boxes: bodyBoxes, amount: explodeAmount, fasteners: visibleMeshes.map { ways[$0.id].map { SIMD3<Float>($0) } })
         guard explodeProgress < 1 else { return full }
         let t = Float(max(0, explodeProgress)), eased = t * t * (3 - 2 * t)  // slow out of the start, slow into the end
         return full.map { $0 * eased }
