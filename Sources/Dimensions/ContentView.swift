@@ -20,6 +20,8 @@ struct ContentView: View {
             // Every open (and the first save) draws a new picture of the part for the recent parts list.
             .onAppear { captureThumbnail() }
             .onChange(of: fileURL) { captureThumbnail() }
+            // Revert To gives the window a new copy of the part: everything in it (the view, Undo…) is made again for that one.
+            .id(ObjectIdentifier(file.model))
     }
 
     /// Tells the document which file it is shown from and has it draw a new picture of the part.
