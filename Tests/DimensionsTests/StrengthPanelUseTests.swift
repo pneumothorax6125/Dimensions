@@ -30,10 +30,4 @@ import Testing
         #expect(!model.stressPushOpen)
     }
 
-    /// "Strong enough for this weight" right under "The tape may let go" said two things at once.
-    @Test func theAdviceDoesNotForgetTheTape() {
-        #expect(StressPanel.advice(6.8, layersFirst: false, tapeHolds: true).contains("Strong enough"))
-        let loose = StressPanel.advice(6.8, layersFirst: false, tapeHolds: false)
-        #expect(!loose.contains("Strong enough") && loose.contains("tape"))
-    }
 }

@@ -330,7 +330,8 @@ private struct StrengthResult: View {
                 Button("Show Weakest Spot") { model.showWeakestSpot() }
                     .disabled(o.weakestNode == nil)
                     .help("Turn the view to where the part gives way first")
-                if answer.tone != .good, !o.material.soft {  // a TPU part's margin and a stiff one's don't compare
+                // Not for tape alone, which no filament or wall helps; and a TPU part's margin and a stiff one's don't compare.
+                if o.margin(longTerm: test.longTerm) < StressPanel.comfortable, !o.material.soft {
                     Button("What Would Fix It") { model.tryStressFixes() }
                         .disabled(model.stressRunning)
                         .help("Try another filament, more walls and another side down, and compare. The part isn't changed")

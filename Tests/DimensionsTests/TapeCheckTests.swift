@@ -75,5 +75,14 @@ import simd
         print("VERIFY taped plate: average \(tape.averagePull * 1000) kPa, peak \(tape.peakPull * 1000) kPa against 6.13")
         #expect(abs(tape.averagePull - 9.80665 / 1600) < 0.02 * 9.80665 / 1600)
         #expect(tape.margin(longTerm: true) < 1, "a kilo hanging on 16 cm² of VHB is too much")
+        // The plate itself is strong enough, so the result was green all the same.
+        let answer = StressPanel.answer(o, longTerm: true, tape: true)
+        #expect(o.margin(longTerm: true) > StressPanel.comfortable)
+        #expect(answer.tone == .bad && answer.verdict == "The tape lets go", "\(answer)")
+        #expect(answer.value == StressPanel.times(tape.margin(longTerm: true)) + "×", "the tape's number, not the part's")
+        // "Strong enough for this weight" right under "The tape may let go" said two things at once.
+        #expect(!answer.advice.contains("Strong enough") && answer.advice.contains("tape"))
+        #expect(StressPanel.answer(o, longTerm: true, tape: false).tone == .good, "screwed on it is fine")
+        #expect(StressPanel.answer(o, longTerm: false, tape: true).tone == .good, "and a short pull holds")
     }
 }

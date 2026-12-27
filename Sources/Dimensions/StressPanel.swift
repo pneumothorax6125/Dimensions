@@ -15,7 +15,8 @@ enum StressPanel {
         if model.stressFailure(id) != nil { return "Couldn't be tested" }
         guard let o = model.stressOutcomes[id] else { return "Not run yet" }
         if model.stressStale(id) { return "Changed, run again" }
-        return answer(o, longTerm: model.document.stressTests.first { $0.id == id }?.longTerm ?? true).verdict
+        let test = model.document.stressTests.first { $0.id == id }
+        return answer(o, longTerm: test?.longTerm ?? true, tape: test?.tape ?? false).verdict
     }
 
     /// The result at the top of the panel: how it stands, the number that counts, what it means and what to do.
@@ -24,12 +25,31 @@ enum StressPanel {
     }
 
     static func answer(_ o: StressOutcome, longTerm: Bool, tape: Bool = false) -> Answer {
-        let worst = o.margin(longTerm: longTerm)
-        if o.material.soft { return softAnswer(worst, maxBend: o.result.maxDisplacement, bendsTooFar: o.bendsTooFar, longTerm: longTerm) }
-        return Answer(verdict: verdict(worst), value: "\(times(worst))×", tone: tone(worst), line: plainLine(worst, longTerm: longTerm),
-                      advice: advice(worst, layersFirst: o.layerMargin < o.margin,
-                                     tapeHolds: !tape || tapeLines(o, longTerm: longTerm).allSatisfy(\.ok)))
+        let worst = o.margin(longTerm: longTerm), holds = tape ? tapeMargin(o, longTerm: longTerm) : nil
+        // The tape gives way before the part does: that is the answer, however strong the part.
+        if let holds, holds < 1, holds < worst || o.material.soft {
+            return Answer(verdict: "The tape lets go", value: "\(times(holds))×", tone: .bad,
+                          line: "It is made to hold about \(Int((holds * 100).rounded())) % of this weight" + (longTerm ? ", if the weight stays on." : "."),
+                          advice: worst >= (o.material.soft ? 1 : enough) ? "The part itself carries this weight, but not on this tape. Fix it another way, or give the tape more room."
+                              : "Fix it another way, or give the tape more room. The part itself has little to spare too.")
+        }
+        var answer = o.material.soft ? softAnswer(worst, maxBend: o.result.maxDisplacement, bendsTooFar: o.bendsTooFar, longTerm: longTerm)
+            : Answer(verdict: verdict(worst), value: "\(times(worst))×", tone: tone(worst), line: plainLine(worst, longTerm: longTerm),
+                     advice: advice(worst, layersFirst: o.layerMargin < o.margin))
+        if tape, tapeUnchecked(o), answer.tone == .good {
+            answer.tone = .caution
+            answer.verdict = "Tape not checked"
+            answer.advice = "The part carries this weight. Whether the tape does, this test can't say."
+        }
+        return answer
     }
+
+    /// How many times over the weakest tape holds; nil when none could be checked.
+    static func tapeMargin(_ o: StressOutcome, longTerm: Bool) -> Double? {
+        o.parts.filter { $0.carried != nil }.compactMap { $0.tape?.margin(longTerm: longTerm) }.min()
+    }
+
+    private static func tapeUnchecked(_ o: StressOutcome) -> Bool { o.parts.contains { $0.carried != nil && $0.tape == nil } }
 
     /// The same for TPU: what counts is how far it bends, since it does that long before it breaks. `worst` is against the
     /// stretch the test can be trusted to.
@@ -66,11 +86,8 @@ enum StressPanel {
     }
 
     /// What to do about it. The view shows where: red is at its limit.
-    static func advice(_ worst: Double, layersFirst: Bool, tapeHolds: Bool = true) -> String {
-        if worst >= comfortable {
-            return tapeHolds ? "Strong enough for this weight. Now see how it prints."
-                : "The part itself carries this weight, but not on this tape. Fix it another way, or give the tape more room."
-        }
+    static func advice(_ worst: Double, layersFirst: Bool) -> String {
+        if worst >= comfortable { return "Strong enough for this weight. Now see how it prints." }
         let layers = layersFirst ? "It would split between its printed layers first. " : ""
         return layers + "Make it thicker where its colour is nearest red, or round the inner corner there with a fillet."
     }

@@ -284,7 +284,8 @@ extension DocumentModel {
     var weakestStressTest: String? {
         let fresh = document.stressTests.compactMap { t in
             stressOutcomes[t.id].flatMap { o in
-                stressStale(t.id) || stressFailure(t.id) != nil ? nil : (t.id, o.margin(longTerm: t.longTerm))
+                let tape = t.tape ? StressPanel.tapeMargin(o, longTerm: t.longTerm) ?? .infinity : .infinity
+                return stressStale(t.id) || stressFailure(t.id) != nil ? nil : (t.id, min(tape, o.margin(longTerm: t.longTerm)))
             }
         }
         guard fresh.count >= 2 else { return nil }
