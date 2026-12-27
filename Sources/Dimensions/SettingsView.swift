@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var navigation = Preferences.navigationConfig
     @AppStorage(Preferences.showGrid) private var showGrid = true
     @AppStorage(Preferences.showAxes) private var showAxes = true
+    @AppStorage(Preferences.studioLook) private var studioLook = true
     @AppStorage(Preferences.showConstraints) private var showConstraints = true
     @AppStorage(Preferences.unitSystem) private var unitSystem = Preferences.UnitSystem.system
     @AppStorage(Preferences.gridSizeMetric) private var gridSizeMetric = 0.0
@@ -273,6 +274,10 @@ struct SettingsView: View {
             } label: {
                 Text("Antialiasing")
                 Text("Smooths the jagged edges of lines and bodies. Takes effect the next time Dimensions starts. Higher is smoother but uses more graphics memory; 4× is hardly noticeable on a Mac with Apple silicon.")
+            }
+            Toggle(isOn: $studioLook) {
+                Text("Studio light")
+                Text("Parts look like satin steel, with soft reflections and shadows. Turn it off for plain shading, or if a big part turns slowly.")
             }
             Toggle("Show axes", isOn: $showAxes)
             Toggle("Show sketch constraints", isOn: $showConstraints)

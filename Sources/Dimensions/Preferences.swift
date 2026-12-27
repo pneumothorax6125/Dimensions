@@ -14,6 +14,7 @@ enum Preferences {
     static let sketchShortcutY = "sketchShortcutY"
     static let sketchShortcutTools = "sketchShortcutTools"  // the tools of the Spacebar panel while sketching (see SketchShortcutPalette)
     static let showAxes = "showAxes"
+    static let studioLook = "studioLook"  // the everyday view's studio light, on by default
     static let showConstraints = "showConstraints"
     static let showShapeCentres = "showShapeCentres"
     static let hideBedTop = "hideBedTop"  // stored the other way round, so that the build volume's top shows by default

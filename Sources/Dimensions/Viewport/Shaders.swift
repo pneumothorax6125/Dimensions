@@ -24,7 +24,7 @@ enum Shaders {
         float4 clipPlane;       // section analysis: xyz = unit normal, w = distance; the side where dot(p, n) > w is cut away
         float4 viewDir;         // xyz = the way the camera looks; w = 1 when rays run parallel (orthographic)
         uint clipOn;
-        float padClip2;
+        float satin;            // the everyday view with its studio light (see satinShade): 1 when on
         uint hoverGroupCount;   // ids after the selected ones in the selection buffer that light up like the hovered one
         uint padClip1;
         float4 lightDir;        // render view: xyz = the way to the main light, w = its strength
@@ -674,19 +674,62 @@ enum Shaders {
         return float4(color * absorb, u.look3.z);
     }
 
+    // MARK: the everyday view's studio light
+
+    // The room a body mirrors while you design: a bright sky, a dim horizon, a darker ground, one big soft lamp and two weaker ones.
+    // It stands still in the world, so turning the part makes the light glide over it, which is what shows its shape.
+    static float3 satinRoom(float3 d) {
+        float3 horizon = float3(0.46, 0.48, 0.52);
+        float3 c = mix(horizon, float3(0.98, 1.0, 1.04), smoothstep(-0.05, 0.8, d.z));
+        c = mix(c, float3(0.42, 0.42, 0.44), smoothstep(-0.05, -0.8, d.z));
+        c += 0.36 * smoothstep(0.55, 0.99, dot(d, float3(-0.451, -0.551, 0.702)));
+        c += float3(0.34, 0.36, 0.40) * smoothstep(0.72, 0.99, dot(d, float3(0.892, -0.105, 0.440)));
+        c += float3(0.26, 0.25, 0.23) * smoothstep(0.70, 0.99, dot(d, float3(0.103, 0.929, 0.356)));
+        // Tall lamps standing round the part, down to below its level: seen from above, a wall mirrors what is low in the room, and
+        // these are the streaks that run along a rod or round a hole.
+        float low = smoothstep(-0.95, -0.55, d.z) * (1.0 - smoothstep(0.15, 0.6, d.z));
+        float2 a = d.xy / max(length(d.xy), 1e-3);
+        c += low * (0.60 * smoothstep(0.55, 1.0, dot(a, float2(0.920, -0.391))) + 0.30 * smoothstep(0.65, 1.0, dot(a, float2(-0.309, -0.951)))
+                    + 0.52 * smoothstep(0.55, 1.0, dot(a, float2(-0.940, 0.342))) + 0.30 * smoothstep(0.65, 1.0, dot(a, float2(0.391, 0.920))));
+        return c;
+    }
+
+    // A body in that room. One without a colour of its own is satin steel; one with a colour keeps it, as satin plastic with a soft
+    // sheen. `lighting` is the light from beside the camera, which keeps two faces next to each other apart from every side.
+    static float3 satinShade(float3 n, float3 v, float3 world, float3 base, float lighting, float spec, float occlusion, bool steel,
+                             constant Uniforms& u) {
+        // A brushed surface's reflection leans toward its normal, and where on the part it is seen from counts too: a big flat face
+        // shows a gradient instead of one flat grey.
+        float3 r = normalize(mix(reflect(-v, n), n, 0.3));
+        float3 room = satinRoom(normalize((world - u.sceneCenter.xyz) / max(u.sceneCenter.w, 1.0) * 0.9 + r));
+        float rim = pow(1.0 - max(dot(n, v), 0.0), 4.0);
+        float3 c;
+        if (steel) {
+            c = base * (0.34 * lighting + 0.80 * room) + 0.10 * rim * room + spec * 0.6;
+        } else {
+            c = base * (0.80 * lighting + 0.24 * room) + (0.05 + 0.20 * rim) * room * 0.6 + spec * 0.5;
+        }
+        c *= occlusion;
+        // Bright spots roll off instead of clipping to white.
+        // Steel stops short of it, so that a bright face still stands out from the light background.
+        float knee = steel ? 0.60 : 0.8, most = steel ? 0.25 : 0.2;
+        float3 over = max(c - knee, float3(0.0));
+        return min(c, float3(knee)) + most * (1.0 - exp(-over / most));
+    }
+
     // Lighting, hover and selection colours; `print` gives the surface the look of an FDM print. `lit` is how much of
     // the main light of the render view reaches the point (1 without shadows).
     static FragOut shadeFace(float3 normal, float3 world, uint id, bool print, float ring,
                              constant Uniforms& u, constant uint* sel, constant DrawParams& p,
                              texturecube<float> envMap, texture2d<float> envLUT, float lit = 1.0, float occlusion = 1.0,
-                             float4 refraction = float4(0.0)) {
+                             float4 refraction = float4(0.0), bool whole = false) {
         float3 n = normalize(normal);
         float3 v = toViewer(world, u);
         if (u.evenLight != 0) v = -normalize(u.viewDir.xyz);  // the same for every pixel: a flat face is one shade
         // Glass is drawn in two passes: the faces turned away from the viewer first, then those turned toward it.
         bool turnedAway = dot(n, v) < 0.0;
-        if ((p.style & 2048u) != 0u && !turnedAway) discard_fragment();
-        if ((p.style & 4096u) != 0u && turnedAway) discard_fragment();
+        if (!whole && (p.style & 2048u) != 0u && !turnedAway) discard_fragment();
+        if (!whole && (p.style & 4096u) != 0u && turnedAway) discard_fragment();
         if (turnedAway) n = -n;
         float groove = 1.0;
         if (print) groove = printLook(n, world, max(u.printLayer, 0.01), max(u.printNozzle, 0.05), ring, u.printStyle, u.printSeam);
@@ -732,6 +775,10 @@ enum Shaders {
             base = p.selectColor.rgb;
         FragOut o;
         o.color = (p.style & 4u) != 0 ? float4(base, 1.0) : float4(base * lighting * groove + spec, 1.0);
+        if (u.satin > 0.5 && !print && (p.style & 4u) == 0) {
+            bool steel = all(abs(p.color.rgb - u.faceColor.rgb) < float3(0.002));
+            o.color.rgb = satinShade(n, v, world, base, lighting, spec, occlusion, steel, u);
+        }
         float opacity = 1.0;
         // The print look takes part in the Render view's light too: its tilted normal breaks the highlights and the room's
         // reflection into bands, one per printed line, and its grooves shade like occlusion (see physicalShade).
@@ -829,6 +876,38 @@ enum Shaders {
         return o;
     }
 
+    // The everyday view's soft shadow on the ground: only the darkness, laid over the background and under the grid.
+    // It is made once into a picture of the ground (groundShadowBake), and again only when the bodies change: the light stands still.
+    // `shadowed.w` is how dark it gets.
+    fragment FragOut groundShadowFragment(FloorOut in [[stage_in]],
+                                          constant FloorParams& f [[buffer(3)]],
+                                          texture2d<float> shadow [[texture(8)]]) {
+        constexpr sampler lin(coord::normalized, filter::linear, address::clamp_to_edge);
+        float2 uv = (in.xy - f.centerHalf.xy) / f.centerHalf.w * 0.5 + 0.5;
+        FragOut o;
+        o.color = float4(f.shadowed.rgb, shadow.sample(lin, uv).r * f.shadowed.w);
+        o.id = packID(0);
+        return o;
+    }
+
+    fragment float4 groundShadowBake(float4 position [[position]],
+                                     constant Uniforms& u [[buffer(1)]],
+                                     constant FloorParams& f [[buffer(3)]],
+                                     constant float& side [[buffer(4)]],
+                                     depth2d<float> shadowMap [[texture(1)]]) {
+        float2 q = position.xy / side * 2.0 - 1.0;
+        // A few texels farther along the light: the ground is not in the map, so it needs none of the room shadowVisibility leaves a
+        // face, which would leave a bright line between the part and its shadow.
+        float3 at = float3(f.centerHalf.xy + q * f.centerHalf.w, f.centerHalf.z) - normalize(u.lightDir.xyz) * u.shadowExtent.z * 6.0;
+        // Its sample pattern turns with the place, so a few places within the texel even out its grain.
+        float dark = 0.0;
+        for (int i = 0; i < 8; i++) {
+            float2 o = vogelDisc(i, 8, 0.0) * f.centerHalf.w / side;
+            dark += 1.0 - shadowVisibility(at + float3(o, 0.0), float3(0.0, 0.0, 1.0), u, shadowMap);
+        }
+        return float4(dark / 8.0 * (1.0 - smoothstep(0.85, 1.0, max(abs(q.x), abs(q.y)))));
+    }
+
     // A blurred reflection is made apart, from many mirror views tilted a little differently (each moves what is
     // reflected sideways by its height, so the foot of a body stays sharp and the top blurs the most), added up in a
     // texture: premultiplied colour and, in alpha, how much of the floor the reflection takes. This is one view.
@@ -884,6 +963,16 @@ enum Shaders {
     vertex NoiseOut noiseVertex(uint vid [[vertex_id]]) {
         NoiseOut o;
         o.position = float4(vid == 1 ? 3.0 : -1.0, vid == 2 ? 3.0 : -1.0, 0.0, 1.0);
+        return o;
+    }
+
+    // The everyday view's background: its plain colour in the lower half, turning to `top` toward the upper edge. The hint of grain
+    // (under one step of the screen's 256) keeps the slow change from showing as bands.
+    fragment FragOut backdropFragment(NoiseOut in [[stage_in]], constant Uniforms& u [[buffer(1)]], constant float4* colors [[buffer(3)]]) {
+        float t = 1.0 - smoothstep(0.0, 0.7, in.position.y / u.viewport.y);
+        FragOut o;
+        o.color = float4(mix(colors[0].rgb, colors[1].rgb, t) + (ign(in.position.xy) - 0.5) / 255.0, 1.0);
+        o.id = packID(0);
         return o;
     }
 
@@ -1130,7 +1219,20 @@ enum Shaders {
     // the mirrored view (the reflection), and glass and see-through bodies (drawn in the glass passes) are left out of them.
     static float2 renderShading(float3 normal, float3 world, float2 pixel, constant Uniforms& u, constant DrawParams& p,
                                 depth2d<float> shadowMap, depth2d<float> viewDepth, texture2d<float> occlusionMap) {
-        if (u.renderParams.x < 0.5) return float2(1.0);
+        if (u.renderParams.x < 0.5) {
+            if (u.satin < 0.5 || u.look2.x <= 0.0 || (p.style & 6144u) != 0u) return float2(1.0);
+            // The occlusion is made at half the size, with the depth it was made from in `viewDepth`. Of the four texels round the pixel,
+            // those of the same surface count: one of a surface in front or behind would leave a pale or dark rim along the edge.
+            constexpr sampler corner(coord::normalized, filter::nearest, address::clamp_to_edge);
+            float2 uv = pixel / u.viewport, size = float2(occlusionMap.get_width(), occlusionMap.get_height());
+            float4 clip = u.viewProj * float4(world, 1.0);
+            float here = clip.z / clip.w;
+            // Each gather reads all four at once, from the corner they share: lower left, lower right, upper right, upper left.
+            float2 at = uv * size - 0.5, f = fract(at), shared = (floor(at) + 1.0) / size;
+            float4 near = float4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
+            float4 w = (near + 1e-3) / (1e-5 + abs(viewDepth.gather(corner, shared) - here));
+            return float2(1.0, dot(occlusionMap.gather(corner, shared), w) / dot(w, float4(1.0)));
+        }
         float3 fn = facing(normal, world, u);
         float lit = shadowVisibility(world, fn, u, shadowMap);
         float occlusion = 1.0;
@@ -1142,6 +1244,59 @@ enum Shaders {
         return float2(lit, occlusion);
     }
 
+    // No edge of a real part is perfectly sharp: it is rounded a little, and the round catches a thin line of light. This gives the
+    // normal such a round would have within a few pixels of an outer edge (xyz), and how far it is turned (w, 0 away from edges).
+    // It reads the normals and depth the occlusion was made from. Inner corners are left alone.
+    static float4 softenedEdge(float3 n, float3 world, float2 pixel, constant Uniforms& u, depth2d<float> depthMap, texture2d<float> normals) {
+        constexpr sampler nearest(coord::normalized, filter::nearest, address::clamp_to_edge);
+        constexpr sampler lin(coord::normalized, filter::linear, address::clamp_to_edge);
+        float2 texel = 1.0 / float2(normals.get_width(), normals.get_height()), uv = pixel / u.viewport;
+        // Straight across and along first, then between them (with only four the line is jagged). Nearly all of a part is far from any edge:
+        // there these four all face as the point does, and that is the end of it.
+        const float2 round[8] = {float2(1.25, 0.0), float2(-1.25, 0.0), float2(0.0, 1.25), float2(0.0, -1.25),
+                                 float2(0.884, 0.884), float2(-0.884, 0.884), float2(-0.884, -0.884), float2(0.884, -0.884)};
+        float3 seen[8];
+        float same = 1.0;
+        for (int i = 0; i < 4; i++) {
+            seen[i] = normals.sample(lin, uv + round[i] * texel).xyz * 2.0 - 1.0;
+            same = min(same, dot(seen[i], n));
+        }
+        if (same > 0.97) return float4(n, 0.0);
+        for (int i = 4; i < 8; i++) seen[i] = normals.sample(lin, uv + round[i] * texel).xyz * 2.0 - 1.0;
+        float3 sum = n * 2.0;
+        for (int i = 0; i < 8; i++) {
+            float2 tap = uv + round[i] * texel;
+            float d = depthMap.sample(nearest, tap);
+            if (d >= 1.0) continue;
+            float3 there = seen[i];
+            float3 way = unproject(tap, d, u) - world;
+            // Convex: the neighbour's face turns away in the direction it lies in. Something farther behind is no neighbour.
+            if (dot(there - n, way) <= 0.0 || dot(way, n) < -0.01 * u.sceneCenter.w) continue;
+            sum += there;
+        }
+        float3 bent = normalize(sum);
+        return float4(bent, saturate((1.0 - dot(bent, n)) * 6.0));
+    }
+
+    // `whole`: a solid body that nothing cuts, so that no pixel of it is ever dropped. It is a constant where this is called.
+    static FragOut litFace(FaceOut in, constant Uniforms& u, constant uint* sel, constant DrawParams& p, depth2d<float> shadowMap,
+                           depth2d<float> viewDepth, depth2d<float> glassBack, texture2d<float> occlusionMap, texturecube<float> envMap,
+                           texture2d<float> envLUT, texture2d<float> viewNormals, bool whole) {
+        if (!whole && u.clipOn != 0 && dot(in.world, u.clipPlane.xyz) - u.clipPlane.w > 1e-4) discard_fragment();
+        float2 shade = renderShading(in.normal, in.world, in.position.xy, u, p, shadowMap, viewDepth, occlusionMap);
+        if (u.satin > 0.5 && u.look2.x > 0.0 && (p.style & 6148u) == 0u) {  // not flat or see-through faces
+            float4 edge = softenedEdge(facing(in.normal, in.world, u), in.world, in.position.xy, u, viewDepth, viewNormals);
+            return shadeFace(edge.xyz, in.world, in.id, false, 1e9, u, sel, p, envMap, envLUT, shade.x, shade.y * (1.0 + 0.2 * edge.w), float4(0.0), whole);
+        }
+        float4 refraction = float4(0.0);
+        if (u.renderParams.x > 0.5 && u.renderParams.z < 0.5 && u.evenLight == 0
+            && p.material == 2u && u.look1.x > 0.5 && u.look3.z > 0.0 && (p.style & 4096u) != 0u) {
+            refraction = glassRefraction(in.world, facing(in.normal, in.world, u), toViewer(in.world, u), in.position.xy / u.viewport,
+                                         p.color.rgb, u, shadowMap, viewDepth, glassBack, envMap);
+        }
+        return shadeFace(in.normal, in.world, in.id, false, 1e9, u, sel, p, envMap, envLUT, shade.x, shade.y, refraction, whole);
+    }
+
     fragment FragOut faceFragment(FaceOut in [[stage_in]],
                                   constant Uniforms& u [[buffer(1)]],
                                   constant uint* sel [[buffer(2)]],
@@ -1151,16 +1306,25 @@ enum Shaders {
                                   depth2d<float> glassBack [[texture(4)]],
                                   texture2d<float> occlusionMap [[texture(5)]],
                                   texturecube<float> envMap [[texture(6)]],
-                                  texture2d<float> envLUT [[texture(7)]]) {
-        if (u.clipOn != 0 && dot(in.world, u.clipPlane.xyz) - u.clipPlane.w > 1e-4) discard_fragment();
-        float2 shade = renderShading(in.normal, in.world, in.position.xy, u, p, shadowMap, viewDepth, occlusionMap);
-        float4 refraction = float4(0.0);
-        if (u.renderParams.x > 0.5 && u.renderParams.z < 0.5 && u.evenLight == 0
-            && p.material == 2u && u.look1.x > 0.5 && u.look3.z > 0.0 && (p.style & 4096u) != 0u) {
-            refraction = glassRefraction(in.world, facing(in.normal, in.world, u), toViewer(in.world, u), in.position.xy / u.viewport,
-                                         p.color.rgb, u, shadowMap, viewDepth, glassBack, envMap);
-        }
-        return shadeFace(in.normal, in.world, in.id, false, 1e9, u, sel, p, envMap, envLUT, shade.x, shade.y, refraction);
+                                  texture2d<float> envLUT [[texture(7)]],
+                                  texture2d<float> viewNormals [[texture(9)]]) {
+        return litFace(in, u, sel, p, shadowMap, viewDepth, glassBack, occlusionMap, envMap, envLUT, viewNormals, false);
+    }
+
+    // The same for solid bodies that nothing cuts. A shader that can drop a pixel makes the GPU light every surface behind the nearest one
+    // too, as it cannot know beforehand which will stay; this one cannot, so only what is seen is lit.
+    fragment FragOut wholeFaceFragment(FaceOut in [[stage_in]],
+                                       constant Uniforms& u [[buffer(1)]],
+                                       constant uint* sel [[buffer(2)]],
+                                       constant DrawParams& p [[buffer(3)]],
+                                       depth2d<float> shadowMap [[texture(1)]],
+                                       depth2d<float> viewDepth [[texture(3)]],
+                                       depth2d<float> glassBack [[texture(4)]],
+                                       texture2d<float> occlusionMap [[texture(5)]],
+                                       texturecube<float> envMap [[texture(6)]],
+                                       texture2d<float> envLUT [[texture(7)]],
+                                       texture2d<float> viewNormals [[texture(9)]]) {
+        return litFace(in, u, sel, p, shadowMap, viewDepth, glassBack, occlusionMap, envMap, envLUT, viewNormals, true);
     }
 
     // The beads of a real slice (see BeadMesh): laid out like a body's faces, with what lies beside each corner's bead in a

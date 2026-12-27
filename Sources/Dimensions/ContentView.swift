@@ -44,6 +44,7 @@ struct DocumentWindow: View {
     @AppStorage(Preferences.gridSizeUS) private var gridSizeUS = 0.0
     @AppStorage(Preferences.sketchPaper) private var sketchPaper = Preferences.SketchPaper.blue
     @AppStorage(Preferences.showAxes) private var showAxes = true
+    @AppStorage(Preferences.studioLook) private var studioLook = true
     @AppStorage(Preferences.showConstraints) private var showConstraints = true
     /// The window's width: below this, the Finish Sketch button drops its title so the sketch
     /// tools still fit, and below the width they need, each group gives up its tools one at a time, then they become
@@ -251,7 +252,7 @@ struct DocumentWindow: View {
                              cameraRevision: model.cameraCommand?.revision ?? 0, orthographic: model.orthographic,
                              visualStyle: model.visualStyle, printPreview: model.printPreview,
                              printLayer: model.printLayer, printNozzle: model.printNozzle,
-                             renderSettings: model.renderView ? model.renderSettings : nil,
+                             renderSettings: model.renderView ? model.renderSettings : nil, studioLook: studioLook,
                              printedRevision: model.printedModel.revision,
                              spinning: model.renderView && model.renderSpinning && model.sketchSession == nil,
                              sectionPlane: model.sectionClip, explodeOffsets: model.explodeOffsets, sketchSlice: model.sketchSlicePlane,

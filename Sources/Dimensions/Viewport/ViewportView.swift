@@ -2986,6 +2986,8 @@ struct ViewportView: NSViewRepresentable {
     var printNozzle = 0.4
     /// The Render view's floor and light; nil: not rendering.
     var renderSettings: RenderSettings?
+    /// The everyday view's studio light (see Renderer.studioLook).
+    var studioLook = false
     /// Goes up when the printed look's real beads change (PrintedModel.revision), so they are handed to the renderer.
     var printedRevision = 0
     /// The Render view's turntable: the camera circles the part by itself.
@@ -3096,6 +3098,10 @@ struct ViewportView: NSViewRepresentable {
             renderer.renderPrint = .render(process: model.printProcess, layer: printLayer, nozzle: printNozzle)
         }
         renderer.renderSettings = renderSettings
+        if renderer.studioLook != studioLook {
+            renderer.studioLook = studioLook
+            view.needsDisplay = true
+        }
         // The printed look's real beads: sliced in the background once edits settle, drawn once ready (the drawn print look
         // until then). A body of a translucent filament gets its inside beads too, to show through its walls.
         let printedOn = renderSettings?.printedLook == true && model.sketchSession == nil && visualStyle.isShaded

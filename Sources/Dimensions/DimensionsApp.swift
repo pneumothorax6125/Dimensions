@@ -105,6 +105,7 @@ struct DimensionsCommands: Commands {
     @AppStorage(Preferences.snapToGrid) private var snapToGrid = true
     @AppStorage(Preferences.showGrid) private var showGrid = true
     @AppStorage(Preferences.showAxes) private var showAxes = true
+    @AppStorage(Preferences.studioLook) private var studioLook = true
 
     var body: some Commands {
         let _ = shortcuts.watch()
@@ -244,6 +245,7 @@ struct DimensionsCommands: Commands {
                 }
             }
             .disabled(model == nil)
+            Toggle("Studio Light", isOn: $studioLook)
             Toggle("FDM 3D Print Preview", isOn: Binding(get: { model?.printPreview ?? false },
                                                          set: { model?.setPrintPreview($0) }))
                 .disabled(model == nil || !(model?.visualStyle.isShaded ?? true))

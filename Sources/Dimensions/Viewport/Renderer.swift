@@ -175,7 +175,8 @@ struct Uniforms {
     var clipPlane: SIMD4<Float> = .zero
     var viewDir: SIMD4<Float> = .zero
     var clipOn: UInt32 = 0
-    var padClip2: Float = 0
+    /// 1: the everyday view with its studio light (see Renderer.studioLook and satinShade in the shader).
+    var satin: Float = 0
     /// How many ids follow the selected ones in the selection buffer: profiles lit like the hovered one (see Renderer.hoverGroup).
     var hoverGroupCount: UInt32 = 0
     var padClip1: UInt32 = 0
@@ -284,6 +285,9 @@ struct ViewportPalette: Equatable {
     /// The printer bed's plate, at 90 %: a grey at its front edge that lightens subtly toward the back.
     var bedNear = SIMD4<Float>(0.06, 0.06, 0.06, 0.9)
     var bedFar = SIMD4<Float>(0.24, 0.24, 0.24, 0.9)
+    /// The studio look: what the background turns to at its upper edge, and how dark the shadow on the ground gets.
+    var backgroundTop: SIMD4<Float> { background.x < 0.5 ? SIMD4(0.215, 0.23, 0.265, 1) : SIMD4(0.80, 0.84, 0.895, 1) }
+    var groundShadow: Float { background.x < 0.5 ? 0.5 : 0.26 }
 
     static func == (a: ViewportPalette, b: ViewportPalette) -> Bool {
         a.background == b.background && a.face == b.face && a.lineScale == b.lineScale && a.sketch == b.sketch
@@ -464,6 +468,8 @@ final class Renderer {
     let device: MTLDevice
     private let queue: MTLCommandQueue
     private let facePipeline: MTLRenderPipelineState
+    /// `facePipeline` for solid bodies that nothing cuts: the GPU lights only what is seen of them (see wholeFaceFragment).
+    private let wholeFacePipeline: MTLRenderPipelineState
     /// Glass: the faces blended over what is behind them, after the floor.
     private let glassPipeline: MTLRenderPipelineState
     private let printFacePipeline: MTLRenderPipelineState
@@ -517,6 +523,22 @@ final class Renderer {
     private let imagePipeline: MTLRenderPipelineState
     /// The Render view's floor: colour only, so it never hides what is picked.
     private let floorPipeline: MTLRenderPipelineState
+    /// The everyday view's studio look: its soft shadow on the ground and its background.
+    private let groundShadowPipeline: MTLRenderPipelineState
+    private let groundShadowBakePipeline: MTLRenderPipelineState
+    /// The shadow as last made, and what it was made of: the light stands still, so turning the part needs no new one.
+    private var groundShadow: (picture: MTLTexture, floor: SIMD4<Float>, of: [ShadowCaster])?
+    /// How often the ground's shadow was made: for the tests.
+    private(set) var groundShadowsMade = 0
+    /// A piece as the shadow sees it. Holds the buffers, so that a new one never takes the place of an old one unnoticed.
+    private struct ShadowCaster: Equatable {
+        var vertices: MTLBuffer, indices: MTLBuffer, start: Int, count: Int, opacity: Float, material: UInt32
+        static func == (a: Self, b: Self) -> Bool {
+            a.vertices === b.vertices && a.indices === b.indices && a.start == b.start && a.count == b.count && a.opacity == b.opacity
+                && a.material == b.material
+        }
+    }
+    private let backdropPipeline: MTLRenderPipelineState
     /// The shadow map: the bodies' depth from the main light.
     private let shadowPipeline: MTLRenderPipelineState
     /// The same for see-through bodies: dithered by the body's opacity, so a faint body casts a faint shadow.
@@ -1000,6 +1022,9 @@ final class Renderer {
     var renderPrint = PrintLook.render(process: nil, layer: 0.2, nozzle: 0.4)
     /// The Render view's floor and light; nil: not rendering. Only for the shaded styles, and not while sketching.
     var renderSettings: RenderSettings?
+    /// The everyday view as in a studio: satin steel that mirrors a soft room, darker corners, a soft shadow on the ground and a
+    /// background that is lighter or darker toward the top. Off: one light beside the camera and a plain background.
+    var studioLook = false
     /// What the bodies take up, for the size of the Render view's floor.
     var sceneBounds: (min: SIMD3<Float>, max: SIMD3<Float>)?
     /// Section analysis: the plane the bodies are cut by, as its unit normal and its distance from the origin along
@@ -1094,6 +1119,7 @@ final class Renderer {
                 return try device.makeRenderPipelineState(descriptor: d)
             }
             facePipeline = try pipeline("faceVertex", "faceFragment")
+            wholeFacePipeline = try pipeline("faceVertex", "wholeFaceFragment")
             glassPipeline = try pipeline("faceVertex", "faceFragment", blend: true, writesID: false)
             printFacePipeline = try pipeline("printFaceVertex", "printFaceFragment")
             beadPipeline = try pipeline("beadVertex", "beadFragment")
@@ -1123,6 +1149,8 @@ final class Renderer {
             stressPipeline = try pipeline("stressVertex", "stressFragment")
             imagePipeline = try pipeline("imageVertex", "imageFragment", blend: true, premultiplied: true, writesID: false)
             floorPipeline = try pipeline("floorVertex", "floorFragment", writesID: false)
+            groundShadowPipeline = try pipeline("floorVertex", "groundShadowFragment", blend: true, writesID: false)
+            backdropPipeline = try pipeline("noiseVertex", "backdropFragment", writesID: false)
             reflectDepthPipeline = try pipeline("faceVertex", "faceFragment", writesID: false, writesColor: false)
             reflectPipeline = try pipeline("faceVertex", "faceFragment", blend: true, writesID: false)
             func offscreen(accumulate: Bool) throws -> MTLRenderPipelineState {
@@ -1188,6 +1216,7 @@ final class Renderer {
             occlusionNormalPipeline = try occlusionPass("faceVertex", "aoNormalFragment", .rgba8Unorm, depth: true)
             occlusionFloorPipeline = try occlusionPass("floorVertex", "aoFloorFragment", .rgba8Unorm, depth: true)
             occlusionPipeline = try occlusionPass("noiseVertex", "aoFragment", .r8Unorm, depth: false)
+            groundShadowBakePipeline = try occlusionPass("noiseVertex", "groundShadowBake", .r8Unorm, depth: false)
             occlusionBlurPipeline = try occlusionPass("noiseVertex", "aoBlurFragment", .r8Unorm, depth: false)
             // The finished picture goes into the view like the grain does: over everything, no ID.
             let composite = MTLRenderPipelineDescriptor()
@@ -1927,6 +1956,47 @@ final class Renderer {
         enc.endEncoding()
     }
 
+    /// Where the studio look's shadow light stands: nearly overhead, so the shadow stays round the part's foot.
+    static let studioLight = simd_normalize(SIMD3<Float>(-0.28, -0.22, 1))
+
+    /// Makes the studio look's shadow on the ground, unless the one there is still that of these bodies.
+    private func refreshGroundShadow(_ cmd: MTLCommandBuffer, _ uniforms: Uniforms, pieces: [[FacePiece]], bounds b: (min: SIMD3<Float>, max: SIMD3<Float>)) {
+        // As far as the shadow can reach: the light leans about a third of the height, and the blur grows with the height too.
+        let wide = max(b.max.x - b.min.x, b.max.y - b.min.y), high = b.max.z - floorHeight
+        let half = min(wide / 2 + high * 0.9, max(wide, high) * 2.4) * 1.18 + 1
+        let floor = SIMD4((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, floorHeight, half)
+        let casters = pieces.flatMap { $0.map { ShadowCaster(vertices: $0.vertices, indices: $0.buffer, start: $0.start, count: $0.count,
+                                                             opacity: $0.opacity, material: $0.material) } }
+        if let had = groundShadow, had.floor == floor, had.of == casters { return }
+        var side: Float = 1024
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: Int(side), height: Int(side), mipmapped: false)
+        d.usage = [.renderTarget, .shaderRead]
+        d.storageMode = .private
+        guard let picture = groundShadow?.picture ?? device.makeTexture(descriptor: d) else { return }
+        var u = uniforms
+        let light = Self.lightProjection(toward: Self.studioLight, lo: b.min, hi: b.max)
+        u.lightDir = SIMD4(Self.studioLight, 1)
+        u.lightViewProj = light.matrix
+        u.shadowParams = SIMD4(1, 0.45, 0, light.depth)
+        u.shadowExtent = SIMD4(light.extent.x, light.extent.y, max(light.extent.x, light.extent.y) / Float(Self.shadowMapSize), 0)
+        drawShadowMap(cmd, &u, pieces: pieces)
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = picture
+        pass.colorAttachments[0].loadAction = .dontCare
+        pass.colorAttachments[0].storeAction = .store
+        guard let enc = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }
+        var params = FloorParams(centerHalf: floor, lit: .zero, backdrop: .zero, shadowed: .zero)
+        enc.setRenderPipelineState(groundShadowBakePipeline)
+        enc.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
+        enc.setFragmentBytes(&params, length: MemoryLayout<FloorParams>.stride, index: 3)
+        enc.setFragmentBytes(&side, length: MemoryLayout<Float>.stride, index: 4)
+        enc.setFragmentTexture(shadowMap, index: 1)
+        enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        enc.endEncoding()
+        groundShadow = (picture, floor, casters)
+        groundShadowsMade += 1
+    }
+
     /// How high the Render view's floor lies: at the ground (z = 0), or at the lowest point of the part when some of it is below
     /// the ground, so a part that sinks under z = 0 stands on the floor and does not have the floor drawn over its sunken part.
     private var floorHeight: Float { min(0, sceneBounds?.min.z ?? 0) }
@@ -2428,6 +2498,21 @@ final class Renderer {
                 uniforms.shadowExtent.w = max((sceneBounds.map { $0.max.z - $0.min.z } ?? 0), 10) * 0.8
             }
         }
+        // The everyday view's studio look. Its shadow and dark corners are left out where the part is cut open.
+        let studio = studioLook && look == nil && renderSettings == nil && !printing && visualStyle.isShaded && sketchGrid == nil && matte == nil
+        var studioOcclusion = false, studioShadow = false
+        if studio {
+            uniforms.satin = 1
+            if let b = sceneBounds, !bodies.isEmpty {
+                let part = max(simd_length(b.max - b.min), 20)
+                uniforms.sceneCenter = SIMD4((b.min + b.max) * 0.5, part)
+                if sectionPlane == nil, sketchSlice == nil, size.width >= 16, size.height >= 16 {
+                    studioOcclusion = true
+                    uniforms.look2 = SIMD4(0.6, part * 0.07, 8, 0)
+                    studioShadow = !camera.isBelowGround && overlay.bedPlateCount == 0
+                }
+            }
+        }
         let forward = camera.forward
         uniforms.viewDir = SIMD4(forward.x, forward.y, forward.z, camera.orthographic ? 1 : 0)
         uniforms.cameraRight = SIMD4(camera.right, 0)
@@ -2545,6 +2630,7 @@ final class Renderer {
         // are as big as the part, not as a bead, and a million bead triangles in every one of them would cost more than the
         // frame has (the beads lie on the faces to within a fraction of a layer).
         if shadowing { drawShadowMap(cmd, &uniforms, pieces: facePieces) }
+        if studioShadow, let b = sceneBounds { refreshGroundShadow(cmd, uniforms, pieces: facePieces, bounds: (b.min, b.max)) }
         if cameraDepth { drawCameraDepth(cmd, uniforms, size: size, pieces: facePieces, glass: refractingGlass, blurred: (look?.depthOfField ?? 0) > 0.005) }
         // How the depth blur of the picture softens the edges over it (see edgeBlurFragment): as compositeFragment does, or as the lens of the
         // traced picture (see traceSettings). Nil without a blur or without edges: they are then drawn straight onto the picture.
@@ -2561,8 +2647,14 @@ final class Renderer {
                 edgeBlur = PostParams(effects: SIMD4(most / max(part * 0.8, 1), most, 0, focus))
             }
         }
-        let occluding = cameraDepth && (look?.occlusion ?? 0) > 0.005
-        if occluding { drawOcclusion(cmd, uniforms, size: size, pieces: facePieces, floor: matte == nil ? look : nil) }
+        let occluding = studioOcclusion || cameraDepth && (look?.occlusion ?? 0) > 0.005
+        if occluding {
+            // Half the size each way for the studio look: a quarter of the work, and the shading puts it back together (renderShading).
+            let small = CGSize(width: (size.width / 2).rounded(.up), height: (size.height / 2).rounded(.up))
+            var u = uniforms
+            if studioOcclusion { u.viewport = SIMD2(Float(small.width), Float(small.height)) }
+            drawOcclusion(cmd, u, size: studioOcclusion ? small : size, pieces: facePieces, floor: matte == nil ? look : nil)
+        }
         // A reflection with blur is made in its own passes first; without, it is drawn straight into the view.
         let blurredReflection = look.map { $0.reflectionStrength > 0 && $0.reflectionBlur > 0.02 && !sectioning && !bodies.isEmpty
                                           && !camera.isBelowGround && matte == nil && !tracing } ?? false
@@ -2591,9 +2683,10 @@ final class Renderer {
         }
         func bindState() {
             enc.setFragmentTexture(shadowing ? shadowMap : emptyShadowMap, index: 1)
-            enc.setFragmentTexture(cameraDepth ? viewDepth : emptyShadowMap, index: 3)
+            enc.setFragmentTexture(cameraDepth ? viewDepth : studioOcclusion ? occlusionDepth : emptyShadowMap, index: 3)
             enc.setFragmentTexture(refractingGlass ? glassBackDepth : emptyShadowMap, index: 4)
             enc.setFragmentTexture(occluding ? occlusionMap : emptyOcclusion, index: 5)
+            enc.setFragmentTexture(studioOcclusion ? occlusionNormals : emptyOcclusion, index: 9)
             bindEnvironment(enc)
             enc.setDepthStencilState(depthState)
             enc.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
@@ -2604,6 +2697,14 @@ final class Renderer {
             enc.setStencilReferenceValue(1)
         }
         bindState()
+        if studio, palette.lineScale <= 1 {  // with Increase Contrast the background stays plain
+            var colors = (palette.background, palette.backgroundTop)
+            enc.setRenderPipelineState(backdropPipeline)
+            enc.setDepthStencilState(overEverythingDepthState)
+            enc.setFragmentBytes(&colors, length: MemoryLayout<(SIMD4<Float>, SIMD4<Float>)>.stride, index: 3)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            enc.setDepthStencilState(depthState)
+        }
         let style = printing || (look != nil && look?.showEdges == false) ? VisualStyle.shaded : visualStyle
         /// Faces: shaded, or in the wireframe styles flat in the background colour (hiding what's
         /// behind them) with hover and selection as a light wash. Wireframe draws them later, unseen.
@@ -2655,7 +2756,8 @@ final class Renderer {
             enc.setRenderPipelineState(pipeline)
             let bg = palette.background
             // Beads are lit by their own shaders, which read what lies beside them; passes that only want depth or ids keep theirs.
-            let beadPipeline: MTLRenderPipelineState? = pipeline === facePipeline || pipeline === printFacePipeline ? self.beadPipeline
+            let beadPipeline: MTLRenderPipelineState? = pipeline === facePipeline || pipeline === wholeFacePipeline
+                || pipeline === printFacePipeline ? self.beadPipeline
                 : pipeline === glassPipeline ? beadGlassPipeline : nil
             for (i, b) in bodies.enumerated() {
                 guard b.faces != nil, b.indices != nil, !isStressed(i) else { continue }
@@ -2828,7 +2930,7 @@ final class Renderer {
             // that lays it in, with blur, glow and darker corners, and draws the bodies' depth and IDs (no colour) for the
             // edges, picking and everything drawn over.
             drawBeadDepth()
-            drawFaces(printing ? printFacePipeline : facePipeline, wireframe: false)
+            drawFaces(printing ? printFacePipeline : sectioning ? facePipeline : wholeFacePipeline, wireframe: false)
             drawRenderScene(look)
             enc.endEncoding()
             let part = max(sceneBounds.map { simd_length($0.max - $0.min) } ?? 100, 20)
@@ -2862,9 +2964,19 @@ final class Renderer {
             drawFaces(idPipeline, wireframe: false, withGlass: true, faces: true)  // the ids and depth for picking and the edges
         } else if style != .wireframe {
             let cutting = sectioning && style.isShaded
-            let pipeline = printing ? (cutting ? sectionPrintPipeline : printFacePipeline) : (cutting ? sectionFacePipeline : facePipeline)
+            let pipeline = printing ? (cutting ? sectionPrintPipeline : printFacePipeline) : (cutting ? sectionFacePipeline : sectioning ? facePipeline : wholeFacePipeline)
             if style.isShaded { drawBeadDepth() }
             drawFaces(pipeline, wireframe: !style.isShaded)
+            if studioShadow, let made = groundShadow {
+                var params = FloorParams(centerHalf: made.floor, lit: .zero, backdrop: .zero, shadowed: SIMD4(0, 0, 0, palette.groundShadow))
+                enc.setRenderPipelineState(groundShadowPipeline)
+                enc.setFragmentTexture(made.picture, index: 8)
+                enc.setDepthStencilState(noWriteDepthState)
+                enc.setVertexBytes(&params, length: MemoryLayout<FloorParams>.stride, index: 3)
+                enc.setFragmentBytes(&params, length: MemoryLayout<FloorParams>.stride, index: 3)
+                enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+                enc.setDepthStencilState(depthState)
+            }
             if ghosting && look == nil && !cutting && !printing && style.isShaded && !gridBeforeGhosts { drawGhosts() }
             if cutting {
                 // The cut faces, after every body's other faces, so only those nothing nearer hides are marked.
@@ -2960,7 +3072,15 @@ final class Renderer {
             // sketched below the floor would be cut out along every line: a click on such a line then picks nothing.
             enc.setDepthStencilState(noWriteDepthState)
             defer { enc.setDepthStencilState(depthState) }
-            func faded(_ c: SIMD4<Float>) -> SIMD4<Float> { SIMD4(c.x, c.y, c.z, c.w * opacity) }
+            // Over the studio look's background and shadow the lines darken (or lighten) what is under them by as much as they differ from
+            // the plain background, so they are as faint at the top as at the bottom.
+            func faded(_ c: SIMD4<Float>) -> SIMD4<Float> {
+                guard studio, p.lineScale <= 1 else { return SIMD4(c.x, c.y, c.z, c.w * opacity) }
+                let tone = (c.x + c.y + c.z) / 3, under = (p.background.x + p.background.y + p.background.z) / 3
+                let darker = tone < under, ink: Float = darker ? 0 : 1
+                let share = darker ? 1 - tone / max(under, 0.01) : (tone - under) / max(1 - under, 0.01)
+                return SIMD4(ink, ink, ink, min(max(share, 0), 1) * c.w * opacity)
+            }
             // The floor's line: through the point looked at, across the view, in the floor's plane. Seen edge-on, that is
             // where the floor is. One line at the depth of the target, so it is never clipped by the near or far plane.
             let outline = Self.groundOutlineOpacity(forward: camera.forward)
@@ -2970,7 +3090,7 @@ final class Renderer {
                 let aspect = Float(view.bounds.width / max(view.bounds.height, 1))
                 let reach = camera.halfHeight * max(aspect, 1) * 3
                 let a = SIMD3<Float>(camera.target.x, camera.target.y, 0)
-                let c = faded(p.grid), line = SIMD4(c.x, c.y, c.z, outline)
+                let line = SIMD4(p.grid.x, p.grid.y, p.grid.z, outline)
                 let one = makeBuffer([SegmentInstance(ax: a.x - d.x * reach, ay: a.y - d.y * reach, az: 0,
                                                       bx: a.x + d.x * reach, by: a.y + d.y * reach, bz: 0, id: 0)])
                 segments(one, 1, DrawParams(color: line, hoverColor: line, selectColor: line,

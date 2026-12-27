@@ -124,6 +124,10 @@ extension DocumentModel {
             }
         }
         for style in VisualStyle.allCases { add("\(style.title) Style", "View", keywords: "visual wireframe shaded edges") { self.visualStyle = style } }
+        let studio = UserDefaults.standard.object(forKey: Preferences.studioLook) as? Bool ?? true
+        add(studio ? "Turn Off Studio Light" : "Turn On Studio Light", "View", keywords: "shine metal steel reflection shadow plain look") {
+            UserDefaults.standard.set(!studio, forKey: Preferences.studioLook)
+        }
         if visualStyle.isShaded {
             add("FDM 3D Print Preview", "View", keywords: "layers slicer", detail: state(printPreview)) { self.setPrintPreview(!self.printPreview) }
         }
