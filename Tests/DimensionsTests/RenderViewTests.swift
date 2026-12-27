@@ -1205,6 +1205,50 @@ import simd
         #expect(variation(b, row: 8) <= variation(a, row: 8) + 0.01)
     }
 
+    /// Show edges drew its lines over the finished picture, so a line far behind the sharp spot stayed sharp on a blurred part.
+    @Test(arguments: [false, true]) func depthBlurSoftensTheEdgesToo(rayTraced: Bool) async throws {
+        var d = CADDocument()
+        d.features = [Feature(id: "a", name: "Bar", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "60 mm", length: "160 mm", height: "20 mm")))]
+        let model = DocumentModel(document: d)
+        try await settle(model)
+        let b = try #require(model.sceneBounds), middle = (b.min + b.max) / 2
+        let front = SIMD3(middle.x, b.min.y, b.max.z), back = SIMD3(middle.x, b.max.y, b.max.z)
+        var settings = RenderSettings.quiet
+        settings.apply(rayTraced ? RenderSettings.Quality.rayTraced : .studio)
+        settings.vignette = 0; settings.bloom = 0; settings.noise = 0
+        /// How strongly the lines show across the front and the back edge, and how much of them there is in all.
+        func lines(blur: Double) async throws -> (front: (peak: Float, sum: Float), back: (peak: Float, sum: Float)) {
+            settings.depthOfField = blur
+            var pictures: [Picture] = [], at: [(x: Int, y: Int)] = []
+            for edges in [false, true] {
+                settings.showEdges = edges
+                let (picture, renderer, view) = try await render(
+                    model, name: "edges-\(edges)-blur-\(blur)-traced-\(rayTraced)", settings: settings, grid: false, size: NSSize(width: 400, height: 400),
+                    yaw: -.pi / 2, pitch: 0.6, orthographic: true, distance: 240, focus: front, target: middle, sketches: false,
+                    traceSamples: rayTraced ? 32 : nil)
+                pictures.append(picture)
+                let scale = Float(picture.width) / Float(view.bounds.width)
+                at = try [front, back].map { p in
+                    let q = try #require(renderer.camera.project(p, viewSize: view.bounds.size))
+                    return (Int(Float(q.x) * scale), Int(Float(q.y) * scale))
+                }
+            }
+            let found = at.map { p -> (peak: Float, sum: Float) in
+                // Averaged along the line, so the grain of a traced picture does not count.
+                let across = (-24...24).map { dy -> Float in
+                    (-30...30).reduce(Float(0)) { $0 + simd_reduce_add(pictures[0].color(p.x + $1, p.y + dy) - pictures[1].color(p.x + $1, p.y + dy)) / 183 }
+                }
+                return (across.map(abs).max()!, abs(across.reduce(0, +)))
+            }
+            return (found[0], found[1])
+        }
+        let sharp = try await lines(blur: 0), blurred = try await lines(blur: 1)
+        #expect(sharp.back.peak > 0.1, "there is a line at the back: \(sharp)")
+        #expect(blurred.front.peak > sharp.front.peak * 0.7, "where it is in focus the line stays: \(blurred) against \(sharp)")
+        #expect(blurred.back.peak < sharp.back.peak * 0.5, "far from the focus it is soft: \(blurred) against \(sharp)")
+        #expect(blurred.back.sum > sharp.back.sum * 0.4, "soft, not gone: \(blurred) against \(sharp)")
+    }
+
     @Test func anExportMadeFromSeveralPicturesIsAPNGOfTheViewsSize() async throws {
         let model = try await loaded()
         var settings = RenderSettings.fresh

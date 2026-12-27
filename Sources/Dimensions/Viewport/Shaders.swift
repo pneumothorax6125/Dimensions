@@ -1076,6 +1076,38 @@ enum Shaders {
         return o;
     }
 
+    // The bodies' edges, drawn apart on nothing, laid over the picture as soft as it is there. (Drawn straight onto it they would stay sharp
+    // on a blurred part.) Few taps would miss most of a thin line, so each reads a smaller copy, as coarse as the taps lie apart.
+    // effects: x = the blur in pixels for each mm from the sharp distance, y = the most it gets, z = 1 to divide it by the distance (a lens
+    // in perspective), w = the sharp distance.
+    fragment float4 edgeBlurFragment(NoiseOut in [[stage_in]],
+                                     constant Uniforms& u [[buffer(1)]],
+                                     constant PostParams& pp [[buffer(3)]],
+                                     texture2d<float> lines [[texture(0)]],
+                                     depth2d<float> viewDepth [[texture(3)]]) {
+        constexpr sampler lin(coord::normalized, filter::linear, mip_filter::linear, address::clamp_to_edge);
+        float2 uv = in.position.xy / u.viewport;
+        float centre = viewDistance(uv, u, viewDepth);
+        float radius = min(abs(centre - pp.effects.w) * pp.effects.x / (pp.effects.z > 0.0 ? max(centre, 1.0) : 1.0), pp.effects.y);
+        if (radius <= 0.4) return lines.sample(lin, uv, level(0.0));
+        const int taps = 48;
+        float turn = 6.2831853 * ign(in.position.xy);
+        float detail = max(log2(radius * 0.26), 0.0);
+        float4 sum = 0.0;
+        float weights = 0.0;
+        for (int i = 0; i < taps; i++) {
+            float2 offset = vogelDisc(i, taps, turn) * radius;
+            float2 at = uv + offset / u.viewport;
+            float d = viewDistance(at, u, viewDepth);
+            float reach = min(abs(d - pp.effects.w) * pp.effects.x / (pp.effects.z > 0.0 ? max(d, 1.0) : 1.0), pp.effects.y);
+            // As in the picture: a sharp thing in front does not smear over the blurred one behind it.
+            float weight = (d < centre && reach < length(offset)) ? 0.0 : 1.0;
+            sum += lines.sample(lin, at, level(detail)) * weight;
+            weights += weight;
+        }
+        return weights > 0.0 ? sum / weights : lines.sample(lin, uv, level(0.0));
+    }
+
     vertex ShadowOut shadowVertex(uint vid [[vertex_id]],
                                   device const FaceVertex* verts [[buffer(0)]],
                                   constant Uniforms& u [[buffer(1)]]) {

@@ -557,6 +557,9 @@ final class Renderer {
     /// The render view's finishing touches: the picture is drawn apart (`sceneMSAA` resolved into `sceneColor`), the glow made from
     /// it in small textures, and all of it laid into the view by `compositePipeline`.
     private let compositePipeline: MTLRenderPipelineState
+    /// Lays the bodies' edges over a picture with depth blur, blurred alike, from the layer they are drawn on (`edgeLayer`).
+    private let edgeBlurPipeline: MTLRenderPipelineState
+    private var edgeLayer: MTLTexture?
     private let brightPipeline: MTLRenderPipelineState
     private let downPipeline: MTLRenderPipelineState
     private let blurPipeline: MTLRenderPipelineState
@@ -1100,6 +1103,7 @@ final class Renderer {
             sectionFacePipeline = try pipeline("faceVertex", "sectionFaceFragment")
             sectionPrintPipeline = try pipeline("printFaceVertex", "sectionPrintFragment")
             faceIDPipeline = try pipeline("faceVertex", "faceFragment", writesColor: false)
+            edgeBlurPipeline = try pipeline("noiseVertex", "edgeBlurFragment", blend: true, premultiplied: true, writesID: false)
             segmentPipeline = try pipeline("segmentVertex", "segmentFragment")
             decorationPipeline = try pipeline("segmentVertex", "segmentFragment", writesID: false)
             shapePipeline = try pipeline("segmentVertex", "segmentFragment", alphaToCoverage: true)
@@ -2177,6 +2181,22 @@ final class Renderer {
         return d
     }
 
+    /// The pass that draws the bodies' edges on nothing, into `edgeLayer`, with the picture's own multisampled targets.
+    private func edgeLayerPass() -> MTLRenderPassDescriptor? {
+        guard let sceneColor else { return nil }
+        if edgeLayer?.width != sceneColor.width || edgeLayer?.height != sceneColor.height {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Renderer.colorFormat, width: sceneColor.width, height: sceneColor.height, mipmapped: true)
+            d.usage = [.renderTarget, .shaderRead]
+            d.storageMode = .private
+            edgeLayer = device.makeTexture(descriptor: d)
+        }
+        guard let edgeLayer else { return nil }
+        let d = sceneRenderPass(clear: .zero)
+        d.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        if sceneMSAA != nil { d.colorAttachments[0].resolveTexture = edgeLayer } else { d.colorAttachments[0].texture = edgeLayer }
+        return d
+    }
+
     /// The glow: what is brighter than `threshold` in the picture, blurred wide at a quarter and an eighth of its size. The blur is
     /// counted in pixels, so a picture made smaller takes shorter steps (`glowReach`) to glow as wide as the large one.
     private func drawGlow(_ cmd: MTLCommandBuffer, threshold: Float) {
@@ -2526,6 +2546,21 @@ final class Renderer {
         // frame has (the beads lie on the faces to within a fraction of a layer).
         if shadowing { drawShadowMap(cmd, &uniforms, pieces: facePieces) }
         if cameraDepth { drawCameraDepth(cmd, uniforms, size: size, pieces: facePieces, glass: refractingGlass, blurred: (look?.depthOfField ?? 0) > 0.005) }
+        // How the depth blur of the picture softens the edges over it (see edgeBlurFragment): as compositeFragment does, or as the lens of the
+        // traced picture (see traceSettings). Nil without a blur or without edges: they are then drawn straight onto the picture.
+        var edgeBlur: PostParams?
+        if let look, look.showEdges, look.depthOfField > 0.005, !printing, visualStyle != .shaded, tracing || (postPath && cameraDepth) {
+            let middle = focusPoint ?? sceneBounds.map { ($0.min + $0.max) * 0.5 } ?? .zero
+            let focus = max(simd_dot(middle - camera.eye, camera.forward), 1), strength = Float(look.depthOfField)
+            if tracing {
+                let height = Float(size.height), zoom = camera.projectionMatrix(aspect: Float(size.width / size.height))[1][1]
+                edgeBlur = PostParams(effects: SIMD4(strength * 0.012 * zoom * height / 2, height / 8, camera.orthographic ? 0 : 1, focus))
+                drawCameraDepth(cmd, uniforms, size: size, pieces: facePieces, glass: false, blurred: true)
+            } else {
+                let part = max(sceneBounds.map { simd_length($0.max - $0.min) } ?? 100, 20), most = strength * 7 * view.pixelScale
+                edgeBlur = PostParams(effects: SIMD4(most / max(part * 0.8, 1), most, 0, focus))
+            }
+        }
         let occluding = cameraDepth && (look?.occlusion ?? 0) > 0.005
         if occluding { drawOcclusion(cmd, uniforms, size: size, pieces: facePieces, floor: matte == nil ? look : nil) }
         // A reflection with blur is made in its own passes first; without, it is drawn straight into the view.
@@ -2543,7 +2578,9 @@ final class Renderer {
         if let traced, let look, let sceneColor {
             traced.tracer.resolve(traced.frame, into: sceneColor, on: cmd, denoise: look.denoise && traceExport?.preview != false)
             if look.bloom > 0.005 { drawGlow(cmd, threshold: glowThreshold) }
-            guard let main = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }
+            let edges = edgeBlur == nil ? nil : edgeLayerPass()
+            if edges == nil { edgeBlur = nil }
+            guard let main = cmd.makeRenderCommandEncoder(descriptor: edges ?? pass) else { return }
             enc = main
         } else if postPath, look != nil, let scene = cmd.makeRenderCommandEncoder(descriptor: sceneRenderPass(clear: matte ?? floorTones.backdrop)) {
             enc = scene
@@ -2738,6 +2775,39 @@ final class Renderer {
         // after them it would show through at full strength).
         let gridBeforeGhosts = ghosting && !sectioning && !printing && visualStyle.isShaded && look == nil && sketchGrid == nil
             && showGrid && matte == nil && worldGrid != nil
+        /// The edges on a layer of their own, in the pass now open, and smaller copies of it for the blur to read.
+        func drawEdgeLayer() {
+            let p = palette, bias = camera.depthBiasScale * 2.5
+            enc.setDepthStencilState(depthState)
+            drawFaces(idPipeline, wireframe: false, withGlass: true, faces: true)  // what hides them
+            func lines(_ i: Int, _ color: SIMD4<Float>, _ thickness: Float, _ style: UInt32) {
+                guard let buffer = bodies[i].segments, bodies[i].segmentCount > 0 else { return }
+                var line = DrawParams(color: color, hoverColor: color, selectColor: color, thickness: thickness * scale, depthBias: 0.0004 * bias,
+                                      pickable: 0, style: style)
+                enc.setRenderPipelineState(decorationPipeline)
+                enc.setVertexBuffer(buffer, offset: 0, index: 0)
+                enc.setVertexBytes(&line, length: MemoryLayout<DrawParams>.stride, index: 3)
+                enc.setFragmentBytes(&line, length: MemoryLayout<DrawParams>.stride, index: 3)
+                enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: bodies[i].segmentCount)
+            }
+            if style.showsHiddenEdges {
+                enc.setDepthStencilState(hiddenDepthState)
+                for i in bodies.indices where !isStressed(i) { lines(i, Self.hiddenEdgeColor(over: style.isShaded ? tints[i].face : p.background), 1.2, DrawStyle.dashed) }
+            }
+            enc.setDepthStencilState(style == .wireframe ? overEverythingDepthState : depthState)
+            for i in bodies.indices where !isStressed(i) { lines(i, style.isShaded ? p.edge : p.wireEdge, 0.8, 0) }
+            enc.endEncoding()
+            if let edgeLayer, let blit = cmd.makeBlitCommandEncoder() {
+                blit.generateMipmaps(for: edgeLayer)
+                blit.endEncoding()
+            }
+        }
+        if tracing, edgeBlur != nil {
+            drawEdgeLayer()
+            guard let main = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }
+            enc = main
+            bindState()
+        }
         if tracing, let look {
             // The traced picture laid into the view with the glow and darker corners (its depth of field is the lens's own), and
             // the bodies' depth and IDs (no colour) for the edges, picking and everything drawn over.
@@ -2764,6 +2834,15 @@ final class Renderer {
             let part = max(sceneBounds.map { simd_length($0.max - $0.min) } ?? 100, 20)
             let threshold = glowThreshold
             if look.bloom > 0.005 { drawGlow(cmd, threshold: threshold) }
+            if edgeBlur != nil {
+                if let layer = edgeLayerPass().flatMap({ cmd.makeRenderCommandEncoder(descriptor: $0) }) {
+                    enc = layer
+                    bindState()
+                    drawEdgeLayer()
+                } else {
+                    edgeBlur = nil
+                }
+            }
             guard let main = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }
             enc = main
             bindState()
@@ -3003,8 +3082,16 @@ final class Renderer {
                                 depthBias: 0.0004, pickable: 1, style: clipStyle), pipeline: pickBandPipeline)
         }
         let edgeColor = style.isShaded ? p.edge : p.wireEdge
+        if var blur = edgeBlur {
+            enc.setRenderPipelineState(edgeBlurPipeline)
+            enc.setDepthStencilState(overEverythingDepthState)
+            enc.setFragmentBytes(&blur, length: MemoryLayout<PostParams>.stride, index: 3)
+            enc.setFragmentTexture(edgeLayer, index: 0)
+            enc.setFragmentTexture(blurDepth, index: 3)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        }
         // Edges behind faces, dashed and softened toward what they're seen through.
-        if style.showsHiddenEdges {
+        if style.showsHiddenEdges, edgeBlur == nil {
             enc.setDepthStencilState(cuttingShaded ? hiddenCutState : hiddenDepthState)
             // The colour is picked against what the line is seen through: the body's own colour when shaded,
             // so a dark blue body gets light lines and a pale one dark lines, whatever the theme's edge colour is.
@@ -3022,7 +3109,8 @@ final class Renderer {
         // (While sketching the edges stay: they are what a sketch is lined up with.)
         let pointedAt = style == .shadedWithEdgesPointedAt && sketchGrid == nil && look == nil ? bodiesPointedAt : nil
         for (i, b) in bodies.enumerated() where !outlinesHidden && !isStressed(i) {
-            let quiet = style == .shaded || pointedAt.map { !$0.contains(b.pickBody) } ?? false
+            // (With a depth blur the lines are there already, softened; one pointed at or picked is drawn sharp over them.)
+            let quiet = edgeBlur != nil || style == .shaded || pointedAt.map { !$0.contains(b.pickBody) } ?? false
             segments(b.segments, b.segmentCount,
                      DrawParams(color: edgeColor, hoverColor: tints[i].edgeHover, selectColor: tints[i].edgeSelected,
                                 thickness: 0.8 * scale, depthBias: 0.0004, pickable: edgesPickable ? 1 : 0,
