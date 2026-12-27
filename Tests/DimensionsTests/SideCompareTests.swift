@@ -105,6 +105,42 @@ import simd
         #expect(model.sideComparison(of: "a")?.now?.finish == nil)
     }
 
+    /// Three plates through each other, like a jack: whichever side is down, one of them hangs. On an edge none does.
+    @Test func leaningIsOfferedWhereEveryFlatSideHangs() async throws {
+        func plate(_ id: String, _ w: Double, _ l: Double, _ h: Double, z: Double) -> [Feature] {
+            [Feature(id: "\(id)p", name: id, .plane(PlaneFeature(base: .xy, offset: "\(z) mm"))),
+             Feature(id: id, name: id, .primitive(PrimitiveFeature(kind: .box, plane: .plane("\(id)p"), width: "\(w) mm", length: "\(l) mm", height: "\(h) mm",
+                                                                   operation: id == "a" ? .newBody : .join)))]
+        }
+        let model = DocumentModel(document: CADDocument(features: plate("a", 40, 40, 4, z: 18) + plate("b", 40, 4, 40, z: 0) + plate("c", 4, 40, 40, z: 0)))
+        try await settle(model)
+        try #require(model.result?.errors.isEmpty == true && model.bodies.count == 1, "\(model.result?.errors ?? [:])")
+        let c = try #require(model.sideComparison(of: "a")), lean = try #require(c.better)
+        #expect(c.sides.filter { !$0.leans }.allSatisfy { $0.hanging > 1000 }, "\(c.sides)")
+        #expect(lean.leans && lean.hanging < 1 && lean.title.hasSuffix("edge"), "\(lean)")
+        #expect(SideComparePanel.words(lean).contains("brim"))
+
+        let before = model.document.features
+        model.putDown(try #require(lean.face), of: "a")
+        #expect(model.document.printChoices.supports == true && model.document.printChoices.brim == .outside, "it can't stand on an edge by itself")
+        #expect(model.document.features == before && model.pickedSides == ["a"])
+        let pose = try #require(model.printScene?.pose(of: "a"))
+        #expect(simd_distance(pose.turn.act(lean.down), SIMD3(0, 0, -1)) < 1e-5)
+        #expect(model.printScene?.way(of: "a") == .leaning)
+        let now = try #require(model.sideComparison(of: "a")?.now)
+        #expect(now.leans && now.title == lean.title && now.hanging < 1)
+        let back = try JSONDecoder().decode(CADDocument.self, from: JSONEncoder().encode(model.document))
+        #expect(back.printDown == model.document.printDown)
+        model.clearPickedSides()
+        #expect(model.document.printDown.isEmpty)
+    }
+
+    @Test func aLeanIsKeptAsText() {
+        let d = simd_normalize(SIMD3<Double>(-1, 0, -1))
+        #expect(PrintLean.direction(PrintLean.text(d)).map { simd_distance($0, d) < 1e-5 } == true)
+        #expect(PrintLean.direction("a.bottom") == nil && PrintLean.direction("lean:1,2") == nil && PrintLean.direction("lean:0,0,0") == nil)
+    }
+
     @Test func aHangingGoodFaceCountsAgainstASide() {
         func side(_ t: String, _ hanging: Double, _ finish: FaceFinish?, margin: Double? = nil) -> SideChoice {
             SideChoice(down: SIMD3(0, 0, -1), face: t, title: t, hanging: hanging, contact: 100, height: 10, fits: true, margin: margin, finish: finish)

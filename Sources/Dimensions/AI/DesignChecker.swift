@@ -47,6 +47,8 @@ enum DesignChecker {
         var filament: String?
         /// Its bridges, fine detail and sealed hollows.
         var detail = PrintDetail()
+        /// Where it would start printing with nothing under it.
+        var starts: [MidAirStart] = []
 
         func flat(_ faceID: String) -> PrintDetail.Flat? { detail.flats[String(faceID.dropFirst("face:\(id)/".count))] }
     }
@@ -276,6 +278,17 @@ enum DesignChecker {
                                      fix: "Use a 45° chamfer there instead of a round, cut the part so it stands on a flat, or print it with supports."))
         }
 
+        // Spots that begin with nothing under them at all.
+        for b in bodies {
+            guard let first = b.starts.first else { continue }
+            let count = b.starts.count
+            out.append(DesignFinding(severity: "warning", code: "MID_AIR",
+                                     message: "\(label(b.id)) has \(count == 1 ? "a spot that starts" : "\(count) spots that start") printing in mid-air, "
+                                        + "\(count == 1 ? "" : "the lowest ")\(num(first.height)) mm above the bed: nothing is under it, so without supports it drops off.",
+                                     about: [b.id] + b.starts.prefix(4).flatMap { $0.faces.sorted().prefix(4) }.map { "face:\(b.id)/\($0)" },
+                                     fix: "Print it with supports, turn the part, or run it down to the bed or into the wall beside it at 45°."))
+        }
+
         // Overhangs, in the orientation as modelled and turned upside down: the better one is named.
         var trapped: Set<String> = []  // bodies whose sealed hollow needs supports in it
         for b in bodies where b.min.count == 3 {
@@ -495,7 +508,7 @@ extension DesignChecker {
                         min: bounds.map { [$0.min.x, $0.min.y, $0.min.z] } ?? [], max: bounds.map { [$0.max.x, $0.max.y, $0.max.z] } ?? [],
                         faces: faces, rounds: rounds,
                         undersides: mesh.map { Underside.read($0, body: id, pose: pose, flats: flat) } ?? [], filament: filament,
-                        detail: mesh.map(PrintDetail.init) ?? PrintDetail())
+                        detail: mesh.map(PrintDetail.init) ?? PrintDetail(), starts: mesh.map { MidAirStart.find(in: $0, pose: pose) } ?? [])
     }
 }
 

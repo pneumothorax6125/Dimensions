@@ -58,7 +58,14 @@ import Testing
         #expect(groups.map(\.title) == ["Create", "Shapes", "Modify", "Fittings", "Construct", "Inspect"])
         let fittings = ["Add Bolt", "Snap Lid", "Hinge", "Screw Post", "Print Shape"]
         let group = try group("design.fittings", model)
-        #expect(group.tools.map(\.title) == fittings + ["Ready-Made Parts"] && group.defaults == fittings + ["Ready-Made Parts"], "all in the row")
+        let all = fittings + ["Mounts", "Ready-Made Parts"]
+        #expect(group.tools.map(\.title) == all && group.tools.map(\.id) == group.defaults, "all in the row")
+        let mounts = try #require(group.tools.first { $0.id == "mounts" }), shapes = try #require(group.tools.first { $0.id == DesignTool.printShape.id })
+        #expect(mounts.modes.map(\.title) == PrintShapeFeature.Style.mounts.map(\.title))
+        #expect(!shapes.modes.contains { mode in mounts.modes.contains { $0.id == mode.id } }, "each is in one list")
+        mounts.modes.first?.action()
+        #expect(model.pendingTool == .printShape && model.printShapeStyle == .snapClip)
+        model.cancelTool()
         let ready = try #require(group.tools.last)
         #expect(ready.modes.map(\.title) == ReadyMadePart.allCases.map(\.title))
         ready.modes.last?.action()

@@ -1,7 +1,7 @@
 // The print log, the spools and what Print says about a filament.
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
-import CADCore
+@testable import CADCore
 import Foundation
 import Testing
 @testable import Dimensions
@@ -69,6 +69,45 @@ import Testing
             Preferences.printLog.add(Spool(id: "s", filament: "PLA", grams: 10))
             #expect(Preferences.printLog.spools.count == 1)
         }
+    }
+
+    /// The log knows which sizes were printed, and can bring them back.
+    @Test func aPrintKnowsTheDesignItWasMadeFrom() async throws {
+        let model = DocumentModel(document: CADDocument(parameters: [Parameter("Wall", "2 mm"), Parameter("Height", "20 mm")], features: [
+            Feature(id: "a", name: "Block", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "40 mm", length: "Wall", height: "Height")))]))
+        try await Task.sleep(for: .milliseconds(5))
+        for _ in 0..<2000 where model.isRegenerating || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
+        let undo = UndoManager()
+        let e = try #require(model.logEntry(spool: nil)), printed = try #require(e.design)
+        #expect(printed.sizes == ["Wall": "2 mm", "Height": "20 mm"] && printed.words(against: model.document) == nil)
+        model.setParameter("Wall", expression: "3 mm")
+        #expect(printed.words(against: model.document) == "Changed since: Wall was 2 mm, now 3 mm.")
+        model.undoManager = undo  // from here on: without an event loop everything is one undo step
+        model.bringBackSizes(of: printed)
+        #expect(model.document.parameters.map(\.expression) == ["2 mm", "20 mm"] && printed.words(against: model.document) == nil)
+        undo.undo()
+        #expect(model.document.parameters[0].expression == "3 mm")
+        model.mutate("Rename") { $0.features[0].name = "Slab" }
+        #expect(printed.words(against: model.document)?.contains("the steps in the timeline") == true)
+
+        // What the printer reports is known by what was sent.
+        var log = PrintLog()
+        log.sent(e)
+        log.note(FinishedPrint(id: "j", name: e.part, date: Date(), seconds: 60, stoppedAt: nil, trays: []), printer: "P2S")
+        #expect(log.entries.first?.design == printed)
+        // A log from before has neither.
+        let old = #"{"spools":[],"entries":[{"id":"x","date":0,"part":"Hook","printer":"P2S","filament":"PLA","grams":5,"settings":"","outcome":"problem","note":""}]}"#
+        #expect(try #require(PrintLog(text: old)).entries.first?.fault == nil)
+    }
+
+    /// Each thing that goes wrong has something to do about it.
+    @Test func aProblemOffersItsFix() async throws {
+        let model = try await block(nil)
+        try #require(model.fix(for: .lifted)).act()
+        #expect(model.document.printChoices.brim == .outside && model.fix(for: .lifted) == nil, "done, so not offered again")
+        try #require(model.fix(for: .sagged)).act()
+        #expect(model.document.printChoices.supports == true && model.fix(for: .sagged) == nil)
+        for f in PrintLogEntry.Fault.allCases { #expect(!DocumentModel.hint(for: f, fixed: model.fix(for: f) == nil).isEmpty) }
     }
 
     @Test func eachFilamentHasItsOwnAdvice() async throws {

@@ -31,6 +31,7 @@ import Testing
         used += Workspace.allCases.map { ($0.rawValue, $0.symbol) }
         used += ConnectorKind.allCases.map { ($0.title, $0.symbol) }
         used += SizeObject.allCases.map { ($0.title, $0.icon) }
+        used += PrintShapeFeature.Style.allCases.map { ($0.title, $0.symbol) } + [("Mounts", "mounts")]
         used += ChamferMode.allCases.map { ($0.rawValue, $0.symbol) } + ExtrudeMode.allCases.map { ($0.rawValue, $0.symbol) }
         for (tool, icon) in used {
             #expect(ToolGlyphs.table[icon] != nil, "\(tool): no tool icon called \"\(icon)\"")

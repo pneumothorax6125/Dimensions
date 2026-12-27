@@ -150,8 +150,7 @@ struct FilamentRows: View {
     }
 }
 
-/// The nuts that go in while it prints: at what height the printer has to wait, and how to tell it. Bambu Studio takes a pause only from
-/// its own files, so this one is set there by hand.
+/// The nuts that go in while it prints: at what height the printer has to wait, and who tells it (`addNutPauses`).
 private struct NutPauseRows: View {
     let model: DocumentModel
 
@@ -162,7 +161,9 @@ private struct NutPauseRows: View {
         ForEach(Array(model.nutPausesOnBed.enumerated()), id: \.offset) { _, pause in
             LabeledContent(pause.screw.map { "\($0) nut" } ?? "Nut", value: "Pause at \(String(format: "%.1f", pause.height)) mm")
         }
-        Text("In Bambu Studio, slice, drag the layer slider at the right to that height, right-click its handle and choose Add Pause. When the printer waits, put the nut in and go on.")
+        Text(model.printScene?.plates.count == 1
+            ? "Open in Bambu Studio puts the pause in for you: it opens as a project with the printer and filament you last used there. When the printer waits, put the nut in and go on. In a file you save with Export the pause is missing."
+            : "With more than one plate the pause has to be added by hand. In Bambu Studio, slice, drag the layer slider at the right to that height, right-click its handle and choose Add Pause. When the printer waits, put the nut in and go on.")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -262,10 +263,14 @@ private struct PrintFooter: View {
                 .controlSize(.large)
                 .disabled(nothing)
                 .help("Save the part as you see it here, as STL or 3MF for a slicer or a print service")
-            Button { model.openInBambuStudio() } label: { Text("Open in Bambu Studio").frame(maxWidth: .infinity) }
-                .controlSize(.large)
-                .disabled(nothing)
-                .help("Hand the part to Bambu Studio to slice and print")
+            // OrcaSlicer only where it is installed; Bambu Studio also when neither is, to say where to get it.
+            let orca = DocumentModel.slicerURL(.orca) != nil
+            ForEach(SlicerApp.allCases.filter { $0 == .orca ? orca : !orca || DocumentModel.slicerURL($0) != nil }, id: \.self) { slicer in
+                Button { model.openInSlicer(slicer) } label: { Text(model.handingOver ? "Getting It Ready…" : "Open in \(slicer.name)").frame(maxWidth: .infinity) }
+                    .controlSize(.large)
+                    .disabled(nothing || model.handingOver)
+                    .help("Hand the part to \(slicer.name) to slice and print")
+            }
         }
     }
 }

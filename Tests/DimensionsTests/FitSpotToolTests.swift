@@ -68,6 +68,39 @@ import simd
         #expect(model.document.fitSpots.isEmpty)
     }
 
+    /// "It was too tight" in the print log: a click on the hole notes the gap for the filament and offers the size to change.
+    @Test func aPrintThatWasTooTightCorrectsTheFit() async throws {
+        try await withOwnPrinterSettings { _ in
+            let model = try await pegModel()
+            try #require(model.fix(for: .tight)).act()
+            #expect(model.pickingFitSpot && model.cursorPrompt == "Click the hole or the wall that was too tight")
+            try aim(model, at: SIMD3(24.2, 0, 7.5), of: "plate", from: simd_normalize(SIMD3(1, 0, -1)))
+            model.click(try wall(model, "plate"), additive: false)
+            #expect(!model.pickingFitSpot && model.faultPick == nil && model.showFitPiece)
+            for _ in 0..<2000 where model.fitSpot?.answer == nil { try await Task.sleep(for: .milliseconds(5)) }
+            let spot = try #require(model.fitSpot)
+            #expect(spot.answer == .tooTight && spot.piece?.filament == "PETG HF")
+            #expect(Preferences.filamentFitResults["PETG HF"]?.clearance == 0.25)
+            let change = await model.fitCorrection(spot, await model.fitReading(spot))?.change
+            #expect(change?.title == "Change Clearance: 0.2 mm → 0.25 mm")
+        }
+    }
+
+    /// "It broke": the place clicked is printed solid.
+    @Test func whereItBrokeIsPrintedSolid() async throws {
+        let model = try await pegModel(), undo = UndoManager()
+        model.undoManager = undo
+        try #require(model.fix(for: .broke)).act()
+        #expect(model.cursorPrompt == "Click where it broke")
+        try aim(model, at: SIMD3(24.2, 0, 7.5), of: "plate", from: simd_normalize(SIMD3(1, 0, -1)))
+        model.click(try wall(model, "plate"), additive: false)
+        let spot = try #require(model.solidSpots.first)
+        #expect(spot.body == "plate" && simd_distance(spot.at, SIMD3(24.2, 0, 7.5)) < 0.05 && spot.walls == 6 && spot.radius >= 8, "\(spot)")
+        #expect(model.document.fitSpots.isEmpty && !model.pickingFitSpot)
+        undo.undo()
+        #expect(model.solidSpots.isEmpty)
+    }
+
     @Test func aClickThatIsNoAnswerKeepsAsking() async throws {
         let model = try await pegModel()
         model.mutate("Reference") { $0.referenceBodies = ["peg"] }

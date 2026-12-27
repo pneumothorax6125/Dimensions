@@ -44,7 +44,7 @@ enum FaceFinish: Equatable {
 struct SideChoice: Equatable, Identifiable {
     /// Which way down, in the body as drawn.
     var down: SIMD3<Double>
-    /// The flat face that lies on the bed; nil: it lies on something round.
+    /// The flat face that lies on the bed, or the lean (`PrintLean.text`); nil: it lies on something round.
     var face: String?
     /// "Bottom".
     var title: String
@@ -60,6 +60,20 @@ struct SideChoice: Equatable, Identifiable {
     var isNow = false
 
     var id: String { "\(title) \(face ?? "")" }
+
+    /// It stands on an edge at 45°, held by supports and a brim.
+    var leans: Bool { face.flatMap(PrintLean.direction) != nil }
+    /// "bottom side down", "leaning on its front bottom edge".
+    var way: String { leans ? "leaning on its \(title.lowercased())" : "\(title.lowercased()) side down" }
+
+    /// Whether leaning like this is worth its supports and its slanted layer lines, against the best flat side: only that way does it fit,
+    /// hold a load the flat one hardly does, or print without most of what hangs.
+    func isWorthLeaning(over flat: SideChoice) -> Bool {
+        guard fits, finish != .hanging else { return false }
+        if !flat.fits { return true }
+        if let m = margin, let have = flat.margin, have < 2, m >= 1.25 * have { return true }
+        return flat.hanging >= 200 && hanging <= 0.25 * flat.hanging
+    }
 }
 
 struct SideComparison: Equatable {
@@ -85,7 +99,7 @@ struct SideComparison: Equatable {
         guard let stronger, let now else { return nil }
         let clean = SideCompare.hangs(now.hanging) ? "The way it lies now," : "This side down prints clean, but"
         let less = Int(((1 - 1 / stronger.times) * 20).rounded()) * 5
-        return "\(clean) the part holds about \(less) % less than with its \(stronger.side.title.lowercased()) side down."
+        return "\(clean) the part holds about \(less) % less than \(stronger.side.leans ? "" : "with its ")\(stronger.side.way)."
     }
 }
 
@@ -94,11 +108,16 @@ enum SideCompare {
     static func hangs(_ area: Double) -> Bool { area >= 20 }
 
     /// Which side of the drawing a direction is.
-    static func title(_ d: SIMD3<Double>) -> String {
-        let names: [(SIMD3<Double>, String)] = [(SIMD3(0, 0, -1), "Bottom"), (SIMD3(0, 0, 1), "Top"), (SIMD3(0, -1, 0), "Front"),
-                                                (SIMD3(0, 1, 0), "Back"), (SIMD3(-1, 0, 0), "Left"), (SIMD3(1, 0, 0), "Right")]
-        return names.first { simd_dot($0.0, d) > 0.999 }?.1 ?? "Slanted"
+    static func title(_ d: SIMD3<Double>) -> String { names.first { simd_dot($0.0, d) > 0.999 }?.1 ?? "Slanted" }
+
+    /// Which edge of the drawing it leans on: "Front bottom edge".
+    static func edgeTitle(_ d: SIMD3<Double>) -> String {
+        let two = names.filter { simd_dot($0.0, d) > 0.7 }.map(\.1)
+        return two.count == 2 ? "\(two[0]) \(two[1].lowercased()) edge" : "Slanted edge"
     }
+
+    private static let names: [(SIMD3<Double>, String)] = [(SIMD3(0, -1, 0), "Front"), (SIMD3(0, 1, 0), "Back"), (SIMD3(-1, 0, 0), "Left"),
+                                                           (SIMD3(1, 0, 0), "Right"), (SIMD3(0, 0, -1), "Bottom"), (SIMD3(0, 0, 1), "Top")]
 
     /// The body's triangles, read once for all sides.
     struct Skin {
@@ -185,7 +204,8 @@ extension DocumentModel {
                 let across = demand > 1e-12 ? part.material.strength * part.material.layerFactor / demand : .infinity
                 return min(part.margin, across) * StressPanel.heldFraction(longTerm: longTerm, material: part.material)
             }
-            return SideChoice(down: down, face: face, title: SideCompare.title(down), hanging: s.hanging, contact: s.contact, height: s.height,
+            let leans = face.flatMap(PrintLean.direction) != nil
+            return SideChoice(down: down, face: face, title: leans ? SideCompare.edgeTitle(down) : SideCompare.title(down), hanging: s.hanging, contact: s.contact, height: s.height,
                               fits: fits, margin: margins.min(), finish: finish, isNow: simd_dot(down, now) > 0.9999)
         }
 
@@ -204,9 +224,18 @@ extension DocumentModel {
         let most = sides.map(\.contact).max() ?? 0
         sides = sides.filter { $0.isNow || $0.contact >= max(20, 0.05 * most) }
         if !sides.contains(where: \.isNow) {
-            var s = choice(now, nil)
+            var s = choice(now, document.printDown[id].flatMap { PrintLean.direction($0) == nil ? nil : $0 })
             s.isNow = true
             sides.append(s)
+        }
+        // On an edge, where no flat side does as well: the two best of those.
+        if let flat = SideCompare.best(sides.filter { !$0.leans }) {
+            let big = flats.sorted { $0.area > $1.area }.prefix(12).map(\.down)
+            var leans = PrintLean.between(big).filter { simd_dot($0, now) < 0.999 }.map { choice($0, PrintLean.text($0)) }.filter { $0.isWorthLeaning(over: flat) }
+            for _ in 0..<2 {
+                guard let k = leans.firstIndex(where: { $0 == SideCompare.best(leans) }) else { break }
+                sides.append(leans.remove(at: k))
+            }
         }
         let best = SideCompare.best(sides)
         sides.sort { a, b in
@@ -315,19 +344,21 @@ struct SideComparePanel: View {
     private func row(_ s: SideChoice, best: Bool, body: FeatureID) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: DS.Spacing.space4) {
             VStack(alignment: .leading, spacing: DS.Spacing.space1) {
-                Text("\(s.title) side down" + (s.isNow ? ", as now" : best ? ", the best" : "")).fontWeight(s.isNow || best ? .semibold : .regular)
+                Text(s.way.prefix(1).uppercased() + s.way.dropFirst() + (s.isNow ? ", as now" : best ? ", the best" : "")).fontWeight(s.isNow || best ? .semibold : .regular)
                 Text(Self.words(s)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
             if !s.isNow, let face = s.face {
                 Button("Use") { model.putDown(face, of: body) }.controlSize(.small)
-                    .help("Put this side on the bed. The design doesn't change")
+                    .help(s.leans ? "Lean the part on this edge, and turn on the supports and the brim that hold it there. The design doesn't change"
+                          : "Put this side on the bed. The design doesn't change")
             }
         }
     }
 
     static func words(_ s: SideChoice) -> String {
-        var out = [SideCompare.hangs(s.hanging) ? "\(area(s.hanging)) to support" : "No support needed", "\(area(s.contact)) on the bed", "\(Int(s.height.rounded())) mm high"]
+        var out = [SideCompare.hangs(s.hanging) ? "\(area(s.hanging)) to support" : s.leans ? "Nothing hangs" : "No support needed",
+                   s.leans ? "held up at 45° by supports and a brim" : "\(area(s.contact)) on the bed", "\(Int(s.height.rounded())) mm high"]
         if !s.fits { out.insert("Too big for the printer this way", at: 0) }
         var text = out.joined(separator: ", ") + "."
         if let m = s.margin { text += m.isFinite ? " Holds about \(m >= 10 ? "\(Int(m.rounded()))" : String(format: "%.1f", m)) times the load." : " The load hardly works it." }

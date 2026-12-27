@@ -97,6 +97,66 @@ import simd
         #expect(FilamentRows.supportText(PrintEstimate(seconds: 1, grams: 20)) == "None")
     }
 
+    /// The layer to wait before is the first that covers the nut.
+    @Test func thePauseIsBeforeTheLayerThatCoversTheNut() {
+        #expect(abs(PrintPause.layer(over: 15, first: 0.2, layer: 0.2) - 15.2) < 1e-6)
+        #expect(abs(PrintPause.layer(over: 15, first: 0.28, layer: 0.2) - 15.28) < 1e-6, "the layer up to 15.08 is still cut out below the roof")
+        #expect(abs(PrintPause.layer(over: 1, first: 0.2, layer: 0.2, ranges: [LayerRange(body: "a", from: 0.6, to: 5, layer: 0.1)]) - 1.1) < 1e-6)
+    }
+
+    /// OrcaSlicer keeps the picked process and filaments apart from the printer, and a checksum after it all.
+    @Test func orcaSlicersPicksAreRead() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("orca-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        #expect(SlicerApp.orca.selectedPresets(in: folder) == nil)
+        try Data("""
+        {"presets": {"machine": "Mini"}, "orca_presets": [{"machine": "Other", "process": "X", "filament": "Y"},
+         {"machine": "Mini", "process": "0.20mm", "filament": "PLA", "filament_01": "PETG"}]}
+        # MD5 checksum 0123
+        """.utf8).write(to: folder.appendingPathComponent("OrcaSlicer.conf"))
+        #expect(SlicerApp.orca.selectedPresets(in: folder) == .init(machine: "Mini", process: "0.20mm", filaments: ["PLA", "PETG"]))
+    }
+
+    /// A block with an M3 nut buried under 5 mm of plastic.
+    private func nutBlock() async throws -> DocumentModel {
+        let model = try await block(30, 30, 20)
+        let body = try #require(model.result?.body("a")), frame = try body.faceFrame("a.bottom"), off = -frame.origin
+        model.mutate("Hole") {
+            $0.addFeature(Feature(id: "h", name: "Hole", .hole(HoleFeature(face: FaceRef(body: "a", face: "a.bottom"), u: "\(simd_dot(off, frame.xAxis)) mm",
+                                                                         v: "\(simd_dot(off, frame.yAxis)) mm", diameter: "3.4 mm", depth: nil))))
+        }
+        try await settle(model)
+        let wall = try #require(model.result?.body("a")).faceNames.first { (try? model.result?.body("a")?.faceCylinder($0)) != nil }
+        #expect(model.addPrintShape(.nutPocket, on: FaceRef(body: "a", face: try #require(wall))))
+        try await settle(model)
+        return model
+    }
+
+    /// The real Bambu Studio makes the project, and stops where it should when that is sliced. In two colours, too.
+    @Test(.enabled(if: installed), arguments: [[], ["#F5A623"], ["#F5A623", "#2060C0"]]) func thePauseForTheNutGoesAlong(_ colors: [String]) async throws {
+        let model = try await nutBlock()
+        model.mutate("Settings") {
+            $0.printChoices.walls = 5
+            $0.bodyColors["a"] = colors.first.flatMap { BodyColor(hex: $0) }
+            if colors.count > 1 { $0.printChoices.colorChanges = [ColorChange(body: "a", height: 18, color: BodyColor(hex: colors[1])!)] }
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("nut-\(UUID().uuidString).3mf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try #require(model.write(model.printBodies, format: .threeMF, to: url, layOut: true))
+        try await model.addNutPauses(to: url)
+        let zip = try ZipReader(Data(contentsOf: url))
+        func text(_ name: String) throws -> String { String(decoding: try zip.content(name), as: UTF8.self) }
+        let pauses = try text("Metadata/custom_gcode_per_layer.xml")
+        let top = try #require(pauses.firstMatch(of: /top_z="([0-9.]+)" type="1"/).flatMap { Double($0.1) })
+        #expect(top > 15 && top < 15.4, "\(pauses)")
+        #expect(try text("3D/3dmodel.model").contains("BambuStudio-"), "its own project")
+        #expect(try text("Metadata/model_settings.config").contains("key=\"wall_loops\" value=\"5\""), "the part's own settings are still there")
+        let settings = try #require(JSONSerialization.jsonObject(with: try zip.content("Metadata/project_settings.config")) as? [String: Any])
+        #expect(settings["printer_settings_id"] as? String == BambuStudioSlicer.selectedPresets()?.machine)
+        if !colors.isEmpty { #expect((settings["filament_colour"] as? [String])?.map { $0.prefix(7).uppercased() } == colors.map { $0.uppercased() }) }
+    }
+
     /// The pause is where the pocket's roof is, over the bed.
     @Test func aBuriedNutSaysWhereToPause() async throws {
         let model = try await block(30, 30, 20)

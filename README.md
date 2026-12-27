@@ -89,3 +89,5 @@ SimplMaker builds on other free software, whose licenses are shown under **Dimen
 - The small line icons are from [Lucide](https://lucide.dev) (ISC; parts from Feather, MIT).
 - The letters of Drawing With Sizes are [Instrument Sans](https://github.com/Instrument/instrument-sans) (SIL Open Font License 1.1; the
   text is in `Sources/Dimensions/Resources/Fonts/OFL.txt`).
+- The openGrid Snap (Mounts) follows the sizes of [openGrid](https://www.opengrid.world/guides/) by David D
+  ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); the shape is Dimensions' own.

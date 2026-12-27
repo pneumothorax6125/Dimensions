@@ -125,6 +125,7 @@ struct FeatureDescriber {
             if f.hasPlace { out["u"] = length(f.u); out["v"] = length(f.v) }
             for s in PrintShapeFeature.sizes(of: f.style) { out[Self.snake(s.field.rawValue)] = length(f[s.field]) }
             if let screw = f.screw { out["screw"] = .text(screw) }
+            if let variant = f.variant { out["kind"] = .text(variant) }
         case .thread(let f):
             out["faces"] = faces(f.faces)
             out["standard"] = .text(f.standard.rawValue); out["size"] = .text(f.size)

@@ -15,7 +15,9 @@ extension DocumentModel {
 
     /// Only the side the user picked.
     func userDown(of body: BodyResult) -> SIMD3<Double>? {
-        guard let face = document.printDown[body.id], let frame = try? body.body.faceFrame(face) else { return nil }
+        guard let face = document.printDown[body.id] else { return nil }
+        if let lean = PrintLean.direction(face) { return lean }
+        guard let frame = try? body.body.faceFrame(face) else { return nil }
         return simd_normalize(frame.normal)
     }
 
@@ -89,7 +91,8 @@ extension DocumentModel {
         putDown(ref.face, of: ref.body)
     }
 
-    /// Puts a flat face of a body on the bed.
+    /// Puts a flat face of a body on the bed, or leans it (`PrintLean.text`). On an edge it only stands with supports and a brim, so those are
+    /// turned on in the same step.
     func putDown(_ face: String, of body: FeatureID) {
         // Parts on one hinge turn over together, so the side picked last is the one that counts.
         let ids = bodies.map(\.id)
@@ -99,9 +102,11 @@ extension DocumentModel {
         let groups = result?.printGroups(of: ids) ?? []
         #endif
         let mates = groups.first { $0.contains { ids[$0] == body } }?.map { ids[$0] } ?? []
-        mutate("This Side Down") { doc in
+        let leans = PrintLean.direction(face) != nil
+        mutate(leans ? "Lean on Edge" : "This Side Down") { doc in
             for id in mates { doc.printDown[id] = nil }
             doc.printDown[body] = face
+            if leans { doc.printChoices.supports = true; doc.printChoices.brim = .outside }
         }
         sideDownChanged(of: Set(mates + [body]))
     }

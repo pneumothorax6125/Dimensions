@@ -9,9 +9,31 @@ import Foundation
 public struct PrintShapeFeature: Codable, Hashable, Sendable {
     public enum Style: String, Codable, CaseIterable, Sendable {
         case teardrop, bridge, grip, honeycomb, lattice, livingHinge, ball, socket, nutPocket
+        // Mounts: what holds the part to something bought, or two parts together (PrintMounts.swift).
+        case snapClip, dovetailRail, dovetailSlot, keyhole, motor, fan, monitor, tripod, actionCamera, usbPort, boardPosts, boardHolder
+        case pegboardHook, honeycombWall, openGrid
+
+        /// The shapes that only change how the part prints or feels, and those that hold it to something.
+        public static let shapes = allCases.filter { !$0.isMount }
+        public static let mounts = allCases.filter(\.isMount)
 
         public var title: String {
             switch self {
+            case .snapClip: "Snap Clip"
+            case .dovetailRail: "Dovetail Rail"
+            case .dovetailSlot: "Dovetail Slot"
+            case .keyhole: "Keyhole Hanger"
+            case .motor: "NEMA 17 Motor"
+            case .fan: "Fan"
+            case .monitor: "VESA Holes"
+            case .tripod: "Tripod Nut"
+            case .actionCamera: "Action Camera Mount"
+            case .usbPort: "USB-C Opening"
+            case .boardPosts: "Raspberry Pi Posts"
+            case .boardHolder: "ESP32 Holder"
+            case .pegboardHook: "Skådis Hooks"
+            case .honeycombWall: "Honeycomb Wall Plug"
+            case .openGrid: "openGrid Snap"
             case .teardrop: "Teardrop Hole"
             case .bridge: "Bridge Layer"
             case .grip: "Grip Grooves"
@@ -49,10 +71,12 @@ public struct PrintShapeFeature: Codable, Hashable, Sendable {
     public var depth: String
     public var gap: String
     public var margin: String
-    /// The living hinge goes the other way across the face.
+    /// The living hinge goes the other way across the face; a mount is turned a quarter.
     public var turned: Bool
     /// The screw a nut is for.
     public var screw: String?
+    /// Which of the ready sizes a mount was given ("60 mm"); nil where there is only one.
+    public var variant: String?
 
     public init(style: Style, face: FaceRef, up: [Double] = [0, 0, 1], u: String = "0 mm", v: String = "0 mm", size: String = "0 mm",
                 depth: String = "0 mm", gap: String = "0 mm", margin: String = "0 mm", turned: Bool = false, screw: String? = nil) {
@@ -66,7 +90,7 @@ public struct PrintShapeFeature: Codable, Hashable, Sendable {
     }
 
     /// Whether it sits at a point of its face.
-    public var hasPlace: Bool { [.livingHinge, .ball, .socket].contains(style) }
+    public var hasPlace: Bool { style.isMount || [.livingHinge, .ball, .socket].contains(style) }
 
     /// The sizes this style uses; the others are left alone.
     public static func sizes(of style: Style) -> [Size] {
@@ -94,6 +118,7 @@ public struct PrintShapeFeature: Codable, Hashable, Sendable {
         case .nutPocket: [Size(.size, "Pocket width", "NutPocketWidth", "How wide the pocket for the nut is, from flat side to flat side"),
                           Size(.gap, "Pocket height", "NutPocketHeight", "How high the pocket for the nut is"),
                           Size(.depth, "Plastic over the nut", "NutCover", "How much plastic is over the nut")]
+        default: mountSizes(of: style)
         }
     }
 }

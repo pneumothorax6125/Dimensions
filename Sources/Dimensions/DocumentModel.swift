@@ -569,12 +569,16 @@ final class DocumentModel {
     var pickingSideDown = false
     /// The click is for the face that has to look good (Print ▸ Compare Sides), not for the side to lie on.
     var pickingGoodFace = false
+    /// A slicer is making its own project of the part, with the pauses for the nuts, before it opens (ExportDialog.swift).
+    var handingOver = false
     /// Print ▸ Compare Sides is open.
     var showSideCompare = false
     /// Print ▸ Test Piece is waiting for a click on the spot (FitSpotTool.swift), what was wrong with the last one, whether its panel is
     /// open, and the spot that is about.
     var pickingFitSpot = false
     var fitSpotNote: String?
+    /// The click is for where the last print went wrong (Print ▸ Prints & Spools): too tight, too loose or broken.
+    var faultPick: PrintLogEntry.Fault?
     var showFitPiece = false
     var fitSpotID: String?
     /// Test ▸ Motion ▸ Make It Move is asking which piece, which way and how far (MakeItMove.swift).

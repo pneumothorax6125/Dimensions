@@ -142,16 +142,7 @@ public enum BambuStudioSlicer {
         var succeeded = false
         defer { if !succeeded { try? fm.removeItem(at: folder) } }
 
-        func write(_ kind: Kind, _ name: String, _ file: String) throws -> String {
-            let url = folder.appendingPathComponent(file)
-            var profile = try resolvedProfile(kind, named: name, in: profiles)
-            if kind == .process { for s in presets.choices.slicerSettings { profile[s.key] = s.value } }
-            try JSONSerialization.data(withJSONObject: profile, options: [.prettyPrinted, .sortedKeys]).write(to: url)
-            return url.path
-        }
-        // The lists are separated by ';', which the temporary folder's path never contains.
-        let settings = [try write(.machine, presets.machine, "machine.json"), try write(.process, presets.process, "process.json")]
-        let filaments = try presets.filaments.enumerated().map { try write(.filament, $0.element, "filament-\($0.offset + 1).json") }
+        let settings = try presetFiles(presets, in: folder, profiles: profiles)
         // Left to arrange the part itself, Bambu Studio may turn it on the bed (a long part, 45°), and the beads are laid back on
         // the model by a move alone (GCodeToolpaths.offset). So a part that fits the bed as it stands is moved to the bed's
         // middle here and Bambu Studio is told to leave it there. One that does not fit is still arranged by Bambu Studio.
@@ -166,9 +157,7 @@ public enum BambuStudioSlicer {
         }
         // Several colours: it works out what to purge between them from what they look like, and stops without that.
         let colors = presets.colors.isEmpty ? [] : ["--filament-colour", presets.colors.joined(separator: ";")]
-        let arguments = colors + ["--slice", "0",
-                         "--load-settings", settings.joined(separator: ";"),
-                         "--load-filaments", filaments.joined(separator: ";"),
+        let arguments = colors + ["--slice", "0"] + settings + [
                          // A part that dips below the bed is lifted onto it, as Bambu Studio does when one is dropped in.
                          "--ensure-on-bed"] + placing + [
                          "--outputdir", folder.path,
@@ -191,6 +180,54 @@ public enum BambuStudioSlicer {
         }
         succeeded = true
         return Output(gcode: gcode, folder: folder, seconds: seconds)
+    }
+
+    /// Has the slicer itself make a project of a 3MF file, with a pause at the start of each of these layers (by their tops, mm over the bed).
+    /// It takes pauses only from projects of its own, not from another program's 3MF. Everything has to be on one plate, and stays where it is.
+    /// The project has the presets picked in the slicer, which open with it.
+    public static func project(from file: URL, pauses: [Double], presets: Presets, slicer: SlicerApp = .bambuStudio, app: URL = defaultApp,
+                               profiles: URL? = nil, to target: URL, timeout: Duration = .seconds(60)) async throws {
+        let executable = app.appendingPathComponent("Contents/MacOS/\(slicer.executable)")
+        guard FileManager.default.isExecutableFile(atPath: executable.path) else { throw BambuStudioSlicerError.notInstalled(app.path) }
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent("dimensions-project-\(UUID().uuidString)")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: folder) }
+
+        let settings = try presetFiles(presets, in: folder, profiles: profiles ?? slicer.folder)
+        let stops: [String: Any] = ["mode": "SingleExtruder", "gcodes": pauses.sorted().map {
+            ["type": "PausePrint", "print_z": $0, "color": "", "extruder": 1, "extra": ""] as [String: Any]
+        }]
+        let list = folder.appendingPathComponent("pauses.json")
+        try JSONSerialization.data(withJSONObject: stops).write(to: list)
+        let colors = presets.colors.isEmpty ? [] : ["--filament-colour", presets.colors.joined(separator: ";")]
+        let log = folder.appendingPathComponent("slicer.log")
+        let run = Run(executable: executable, arguments: colors + settings + ["--load-custom-gcodes", list.path, "--ensure-on-bed", "--arrange", "0", "--orient", "0",
+                                                                              "--export-3mf", "project.3mf", "--outputdir", folder.path, file.path], folder: folder, log: log)
+        let status = try await run.wait(timeout: timeout)
+        try Task.checkCancellation()
+        if run.timedOut { throw BambuStudioSlicerError.timedOut(seconds: Double(timeout.components.seconds)) }
+        let made = folder.appendingPathComponent("project.3mf")
+        guard status == 0, fm.fileExists(atPath: made.path) else {
+            throw BambuStudioSlicerError.failed(status: status, message: failureMessage(folder: folder, log: log))
+        }
+        try? fm.removeItem(at: target)
+        try fm.moveItem(at: made, to: target)
+    }
+
+    /// Writes the presets out whole, and gives the arguments that load them.
+    private static func presetFiles(_ presets: Presets, in folder: URL, profiles: URL) throws -> [String] {
+        func write(_ kind: Kind, _ name: String, _ file: String) throws -> String {
+            let url = folder.appendingPathComponent(file)
+            var profile = try resolvedProfile(kind, named: name, in: profiles)
+            if kind == .process { for s in presets.choices.slicerSettings { profile[s.key] = s.value } }
+            try JSONSerialization.data(withJSONObject: profile, options: [.prettyPrinted, .sortedKeys]).write(to: url)
+            return url.path
+        }
+        // The lists are separated by ';', which the temporary folder's path never contains.
+        let settings = [try write(.machine, presets.machine, "machine.json"), try write(.process, presets.process, "process.json")]
+        let filaments = try presets.filaments.enumerated().map { try write(.filament, $0.element, "filament-\($0.offset + 1).json") }
+        return ["--load-settings", settings.joined(separator: ";"), "--load-filaments", filaments.joined(separator: ";")]
     }
 
     /// What Bambu Studio said went wrong: the error in its result.json, and the error lines of its log.

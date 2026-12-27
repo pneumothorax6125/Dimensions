@@ -310,7 +310,7 @@ private struct PrintSplitInspector: View {
                         Text(split.fit.help).font(.caption).foregroundStyle(.secondary)
                         #if os(macOS)
                         Menu("Print a Test Joint") {
-                            Button("Open in Bambu Studio") { model.openTestJointInBambuStudio() }
+                            Button("Open in \(DocumentModel.usualSlicer.name)") { model.openTestJointInBambuStudio() }
                             Button("Export…") { model.exportTestJoint() }
                         }
                         .help("Two small pieces with this connector and this fit, to try before you print the real ones")
@@ -474,7 +474,7 @@ extension DocumentModel {
 
     func openPiecesInBambuStudio() {
         guard let pieces = laidOutPieces else { return }
-        openInBambuStudio(pieces.bodies, name: pieces.name, layOut: false)
+        openInSlicer(Self.usualSlicer, pieces.bodies, name: pieces.name, layOut: false)
     }
 
     /// Two small blocks joined by the connector and fit of the split being worked on, laid out for printing. Nil, with the reason in
@@ -496,7 +496,7 @@ extension DocumentModel {
     }
 
     func openTestJointInBambuStudio() {
-        if let joint = testJoint() { openInBambuStudio(joint, name: "Test Joint", layOut: false) }
+        if let joint = testJoint() { openInSlicer(Self.usualSlicer, joint, name: "Test Joint", layOut: false) }
     }
 }
 #endif

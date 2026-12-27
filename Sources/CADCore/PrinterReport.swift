@@ -157,6 +157,7 @@ extension PrintLog {
                               grams: (known?.grams ?? 0) * share, seconds: p.seconds ?? (said == nil ? known?.seconds : nil), settings: known?.settings ?? "",
                               outcome: said == nil ? .waiting : .problem, note: said ?? "")
         e.job = p.id
+        e.design = known?.design
         if let tag = tray?.tag, let spool = spools.first(where: { $0.tag == tag }) {
             e.spool = spool.id
             insert(e)  // the printer itself says what is left on it

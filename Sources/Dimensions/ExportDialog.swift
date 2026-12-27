@@ -2,6 +2,7 @@
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
 import AppKit
+import CADCore
 import CADKernel
 import UniformTypeIdentifiers
 
@@ -118,8 +119,8 @@ extension DocumentModel {
     /// helper, the original of a split) stays off the plate, and so does a reference.
     var printBodies: [BodyResult] { ownBodies.filter { !isHidden($0.id) } }
 
-    /// File ▸ Open in Bambu Studio: the shown bodies laid out for printing in a 3MF file, opened in Bambu Studio to slice.
-    func openInBambuStudio() {
+    /// File ▸ Open in Bambu Studio, or in OrcaSlicer: the shown bodies laid out for printing in a 3MF file, opened there to slice.
+    func openInSlicer(_ slicer: SlicerApp = .bambuStudio) {
         let all = printBodies
         guard !all.isEmpty else {
             alert = bodies.isEmpty
@@ -127,15 +128,23 @@ extension DocumentModel {
                 : onlyReferences(nil) ?? Self.everyBodyHidden
             return
         }
-        openInBambuStudio(all, name: partName, layOut: true)
+        openInSlicer(slicer, all, name: partName, layOut: true)
     }
 
+    /// Where a slicer is; nil when it isn't installed.
+    static func slicerURL(_ slicer: SlicerApp) -> URL? {
+        slicer.bundleIDs.lazy.compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }.first
+    }
+
+    /// For the places with one button: Bambu Studio, unless only OrcaSlicer is installed.
+    static var usualSlicer: SlicerApp { slicerURL(.bambuStudio) == nil && slicerURL(.orca) != nil ? .orca : .bambuStudio }
+
     /// The same for the pieces of a split or a mold, which their workspace has laid out already (`layOut` false).
-    func openInBambuStudio(_ all: [BodyResult], name: String, layOut: Bool) {
-        guard !all.isEmpty else { return }
-        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.bambuStudioID) else {
-            alert = AlertInfo(title: "Bambu Studio isn't installed",
-                              message: "Download it from bambulab.com, then try again. Or use File ▸ Export… to save a 3MF file for another slicer.")
+    func openInSlicer(_ slicer: SlicerApp = .bambuStudio, _ all: [BodyResult], name: String, layOut: Bool) {
+        guard !all.isEmpty, !handingOver else { return }
+        guard let app = Self.slicerURL(slicer) else {
+            alert = AlertInfo(title: "\(slicer.name) isn't installed",
+                              message: "Download it from \(slicer.site), then try again. Or use File ▸ Export… to save a 3MF file for another slicer.")
             return
         }
         guard measuredOrConfirmed() else { return }
@@ -144,13 +153,50 @@ extension DocumentModel {
         let url = folder.appendingPathComponent("\(CADService.safeFileName(name)).3mf")
         guard write(all, format: .threeMF, to: url, layOut: layOut) else { return }
         if layOut, let entry = sentEntry(name: name) { Preferences.printLog.sent(entry) }
-        NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in
-            guard let error else { return }
-            Task { @MainActor in self.alert = AlertInfo(title: "Bambu Studio didn't open the part", message: error.localizedDescription) }
+        guard layOut, !nutPausesOnBed.isEmpty else { return open(url, in: slicer, at: app) }
+        // The slicer takes pauses only from a project of its own, so it is asked to make one of the file first.
+        handingOver = true
+        Task {
+            defer { handingOver = false }
+            do {
+                try await addNutPauses(to: url, slicer: slicer, app: app)
+            } catch {
+                alert = AlertInfo(title: "The pause for the nut isn't in the file", message: "\(error.localizedDescription) Add the pause in \(slicer.name) before you print: "
+                    + nutPausesOnBed.map { "at \(String(format: "%.1f", $0.height)) mm" }.formatted(.list(type: .and)) + ".")
+            }
+            open(url, in: slicer, at: app)
         }
     }
 
-    static let bambuStudioID = "com.bambulab.bambu-studio"
+    private func open(_ url: URL, in slicer: SlicerApp, at app: URL) {
+        NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            guard let error else { return }
+            Task { @MainActor in self.alert = AlertInfo(title: "\(slicer.name) didn't open the part", message: error.localizedDescription) }
+        }
+    }
+
+    struct NutPauseError: LocalizedError { var errorDescription: String? }
+
+    /// Puts the pauses for the nuts into a 3MF file of what Print shows, with the presets picked in the slicer. The file stays as it was when that fails.
+    func addNutPauses(to file: URL, slicer: SlicerApp = .bambuStudio, app: URL = BambuStudioSlicer.defaultApp, profiles: URL? = nil) async throws {
+        guard let scene = printScene, scene.plates.count == 1 else { throw NutPauseError(errorDescription: "What you print takes more than one plate.") }
+        guard var presets = slicer.selectedPresets(in: profiles) else {
+            throw NutPauseError(errorDescription: "\(slicer.name) has no printer, process and filament picked. Open it once and pick them.")
+        }
+        let slots = printSlots, choices = document.printChoices
+        if slots.count > 1 {
+            presets.filaments = slots.indices.map { presets.filaments.indices.contains($0) ? presets.filaments[$0] : presets.filaments[0] }
+        }
+        if slots.contains(where: { $0 != nil }) {
+            presets.filaments = Array(presets.filaments.prefix(max(1, slots.count)))
+            presets.colors = slots.map { $0?.hex ?? "#808080" }
+        }
+        let process = try BambuStudioSlicer.resolvedProfile(.process, named: presets.process, in: profiles ?? slicer.folder)
+        func mm(_ key: String) -> Double? { (process[key] as? String ?? (process[key] as? [String])?.first).flatMap(Double.init) }
+        let layer = choices.layerHeight ?? mm("layer_height") ?? 0.2, first = mm("initial_layer_print_height") ?? layer
+        let layers = nutPausesOnBed.map { PrintPause.layer(over: $0.height, first: first, layer: layer, ranges: choices.layerRanges(of: $0.body)) }
+        try await BambuStudioSlicer.project(from: file, pauses: Array(Set(layers)), presets: presets, slicer: slicer, app: app, profiles: profiles, to: file)
+    }
 
     /// Whether the part may go out: every size is measured, or the user goes on although some are guesses.
     private func measuredOrConfirmed() -> Bool {

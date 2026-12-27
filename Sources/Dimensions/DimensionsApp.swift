@@ -203,7 +203,8 @@ struct DimensionsCommands: Commands {
             Button("Export…") { model?.exportWithDialog() }
                 .shortcut(.export)
                 .disabled(model == nil)
-            Button("Open in Bambu Studio") { model?.openInBambuStudio() }.disabled(model == nil)
+            Button("Open in Bambu Studio") { model?.openInSlicer() }.disabled(model == nil)
+            Button("Open in OrcaSlicer") { model?.openInSlicer(.orca) }.disabled(model == nil)
             Menu("New Ready-Made Part") {
                 ForEach(ReadyMadePart.allCases) { part in
                     Button(part.title) { PartWindows.open { newDocument { CADFile(document: part.document) } } }

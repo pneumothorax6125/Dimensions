@@ -293,6 +293,10 @@ extension Regenerator {
                 throw KernelError(message: "the pocket would come out at the side of the part: there has to be plastic all round the nut")
             }
             operation = .cut
+
+        default:  // the mounts
+            let frame = try flat().frame, sizes = r.parameters
+            (tool, operation) = try PrintMountBuilder(f, on: body, frame: frame, at: frame.point(mm(f.u), mm(f.v)), id: feature.id) { try sizes.value(of: f[$0], kind: .length) }.make()
         }
         r.featureInputs[feature.id] = [f.face.body: body]
         try combine(tool, operation, target: f.face.body, feature, &r)

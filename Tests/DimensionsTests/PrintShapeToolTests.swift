@@ -103,8 +103,9 @@ import simd
             (.honeycomb, plate, SIMD3(0, 0, 50), down), (.lattice, plate, SIMD3(0, 0, 50), down), (.livingHinge, plate, SIMD3(10, 0, 50), down), (.ball, plate, SIMD3(0, 0, 50), down),
             (.socket, plate, SIMD3(0, 0, 50), down), (.nutPocket, upright, SIMD3(0, 0, 15), SIMD3(1, 0, 0)),
         ]
-        #expect(Set(cases.map(\.0)) == Set(PrintShapeFeature.Style.allCases))
-        for (style, part, from, way) in cases {
+        #expect(Set(cases.map(\.0)) == Set(PrintShapeFeature.Style.shapes))
+        let mounts = PrintShapeFeature.Style.mounts.map { ($0, [box(140, 140, 10)], SIMD3<Double>(0, 0, 50), down) }
+        for (style, part, from, way) in cases + mounts {
             let (model, undo) = try await open(part), before = model.document
             model.startPrintShape(style)
             #expect(model.pendingTool == .printShape && model.toolPrompt?.hasPrefix(style.title) == true)
@@ -119,6 +120,34 @@ import simd
             try await settle(model)
             #expect(model.document == before, "\(style)")
         }
+    }
+
+    /// Another size of fan changes the numbers of its parameters, in one undo step.
+    @Test func anotherKindOfMountChangesItsParameters() async throws {
+        let (model, _) = try await open([box(100, 100, 5)])
+        model.startPrintShape(.fan)
+        try await click(model, from: SIMD3(0, 0, 50), SIMD3(0, 0, -1))
+        let before = model.document, id = try #require(before.features.last?.id), undo = UndoManager()
+        model.undoManager = undo  // from here on: without an event loop everything is one undo step
+        model.chooseVariant("80 mm", of: id)
+        try await settle(model)
+        #expect(model.result?.errors.isEmpty == true)
+        #expect(shapes(model).first?.variant == "80 mm")
+        #expect(model.document.parameters.first { $0.name == "FanScrewSpacing" }?.expression == "71.5 mm")
+        undo.undo()
+        #expect(model.document == before)
+    }
+
+    /// The slot for a rail that is there already takes the rail's own sizes, and only its gap is new.
+    @Test func aDovetailSlotTakesItsRailsSizes() async throws {
+        let (model, _) = try await open([box(120, 60, 10)])
+        model.startPrintShape(.dovetailRail)
+        try await click(model, from: SIMD3(-30, 0, 50), SIMD3(0, 0, -1))
+        model.startPrintShape(.dovetailSlot)
+        try await click(model, from: SIMD3(30, 0, 50), SIMD3(0, 0, -1))
+        #expect(model.alert == nil && model.result?.errors.isEmpty == true)
+        #expect(model.document.parameters.map(\.name) == ["DovetailWidth", "DovetailHeight", "DovetailLength", "DovetailGap"])
+        #expect(shapes(model).map(\.size) == ["DovetailWidth", "DovetailWidth"])
     }
 
     @Test func aWrongFaceSaysWhyAndChangesNothing() async throws {

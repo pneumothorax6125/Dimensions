@@ -102,7 +102,7 @@ extension DocumentModel {
                 }
             }
             for style in PrintShapeFeature.Style.allCases {
-                add(style.title, "Print Shape", keywords: Self.paletteKeywords[style.title] ?? "") { self.startPrintShape(style) }
+                add(style.title, style.isMount ? "Mounts" : "Print Shape", keywords: Self.paletteKeywords[style.title] ?? "") { self.startPrintShape(style) }
             }
             #if os(macOS)
             if mayBevelBedEdge { add("Bed Edge Bevel", "Print Shape", keywords: "elephant foot chamfer first layer") { self.bevelBedEdge() } }
@@ -167,7 +167,8 @@ extension DocumentModel {
 
         add("Export…", "File", keywords: "save stl step 3mf print") { self.exportWithDialog() }
 #if os(macOS)
-        add("Open in Bambu Studio", "File", keywords: "print slicer 3mf send bambu lab") { self.openInBambuStudio() }
+        add("Open in Bambu Studio", "File", keywords: "print slicer 3mf send bambu lab") { self.openInSlicer() }
+        add("Open in OrcaSlicer", "File", keywords: "print slicer 3mf send orca") { self.openInSlicer(.orca) }
         add("Check for Printing", "View", keywords: "print overhang support thin wall bed fits printer check", detail: state(showPrintCheck)) {
             self.showPrintCheck.toggle()
         }
@@ -233,6 +234,11 @@ extension DocumentModel {
         "Snap Lid": "box cover cap top click fit closure", "Hinge": "print in place joint pin fold door flap", "Screw Post": "standoff boss pillar m3 pilot hole mount board",
         "Teardrop Hole": "sideways horizontal", "Bridge Layer": "sacrificial counterbore", "Grip Grooves": "knurl texture knob", "Honeycomb": "lighten hexagon",
         "Lattice": "lighten triangle grid", "Living Hinge": "bend fold thin", "Buried Nut": "captive pocket trapped",
+        "Snap Clip": "latch hook click catch", "Dovetail Rail": "slide joint tongue", "Dovetail Slot": "slide joint groove", "Keyhole Hanger": "hang wall screw picture",
+        "NEMA 17 Motor": "stepper holes", "Fan": "cooling 30 40 60 80 120 mm vent", "VESA Holes": "monitor tv screen arm 75 100", "Tripod Nut": "camera 1/4 inch",
+        "Action Camera Mount": "gopro prongs", "USB-C Opening": "port cutout plug socket charging", "Raspberry Pi Posts": "standoff board zero pico electronics",
+        "ESP32 Holder": "board devkit supermini electronics", "Skådis Hooks": "ikea skadis pegboard wall", "Honeycomb Wall Plug": "hsw storage wall insert",
+        "openGrid Snap": "wall grid",
         "Move": "translate rotate turn", "Scale": "resize", "Combine": "join union cut subtract merge",
         "Cut Body Apart": "split cut divide", "Lay on Floor": "flat orient print", "Mirror": "reflect symmetry", "Pattern": "array copies",
         "Measure": "distance ruler", "Canvas": "image picture reference", "Round Corner": "fillet", "Spline": "curve bezier",

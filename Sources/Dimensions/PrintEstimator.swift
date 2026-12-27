@@ -130,11 +130,11 @@ extension DocumentModel {
     }
 
     /// Where the printer has to wait for a nut, in mm over the bed, lowest first.
-    var nutPausesOnBed: [(height: Double, screw: String?)] {
+    var nutPausesOnBed: [(height: Double, screw: String?, body: FeatureID)] {
         guard let result, let scene = printScene else { return [] }
         return Regenerator.nutPauses(in: document, result).compactMap { pause in
             guard let pose = scene.pose(of: pause.body) else { return nil }
-            return (pose.point(pause.roof).z, pause.screw)
+            return (pose.point(pause.roof).z, pause.screw, pause.body)
         }.sorted { $0.height < $1.height }
     }
 

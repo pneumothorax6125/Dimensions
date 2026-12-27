@@ -22,6 +22,33 @@ import simd
         #expect(TriangleMesh(stl: stl)?.triangles.count == 12)
     }
 
+    /// A long lumpy figure with nothing flat on it but its ends, and a triangle missing: mended, then cut to fit a bed of 180 mm with pins.
+    @Test func aDownloadedModelTooBigForTheBedIsCut() throws {
+        let around = 32, along = 40
+        var mesh = TriangleMesh(points: [SIMD3(-130, 0, 0), SIMD3(130, 0, 0)], triangles: [])
+        for i in 0...along {
+            for k in 0..<around {
+                let a = 2 * Double.pi * Double(k) / Double(around), t = Double(i) / Double(along)
+                let r = 25 + 5 * sin(5 * t * .pi) + 2 * cos(3 * a + 4 * t)
+                mesh.points.append(SIMD3(-130 + 260 * t, r * cos(a), r * sin(a)))
+            }
+        }
+        func at(_ i: Int, _ k: Int) -> Int32 { Int32(2 + i * around + k % around) }
+        for k in 0..<around {
+            mesh.triangles += [SIMD3(0, at(0, k + 1), at(0, k)), SIMD3(1, at(along, k), at(along, k + 1))]
+            for i in 0..<along { mesh.triangles += [SIMD3(at(i, k), at(i, k + 1), at(i + 1, k)), SIMD3(at(i, k + 1), at(i + 1, k + 1), at(i + 1, k))] }
+        }
+        #expect(mesh.isClosed)
+        mesh.triangles.remove(at: 500)
+        let file = try ModelFile(mesh.stl, name: "Figure").parts[0]
+        #expect(file.repair?.holes == 1)
+        let body = try KBody.importModel(file.data, featureID: "part")
+        let r = PrintSplitBuilder.build(PrintSplit(id: "s", name: "Split", body: "part"), part: body, in: RegenResult())
+        #expect(r.isBuilt, "\(r.error ?? "")")
+        #expect(r.pieces.count == 2 && r.allFit && r.connectorCount > 0, "\(r.pieces.map(\.size)) \(r.connectorCount) \(r.warnings)")
+        #expect(r.pieces.allSatisfy { $0.body.isValid })
+    }
+
     @Test func holesFlapsAndTurnedTrianglesAreMended() throws {
         // A whole side missing.
         var open = cube()

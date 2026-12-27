@@ -21,8 +21,45 @@ extension DocumentModel {
         if case .ready(let e) = printEstimator.status { seconds = e.seconds }
         var settings = [PrintCheckPanel.settingsText(infill: printProcess?.infill ?? FilamentEstimate.infill, walls: printProcess?.wallLoops ?? FilamentEstimate.walls, fromBambu: false)]
         if let layer = printProcess?.layerHeight { settings.append(String(format: "%g mm layers", layer)) }
-        return PrintLogEntry(part: partName, printer: Preferences.printerTitle, filament: filamentLabel, grams: grams, seconds: seconds,
-                             settings: settings.joined(separator: ", "), spool: spool)
+        var e = PrintLogEntry(part: partName, printer: Preferences.printerTitle, filament: filamentLabel, grams: grams, seconds: seconds,
+                              settings: settings.joined(separator: ", "), spool: spool)
+        e.design = PrintedDesign(of: document)
+        return e
+    }
+
+    /// Back to the sizes a print was made with, those the part still has.
+    func bringBackSizes(of printed: PrintedDesign) {
+        let changes = printed.changes(to: document).sizes, values = parameterValues
+        guard !changes.isEmpty else { return }
+        mutate("Sizes As Printed") { doc in for c in changes { doc.setParameterExpression(c.name, c.printed, values: values) } }
+    }
+
+    /// What the part can be given against what went wrong. Nil when it has that already.
+    struct FaultFix { var title: String, help: String, act: @MainActor () -> Void }
+
+    func fix(for fault: PrintLogEntry.Fault) -> FaultFix? {
+        switch fault {
+        case .lifted:
+            document.printChoices.brim == .outside ? nil
+                : FaultFix(title: "Add a Brim", help: "A flat rim round the first layer holds the corners down. You peel it off afterwards") { self.setPrintChoice("Brim") { $0.brim = .outside } }
+        case .sagged:
+            document.printChoices.supports == true ? nil
+                : FaultFix(title: "Turn On Supports", help: "They hold up what hangs in the air while it prints. You break them off afterwards") { self.setPrintChoice("Supports") { $0.supports = true } }
+        case .tight, .loose:
+            FaultFix(title: "Show Where…", help: "Click the hole or the wall. The gap there is noted for the filament, and the size to change is offered") { self.startFaultPick(fault) }
+        case .broke:
+            FaultFix(title: "Show Where…", help: "Click the place. It is printed solid next time") { self.startFaultPick(fault) }
+        }
+    }
+
+    /// What else helps, or what to do when the part has the fix already.
+    static func hint(for fault: PrintLogEntry.Fault, fixed: Bool) -> String {
+        switch fault {
+        case .lifted: (fixed ? "It has a brim now. If that isn't enough, wash" : "Also wash") + " the plate with dish soap, or lay the part on a bigger side."
+        case .sagged: fixed ? "Supports are on now. Another side down may need none." : "Another side down may need no supports."
+        case .tight, .loose: "The gap found is used for everything you make in this filament from now on."
+        case .broke: "Layers part more easily than they break: another side down can be stronger, too."
+        }
     }
 
     /// The same for what goes to Bambu Studio now, to know it by its name when the printer is done with it. Over several plates each is a
@@ -102,8 +139,16 @@ struct SpoolRow: View {
     }
 }
 
+extension PrintLogEntry.Fault {
+    /// It is about how two things fit.
+    var isFit: Bool { self == .tight || self == .loose }
+    /// The fix has to know where it was.
+    var needsPlace: Bool { isFit || self == .broke }
+}
+
 struct PrintLogPanel: View {
     let model: DocumentModel
+    var close: () -> Void = {}
     @AppStorage(Preferences.printLogKey) private var stored = ""
     /// Nil: the one with enough left; "": none.
     @State private var chosenSpool: String?
@@ -232,10 +277,48 @@ struct PrintLogPanel: View {
                         Text("Problem").tag(PrintLogEntry.Outcome.problem)
                     }
                     .pickerStyle(.segmented).controlSize(.small).labelsHidden()
+                    if e.outcome == .problem { fault(e) }
+                    if e.part == model.partName, let printed = e.design { design(printed) }
                     TextField("Note", text: Binding(get: { e.note }, set: { v in change { $0.change(e.id) { $0.note = v } } }),
                               prompt: Text(e.outcome == .problem ? "What went wrong?" : "A note for next time"))
                         .labelsHidden()
                 }
+            }
+        }
+    }
+
+    /// What went wrong, and what the open part can be given against it.
+    @ViewBuilder private func fault(_ e: PrintLogEntry) -> some View {
+        Picker("What went wrong", selection: Binding(get: { e.fault }, set: { v in change { $0.change(e.id) { $0.fault = v } } })) {
+            Text("What went wrong?").tag(PrintLogEntry.Fault?.none)
+            ForEach(PrintLogEntry.Fault.allCases, id: \.self) { Text($0.title).tag(PrintLogEntry.Fault?.some($0)) }
+        }
+        .labelsHidden()
+        if let fault = e.fault {
+            if e.part == model.partName {
+                let fix = model.fix(for: fault)
+                HStack {
+                    if let fix { Button(fix.title) { fix.act(); if fault.needsPlace { close() } }.help(fix.help) }
+                    if !fault.isFit { Button("Compare Sides") { close(); model.showSideCompare = true } }
+                }
+                .controlSize(.small)
+                Text(DocumentModel.hint(for: fault, fixed: fix == nil)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Open \(e.part) to see what helps.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// Which state of the part it was.
+    @ViewBuilder private func design(_ printed: PrintedDesign) -> some View {
+        let changed = printed.words(against: model.document)
+        HStack(alignment: .firstTextBaseline) {
+            Text((printed.version.map { "Printed as \($0). " } ?? "") + (changed ?? "The part is still as it was printed."))
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if !printed.changes(to: model.document).sizes.isEmpty {
+                Spacer(minLength: 0)
+                Button("Bring Back") { model.bringBackSizes(of: printed) }.controlSize(.small)
+                    .help("Set the sizes to what they were when this was printed. You can undo it")
             }
         }
     }

@@ -95,8 +95,33 @@ import Testing
         #expect(try await !codes(findings(hole(3))).contains("SMALL_HOLE"))
     }
 
+    // MARK: Starting in mid-air
+
+    private func level(_ z: Double) -> Feature { Feature(id: "pl", name: "pl", .plane(PlaneFeature(base: .xy, offset: "\(z) mm"))) }
+
+    /// A shelf 30 mm up on a leg, with a peg hanging under its free end.
+    private func shelf(peg: Double) -> [Feature] {
+        [box("a", 10, 10, 30), box("s", 60, 10, 4, x: 25, on: .face(FaceRef(body: "a", face: "a.top")), .join),
+         level(30 - peg), box("p", 4, 4, peg + 1, x: 45, on: .plane("pl"), .join)]
+    }
+
+    @Test func aPegUnderAShelfStartsInMidAir() async throws {
+        let f = try await findings(shelf(peg: 10)), start = f.first { $0.code == "MID_AIR" }
+        #expect(start?.severity == "warning" && start?.message.contains("20 mm above") == true, "\(f.map(\.message))")
+        #expect(start?.about.contains { $0.hasPrefix("face:a/p.") } == true, "\(start?.about ?? [])")
+        // Down to the bed it is a second leg, and without it only the shelf hangs.
+        #expect(try await !codes(findings(shelf(peg: 30))).contains("MID_AIR"))
+        #expect(try await !codes(findings(Array(shelf(peg: 10).prefix(2)))).contains("MID_AIR"))
+    }
+
+    @Test func aPocketsFloorAndARoofAreNoStart() async throws {
+        let f = try await findings([box("a", 30, 30, 20), level(10), box("k", 10, 10, 20, x: 0, on: .plane("pl"), .cut)])
+        #expect(!codes(f).contains("MID_AIR"), "\(f.map(\.message))")
+        #expect(try await !codes(findings(gate(20))).contains("MID_AIR"), "a roof is held at its ends")
+    }
+
     @Test func thePanelKnowsThem() {
-        for code in ["LONG_BRIDGE", "SEALED_HOLLOW", "SMALL_DETAIL", "SHALLOW_DETAIL", "SMALL_HOLE"] {
+        for code in ["MID_AIR", "LONG_BRIDGE", "SEALED_HOLLOW", "SMALL_DETAIL", "SHALLOW_DETAIL", "SMALL_HOLE"] {
             #expect(PrintCheckPanel.printCodes.contains(code) && PrintCheckPanel.advice[code] != nil, "\(code)")
         }
     }

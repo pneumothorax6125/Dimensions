@@ -21,6 +21,21 @@ extension PrintShapeFeature.Style {
         case .ball: "ball-joint"
         case .socket: "ball-socket"
         case .nutPocket: "buried-nut"
+        case .snapClip: "snap-clip"
+        case .dovetailRail: "dovetail-rail"
+        case .dovetailSlot: "dovetail-slot"
+        case .keyhole: "keyhole"
+        case .motor: "motor-mount"
+        case .fan: "fan-mount"
+        case .monitor: "monitor-mount"
+        case .tripod: "tripod-nut"
+        case .actionCamera: "camera-prongs"
+        case .usbPort: "usb-port"
+        case .boardPosts: "board-posts"
+        case .boardHolder: "board-holder"
+        case .pegboardHook: "pegboard-hook"
+        case .honeycombWall: "wall-plug"
+        case .openGrid: "grid-snap"
         }
     }
 
@@ -35,6 +50,21 @@ extension PrintShapeFeature.Style {
         case .ball: "A ball on a neck: half of a joint that turns every way"
         case .socket: "The cup a ball snaps into: the other half of the joint"
         case .nutPocket: "A pocket inside the part for a nut. The printer pauses so you can put it in, then prints over it"
+        case .snapClip: "A springy arm with a hook, that clicks into a slot or over an edge"
+        case .dovetailRail: "A rail that slides into a Dovetail Slot: two parts that hold together without screws"
+        case .dovetailSlot: "The slot a Dovetail Rail slides into, open at the top"
+        case .keyhole: "Hang the part on a screw in the wall: the head goes in the round hole and slides up"
+        case .motor: "The four screw holes and the middle hole for a NEMA 17 motor"
+        case .fan: "The opening and the four screw holes for a fan of 30, 40, 60, 80 or 120 mm"
+        case .monitor: "The four holes on the back of a monitor or a TV, 75 or 100 mm apart"
+        case .tripod: "A pocket for a 1/4 inch nut, so that the part goes on a camera tripod"
+        case .actionCamera: "The prongs that action cameras such as GoPro are held by, with a hole for an M5 bolt"
+        case .usbPort: "An opening for a USB-C socket or plug"
+        case .boardPosts: "Four posts to screw a Raspberry Pi to"
+        case .boardHolder: "Four corners that an ESP32 board without screw holes sits in"
+        case .pegboardHook: "Hooks for an IKEA Skådis board"
+        case .honeycombWall: "A plug that clicks into a Honeycomb Storage Wall"
+        case .openGrid: "A snap that clicks into an openGrid board"
         }
     }
 
@@ -49,6 +79,13 @@ extension PrintShapeFeature.Style {
         case .ball: "Click the flat face the ball stands on"
         case .socket: "Click the flat face the socket stands on"
         case .nutPocket: "Click the wall of the hole the screw goes in"
+        case .keyhole: "Click the back of the part, where the screw's head goes in"
+        case .motor, .fan: "Click the flat plate where the middle goes"
+        case .monitor: "Click the flat plate between where the four holes go"
+        case .usbPort: "Click the wall the plug goes through"
+        case .dovetailSlot, .tripod: "Click the flat face it goes into"
+        case .pegboardHook, .honeycombWall, .openGrid: "Click the back of the part, the side that goes to the wall"
+        case .snapClip, .dovetailRail, .actionCamera, .boardPosts, .boardHolder: "Click the flat face it stands on"
         }
     }
 
@@ -64,6 +101,21 @@ extension PrintShapeFeature.Style {
         case .ball: "Make its socket with Ball Socket: both use the same ball size. They print apart and snap together."
         case .socket: "The four fingers give way when the ball is pushed in. Print it with the opening up."
         case .nutPocket: "Print the pocket the way it stands here. The printer has to pause for the nut: Print shows at what height, and how to set it."
+        case .snapClip: "Print it lying on its side, so that the layers run along the arm. Standing up it snaps off. PETG bends more often than PLA."
+        case .dovetailRail: "Make its slot with Dovetail Slot: both use the same sizes. Print it on its end, or with the rail up."
+        case .dovetailSlot: "It is open at the top of this face. Make its rail with Dovetail Rail: both use the same sizes."
+        case .keyhole: "Leave the screw's head 2.5 to 3 mm off the wall. Two of these side by side keep the part level."
+        case .motor: "The screws go into the motor. Leave room behind the plate for its body, 42.3 mm square."
+        case .fan: "The fan goes flat against this face. Fans differ a little: measure yours if it has to be exact."
+        case .monitor: "The holes are for M4 screws. A thick plate needs longer ones than came with the monitor."
+        case .tripod: "Press the nut in; a drop of glue keeps it there. The tripod's screw comes from the other side."
+        case .actionCamera: "Three prongs go with two on the other half. Print it lying down, so that the layers run along the prongs."
+        case .usbPort: "Sockets sit a little behind the wall: with a wall thicker than 1.5 mm use the size for the whole plug."
+        case .boardPosts: "Screws of 5 to 6 mm cut their own thread. Measure your board if it isn't one of the list."
+        case .boardHolder: "ESP32 boards differ from maker to maker: measure yours and set its length and width."
+        case .pegboardHook: "Fits IKEA Skådis boards; not made or approved by IKEA. Print the part on its side, so that the layers run along the hooks."
+        case .honeycombWall: "Print one alone first and try it in your wall: whether it clicks depends on your printer."
+        case .openGrid: "openGrid is by David D (CC BY 4.0). Print one alone first and try it in your board: whether it clicks depends on your printer."
         }
     }
 }
@@ -118,7 +170,7 @@ extension DocumentModel {
             face.face = ledge
         case .grip:
             if (try? body.faceFrame(clicked.face)) == nil, let round { face = round }
-        case .honeycomb, .lattice, .livingHinge, .ball, .socket:
+        default:
             guard (try? body.faceFrame(clicked.face)) != nil else { return refuse("Click a flat face.") }
         }
 
@@ -133,12 +185,13 @@ extension DocumentModel {
         }
         let start = startingSizes(of: style, face: face, on: body, at: at)
         shape.screw = start.screw
+        if case let ready = PrintShapeFeature.variants(of: style), ready.count > 1 { shape.variant = ready[0].name }
         var parameters: [Parameter] = []
         var sizes = PrintShapeFeature.sizes(of: style)
-        // A ball and its socket are sized by one number.
-        if let known = ballSizeInUse, let shared = sizes.firstIndex(where: { $0.parameter == "BallSize" }) {
-            shape[sizes[shared].field] = known
-            sizes.remove(at: shared)
+        // Two halves, like a ball and its socket, are sized by the same numbers.
+        for (field, known) in sizesInUse(for: style) {
+            shape[field] = known
+            sizes.removeAll { $0.field == field }
         }
         for (size, name) in zip(sizes, document.freeParameterNames(sizes.map(\.parameter))) {
             shape[size.field] = name
@@ -147,12 +200,33 @@ extension DocumentModel {
         return addFitting(Feature(name: document.nextName(style.title), .printShape(shape)), parameters, refusal: "\(style.title) can't go there")
     }
 
-    private var ballSizeInUse: String? {
-        let known = Set(document.parameters.map(\.name))
-        return document.features.reversed().lazy.compactMap { f -> String? in
-            guard case .printShape(let s) = f.kind, s.style == .ball || s.style == .socket, known.contains(s.size) else { return nil }
-            return s.size
+    /// The parameters the latest of these two halves was made with, for the sizes both have.
+    private func sizesInUse(for style: PrintShapeFeature.Style) -> [PrintShapeFeature.Field: String] {
+        guard let mate = style.mate else { return [:] }
+        let known = Set(document.parameters.map(\.name)), names = Set(PrintShapeFeature.sizes(of: mate).map(\.parameter))
+        let shared = PrintShapeFeature.sizes(of: style).map { $0 }.filter { names.contains($0.parameter) }
+        let made = document.features.reversed().lazy.compactMap { f -> PrintShapeFeature? in
+            guard case .printShape(let s) = f.kind, s.style == style || s.style == mate, shared.allSatisfy({ known.contains(s[$0.field]) }) else { return nil }
+            return s
         }.first
+        guard let made else { return [:] }
+        return Dictionary(uniqueKeysWithValues: shared.map { ($0.field, made[$0.field]) })
+    }
+
+    /// One of a mount's ready sizes, in one undo step. A size that has a parameter keeps it: its number changes.
+    func chooseVariant(_ name: String, of id: FeatureID) {
+        guard let i = document.features.firstIndex(where: { $0.id == id }), case .printShape(var shape) = document.features[i].kind,
+              let ready = PrintShapeFeature.variants(of: shape.style).first(where: { $0.name == name }) else { return }
+        let values = parameterValues
+        mutate("Change \(shape.style.title)") { doc in
+            shape.variant = name
+            for size in PrintShapeFeature.sizes(of: shape.style) {
+                guard let value = ready.values[size.field] else { continue }
+                let text = BoltSize.expression(value)
+                if doc.parameters.contains(where: { $0.name == shape[size.field] }) { doc.setParameterExpression(shape[size.field], text, values: values) } else { shape[size.field] = text }
+            }
+            doc.features[i].kind = .printShape(shape)
+        }
     }
 
     private func startingSizes(of style: PrintShapeFeature.Style, face: FaceRef, on body: KBody, at p: SIMD3<Double>)
@@ -181,6 +255,11 @@ extension DocumentModel {
             let bolt = BoltSize.all.min { abs($0.clearance - 2 * hole.radius) < abs($1.clearance - 2 * hole.radius) }!
             let height = tidy(bolt.nutHeight + 0.3), side = Preferences.boltTestResults[bolt.name]?.slipGap ?? fit
             return ([.size: tidy(bolt.nutWidth + 2 * side), .gap: height, .depth: tidy(max(1, min((hole.length - height) / 2, 5)))], bolt.name)
+        default:
+            // A mount's usual size; the gap of a slot or a holder is what this printer needs.
+            var values = PrintShapeFeature.variants(of: style).first?.values ?? [:]
+            for size in PrintShapeFeature.sizes(of: style) where values[size.field] == nil { values[size.field] = tidy(max(fit, 0.1)) }
+            return (values, nil)
         }
     }
 
@@ -272,12 +351,19 @@ struct PrintShapeInspector: View {
         let sizes = PrintShapeFeature.sizes(of: shape.style)
         Section(shape.style.title) {
             if let screw = shape.screw { LabeledContent("For", value: "\(screw) nut") }
+            if case let ready = PrintShapeFeature.variants(of: shape.style), ready.count > 1 {
+                Picker("Kind", selection: Binding(get: { shape.variant ?? ready[0].name }, set: { model.chooseVariant($0, of: id) })) {
+                    ForEach(ready) { Text($0.name).tag($0.name) }
+                }
+            }
             ForEach(sizes, id: \.field) { size in
                 edit.row(size.title, shape[size.field], "Edit \(size.title)") { $0[size.field] = $1 }
             }
             if shape.style == .livingHinge {
                 Button("Bend the Other Way") { edit.update("Turn Living Hinge") { $0.turned.toggle() } }
                     .help("The strip goes across the plate the other way")
+            } else if shape.style.isMount, ![.motor, .fan, .monitor, .tripod].contains(shape.style) {
+                Toggle("Turned a Quarter", isOn: Binding(get: { shape.turned }, set: { on in edit.update("Turn \(shape.style.title)") { $0.turned = on } }))
             }
         }
         if shape.hasPlace {

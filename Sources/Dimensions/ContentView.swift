@@ -2829,9 +2829,19 @@ struct DesignToolbar: View {
         return [group("Create", id: "design.create", DesignTool.shapes, defaults: [.extrude, .revolve, .sweep, .loft], more: [importFile]),
                 group("Shapes", id: "design.shapes", DesignTool.primitives, defaults: [.box, .cylinder, .sphere]),
                 group("Modify", id: "design.modify", modify, defaults: modify.filter { !inTheList.contains($0) }),
-                group("Fittings", id: "design.fittings", fittings, defaults: fittings, more: [readyMadeParts], holdsOut: 4),
+                group("Fittings", id: "design.fittings", fittings, defaults: fittings, more: [mounts, readyMadeParts], holdsOut: 4),
                 group("Construct", id: "design.construct", DesignTool.construct, defaults: [.plane, .mirror, .pattern, .canvas]),
                 group("Inspect", id: "design.inspect", DesignTool.inspect, defaults: DesignTool.inspect, more: [explodedView, compareSize])]
+    }
+
+    /// What holds the part to something else: a motor, a board, a wall system, or the part's other half.
+    private var mounts: GroupTool {
+        let modes = PrintShapeFeature.Style.mounts.map { style in
+            GroupTool(id: style.rawValue, title: style.title, icon: style.symbol, help: style.help,
+                      active: model.pendingTool == .printShape && model.printShapeStyle == style) { model.startPrintShape(style) }
+        }
+        return GroupTool(id: "mounts", title: "Mounts", icon: "mounts", help: "Hold the part to a motor, a fan, a board, a wall system or another part",
+                         active: modes.contains { $0.active }, modes: modes, modesAsMenu: true, opensModes: true, arrowHelp: "Choose the mount") {}
     }
 
     /// File ▸ Import, as a button: a body from a file, or a drawing as a sketch.
@@ -2935,7 +2945,7 @@ struct DesignToolbar: View {
                               active: model.extrudeMode == mode) { model.chooseExtrudeMode(mode) }
                 }
             } else if tool == .printShape {  // a list by name: the shapes have nothing to do with each other
-                modes = PrintShapeFeature.Style.allCases.map { style in
+                modes = PrintShapeFeature.Style.shapes.map { style in
                     GroupTool(id: style.rawValue, title: style.title, icon: style.symbol, help: style.help,
                               active: model.pendingTool == .printShape && model.printShapeStyle == style) { model.startPrintShape(style) }
                 }
@@ -2945,7 +2955,7 @@ struct DesignToolbar: View {
                 #endif
             }
             return GroupTool(id: tool.id, title: tool.rawValue, icon: icon, help: help, shortcut: Shortcuts.label(.tool(tool)),
-                             active: model.pendingTool == tool, modes: modes, modesAsMenu: tool == .printShape, opensModes: tool == .printShape,
+                             active: model.pendingTool == tool && !(tool == .printShape && model.printShapeStyle.isMount), modes: modes, modesAsMenu: tool == .printShape, opensModes: tool == .printShape,
                              menu: tool == .hole ? AnyView(holePresets) : nil,
                              arrowHelp: tool == .hole ? "Ready-made holes for screws, heat-set inserts and magnets" : tool == .printShape ? "Choose the shape" : nil) { model.run(tool) }
         } + more, holdsOut: holdsOut)

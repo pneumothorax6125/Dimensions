@@ -25,11 +25,20 @@ extension DocumentModel {
 
     static let fitSpotPrompt = "Click the spot that has to fit: the wall of a hole or pocket, or the side of what goes in"
     /// What the hint line says while a spot is being picked: the question, or why the last click didn't answer it.
-    var fitSpotPrompt: String { fitSpotNote ?? Self.fitSpotPrompt }
+    var fitSpotPrompt: String {
+        if let fitSpotNote { return fitSpotNote }
+        return switch faultPick {
+        case .tight?: "Click the hole or the wall that was too tight"
+        case .loose?: "Click the hole or the wall that was too loose"
+        case .broke?: "Click where it broke"
+        default: Self.fitSpotPrompt
+        }
+    }
 
     func endFitSpotPick() {
         guard pickingFitSpot else { return }
         pickingFitSpot = false
+        faultPick = nil
         fitSpotNote = nil
         overlayRevision += 1
     }
@@ -122,19 +131,48 @@ extension DocumentModel {
         overlayRevision += 1
     }
 
+    /// The same click, for where a print that is in the log went wrong.
+    func startFaultPick(_ fault: PrintLogEntry.Fault) {
+        setWorkspace(.print)
+        startFitSpotPick()
+        faultPick = fault
+    }
+
+    /// Prints the place where the part broke solid, with more walls.
+    private func printSolid(_ body: FeatureID, at p: SIMD3<Double>) {
+        let size = (result?.body(body)?.bounds).map { simd_distance($0.min, $0.max) } ?? 0
+        let spot = SolidSpot(body: body, at: p, radius: min(max(8, 0.12 * size), 30), walls: (printProcess?.wallLoops ?? 2) + 2)
+        mutate("Print Where It Broke Solid") { $0.printChoices.solidSpots = ($0.printChoices.solidSpots ?? []) + [spot] }
+        overlayRevision += 1
+    }
+
+    /// The part that was printed is its own test piece: what was said about it is kept with the spot, as if one had been printed.
+    func noteFit(_ id: String, _ answer: FitAnswer) async {
+        guard let spot = document.fitSpots.first(where: { $0.id == id }) else { return }
+        let reading = await fitReading(spot)
+        guard reading.problem == nil, document.fitSpots.contains(where: { $0.id == id }) else { return }
+        let piece = FitSpot.Piece(gap: reading.gap?.each.map { ($0 * 1000).rounded() / 1000 }, filament: fitFilament(of: spot.face.body))
+        mutate("Printed Fit") { doc in if let i = doc.fitSpots.firstIndex(where: { $0.id == id }) { doc.fitSpots[i].piece = piece } }
+        answerFit(id, answer)
+    }
+
     /// A click while a spot is being picked.
     func pickFitSpot(_ pick: PickID?) {
         guard let pick else { return }
+        let fault = faultPick
         guard let ref = faceRef(pick), let body = result?.body(ref.body), let box = try? body.measure(.face(ref.face)).bounds else {
-            fitSpotNote = "That isn't a face. Click the wall that has to fit"
+            fitSpotNote = fault == .broke ? "That isn't a face. Click the part where it broke" : "That isn't a face. Click the wall that has to fit"
             return
         }
         guard !isReference(ref.body) else {
-            fitSpotNote = "\(bodyName(ref.body)) isn't printed. Click the part that goes round it"
+            fitSpotNote = "\(bodyName(ref.body)) isn't printed. Click " + (fault == .broke ? "a part that is" : "the part that goes round it")
             return
         }
         // In Print the bodies lie on the bed; the spot is kept where it is in the design.
         var at = SIMD3<Double>(repeating: 0.5)
+        defer {
+            if let fault, fault.isFit, let id = fitSpotID, !pickingFitSpot { Task { await noteFit(id, fault == .tight ? .tooTight : .loose) } }
+        }
         if let ray = clickRay {
             let pose = workspace == .print ? printScene?.pose(of: ref.body) ?? .init() : .init()
             let back = pose.turn.inverse
@@ -144,6 +182,7 @@ extension DocumentModel {
         }
         clickRay = nil; clickRayNext = nil
         endFitSpotPick()
+        if fault == .broke { return printSolid(ref.body, at: box.min + at * (box.max - box.min)) }
         // The same face again is the same spot: what was said about it stays.
         if let known = document.fitSpots.first(where: { $0.face == ref }) {
             fitSpotID = known.id

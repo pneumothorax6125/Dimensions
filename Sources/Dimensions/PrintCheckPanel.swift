@@ -94,6 +94,7 @@ struct PrintCheckPanel: View {
         "ROUND_OVERHANG": "Use a 45° chamfer there instead of a round, put another side down, or print with supports.",
         "SIDEWAYS_HOLE": "Give it a pointed roof, or put another side down so the hole points up.",
         "WARPING": "Print it with a brim, and round its upright corners by 3 mm or more.",
+        "MID_AIR": "Print with supports, put another side down, or join it to the wall beside it with a 45° slope.",
         "LONG_BRIDGE": "Put a rib or a post under it, slope it at 45°, or print with supports.",
         "SEALED_HOLLOW": "Open it with a hole, cut the part in two, or fill it: infill saves the plastic anyway.",
         "SMALL_DETAIL": "Make it bigger or bolder: two lines of the nozzle read well.",
@@ -115,7 +116,7 @@ struct PrintCheckPanel: View {
         case "TOO_BIG" where model.fittingPrintTurn != nil, "NEEDS_ROTATING": ("Turn to Fit", { model.fitDiagonally() })
         case "TOO_BIG": ("Split It…", { model.setWorkspace(.split) })
         case "SIDEWAYS_HOLE": ("Make Teardrop", { model.makeTeardrop(f) })
-        case "OVERHANG", "ROUND_OVERHANG", "THIN_WALL", "NARROW_GAP", "BOLT_FIT", "LONG_BRIDGE", "SEALED_HOLLOW", "SMALL_DETAIL",
+        case "OVERHANG", "ROUND_OVERHANG", "THIN_WALL", "NARROW_GAP", "BOLT_FIT", "MID_AIR", "LONG_BRIDGE", "SEALED_HOLLOW", "SMALL_DETAIL",
              "SHALLOW_DETAIL", "SMALL_HOLE": ("Show in Design", { model.showInDesign(f) })
         default: nil
         }
@@ -137,7 +138,7 @@ struct PrintCheckPanel: View {
     static let printCodes: Set<String> = ["FEATURE_ERROR", "INVALID_BODY", "TOO_BIG", "NEEDS_ROTATING", "OVERHANG", "SHORT_BRIDGES",
                                           "THIN_WALL", "NARROW_GAP", "CLEARANCE", "SMALL_FOOTPRINT", "BOLT_FIT",
                                           "ROUND_OVERHANG", "SIDEWAYS_HOLE", "WARPING",
-                                          "LONG_BRIDGE", "SEALED_HOLLOW", "SMALL_DETAIL", "SHALLOW_DETAIL", "SMALL_HOLE"]
+                                          "MID_AIR", "LONG_BRIDGE", "SEALED_HOLLOW", "SMALL_DETAIL", "SHALLOW_DETAIL", "SMALL_HOLE"]
 }
 
 /// What a print check's answer depends on: when any of it changes, the part is checked again.

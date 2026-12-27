@@ -169,10 +169,10 @@ struct ExportFooter: View {
                 .disabled(missing != nil)
                 .help(help)
             #if os(macOS)
-            Button { model.openPiecesInBambuStudio() } label: { Text("Open in Bambu Studio").frame(maxWidth: .infinity) }
+            Button { model.openPiecesInBambuStudio() } label: { Text("Open in \(DocumentModel.usualSlicer.name)").frame(maxWidth: .infinity) }
                 .controlSize(.large)
                 .disabled(missing != nil)
-                .help("Hand the pieces, laid out for printing, to Bambu Studio to slice and print")
+                .help("Hand the pieces, laid out for printing, to \(DocumentModel.usualSlicer.name) to slice and print")
             #endif
         }
     }

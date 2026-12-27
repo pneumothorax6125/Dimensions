@@ -11,11 +11,11 @@ import simd
 
 /// How a body goes on the bed, against how it is drawn.
 enum PrintWay: Equatable {
-    case asDrawn, upsideDown, onItsSide
+    case asDrawn, upsideDown, onItsSide, leaning
 
     init(_ pose: PrintLayout.Pose) {
-        let up = pose.turn.act(SIMD3<Double>(0, 0, 1)).z
-        self = up > 0.5 ? .asDrawn : up < -0.5 ? .upsideDown : .onItsSide
+        let up = pose.turn.act(SIMD3<Double>(0, 0, 1)).z, down = pose.turn.inverse.act(SIMD3<Double>(0, 0, -1))
+        self = max(abs(down.x), abs(down.y), abs(down.z)) < 0.9 ? .leaning : up > 0.5 ? .asDrawn : up < -0.5 ? .upsideDown : .onItsSide
     }
 
     /// "printed upside down".
@@ -24,6 +24,7 @@ enum PrintWay: Equatable {
         case .asDrawn: "printed as drawn"
         case .upsideDown: "printed upside down"
         case .onItsSide: "printed on its side"
+        case .leaning: "printed leaning"
         }
     }
 }

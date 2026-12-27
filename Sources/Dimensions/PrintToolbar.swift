@@ -87,7 +87,7 @@ struct PrintToolbar: View {
                         HardwarePanel(model: model)
                     }
                     PopoverToolButton(title: "Prints & Spools", icon: "print-log",
-                                      help: "What you printed and how it went, and how much is left on each spool") { _ in PrintLogPanel(model: model) }
+                                      help: "What you printed and how it went, and how much is left on each spool") { PrintLogPanel(model: model, close: $0) }
                 }
             },
             ToolSection("drawing") {

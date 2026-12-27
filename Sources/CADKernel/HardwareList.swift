@@ -68,6 +68,19 @@ extension RegenResult {
             case .printShape(let s) where s.style == .nutPocket:
                 let count = Self.copies(of: f.id, in: names)
                 if let screw = s.screw { add(.nut, "\(screw) nut", count); into[screw, default: 0] += count }
+            case .printShape(let s) where s.style.isMount:
+                let count = Self.copies(of: f.id, in: names)
+                guard count > 0 else { continue }
+                switch s.style {
+                case .motor: add(.screw, "M3 screw", 4 * count, note: "Into the motor: as long as the plate is thick, and 4 mm more.")
+                case .fan: add(.screw, ["40 mm", "30 mm"].contains(s.variant) ? "M3 screw" : "M4 screw", 4 * count, note: "Through the fan and the part, with a nut on each.")
+                case .monitor: add(.screw, "M4 screw", 4 * count, note: "Into the monitor: as long as the plate is thick, and 8 to 10 mm more.")
+                case .tripod: add(.nut, "1/4\"-20 nut", count)
+                case .actionCamera: add(.screw, "M5 screw", count, note: "Through both halves, 20 to 25 mm long."); add(.nut, "M5 nut", count)
+                case .keyhole: add(.screw, "\(s.variant ?? "4 mm screw"), into the wall", count)
+                case .boardPosts: add(.screw, s.variant == "Pico" ? "M2 screw" : "M2.5 screw", 4 * count, note: "5 to 6 mm long. They cut their own thread in the posts.")
+                default: break
+                }
             default: break
             }
         }

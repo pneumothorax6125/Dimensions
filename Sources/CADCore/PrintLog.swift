@@ -48,6 +48,25 @@ public struct PrintLogEntry: Codable, Hashable, Identifiable, Sendable {
     public var spool: String?
     /// The printer's own print it is, when the printer told of it (FinishedPrint.id).
     public var job: String?
+    /// What went wrong, when that was said.
+    public var fault: Fault?
+    /// The part as it was printed; nil in a log from before this was kept.
+    public var design: PrintedDesign?
+
+    /// The ways a print goes wrong that something can be done about.
+    public enum Fault: String, Codable, Sendable, CaseIterable {
+        case lifted, tight, loose, broke, sagged
+
+        public var title: String {
+            switch self {
+            case .lifted: "It warped or came off the bed"
+            case .tight: "Something was too tight"
+            case .loose: "Something was too loose"
+            case .broke: "It broke"
+            case .sagged: "It sagged or was rough underneath"
+            }
+        }
+    }
 
     public init(id: String = UUID().uuidString, date: Date = Date(), part: String, printer: String, filament: String, grams: Double,
                 seconds: Double? = nil, settings: String, outcome: Outcome = .waiting, note: String = "", spool: String? = nil) {
