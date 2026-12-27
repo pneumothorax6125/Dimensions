@@ -92,6 +92,23 @@ import simd
                 == ["red", "red", "green", "blue"], "and so does the ray traced picture")
     }
 
+    /// By a corner, a short bit of one wall's bead lies nearer to the wall next to it: a stripe of the other colour ran up the corner.
+    @Test(.enabled(if: hasBambuStudio)) func aBeadByACornerBelongsToTheWallItRunsAlong() async throws {
+        let model = try await cube(), body = model.visibleMeshes[0].mesh
+        let beads = try #require(try await PrintedRenderTests.slice(model, painted: ["a"]).first ?? nil)
+        let mesh = beads.mesh, faces = mesh.faces(of: body), finder = FaceFinder(body)
+        let b = try #require(model.sceneBounds), middle = (b.min + b.max) / 2
+        var looked = 0, wrong = 0
+        for i in 0..<mesh.outerBands where mesh.beside[Int(mesh.indices[i * BeadMesh.bandSize])].w == BeadMesh.wall {
+            let p = mesh.middle(ofBand: i), along = mesh.direction(ofBand: i)
+            guard abs(along.y) > 0.999, b.max.x - p.x < 0.3 || p.x - b.min.x < 0.3 else { continue }  // along the left or right side
+            looked += 1
+            let side = finder.face(at: SIMD3(p.x < middle.x ? b.min.x : b.max.x, middle.y, middle.z), wall: true, along: along)
+            if faces[i] != side { wrong += 1 }
+        }
+        #expect(looked > 100 && wrong == 0, "\(wrong) of \(looked)")
+    }
+
     /// The colour changes kept with the part are the ones the printed look gets, measured from the bed.
     @Test func theColourChangesOfThePartReachThePrintedLook() async throws {
         let model = try await cube()

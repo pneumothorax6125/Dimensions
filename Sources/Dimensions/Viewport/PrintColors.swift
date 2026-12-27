@@ -91,7 +91,7 @@ struct ColorBands: Equatable, Sendable {
 
 /// Finds the face of a body a bead belongs to: the nearest one, of those that face the way such a bead does.
 struct FaceFinder: Sendable {
-    private struct Triangle { var a, b, c: SIMD3<Float>; var level: Float; var face: UInt32 }
+    private struct Triangle { var a, b, c: SIMD3<Float>; var out: SIMD3<Float>; var face: UInt32 }
     private struct Node { var lo, hi: SIMD3<Float>; var first: Int32; var count: Int32; var right: Int32 }
     private var triangles: [Triangle] = []
     private var nodes: [Node] = []
@@ -102,7 +102,7 @@ struct FaceFinder: Sendable {
             let a = corner(mesh.indices[3 * t]), b = corner(mesh.indices[3 * t + 1]), c = corner(mesh.indices[3 * t + 2])
             let n = simd_cross(b - a, c - a), l = simd_length(n)
             guard l > 1e-9 else { continue }
-            triangles.append(Triangle(a: a, b: b, c: c, level: abs(n.z / l), face: mesh.triangleFace[t]))
+            triangles.append(Triangle(a: a, b: b, c: c, out: n / l, face: mesh.triangleFace[t]))
         }
         if !triangles.isEmpty { build(0, triangles.count) }
     }
@@ -130,18 +130,19 @@ struct FaceFinder: Sendable {
     }
 
     /// How much farther a face counts that lies the other way from what the bead prints: a wall's bead at the top edge lies
-    /// nearer to the top face than to its wall. (Half a line and a bit.)
+    /// nearer to the top face than to its wall, and by a corner nearer to the wall next to it. (Half a line and a bit.)
     private static let otherWay: Float = 0.4
 
-    /// `wall`: the bead is part of a wall, not a line of a flat surface.
-    func face(at p: SIMD3<Float>, wall: Bool) -> UInt32? {
+    /// `wall`: the bead is part of a wall, not a line of a flat surface. `along`: the way it runs.
+    func face(at p: SIMD3<Float>, wall: Bool, along: SIMD3<Float>) -> UInt32? {
         guard !nodes.isEmpty else { return nil }
         var best = Float.infinity, face: UInt32?
         func visit(_ i: Int32) {
             let n = nodes[Int(i)]
             if n.right < 0 {
                 for t in triangles[Int(n.first)..<Int(n.first + n.count)] {
-                    let d = simd_distance(p, Self.nearest(p, t.a, t.b, t.c)) + Self.otherWay * (wall ? t.level : 1 - t.level)
+                    let level = abs(t.out.z), off = wall ? max(level, abs(simd_dot(t.out, along))) : 1 - level
+                    let d = simd_distance(p, Self.nearest(p, t.a, t.b, t.c)) + Self.otherWay * off
                     if d < best { best = d; face = t.face }
                 }
                 return
@@ -185,15 +186,27 @@ extension BeadMesh {
     /// How many of those the beads seen from outside have.
     var outerBands: Int { outerIndexCount / Self.bandSize }
 
-    /// The middle of a band: between the middles of its two rings.
-    func middle(ofBand i: Int) -> SIMD3<Float> {
+    /// The middles of a band's two rings.
+    private func ends(ofBand i: Int) -> (SIMD3<Float>, SIMD3<Float>) {
         // Opposite corners of a ring: its middle is halfway between them.
         func ring(_ first: UInt32) -> SIMD3<Float> {
             let a = vertices[Int(first)], b = vertices[Int(first) + 2 * Self.halfSides - 1]
             let c = vertices[Int(first) + Self.halfSides - 1], d = vertices[Int(first) + Self.halfSides]
             return SIMD3(a.px + b.px + c.px + d.px, a.py + b.py + c.py + d.py, a.pz + b.pz + c.pz + d.pz) / 4
         }
-        return (ring(indices[i * Self.bandSize]) + ring(indices[i * Self.bandSize + 1])) / 2
+        return (ring(indices[i * Self.bandSize]), ring(indices[i * Self.bandSize + 1]))
+    }
+
+    /// The middle of a band.
+    func middle(ofBand i: Int) -> SIMD3<Float> {
+        let (a, b) = ends(ofBand: i)
+        return (a + b) / 2
+    }
+
+    /// The way a band runs; zero when it has no length.
+    func direction(ofBand i: Int) -> SIMD3<Float> {
+        let (a, b) = ends(ofBand: i), d = b - a, l = simd_length(d)
+        return l > 1e-5 ? d / l : .zero
     }
 
     /// The face of the body each band of the outside beads belongs to. Takes a while on a large part: not on the main thread.
@@ -206,7 +219,7 @@ extension BeadMesh {
             DispatchQueue.concurrentPerform(iterations: (n + chunk - 1) / chunk) { c in
                 for i in (c * chunk)..<min((c + 1) * chunk, n) {
                     let wall = beside[Int(indices[i * Self.bandSize])].w == Self.wall
-                    (to + i).initialize(to: finder.face(at: middle(ofBand: i), wall: wall) ?? .max)
+                    (to + i).initialize(to: finder.face(at: middle(ofBand: i), wall: wall, along: direction(ofBand: i)) ?? .max)
                 }
             }
             count = n
