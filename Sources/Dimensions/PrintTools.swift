@@ -100,6 +100,8 @@ struct OrderSummary: Equatable {
     var settingsKnown: Bool
     /// Of one set, in grams.
     var grams: Double
+    /// The weight is Bambu Studio's, from slicing the part, rather than the app's own.
+    var sliced = false
     var quantity = 1
 
     var settings: String {
@@ -138,8 +140,11 @@ struct OrderSummary: Equatable {
 extension DocumentModel {
     /// The shown bodies as an order; nil with nothing to print.
     /// `quantity`: nil is as many as Print makes of a single body, else one set of everything on the plates.
-    func orderSummary(quantity: Int? = nil) -> OrderSummary? {
+    func orderSummary(quantity: Int? = nil, estimate: PrintEstimator.Status? = nil) -> OrderSummary? {
         guard let scene = printScene, var grams = filamentGrams() else { return nil }
+        // Sliced, it is the slicer's weight, as Print's panel says it.
+        var sliced = false
+        if case .ready(let e) = estimate ?? printEstimator.status { grams = e.grams; sliced = true }
         let single = printBodies.count == 1, count = printBodies.first.map { document.printPlan.count(of: $0.id) } ?? 1
         let quantity = quantity ?? (single ? count : 1)
         if single { grams /= Double(count) }
@@ -154,7 +159,7 @@ extension DocumentModel {
         }
         return OrderSummary(part: partName, pieces: pieces, layer: printLayerHeight,
                             walls: process?.wallLoops ?? FilamentEstimate.walls, infill: process?.infill ?? FilamentEstimate.infill,
-                            settingsKnown: process != nil, grams: grams, quantity: max(1, quantity))
+                            settingsKnown: process != nil, grams: grams, sliced: sliced, quantity: max(1, quantity))
     }
 
     /// The filament's own name for a colour ("Mistletoe Green"), else its code.
@@ -190,8 +195,8 @@ struct OrderPanel: View {
                 }
                 fact("Print settings", order.settings)
                 fact("Weight", order.weight)
-                Text((!model.document.printChoices.isEmpty ? "The settings are the ones chosen for this part." : order.settingsKnown ?"The settings are Bambu Studio's." : "Bambu Studio couldn't be read, so these are the usual settings.")
-                    + " A slicer's weight can differ by a fifth.")
+                Text((!model.document.printChoices.isEmpty ? "The settings are the ones chosen for this part." : order.settingsKnown ? "The settings are Bambu Studio's." : "Bambu Studio couldn't be read, so these are the usual settings.")
+                    + (order.sliced ? " The weight is from slicing it, supports included." : " The weight is an estimate: a slicer's can differ by a fifth, and supports come on top."))
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Button(copied ? "Copied" : "Copy as Text") {
