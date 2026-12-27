@@ -71,7 +71,8 @@ struct SketchShortcutPalette: View {
         .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
         .onAppear {
             offset = CGSize(width: savedX, height: savedY)
-            searchFocused = true
+            // Not in the same step: the key that opened the panel is still being handled, and the field didn't get the keyboard.
+            DispatchQueue.main.async { searchFocused = true }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Sketch shortcuts")

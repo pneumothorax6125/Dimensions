@@ -50,6 +50,45 @@ import simd
         #expect(arm.stressMessage?.contains("tip over") == true, "\(arm.stressMessage ?? "no message")")
     }
 
+    /// Why a test couldn't run stayed on screen after its cause was gone: undone, or changed in the design.
+    @Test func aFailureGoesWithItsCause() async throws {
+        let pair = try await open([block("a", "20 mm", "20 mm", "20 mm"), block("c", u: "20 mm", "20 mm", "20 mm", "20 mm")])
+        pair.click(face(pair, z: 0), additive: false)
+        pair.holdSelectedFaces()
+        pair.click(PickID(body: 1, face: try #require(pair.meshes[1].mesh.faceNames.firstIndex(of: "c.top"))), additive: false)
+        pair.pushOnSelectedFaces(amount: 1, unit: .kilograms, direction: .down)
+        let id = try #require(pair.activeStressTest).id
+        pair.changeStressTest(id, "Coarse") { $0.size = .coarse }
+        func failsApart() async {
+            pair.changeStressTest(id, "Keep Bodies Apart") { $0.glueTouching = false }
+            pair.runStressTest()
+            await pair.stressTask?.value
+            #expect(StressPanel.verdict(of: id, pair) == "Couldn't be tested")
+        }
+        await failsApart()
+        pair.renameStressTest(id, to: "Shelf")
+        #expect(StressPanel.verdict(of: id, pair) == "Couldn't be tested", "a new name changes nothing")
+        // As Undo leaves it: the document is back, and nobody told the test.
+        pair.mutate("Undone") { $0.stressTests[0].glueTouching = true }
+        #expect(StressPanel.verdict(of: id, pair) == "Not run yet", "joined again")
+        #expect(pair.stressNote == nil, "nor does the reason come back below")
+        pair.runStressTest()
+        await pair.stressTask?.value
+        #expect(pair.stressOutcomes[id] != nil && !pair.stressStale(id), "\(pair.stressMessage ?? "")")
+        pair.renameStressTest(id, to: "Shelf 2")
+        #expect(!pair.stressStale(id), "a new name changes no result either")
+
+        await failsApart()
+        pair.mutate("Taller") { d in
+            guard case .primitive(var p) = d.features[1].kind else { return }
+            p.height = "30 mm"
+            d.features[1].kind = .primitive(p)
+        }
+        try await Task.sleep(for: .milliseconds(5))
+        for _ in 0..<1000 where pair.isRegenerating { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(StressPanel.verdict(of: id, pair) == "Not run yet", "another part")
+    }
+
     /// A stand whose own weight tips it, pushed lightly right over its foot, with its own weight not ticked: it falls all the same.
     @Test func aStandThatFallsByItselfTipsOver() async throws {
         let arm = try await open([block("a", "100 mm", "20 mm", "60 mm"), block("c", u: "12.5 mm", "75 mm", "30 mm", "50 mm", .cut),

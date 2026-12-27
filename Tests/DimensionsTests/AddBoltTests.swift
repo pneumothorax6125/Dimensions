@@ -103,6 +103,20 @@ import simd
         #expect(abs(z.min.z + 3) < 0.01)
     }
 
+    /// Most of what shows of such a hole is its sunk part. Clicking that said "That face isn't flat", or put a second bolt on the ledge.
+    @Test(arguments: [("m5-flat-head", 4.0), ("m5-socket-head", 3.6)]) func theSunkPartOfAHoleIsTheHole(preset: String, x: Double) async throws {
+        let model = try await open([block(), try hole(preset)])
+        let shape = try #require(model.result?.body("b"))
+        // Straight down onto the sunk part: the highest of the hole's own faces under the click.
+        let face = try #require(shape.faceNames.filter { $0.hasPrefix("h.") }.compactMap { name in
+            shape.faceHit(name, origin: SIMD3(x, 0, 100), direction: SIMD3(0, 0, -1)).map { (name, $0.z) }
+        }.max { $0.1 < $1.1 }).0
+        try await click(model, x: x, y: 0, on: face)
+        #expect(model.alert == nil, "\(model.alert?.title ?? "")")
+        let made = try bolt(model).bolt
+        #expect(made.inHole && made.size == "M5", "\(face): \(made)")
+    }
+
     @Test func aHoleNoBoltFitsSaysSo() async throws {
         var h = HoleFeature(face: FaceRef(body: "b", face: "b.top"), u: "20 mm", v: "20 mm")
         h.diameter = "20 mm"; h.depth = nil

@@ -132,7 +132,7 @@ private struct MotionForm: View {
                 }
             }
             if !setup.parameter.isEmpty {
-                Section { DisclosureGroup("More options") { options(setup) } }
+                Section { FoldedRows("More options") { options(setup) } }
             }
         }
         .formStyle(.grouped)
@@ -143,7 +143,9 @@ private struct MotionForm: View {
     @ViewBuilder private func tryIt(_ setup: MotionSetup) -> some View {
         let presses = min(max(setup.presses, 1), MotionPlay.mostPresses)
         Text(model.motion.pressedIn ? "Click \(lead) in the view again to let it out." : "Click \(lead) in the view to press it.")
-            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(.secondary)
+            .lineLimit(2, reservesSpace: true)  // the longer sentence pushed the slider away from under the pointer dragging it
+            .fixedSize(horizontal: false, vertical: true)
         MotionSlider(model: model)
         LabeledContent("Presses") {
             HStack(spacing: DS.Spacing.space3) {

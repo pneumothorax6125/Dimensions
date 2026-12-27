@@ -134,10 +134,13 @@ extension DocumentModel {
         let start = startingSizes(of: style, face: face, on: body, at: at)
         shape.screw = start.screw
         var parameters: [Parameter] = []
-        let sizes = PrintShapeFeature.sizes(of: style), names = document.freeParameterNames(sizes.map(\.parameter))
-        for (size, name) in zip(sizes, names) {
-            // A ball and its socket are sized by one number.
-            if size.parameter == "BallSize", let known = ballSizeInUse { shape[size.field] = known; continue }
+        var sizes = PrintShapeFeature.sizes(of: style)
+        // A ball and its socket are sized by one number.
+        if let known = ballSizeInUse, let shared = sizes.firstIndex(where: { $0.parameter == "BallSize" }) {
+            shape[sizes[shared].field] = known
+            sizes.remove(at: shared)
+        }
+        for (size, name) in zip(sizes, document.freeParameterNames(sizes.map(\.parameter))) {
             shape[size.field] = name
             parameters.append(Parameter(name, BoltSize.expression(start.values[size.field] ?? 0), comment: size.note))
         }
@@ -203,12 +206,24 @@ extension DocumentModel {
         addPrintShape(.teardrop, on: face)
     }
 
+    /// The bodies whose bottom edge is bevelled already.
+    private var bedBevelled: Set<FeatureID> {
+        Set(document.features.flatMap { f -> [FeatureID] in
+            if case .chamfer(let c) = f.kind, !f.suppressed, c.size.contains("BedEdgeBevel") { c.faces.map(\.body) } else { [] }
+        })
+    }
+
+    /// Whether a shown body has no bevel yet: for the Design toolbar, which asks after every change. It never lays the print out to find
+    /// out (`canBevelBedEdge` does): that measures every body many times, which takes seconds on one with free-form faces.
+    var mayBevelBedEdge: Bool {
+        let done = bedBevelled
+        return printBodies.contains { !done.contains($0.id) }
+    }
+
     /// The bottom faces of the shown bodies as they print, the ones whose edge isn't bevelled yet.
     private var plainBedFaces: [FaceRef] {
         guard let scene = printScene else { return [] }
-        let done = Set(document.features.flatMap { f -> [FeatureID] in
-            if case .chamfer(let c) = f.kind, !f.suppressed, c.size.contains("BedEdgeBevel") { c.faces.map(\.body) } else { [] }
-        })
+        let done = bedBevelled
         return zip(scene.ids, scene.flat).filter { !done.contains($0.0) }.flatMap { id, laid -> [FaceRef] in
             guard let body = result?.body(id) else { return [] }
             return body.faceNames.compactMap { name in
@@ -226,7 +241,10 @@ extension DocumentModel {
     @discardableResult
     func bevelBedEdge() -> Bool {
         let faces = plainBedFaces
-        guard !faces.isEmpty else { return false }
+        guard !faces.isEmpty else {
+            alert = AlertInfo(title: "No bottom edge to bevel", message: "No shown body stands on a flat face that isn't bevelled already.")
+            return false
+        }
         let known = document.parameters.contains { $0.name == "BedEdgeBevel" }
         let parameters = known ? [] : [Parameter("BedEdgeBevel", "0.4 mm", comment: "The small bevel round the bottom edge, so the pressed-out first layers don't stick out")]
         return addFitting(Feature(name: document.nextName("Bed Edge Bevel"), .chamfer(EdgeFeature(edges: [], faces: faces, size: "BedEdgeBevel"))), parameters,

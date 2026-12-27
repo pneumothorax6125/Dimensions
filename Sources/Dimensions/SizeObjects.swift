@@ -92,6 +92,6 @@ extension DocumentModel {
             d.bodyNames[object.id] = object.title
             d.bodyColors[object.id] = object.color
         }
-        fitView()
+        regenerate(fit: true)  // fits the view once the object is there, not before
     }
 }

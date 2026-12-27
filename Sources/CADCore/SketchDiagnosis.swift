@@ -41,33 +41,20 @@ extension SketchConstraint.Kind {
 }
 
 extension SketchDimension {
-    /// The dimension's name as the sketch lists it, without its value.
+    /// The dimension's name without its value, and without the curve's id, which means nothing to the user.
     public var title: String {
         switch kind {
         case .distance: return "Distance"
         case .horizontalDistance: return "Horizontal"
         case .verticalDistance: return "Vertical"
         case .pointLineDistance: return "Distance"
-        case .length(let l): return "Length \(l)"
-        case .radius(let c): return "Radius \(c)"
-        case .diameter(let c): return "Ø \(c)"
-        case .angle, .supplementAngle, .lineAngle: return "Angle"
-        case .arcAngle(let c): return "Sweep \(c)"
-        case .radialOffset: return "Offset"
-        case .gap: return "Gap"
-        }
-    }
-}
-
-extension SketchDimension {
-    /// The dimension's name for a sentence: no entity id, which means nothing to the user.
-    public var shortTitle: String {
-        switch kind {
         case .length: return "Length"
         case .radius: return "Radius"
         case .diameter: return "Diameter"
+        case .angle, .supplementAngle, .lineAngle: return "Angle"
         case .arcAngle: return "Sweep"
-        default: return title
+        case .radialOffset: return "Offset"
+        case .gap: return "Gap"
         }
     }
 }
@@ -76,7 +63,7 @@ extension Sketch {
     /// "Horizontal", or "Distance = 40 mm": a constraint or dimension in a sentence. Nil for an id that is neither.
     public func describeRule(_ id: EntityID) -> String? {
         if let c = constraints.first(where: { $0.id == id }) { return c.kind.title }
-        if let d = dimensions.first(where: { $0.id == id }) { return "\(d.shortTitle) = \(d.expression)" }
+        if let d = dimensions.first(where: { $0.id == id }) { return "\(d.title) = \(d.expression)" }
         return nil
     }
 

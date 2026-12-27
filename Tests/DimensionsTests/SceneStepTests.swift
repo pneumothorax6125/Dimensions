@@ -180,6 +180,7 @@ import Testing
         let model: DocumentModel
         var body: some View {
             ViewportView(model: model, sceneRevision: model.sceneRevision, overlayRevision: model.overlayRevision, highlighted: model.highlighted,
+                         picked: model.selection,
                          fitRevision: model.fitRevision, cameraRevision: 0, orthographic: false, explodeOffsets: model.explodeOffsets,
                          showGrid: true, showConstraints: true)
         }

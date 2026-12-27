@@ -339,7 +339,7 @@ struct RenderPanel: View {
             sliderRow("Depth blur", value: $model.renderSettings.depthOfField, range: 0...1, reset: defaults.depthOfField, show: percent)
                 .help("Depth of field: what is at the focus point stays sharp, what is nearer and farther blurs. Not part of any quality preset")
             row("Focus") {
-                Button(model.pickingRenderFocus ? "Click on the model…" : "Select focus point") { model.togglePickingRenderFocus() }
+                Button(model.pickingRenderFocus ? "Click on the model…" : model.renderFocusPoint == nil ? "Select focus point" : "Change") { model.togglePickingRenderFocus() }
                     .help(model.pickingRenderFocus ? "Click the spot that should be sharp (Esc cancels)" : "Then click on the part: that spot is sharp, the rest blurs by its distance from it")
                 Spacer(minLength: 0)
                 if model.renderFocusPoint != nil {

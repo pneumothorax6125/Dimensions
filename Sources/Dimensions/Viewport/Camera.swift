@@ -32,6 +32,8 @@ enum CameraCommand {
     /// Looks straight at a plane and frames a box on it.
     case lookFit(min: SIMD3<Float>, max: SIMD3<Float>, normal: SIMD3<Float>)
     case standard(StandardView)
+    /// Frames a box from where the camera looks already.
+    case fit(min: SIMD3<Float>, max: SIMD3<Float>)
 }
 
 /// Where a camera stands and where it looks: what a view change animates between.

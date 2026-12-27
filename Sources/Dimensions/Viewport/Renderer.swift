@@ -430,6 +430,8 @@ enum DrawStyle {
     /// Glass: only the faces turned away from the viewer (the far wall), or only those turned toward it.
     static let glassBack: UInt32 = 2048
     static let glassFront: UInt32 = 4096
+    /// An unseen band to click a line by: where a line has no id (a text's outline) there is no band.
+    static let namedOnly: UInt32 = 8192
 }
 
 /// How bodies are drawn (View ▸ Visual Style), as in Fusion.
@@ -507,6 +509,10 @@ final class Renderer {
     var regionsPickableNow = false
     /// False where only faces can be used (a strength test): a click on a body's edge goes to the face beside it.
     var edgesPickable = true
+    /// How wide (in points) a finished sketch's line is for clicking and hovering; 0: only as wide as it is drawn.
+    var curvePickWidth = Renderer.sharedCurvePickWidth
+    /// Where a click may also be meant for the profile beside the line, and where only a line will do (Rib, Pipe).
+    static let sharedCurvePickWidth: Float = 6, onlyCurvePickWidth: Float = 12
     private let planePipeline: MTLRenderPipelineState
     private let imagePipeline: MTLRenderPipelineState
     /// The Render view's floor: colour only, so it never hides what is picked.
@@ -931,7 +937,7 @@ final class Renderer {
 
     private var idTexture: MTLTexture?
     /// What the IDs of the last frame were drawn for, when that frame kept them (see `pickFromShownPicture`).
-    private var keptIDs: (view: ObjectIdentifier, pose: CameraPose, edges: Bool)?
+    private var keptIDs: (view: ObjectIdentifier, pose: CameraPose, edges: Bool, curves: Float)?
 
     var camera = Camera()
     var palette = ViewportPalette.make(dark: false, increaseContrast: false)
@@ -2974,6 +2980,14 @@ final class Renderer {
             }
             enc.setDepthStencilState(depthState)
         }
+        // As the body edges: an unseen, wider band in the ID buffer only, so a click a few pixels off the line still finds it.
+        if curvePickWidth > 0 {
+            enc.setDepthStencilState(noWriteDepthState)
+            segments(overlay.inactive, overlay.inactiveCount,
+                     DrawParams(color: inactiveColor, hoverColor: hover, selectColor: select, thickness: curvePickWidth * scale,
+                                depthBias: 0.0005, pickable: 1, style: DrawStyle.namedOnly), pipeline: pickBandPipeline)
+            enc.setDepthStencilState(depthState)
+        }
         segments(overlay.inactive, overlay.inactiveCount,
                  DrawParams(color: inactiveColor, hoverColor: hover, selectColor: select,
                             thickness: 1.6 * scale, depthBias: 0.0006, pickable: 1, selectedThickness: 3.6 * scale))
@@ -3068,7 +3082,7 @@ final class Renderer {
                             thickness: 12 * scale, depthBias: 0, pickable: 1))
         enc.endEncoding()
 
-        keptIDs = pass.colorAttachments[1].storeAction == .store ? (ObjectIdentifier(view), camera.pose, edgesPickable) : nil
+        keptIDs = pass.colorAttachments[1].storeAction == .store ? (ObjectIdentifier(view), camera.pose, edgesPickable, curvePickWidth) : nil
         if let pick = pickRequest, let idTexture,
            pick.x >= 0, pick.y >= 0, pick.x < idTexture.width, pick.y < idTexture.height {
             readPick(pick, from: idTexture, in: cmd)
@@ -3147,7 +3161,8 @@ extension Renderer {
     /// picture's IDs weren't kept or something has changed since: the pick then goes with the next frame. (The caller sees to it that
     /// no frame is waiting to be drawn.)
     func pickFromShownPicture(_ pick: SIMD2<Int>, in view: MTKView) -> Bool {
-        guard let kept = keptIDs, kept.view == ObjectIdentifier(view), kept.pose == camera.pose, kept.edges == edgesPickable, pickRequest == nil,
+        guard let kept = keptIDs, kept.view == ObjectIdentifier(view), kept.pose == camera.pose, kept.edges == edgesPickable,
+              kept.curves == curvePickWidth, pickRequest == nil,
               let idTexture, idTexture.width == Int(view.drawableSize.width), idTexture.height == Int(view.drawableSize.height),
               pick.x >= 0, pick.y >= 0, pick.x < idTexture.width, pick.y < idTexture.height, let cmd = queue.makeCommandBuffer() else { return false }
         readPick(pick, from: idTexture, in: cmd)

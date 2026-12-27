@@ -21,9 +21,18 @@ public enum BambuStudioSlicerError: Error, Equatable, LocalizedError {
         case .notInstalled(let path): "Bambu Studio was not found at \(path)."
         case .noPickedPresets: "Bambu Studio has no printer, process and filament picked. Open it once and pick them."
         case .profileNotFound(let kind, let name): "Bambu Studio's \(kind) preset \"\(name)\" was not found."
-        case .failed(let status, let message): "Bambu Studio could not slice the part (exit \(status)). \(message)"
+        case .failed(let status, let message):
+            if let reason = Self.reason(in: message) { "Bambu Studio could not slice the part: \(reason)" }
+            else { "Bambu Studio could not slice the part (exit \(status)). \(message)" }
         case .timedOut(let seconds): "Bambu Studio did not finish slicing within \(Int(seconds)) seconds."
         }
+    }
+
+    /// Bambu Studio's own sentence about what is wrong with the settings, out of its log line.
+    private static func reason(in message: String) -> String? {
+        guard let mark = message.range(of: "got error when validate:") else { return nil }
+        let words = message[mark.upperBound...].prefix { !$0.isNewline }.trimmingCharacters(in: .whitespaces)
+        return words.isEmpty ? nil : words
     }
 }
 

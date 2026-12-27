@@ -53,6 +53,18 @@ extension KeyWindowTests {
             #expect(chrome.tabs.filter(\.selected).map(\.title) == ["C"])
         }
 
+        /// Coming back from the original's tab, a linked part went on saying "Up to date": nothing told it that it was in front again.
+        @Test func aTabThatIsPickedAgainSaysSo() async throws {
+            let (chrome, windows) = try await group()
+            defer { close(windows) }
+            var times = 0
+            chrome.cameToFront = { times += 1 }
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: windows[1])
+            #expect(times == 0, "another part's window")
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: windows[0])
+            #expect(times == 1)
+        }
+
         @Test func aSavedPartsTipIsItsFileName() async throws {
             let (chrome, windows) = try await group()
             defer { close(windows) }

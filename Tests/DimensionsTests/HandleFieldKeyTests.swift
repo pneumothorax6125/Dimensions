@@ -137,6 +137,79 @@ import Testing
         #expect(bar.frame.height < tall, "\(bar.frame)")
     }
 
+    /// With the depth's field in hand, a ready-made hole that goes through made that field the diameter's, still holding the
+    /// depth: Return stored 10 mm as the diameter.
+    @Test(arguments: [nil, "12"]) func aFieldThatChangesItsMeaningShowsTheNewSize(typed: String?) async throws {
+        var document = CADDocument()
+        document.features = [Feature(id: "b", name: "Box1", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "40", length: "40", height: "20"))),
+                             Feature(id: "h", name: "Hole1", .hole(HoleFeature(face: FaceRef(body: "b", face: "b.top"), u: "0", v: "0", diameter: "5 mm", depth: "10 mm")))]
+        let model = DocumentModel(document: document)
+        try await settle(model)
+        model.selectedFeature = "h"
+
+        let view = ViewportMTKView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), device: nil)
+        let renderer = try #require(Renderer())
+        view.device = renderer.device
+        view.renderer = renderer
+        view.model = model
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        view.draw(view.bounds)
+        let frameView = try #require(window.contentView?.superview)
+        let field = try #require(allSubviews(of: frameView).compactMap { $0 as? ValueField }.first { $0.caption == "Depth" })
+        window.makeFirstResponder(field)
+        if let typed {  // a depth typed and not yet entered: it was stored a second time, as the diameter
+            field.selectText(nil)
+            (field.currentEditor() as? NSTextView)?.insertText(typed, replacementRange: NSRange(location: NSNotFound, length: 0))
+            #expect(model.handleDraft == typed)
+        }
+        model.updateFeature("h", "Hole") { feature in
+            guard case .hole(var hole) = feature.kind else { return }
+            if let typed { #expect(hole.depth.map { $0.hasPrefix(typed) } == true) }
+            hole.depth = nil
+            feature.kind = .hole(hole)
+        }
+        try await settle(model)
+        view.draw(view.bounds)
+        #expect(field.caption == "Diameter" && field.stringValue == "5 mm", "\(field.caption) \(field.stringValue)")
+        key(window, "\r", code: 36)
+        guard case .hole(let hole)? = model.document.features.last?.kind else { Issue.record("expected a hole"); return }
+        #expect(hole.diameter == "5 mm")
+    }
+
+    /// A size changed in the Inspector while the field on the part had the focus: the field kept the old one, and Return put it back.
+    @Test func aFieldNobodyTypedInFollowsTheInspector() async throws {
+        var document = CADDocument()
+        document.features = [Feature(id: "b", name: "Box1", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "40", length: "40", height: "20 mm")))]
+        let model = DocumentModel(document: document)
+        try await settle(model)
+        model.selectedFeature = "b"
+        let view = ViewportMTKView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), device: nil)
+        let renderer = try #require(Renderer())
+        view.device = renderer.device
+        view.renderer = renderer
+        view.model = model
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        view.draw(view.bounds)
+        let frameView = try #require(window.contentView?.superview)
+        let field = try #require(allSubviews(of: frameView).compactMap { $0 as? ValueField }.first { $0.stringValue == "20 mm" })
+        window.makeFirstResponder(field)
+        #expect(field.currentEditor() != nil)
+        model.updateFeature("b", "Height") { feature in
+            guard case .primitive(var p) = feature.kind else { return }
+            p.height = "30 mm"
+            feature.kind = .primitive(p)
+        }
+        try await settle(model)
+        view.draw(view.bounds)
+        #expect(field.stringValue == "30 mm")
+        #expect(field.currentEditor() != nil, "still ready to be typed in")
+        key(window, "\r", code: 36)
+        guard case .primitive(let p)? = model.document.features.last?.kind else { Issue.record("expected a box"); return }
+        #expect(p.height == "30 mm")
+    }
+
     /// A hole shows two fields side by side.They held only numbers, so there was no telling the depth from the diameter.
     @Test func eachOfAHolesFieldsSaysWhatItSets() async throws {
         var document = CADDocument()
@@ -268,6 +341,21 @@ import Testing
         try await settle(m)
         let turned = try #require(m.result?.body("b")?.bounds)
         #expect(abs((turned.max.x - turned.min.x) - (before.max.y - before.min.y)) < 1e-6, "the preview shows it turned")
+    }
+
+    /// "It can't be zero": a move typed back to nothing was refused, and so was Return on a pasted copy, which starts at 0.
+    @Test func aMoveOrTurnMayBeZero() async throws {
+        let m = try await model()
+        m.run(.move)
+        m.click(PickID(body: 0, face: 0), additive: false)
+        try await settle(m)
+        let id = try #require(m.selectedFeature)
+        #expect(m.commitHandle("0 mm"), "\(m.handleProblem ?? "")")
+        #expect(m.commitHandle("12") && m.commitHandle("0"), "\(m.handleProblem ?? "")")
+        guard case .move(let mf)? = m.document.features.last?.kind else { Issue.record("expected a move"); return }
+        #expect(mf.dx == "0 mm")
+        m.setRotating(true, of: id)
+        #expect(m.commitHandle("0"), "\(m.handleProblem ?? "")")
     }
 
     @Test func switchingAxisKeepsWhatWasTyped() async throws {

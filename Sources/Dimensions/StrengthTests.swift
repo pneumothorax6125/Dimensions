@@ -17,6 +17,8 @@ struct StressBasis {
     /// The printer's build volume: the layers lie the way the part fits it.
     var bed: SIMD3<Double>
     var setup: StressSetup
+    /// The walls and infill, for a run that failed (a result keeps its own).
+    var fill: PrintFill?
 }
 
 extension DocumentModel {
@@ -226,6 +228,7 @@ extension DocumentModel {
         guard var test = document.stressTests.first(where: { $0.id == id }) else { return true }
         test.longTerm = ran.setup.longTerm
         test.facing = ran.setup.facing  // a note about the part, not a part of the test
+        test.name = ran.setup.name
         let now = Dictionary(bodies.map { ($0.id, ObjectIdentifier($0.body)) }, uniquingKeysWith: { a, _ in a })
         if test != ran.setup || ran.bodies.contains(where: { now[$0.key] != $0.value }) { return true }
         if ran.filaments != filamentLines(of: ran.bodies.keys) { return true }
@@ -238,6 +241,32 @@ extension DocumentModel {
             let near = SIMD3(repeating: 0.1)  // more than the gap the test glues over
             return tested.contains { all(box.min - near .<= $0.max) && all($0.min .<= box.max + near) }
         }
+    }
+
+    /// Why a test's last run gave no result, while the test and the part are still what it ran on. Undo and a change in the
+    /// design say nothing to the test, so it is compared here.
+    func stressFailure(_ id: String) -> String? {
+        guard let why = stressFailures[id] else { return nil }
+        guard let ran = stressFailedOn[id] else { return why }
+        guard var test = document.stressTests.first(where: { $0.id == id }) else { return nil }
+        test.longTerm = ran.setup.longTerm
+        test.facing = ran.setup.facing
+        test.name = ran.setup.name
+        let named = Set(ran.setup.bodies)
+        let taken = bodies.filter { !isReference($0.id) || named.contains($0.id) }
+        let now = Dictionary(taken.map { ($0.id, ObjectIdentifier($0.body)) }, uniquingKeysWith: { a, _ in a })
+        let same = test == ran.setup && now == ran.bodies && filamentLines(of: now.keys) == ran.filaments
+            && ran.fill == printFill && ran.bed == Preferences.printerVolume
+        return same ? why : nil
+    }
+
+    /// What the panel says besides the active test's failure, which it gives by itself; nothing about a failure that is over.
+    var stressNote: String? {
+        guard let message = stressMessage, message != StressPanel.turnedLine else { return nil }
+        if let id = activeStressTest?.id, message == stressFailures[id] { return nil }
+        // With several tests run at once the message starts with the test's name.
+        if stressFailures.contains(where: { message.hasSuffix($0.value) && stressFailure($0.key) == nil }) { return nil }
+        return message
     }
 
     /// The filament lines given to `ids`, those that have one.
@@ -255,7 +284,7 @@ extension DocumentModel {
     var weakestStressTest: String? {
         let fresh = document.stressTests.compactMap { t in
             stressOutcomes[t.id].flatMap { o in
-                stressStale(t.id) || stressFailures[t.id] != nil ? nil : (t.id, o.margin(longTerm: t.longTerm))
+                stressStale(t.id) || stressFailure(t.id) != nil ? nil : (t.id, o.margin(longTerm: t.longTerm))
             }
         }
         guard fresh.count >= 2 else { return nil }
@@ -309,7 +338,7 @@ extension DocumentModel {
         stressStartedAt = Date()
         stressMessage = nil
         stressRunningIDs = Set(jobs.map(\.test.id))
-        for id in stressRunningIDs { stressFailures[id] = nil }
+        for id in stressRunningIDs { stressFailures[id] = nil; stressFailedOn[id] = nil }
         watchStressFacing()
         let count = Double(jobs.count), several = jobs.count > 1
         stressTask = Task.detached(priority: .userInitiated) { [weak self] in
@@ -373,6 +402,12 @@ extension DocumentModel {
                         let why = StressPanel.message(for: error)
                         self.stressMessage = several ? "\(job.test.name): \(why)" : why
                         self.stressFailures[job.test.id] = why
+                        var basis = StressBasis(bed: bed, setup: job.test, fill: fill)
+                        for (body, filament) in job.bodies {
+                            basis.bodies[body.id] = ObjectIdentifier(body.body)
+                            basis.filaments[body.id] = filament
+                        }
+                        self.stressFailedOn[job.test.id] = basis
                         self.stressOutcomes[job.test.id] = nil  // the last answer was to another question
                     }
                 }

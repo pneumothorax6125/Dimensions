@@ -213,12 +213,34 @@ public struct ProjectFeature: Codable, Hashable, Sendable {
     public mutating func setHeight(_ text: String) {
         let typed = text.trimmingCharacters(in: .whitespaces)
         let sinks = typed.hasPrefix("-")
-        height = sinks ? String(typed.dropFirst()).trimmingCharacters(in: .whitespaces) : typed
+        height = sinks ? Self.withoutBrackets(String(typed.dropFirst()).trimmingCharacters(in: .whitespaces)) : typed
         mode = sinks ? .deboss : .emboss
     }
 
+    /// Sets how far it goes, beside a choice of which way: a size without a sign leaves that as it is.
+    public mutating func setSize(_ text: String) {
+        let way = mode
+        setHeight(text)
+        if mode == .emboss { mode = way }
+    }
+
     /// The height as a signed size: negative for a deboss, which is what a drag handle shows and sets.
-    public var signedHeight: String { mode == .deboss ? "-(\(height))" : height }
+    public var signedHeight: String {
+        guard mode == .deboss else { return height }
+        // One number or name takes the sign as it is; a sum needs brackets around it.
+        return height.contains(where: { "+-*/^()".contains($0) }) ? "-(\(height))" : "-\(height)"
+    }
+
+    /// "(a + b)" as "a + b", but "(a) * (b)" as it is.
+    private static func withoutBrackets(_ text: String) -> String {
+        guard text.hasPrefix("("), text.hasSuffix(")") else { return text }
+        var depth = 0
+        for (i, c) in text.enumerated() {
+            if c == "(" { depth += 1 } else if c == ")" { depth -= 1 }
+            if depth == 0, i < text.count - 1 { return text }
+        }
+        return withoutBrackets(String(text.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces))
+    }
 }
 
 /// Connected sketch curves used as a path (sweep, pipe) or a rib's centre line.

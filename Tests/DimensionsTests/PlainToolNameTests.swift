@@ -11,7 +11,7 @@ import Testing
         #expect(SketchTool.arc.menuTitle == "Arc from centre")
         #expect(SketchTool.polygon.menuTitle == "Polygon (corners on a circle)")
         #expect(SketchTool.slot.menuTitle == "Slot")
-        #expect(SketchTool.bezier.menuTitle == "Smooth curve through points")
+        #expect(SketchTool.bezier.menuTitle == "Curve through points")
         #expect(SketchTool.fillet.shortTitle == "Round Corner" && SketchTool.fillet.menuTitle == "Round Corner")
     }
 

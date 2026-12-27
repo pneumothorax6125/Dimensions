@@ -26,6 +26,8 @@ struct PrintPreviewPanel: View {
 /// The choices themselves, and what the drawing is worth.
 struct PrintLayerRows: View {
     @Bindable var model: DocumentModel
+    /// In Print's column, as lists: seven heights side by side are wider than the column, which pushed the whole of it off the window.
+    var asLists = false
 
     var body: some View {
         // Bambu Studio may print at a height that is not among the usual ones: it is offered too.
@@ -37,10 +39,14 @@ struct PrintLayerRows: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func option(_ title: String, values: [Double], selection: Binding<Double>) -> some View {
-        VStack(alignment: .leading, spacing: DS.Spacing.space2) {
-            Text("\(title) (mm)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-            SegmentedPicker(selection: selection, options: values) { $0.formatted(.number.precision(.fractionLength(2))) }
+    @ViewBuilder private func option(_ title: String, values: [Double], selection: Binding<Double>) -> some View {
+        if asLists {
+            Picker(title, selection: selection) { ForEach(values, id: \.self) { Text(String(format: "%g mm", $0)).tag($0) } }
+        } else {
+            VStack(alignment: .leading, spacing: DS.Spacing.space2) {
+                Text("\(title) (mm)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                SegmentedPicker(selection: selection, options: values) { $0.formatted(.number.precision(.fractionLength(2))) }
+            }
         }
     }
 }

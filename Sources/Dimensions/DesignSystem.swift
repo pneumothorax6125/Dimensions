@@ -106,7 +106,8 @@ extension EnvironmentValues {
     /// `AccentScope`.
     @Entry var accent: Color = DS.brand
     /// The panel lies over Render's floor, which can be white in dark mode too. The glass takes that on and turns mid-grey, where
-    /// blue and grey text can't be read, so it is darkened (see `PanelMaterialBackground`).
+    /// blue and grey text can't be read, so it is darkened (see `PanelMaterialBackground`). `floatingMaterial` sets it
+    /// for what lies over the part itself.
     @Entry var overStudioFloor = false
 }
 
@@ -213,7 +214,7 @@ struct PanelMaterialBackground<S: Shape>: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if style == .glass, #available(macOS 26.0, iOS 26.0, *) {
             content
-                .background(shape.fill(.black.opacity(overStudioFloor && colorScheme == .dark ? 0.45 : 0)))
+                .background(shape.fill(.black.opacity(overStudioFloor && colorScheme == .dark ? 0.7 : 0)))
                 .glassEffect(thickness.glass, in: shape)
         } else {
             content
@@ -231,6 +232,12 @@ extension View {
     /// The background of a floating panel: the system material the user chose (Settings > General), in `shape`.
     func panelMaterial<S: Shape>(in shape: S) -> some View {
         modifier(PanelMaterialBackground(shape: shape))
+    }
+
+    /// The background of a bar or card that floats over the part itself, which can be any colour: the panel's glass, darkened in dark
+    /// mode so that its white and grey text reads over a bright part too.
+    func floatingMaterial<S: Shape>(in shape: S) -> some View {
+        panelMaterial(in: shape).environment(\.overStudioFloor, true)
     }
 
     /// A toolbar group's own glass: a capsule `DS.Chrome.inset` out from its items, which are at least `DS.Chrome.item` high.

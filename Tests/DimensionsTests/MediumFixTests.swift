@@ -166,6 +166,29 @@ import simd
         #expect(abs(volume(model) - (4000 + 144)) < 1, "and Join goes out again: \(volume(model))")
     }
 
+    /// The same with another choice tried in between: it stayed turned into the body, where Join added nothing.
+    @Test(arguments: [BodyOperation.intersect, .newBody]) func joinGoesOutAgainAfterAnyChoice(between: BodyOperation) async throws {
+        let model = try await open(try boss())
+        for operation in [BodyOperation.cut, between, .join] {
+            model.setOperation(operation, of: "ex")
+            try await settle(model)
+        }
+        #expect(abs(volume(model) - (4000 + 144)) < 1, "\(volume(model))")
+    }
+
+    /// A pin meant to go right through the body and out of its far side stays that way when it is joined.
+    @Test func joinLeavesAPinThatComesOutTheFarSide() async throws {
+        var features = try boss(.newBody, flipped: true)
+        guard case .extrude(var e) = features[2].kind else { return }
+        e.extent = .distance("15 mm")
+        features[2].kind = .extrude(e)
+        let model = try await open(features)
+        model.setOperation(.join, of: "ex")
+        try await settle(model)
+        #expect(model.isFlipped("ex") == true)
+        #expect(abs(volume(model) - (4000 + 5 * 36)) < 1, "\(volume(model))")
+    }
+
     /// DIM-50: a cut that already goes into the body is left as it is.
     @Test func choosingCutKeepsAnExtrudeThatReachesTheBody() async throws {
         let model = try await open(try boss(.newBody, flipped: true))
@@ -193,6 +216,12 @@ import simd
 
         model.click(try pick(model, "a.top"), additive: false)
         #expect(!model.deleteSelected() && model.document.features.count == 1, "a picked face is not a step")
+        // A body picked in the browser: the same as its own menu's Delete, which ⌫ only answered with a beep.
+        model.selection = [PickID(wholeBody: 0)]
+        let before = model.document
+        #expect(model.deleteSelected() && model.document.features.isEmpty)
+        model.mutate("Put it back") { $0 = before }
+        try await settle(model)
         model.selection = []
         model.selectedFeature = "a"
         model.setWorkspace(.print)

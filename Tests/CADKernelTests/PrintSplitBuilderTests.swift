@@ -205,6 +205,19 @@ import simd
         #expect(r.warnings.contains { $0.contains("No room") }, "\(r.warnings)")
     }
 
+    /// An 8 mm pin into a piece only 7 mm thick came out at its other side, where the next cut's own pin stood.
+    @Test func aPinDoesNotGoThroughAThinPieceIntoTheNextCut() throws {
+        let part = try box(60, 60, 40), cuts = [PrintSplitCut(axis: .x, position: "0"), PrintSplitCut(axis: .x, position: "7")]
+        let pins = build(part) { $0.cuts = cuts; $0.choose(.pin) }
+        #expect(pins.isBuilt && pins.pieces.count == 3)
+        #expect(pins.pieces.first?.connectors == 0 && pins.pieces.last?.connectors ?? 0 > 0, "only the cut with room beyond it: \(pins.pieces.map(\.connectors))")
+        #expect(pins.warnings.contains { $0.contains("7 mm thick") }, "\(pins.warnings)")
+        let dowels = build(part) { $0.cuts = cuts; $0.choose(.dowel) }
+        #expect(dowels.connectorCount == 0, "a dowel goes 8 mm into both sides")
+        let apart = build(part) { $0.cuts = [cuts[0], PrintSplitCut(axis: .x, position: "15")]; $0.choose(.pin) }
+        #expect(apart.warnings.isEmpty && apart.pieces.allSatisfy { $0.connectors > 0 }, "\(apart.warnings)")
+    }
+
     @Test func aPartThatIsNotAValidSolidIsRefused() throws {
         let r = build(try box(0.0001, 0.0001, 0.0001))
         #expect(!r.isBuilt)

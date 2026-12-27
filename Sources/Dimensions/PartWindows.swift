@@ -49,6 +49,9 @@ extension Notification.Name {
     @ObservationIgnored private let closing = NSHashTable<NSWindow>.weakObjects()
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var watches: [NSKeyValueObservation] = []
+    /// Called when this window becomes the one being worked in, a tab that was picked included. (SwiftUI's `controlActiveState` misses
+    /// that: a tab in the background isn't updated, so it never sees itself stop being the active one.)
+    @ObservationIgnored var cameToFront: (() -> Void)?
 
     /// The part's document (what saves it), once its window is known.
     var document: NSDocument? { window?.windowController?.document as? NSDocument }
@@ -73,8 +76,10 @@ extension Notification.Name {
         observers = [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification, NSWindow.willCloseNotification, .startPagesChanged].map {
             NotificationCenter.default.addObserver(forName: $0, object: nil, queue: .main) { [weak self] note in
                 let closed = note.name == NSWindow.willCloseNotification ? note.object as? NSWindow : nil
+                let front = note.name == NSWindow.didBecomeKeyNotification ? note.object as? NSWindow : nil
                 MainActor.assumeIsolated {
                     if let closed { self?.closing.add(closed) }
+                    if let self, let front, front === self.window { self.cameToFront?() }
                     self?.refresh()
                 }
                 DispatchQueue.main.async { MainActor.assumeIsolated { self?.refresh() } }
@@ -390,6 +395,7 @@ struct TabStripLayout: Equatable {
 struct TabStripToolbarItem: ToolbarContent {
     let chrome: WindowChrome
     let layout: TabStripLayout
+    var overStudioFloor = false
 
     var body: some ToolbarContent {
         if #available(macOS 26.0, *) {
@@ -400,7 +406,9 @@ struct TabStripToolbarItem: ToolbarContent {
     }
 
     private var item: some ToolbarContent {
-        ToolbarItem(id: "tabs", placement: .navigation) { WindowTabStrip(chrome: chrome, layout: layout) }
+        ToolbarItem(id: "tabs", placement: .navigation) {
+            WindowTabStrip(chrome: chrome, layout: layout).environment(\.overStudioFloor, overStudioFloor)
+        }
     }
 }
 

@@ -101,6 +101,12 @@ extension DocumentModel {
                     add(tool.rawValue, group, keywords: Self.paletteKeywords[tool.rawValue] ?? "", shortcut: .tool(tool)) { self.run(tool) }
                 }
             }
+            for style in PrintShapeFeature.Style.allCases {
+                add(style.title, "Print Shape", keywords: Self.paletteKeywords[style.title] ?? "") { self.startPrintShape(style) }
+            }
+            #if os(macOS)
+            if mayBevelBedEdge { add("Bed Edge Bevel", "Print Shape", keywords: "elephant foot chamfer first layer") { self.bevelBedEdge() } }
+            #endif
             add("New Sketch…", "Sketch", keywords: "draw") { self.startSketch() }
             for plane in OriginPlane.allCases {
                 add("New Sketch on \(plane.label)", "Sketch", keywords: "draw plane " + ["xy top", "xz front", "yz right side"][plane.rawValue]) {
@@ -152,7 +158,7 @@ extension DocumentModel {
         add("Browser", "View", keywords: "sidebar show hide", shortcut: .browser, detail: state(showSidebar)) { self.showSidebar.toggle() }
         add("Timeline", "View", keywords: "history show hide", shortcut: .timeline, detail: state(showTimeline)) { self.showTimeline.toggle() }
         add("Printer Bed", "View", keywords: "show hide fit fits build volume plate printer size too big", detail: state(showPrinterBed)) {
-            self.showPrinterBed.toggle()
+            self.togglePrinterBed()
         }
         add("Build Volume Top", "View", keywords: "printer bed top layer ceiling height show hide", detail: state(showBedTop)) {
             self.showBedTop.toggle()
@@ -225,7 +231,8 @@ extension DocumentModel {
         "Fillet": "round edge", "Chamfer": "bevel edge", "Hole": "drill bore countersink", "Shell": "hollow",
         "Thread": "screw bolt", "Add Bolt": "screw nut washer insert fastener",
         "Snap Lid": "box cover cap top click fit closure", "Hinge": "print in place joint pin fold door flap", "Screw Post": "standoff boss pillar m3 pilot hole mount board",
-        "Print Shape": "teardrop knurl grip texture honeycomb lighten living hinge ball joint socket captive nut bridge sacrificial",
+        "Teardrop Hole": "sideways horizontal", "Bridge Layer": "sacrificial counterbore", "Grip Grooves": "knurl texture knob", "Honeycomb": "lighten hexagon",
+        "Lattice": "lighten triangle grid", "Living Hinge": "bend fold thin", "Buried Nut": "captive pocket trapped",
         "Move": "translate rotate turn", "Scale": "resize", "Combine": "join union cut subtract merge",
         "Cut Body Apart": "split cut divide", "Lay on Floor": "flat orient print", "Mirror": "reflect symmetry", "Pattern": "array copies",
         "Measure": "distance ruler", "Canvas": "image picture reference", "Round Corner": "fillet", "Spline": "curve bezier",
@@ -308,7 +315,8 @@ struct CommandPaletteView: View {
             #else
             items = model.paletteItems()
             #endif
-            focused = true
+            // Not in the same step: opened with its shortcut, the keystroke is still being handled, and the field didn't get the keyboard.
+            DispatchQueue.main.async { focused = true }
         }
         .onChange(of: query) {
             selected = 0

@@ -155,7 +155,12 @@ public struct RegenResult: Sendable {
     /// The newest body that can be worked on: not a bolt.
     var newest: Int? { bodies.lastIndex { !boltBodies.contains($0.id) } }
     /// The name of the next body when it has none of its own; bolts have names of their own and don't count.
-    var nextBodyName: String { "Body\(bodies.count { !boltBodies.contains($0.id) } + 1)" }
+    /// Counted from how many there are, but never a name in use: Body1 joined into Body2 leaves one body, called Body2.
+    var nextBodyName: String {
+        var n = bodies.count { !boltBodies.contains($0.id) } + 1
+        while bodies.contains(where: { $0.name == "Body\(n)" }) { n += 1 }
+        return "Body\(n)"
+    }
     public var duration: TimeInterval = 0
     /// How many threads, and features that were slow last time, a progressive rebuild or a drag preview left out (see
     /// `Regenerator.regenerate(progressiveThreads:slowFeatureSeconds:)`); 0 for a full one.

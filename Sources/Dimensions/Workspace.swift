@@ -145,7 +145,7 @@ extension DocumentModel {
     }
 
     /// Whether a body's edges can be picked here. A strength test holds and pushes faces only.
-    var edgesCanBePicked: Bool { !(workspace == .test && testMode == .strength) }
+    var edgesCanBePicked: Bool { !(workspace == .test && testMode == .strength) && pendingTool?.accepts(.edge) != false }
 
     /// Lets go of edges picked where they were of use, on the way to where they are not.
     func dropUnusableEdges() {

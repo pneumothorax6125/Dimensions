@@ -156,6 +156,20 @@ import Testing
         #expect(model.motionTravelDiffers?.travel == "8.15 mm" && model.motionTravelDiffers?.typed == "50 mm")
     }
 
+    /// "flange stands this far above the block" was read as: it moves by the parameter called block, 100 mm.
+    @Test func anOrdinaryWordInANoteIsNoTravel() {
+        func travel(_ note: String, _ other: String) -> String? {
+            var d = CADDocument()
+            d.parameters = [Parameter("gap", "2 mm", comment: note), Parameter(other, "100 mm")]
+            return DocumentModel(document: d).motionTravel(of: "gap")
+        }
+        #expect(travel("flange stands this far above the block", "block") == nil)
+        #expect(travel("flange stands this far above block_h", "block_h") == nil)
+        #expect(travel("sits next to block", "block") == nil)
+        #expect(travel("0 = shut. Set to reach to see it open", "reach") == "reach")
+        #expect(travel("goes from 0 to MaxLift", "MaxLift") == "MaxLift")
+    }
+
     // MARK: played
 
     /// Ten presses are ten times all the way in and ten times back out.
@@ -199,10 +213,12 @@ import Testing
         for _ in 0..<2000 where model.motion.running { try await Task.sleep(for: .milliseconds(5)) }
         #expect(model.motion.playing?.presses == 10)
         var seen: Set<Int> = []
-        // For as long as it plays: with the other tests keeping the Mac busy, few frames come in a second.
-        while model.motion.playing != nil, seen.count <= 5 {
+        // With the other tests keeping the Mac busy, only a few looks may fit in one run of it: then it is played again.
+        let worst = try #require(model.motion.outcome?.hits.first?.worst)
+        for _ in 0..<2000 where seen.count <= 5 {
+            if model.motion.playing == nil { model.playMotion(endingAt: worst) }
             try await Task.sleep(for: .milliseconds(20))
-            if let z = bottom(model, "button") { seen.insert(Int(z * 100)) }
+            if model.motion.playing != nil, let z = bottom(model, "button") { seen.insert(Int(z * 100)) }
         }
         #expect(seen.count > 5, "it moves")
         model.stopMotionPlay()

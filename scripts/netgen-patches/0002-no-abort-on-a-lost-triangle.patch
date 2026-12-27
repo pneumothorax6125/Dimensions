@@ -1,0 +1,18 @@
+diff --git a/libsrc/stlgeom/stlgeomchart.cpp b/libsrc/stlgeom/stlgeomchart.cpp
+index c0169b9..d7dbe56 100644
+--- a/libsrc/stlgeom/stlgeomchart.cpp
++++ b/libsrc/stlgeom/stlgeomchart.cpp
+@@ -609,11 +609,8 @@ int STLGeometry::TrigIsInOC(int tn, int ocn) const
+ {
+   if (tn < 1 || tn > GetNT())
+     {
+-      // assert (1);
+-      abort ();
+-      PrintSysError("STLGeometry::TrigIsInOC illegal tn: ", tn);
+-      
+-      return 0;
++      // Dimensions: it called abort(), which ended the whole app; thrown, the mesh fails and the app says so.
++      throw ngcore::Exception("the mesher lost its place on the surface");
+     }
+ 
+   /*

@@ -126,6 +126,10 @@ import simd
         #expect(order.text.contains("Material: PETG, #F5A623"), "\(order.text)")
         #expect(order.text.contains("mm layers") && order.text.contains("% infill"))
         #expect(order.text.contains("each)"), "the weight of all three, and of one")
+        let top = try face(model, SIMD3(0, 0, 1)), name = model.meshes[0].mesh.faceNames[Int(top.raw & 0xFFFFF)]
+        model.mutate("Paint") { $0.faceAppearance["a"] = [name: FaceAppearance(color: BodyColor(hex: "#0A7AFF")!)] }
+        let painted = try #require(model.orderSummary())
+        #expect(painted.text.contains("Material: PETG, #F5A623 and #0A7AFF"), "a painted face is another filament to load: \(painted.text)")
         model.setHidden(["a"], true)
         #expect(model.orderSummary() == nil)
     }

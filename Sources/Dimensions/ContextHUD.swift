@@ -29,6 +29,8 @@ struct FeatureHUD: View {
     var body: some View {
         if let id = model.dragHandle?.featureID {
             VStack(alignment: .leading, spacing: DS.Spacing.space2) {
+                // First, so the buttons stay under the pointer when a message comes or goes.
+                controls(id)
                 // Why the typed size can't be used, right where the user is looking.
                 if let problem = model.handleProblem ?? model.errorText(of: id) {
                     Text(problem)
@@ -48,11 +50,10 @@ struct FeatureHUD: View {
                         .foregroundStyle(.secondary)
                         .errorWrap(note.text, width: 320)
                 }
-                controls(id)
             }
             .touchControls()
             .padding(DS.Spacing.space3)
-            .panelMaterial(in: .rect(cornerRadius: DS.Radius.xl2))
+            .floatingMaterial(in: .rect(cornerRadius: DS.Radius.xl2))
             .fixedSize()
         }
     }
@@ -134,7 +135,8 @@ struct FeatureHUD: View {
             }
             // No default-button shortcut: it would take Return from the size field before the
             // field could store what was typed. Return in the field already means OK.
-            Button(FinishTitle.of(new: model.newFeature == id)) { model.finishFeatureEdit() }
+            // A move or a turn makes nothing, so it is never "Create".
+            Button(FinishTitle.of(new: model.newFeature == id && model.transformAxis(id) == nil)) { model.finishFeatureEdit() }
                 .help(FinishTitle.help(new: model.newFeature == id))
         }
     }
@@ -181,7 +183,7 @@ struct SketchPatternHUD: View {
             }
             .touchControls()
             .padding(DS.Spacing.space3)
-            .panelMaterial(in: .rect(cornerRadius: DS.Radius.xl2))
+            .floatingMaterial(in: .rect(cornerRadius: DS.Radius.xl2))
             .fixedSize()
         } else if let session = model.sketchSession, let setup = session.patternSetup {
             VStack(alignment: .leading, spacing: DS.Spacing.space2) {
@@ -213,7 +215,7 @@ struct SketchPatternHUD: View {
             }
             .touchControls()
             .padding(DS.Spacing.space3)
-            .panelMaterial(in: .rect(cornerRadius: DS.Radius.xl2))
+            .floatingMaterial(in: .rect(cornerRadius: DS.Radius.xl2))
             .fixedSize()
         }
     }
@@ -254,7 +256,7 @@ struct SketchMirrorBar: View {
             .touchControls()
             .padding(.horizontal, DS.Spacing.space4)
             .padding(.vertical, DS.Spacing.space2)
-            .panelMaterial(in: Capsule())
+            .floatingMaterial(in: Capsule())
             .fixedSize()
             .transition(.opacity)
         }
@@ -291,6 +293,15 @@ struct FeatureDoneBar: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
+                // Through all and To face have no size to drag, so no panel with this button; and their message asks for it.
+                if let flipped = model.isFlipped(id) {
+                    Toggle(isOn: Binding(get: { flipped }, set: { _ in model.toggleFlip(id) })) {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .toggleStyle(.button)
+                    .help("Flip the direction")
+                    .accessibilityLabel("Flip Direction")
+                }
                 if model.newFeature == id {
                     Button("Cancel") { model.cancelNewFeature() }
                         .help("Take this new step out again")
@@ -301,7 +312,7 @@ struct FeatureDoneBar: View {
             .touchControls()
             .padding(.horizontal, DS.Spacing.space4)
             .padding(.vertical, DS.Spacing.space2)
-            .panelMaterial(in: .capsule)
+            .floatingMaterial(in: .capsule)
             .fixedSize()
             .transition(.opacity)
         }

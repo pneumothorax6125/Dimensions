@@ -12,7 +12,7 @@ enum StressPanel {
     /// One test's standing, in a word or two.
     @MainActor static func verdict(of id: String, _ model: DocumentModel) -> String {
         if let test = model.document.stressTests.first(where: { $0.id == id }), model.stressTurn(test) != nil { return "The part was turned" }
-        if model.stressFailures[id] != nil { return "Couldn't be tested" }
+        if model.stressFailure(id) != nil { return "Couldn't be tested" }
         guard let o = model.stressOutcomes[id] else { return "Not run yet" }
         if model.stressStale(id) { return "Changed, run again" }
         return answer(o, longTerm: model.document.stressTests.first { $0.id == id }?.longTerm ?? true).verdict
@@ -23,11 +23,12 @@ enum StressPanel {
         var verdict: String, value: String?, tone: PanelTone, line: String, advice: String
     }
 
-    static func answer(_ o: StressOutcome, longTerm: Bool) -> Answer {
+    static func answer(_ o: StressOutcome, longTerm: Bool, tape: Bool = false) -> Answer {
         let worst = o.margin(longTerm: longTerm)
         if o.material.soft { return softAnswer(worst, maxBend: o.result.maxDisplacement, bendsTooFar: o.bendsTooFar, longTerm: longTerm) }
         return Answer(verdict: verdict(worst), value: "\(times(worst))×", tone: tone(worst), line: plainLine(worst, longTerm: longTerm),
-                      advice: advice(worst, layersFirst: o.layerMargin < o.margin))
+                      advice: advice(worst, layersFirst: o.layerMargin < o.margin,
+                                     tapeHolds: !tape || tapeLines(o, longTerm: longTerm).allSatisfy(\.ok)))
     }
 
     /// The same for TPU: what counts is how far it bends, since it does that long before it breaks. `worst` is against the
@@ -65,8 +66,11 @@ enum StressPanel {
     }
 
     /// What to do about it. The view shows where: red is at its limit.
-    static func advice(_ worst: Double, layersFirst: Bool) -> String {
-        if worst >= comfortable { return "Strong enough for this weight. Now see how it prints." }
+    static func advice(_ worst: Double, layersFirst: Bool, tapeHolds: Bool = true) -> String {
+        if worst >= comfortable {
+            return tapeHolds ? "Strong enough for this weight. Now see how it prints."
+                : "The part itself carries this weight, but not on this tape. Fix it another way, or give the tape more room."
+        }
         let layers = layersFirst ? "It would split between its printed layers first. " : ""
         return layers + "Make it thicker where its colour is nearest red, or round the inner corner there with a fillet."
     }
@@ -220,6 +224,15 @@ enum StressPanel {
 
     /// Said while nothing is fixed.
     static let onDeskLine = "The test assumes it doesn't slide. Screwed, glued or taped on instead? Click there, then Fixed here."
+
+    /// Said while there is no weight either: where the part would stand is looked for once there is one.
+    static let notFixedYet = "If the part is screwed, glued or taped on, click there, then Fixed here. Otherwise it stands on the desk."
+
+    /// Under Fixed, while nothing is.
+    static func fixedLine(_ test: StressSetup, onDesk: Bool) -> String {
+        if onDesk { return onDeskLine }
+        return test.pushes.isEmpty && !test.ownWeight ? notFixedYet : noFlatBottom
+    }
 
     /// What to do next, until the test has a weight and something that keeps the part in place: a fixed face, or (`onDesk`)
     /// its own flat bottom on the desk. Nil when there is nothing left to say.

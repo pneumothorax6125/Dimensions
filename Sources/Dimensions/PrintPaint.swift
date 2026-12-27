@@ -506,22 +506,30 @@ private struct LayerRangeRow: View {
     let title: String
 
     var body: some View {
-        HStack(spacing: DS.Spacing.space3) {
-            Text(title).lineLimit(1)
-            field("From", range.from) { $0.from = $1 }
-            Text("to")
-            field("To", range.to) { $0.to = $1 }
-            Text("mm")
-            Spacer(minLength: 0)
-            Picker("Layer height", selection: Binding(get: { range.layer }, set: { v in change { $0.layer = v } })) {
-                ForEach(DocumentModel.printLayerHeights, id: \.self) { Text(String(format: "%g", $0)).tag($0) }
+        // Two lines: on one, the column is too narrow and the words are squeezed to a letter's width.
+        VStack(alignment: .leading, spacing: DS.Spacing.space3) {
+            HStack(spacing: DS.Spacing.space3) {
+                Text(title).lineLimit(1)
+                Spacer(minLength: 0)
+                Picker("Layer height", selection: Binding(get: { range.layer }, set: { v in change { $0.layer = v } })) {
+                    ForEach(DocumentModel.printLayerHeights, id: \.self) { Text(String(format: "%g mm", $0)).tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+                Button { model.setPrintChoice("Layer Height") { $0.remove(range) } } label: { Image(systemName: "minus.circle") }
+                    .buttonStyle(.borderless)
+                    .help("Print these layers like the others")
+                    .accessibilityLabel("Remove layer range")
             }
-            .labelsHidden()
+            HStack(spacing: DS.Spacing.space3) {
+                Text("from")
+                field("From", range.from) { $0.from = $1 }
+                Text("to")
+                field("To", range.to) { $0.to = $1 }
+                Text("mm up")
+            }
+            .foregroundStyle(.secondary)
             .fixedSize()
-            Button { model.setPrintChoice("Layer Height") { $0.remove(range) } } label: { Image(systemName: "minus.circle") }
-                .buttonStyle(.borderless)
-                .help("Print these layers like the others")
-                .accessibilityLabel("Remove layer range")
         }
     }
 
@@ -532,7 +540,7 @@ private struct LayerRangeRow: View {
     }
 
     private func field(_ name: String, _ value: Double, _ set: @escaping (inout LayerRange, Double) -> Void) -> some View {
-        TextField(name, value: Binding(get: { value }, set: { v in change { set(&$0, v) } }), format: .number.precision(.fractionLength(0...2)))
+        NumberField(title: name, value: Binding(get: { value }, set: { v in change { set(&$0, v) } }), live: false)
             .labelsHidden()
             .frame(width: 46)
             .multilineTextAlignment(.trailing)
@@ -548,11 +556,11 @@ private struct ColorChangeRow: View {
         let top = model.printHeight(of: change.body) ?? change.height
         HStack(spacing: DS.Spacing.space4) {
             Text(title).lineLimit(1)
-            TextField("Height", value: Binding(get: { change.height }, set: { h in
+            NumberField(title: "Height", value: Binding(get: { change.height }, set: { h in
                 var c = change
-                c.height = model.layerEnd(h)
+                c.height = h
                 model.replace(change, with: c)
-            }), format: .number.precision(.fractionLength(0...2)))
+            }), limit: { model.layerEnd($0) }, live: false)
                 .labelsHidden()
                 .frame(width: 52)
                 .multilineTextAlignment(.trailing)

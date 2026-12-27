@@ -332,6 +332,10 @@ import simd
         try await settle(model)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
+        let untested = try await rig.service.exportFile(documentID: id, bodyIDs: nil, format: "stl", fileName: "a", folder: folder)
+        #expect(!untested.message.contains("strength test"), "this part has none: \(untested.message)")
+        #expect(untested.message.contains("Laid out for printing"), "the choice's own name: \(untested.message)")
+        model.mutate("Add Test") { $0.stressTests = [StressSetup(body: "slab")] }
         let stl = try await rig.service.exportFile(documentID: id, bodyIDs: nil, format: "stl", fileName: "a", folder: folder)
         #expect(stl.message.contains("strength test"), "\(stl.message)")
         let step = try await rig.service.exportFile(documentID: id, bodyIDs: nil, format: "step", fileName: "a", folder: folder)

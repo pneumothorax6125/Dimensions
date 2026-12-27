@@ -117,7 +117,9 @@ final class DocumentModel {
     func beforeThrough(_ id: FeatureID) -> String { sizeBeforeThrough[id] ?? "10 mm" }
     func rememberBeforeThrough(_ size: String, of id: FeatureID) { sizeBeforeThrough[id] = size }
 
-    var selection: [PickID] = []
+    var selection: [PickID] = [] {
+        didSet { if stressPushOpen, selection != oldValue { stressPushOpen = false } }  // a new pick starts at Fixed here / Push again
+    }
     private(set) var hovered: PickID?
     private var selectedFeatureStorage: FeatureID?
     /// A sketch whose Edit / Delete bar (the iPad's) was put away: by finishing it, or by tapping empty space while it was picked. Picking
@@ -207,6 +209,8 @@ final class DocumentModel {
     @ObservationIgnored var documentBeforeNewFeature: CADDocument?
     /// The bodies that came in with it (see `add`).
     @ObservationIgnored var newFeatureBrought: [FeatureID] = []
+    /// The parameters made with the new feature (a print shape's sizes), which Cancel takes out with it.
+    @ObservationIgnored var newFeatureParameters: Set<String> = []
     /// `newFeature` has not been through a complete rebuild yet: if that one fails, the feature is taken out again.
     @ObservationIgnored private var newFeatureUnbuilt = false
     /// A tool waiting for the user to pick what it needs (a profile, a path, a face...). See DesignTools.swift.
@@ -386,8 +390,11 @@ final class DocumentModel {
     /// The bodies (as built then) and setup each outcome was worked out for; a rebuilt body or a changed setup makes it out
     /// of date.
     @ObservationIgnored var stressRanOn: [String: StressBasis] = [:]
-    /// Why a test's last run gave no result, by test id; gone once it is run again.
+    /// Why a test's last run gave no result, by test id; gone once it is run again. Read it with `stressFailure`, which leaves out
+    /// what no longer counts.
     var stressFailures: [String: String] = [:]
+    /// The part, the setup and the infill each of those was about.
+    @ObservationIgnored var stressFailedOn: [String: StressBasis] = [:]
     /// Which way the part lay for tests whose file doesn't say (StressTurn.swift), and whether each part was turned since.
     @ObservationIgnored var stressFacing: [String: [StressSetup.FaceDirection]] = [:]
     @ObservationIgnored var stressTurnCache: [String: (revision: Int, before: [StressSetup.FaceDirection], turn: simd_quatd?)] = [:]
@@ -856,6 +863,18 @@ final class DocumentModel {
         return document.locked.contains(id)
     }
 
+    /// Whether the pointer passes over a pick without lighting it up: something locked, or a body while a sketch tool is used that
+    /// does nothing with it.
+    func passesOver(_ pick: PickID) -> Bool {
+        if isLockedPick(pick) { return true }
+        guard let tool = sketchSession?.tool else { return false }
+        switch pick.kind {
+        case .face: return tool != .intersect
+        case .edge: return ![.projectEdge, .projectAgain, .intersect].contains(tool)
+        default: return false
+        }
+    }
+
     /// Bodies and sketches that own what's selected in the viewport: highlighted in the browser.
     /// The body selected as a whole (from the browser), if that's what's selected.
     var selectedBody: FeatureID? {
@@ -1031,6 +1050,12 @@ final class DocumentModel {
         }
     }
 
+    /// The panel's + button: a new parameter whose name has the keyboard, ready to be typed.
+    func addParameterToName() {
+        addParameter()
+        pendingParameterRename = document.parameters.last?.name
+    }
+
     /// Marks a parameter as a guess that is still to be measured, or takes the mark off.
     func setToMeasure(_ name: String, _ on: Bool) {
         mutate(on ? "Mark \(name) to Measure" : "Mark \(name) Measured") { doc in
@@ -1095,6 +1120,8 @@ final class DocumentModel {
     var pendingFolderRename: String?
     /// The same for a folder just made in the Parameters list.
     var pendingParameterFolderRename: String?
+    /// A parameter just made with +, whose name the Parameters list opens for typing.
+    var pendingParameterRename: String?
 
     /// Makes a folder (inside `parent`, or at the top), with these items in it, and returns its id.
     @discardableResult
@@ -1575,6 +1602,7 @@ final class DocumentModel {
     }
 
     func updateFeature(_ id: FeatureID, _ actionName: String, _ change: (inout Feature) -> Void) {
+        if handleDraft != nil { storeTypedSize() }  // typed beside the arrow, then a choice in the Inspector: both stay
         mutate(actionName) { doc in
             if let i = doc.index(of: id) { change(&doc.features[i]) }
         }
@@ -1721,7 +1749,9 @@ final class DocumentModel {
         newFeatureShrink = nil
         handleNote = note.map { (feature.id, $0) }
         let alreadyHidden = document.hidden
+        let known = Set(document.parameters.map(\.name))
         mutate(action ?? "Add \(stepType(feature))") { prepare(&$0); $0.addFeature(feature) }
+        newFeatureParameters = Set(document.parameters.map(\.name)).subtracting(known)
         if isRegenerating {
             sketchesHiddenPendingRebuild = Set(feature.sketchesUsed).subtracting(alreadyHidden)
             highlightPendingRebuild = highlighted
@@ -1917,6 +1947,27 @@ final class DocumentModel {
         return true
     }
 
+    /// A just-made draft that was tried the other way round, and the rebuild that showed why the first way failed.
+    @ObservationIgnored private var newDraftTurned: (id: FeatureID, first: RegenResult)?
+
+    /// A just-made draft whose faces can't lean in often can lean out: it then starts that way, with its dial to change it,
+    /// instead of an alert that names an angle there is nowhere left to type. False when it was tried already, or is no draft.
+    private func turnNewDraft(_ id: FeatureID, failed r: RegenResult) -> Bool {
+        guard newDraftTurned?.id != id, let i = document.index(of: id), case .draft(var d) = document.features[i].kind,
+              let angle = try? parameterValues.value(of: d.angle, kind: .angle), angle > 0 else { return false }
+        newDraftTurned = (id, r)
+        d.angle = formatDimension(-angle, kind: .angle)
+        var doc = document
+        doc.features[i].kind = .draft(d)
+        document = doc  // quietly, as part of making the feature: undo takes the whole feature away
+        documentRevision += 1
+        onDocumentChange?(doc)
+        handleNote = (id, "These faces can't lean in by \(UnitKind.angle.format(angle)), so they lean the other way. Type another angle to change it.")
+        newFeatureUnbuilt = true
+        regenerate()
+        return true
+    }
+
     private func noteProgress(_ step: RegenProgress) {
         guard isRegenerating else { return }  // the rebuild finished while this was on its way
         regenProgress = step
@@ -1982,9 +2033,9 @@ final class DocumentModel {
             if r.errors[id] != nil {
                 // A new fillet or chamfer starts at a size that may be too big for these edges: take the largest of
                 // half, a quarter... that builds, and leave its handle to change it.
-                if shrinkNewEdgeFeature(id) { return }
+                if shrinkNewEdgeFeature(id) || turnNewDraft(id, failed: r) { return }
                 // A tool that fails leaves nothing in the timeline: the feature goes, the model stays as it was.
-                dropFailedNewFeature(id, rebuilt: r)
+                dropFailedNewFeature(id, rebuilt: newDraftTurned?.id == id ? newDraftTurned!.first : r)
                 return
             }
         }
@@ -2040,6 +2091,28 @@ final class DocumentModel {
     }
 
     func fitView() { fitRevision += 1 }
+
+    /// What Fit All and the standard views bring into view: the bodies as drawn now and, in Design, the sketches that show
+    /// (while one is edited: that one, as it is now).
+    var fitBounds: (min: SIMD3<Float>, max: SIMD3<Float>)? {
+        guard workspace == .design else { return explodedSceneBounds }
+        var corners: [SIMD3<Float>] = explodedSceneBounds.map { [$0.min, $0.max] } ?? []
+        func add(_ frame: Frame, _ extent: (min: SIMD2<Double>, max: SIMD2<Double>)) {
+            for (u, v) in [(extent.min.x, extent.min.y), (extent.max.x, extent.min.y), (extent.min.x, extent.max.y), (extent.max.x, extent.max.y)] {
+                corners.append(SIMD3<Float>(frame.point(u, v)))
+            }
+        }
+        if let session = sketchSession {
+            let points = session.sketch.curves.flatMap { SketchOverlayBuilder.polyline($0, in: session.sketch) }.filter { $0.x.isFinite && $0.y.isFinite }
+            if let first = points.first { add(session.frame, points.reduce((first, first)) { (simd_min($0.0, $1), simd_max($0.1, $1)) }) }
+        } else {
+            for id in sketchSlots where isSketchShown(id) {
+                if let built = result?.sketches[id], let extent = Self.sketchExtent(built) { add(built.frame, extent) }
+            }
+        }
+        guard let first = corners.first else { return nil }
+        return corners.reduce((first, first)) { (simd_min($0.0, $1), simd_max($0.1, $1)) }
+    }
 
     // MARK: selection
 
@@ -2242,6 +2315,16 @@ final class DocumentModel {
     /// The origin planes are offered while choosing where to sketch or where to put a primitive.
     var showsOriginPlanes: Bool { isPickingSketchPlane || pendingTool?.showsPlanes == true }
 
+    /// A session for drawing in a new sketch or one opened again, able to ask where its plane cuts a body (Intersect).
+    private func newSession(_ id: FeatureID, _ frame: Frame, _ sketch: Sketch) -> SketchSession {
+        let session = SketchSession(featureID: id, frame: frame, sketch: sketch, parameters: parameterValues)
+        session.sectionsOf = { [weak self] body in
+            guard let self, let session = self.sketchSession, let b = self.result?.body(body) else { return [] }
+            return Regenerator.sectionSnaps(of: b, id: body, frame: session.frame)
+        }
+        return session
+    }
+
     func beginSketch(on plane: PlaneRef) {
         ensureDesignWorkspace()
         let frame: Frame
@@ -2254,7 +2337,7 @@ final class DocumentModel {
         }
         isPickingSketchPlane = false
         let feature = Feature(name: document.nextName("Sketch"), .sketch(SketchFeature(plane: plane, sketch: Sketch())))
-        sketchSession = SketchSession(featureID: feature.id, frame: frame, sketch: Sketch(), parameters: parameterValues)
+        sketchSession = newSession(feature.id, frame, Sketch())
         updateSketchReferences()
         selection = []
         selectedFeature = feature.id
@@ -2306,11 +2389,7 @@ final class DocumentModel {
         }
         isPickingSketchPlane = false
         pendingTool = nil
-        sketchSession = SketchSession(featureID: id, frame: frame, sketch: sf.sketch, parameters: parameterValues)
-        sketchSession?.sectionsOf = { [weak self] body in
-            guard let self, let session = self.sketchSession, let b = self.result?.body(body) else { return [] }
-            return Regenerator.sectionSnaps(of: b, id: body, frame: session.frame)
-        }
+        sketchSession = newSession(id, frame, sf.sketch)
         selection = []
         selectedFeature = id
         regenerate()
@@ -2559,6 +2638,7 @@ final class DocumentModel {
         // The curve of another sketch under the cursor counts as an edge too (Project Edge brings either in).
         m.edge = m.pick.flatMap(edgeRef(of:)) ?? m.pick.flatMap(curve(of:)).map { EdgeRef(body: $0.sketch, edge: $0.curve) }
         if let pick = m.pick, pick.isFace || pick.isEdge, pick.body >= 0, pick.body < meshes.count { m.body = meshes[pick.body].id }  // Intersect
+        if m.body == nil, m.phase == .down, session.tool == .intersect, sketchSlice, let uv = m.uv { m.body = bodyCut(at: uv, in: session.frame) }
         let r = session.handle(m)
         if m.phase != .moved || !session.clicks.isEmpty || session.anglePicks != nil || (session.tool == .gear && session.gearActive == nil) { overlayRevision += 1 }  // the ghost gear and a placing angle follow the cursor
         commitSketch(r.commit)
@@ -2571,6 +2651,7 @@ final class DocumentModel {
         session.cancelPattern()  // a command works on the sketch as it is, not with the pattern's copies shown
         session.cancelMirror()
         session.cancelOffset()   // nor with an offset's preview
+        session.message = nil    // an earlier refusal is not about this command
         commitSketch(command(session))
     }
 
@@ -2670,8 +2751,10 @@ final class DocumentModel {
     /// sketches with pickable profiles and curves, plus the origin planes and the drag handle.
     func sketchOverlay() -> SketchOverlay {
         var o = SketchOverlay()
-        o.images = imageDraws()
-        o.imageBorder = imageBorder()
+        if !rendersWithoutSketchesAndPlanes {  // a picture that was traced from is not part of the part
+            o.images = imageDraws()
+            o.imageBorder = imageBorder()
+        }
         if let session = sketchSession {
             // The other sketches first, dimmed and not pickable: something to place this one against.
             // Project Edge can click their curves, to bring them into this sketch.
@@ -3143,8 +3226,10 @@ final class DocumentModel {
         case .move(let mf):
             guard let middle = manipulatorMiddle(id, mf) else { return nil }
             let dir = Regenerator.direction(mf.arrow)
-            if mf.rotating { return handle("Rotate \(mf.arrow.rawValue)", middle, dir, mf.turn(mf.arrow), unit: .angle, negative: true) }
-            return handle("Move \(mf.arrow.rawValue)", middle, dir, mf.distance(mf.arrow), negative: true)
+            var h = mf.rotating ? handle("Rotate \(mf.arrow.rawValue)", middle, dir, mf.turn(mf.arrow), unit: .angle, negative: true)
+                : handle("Move \(mf.arrow.rawValue)", middle, dir, mf.distance(mf.arrow), negative: true)
+            h.allowsZero = true  // back where it was, or not along this axis
+            return h
         case .rotate(let rf):
             guard let inputs = result.featureInputs[id], let center = Regenerator.center(of: Array(inputs.values)),
                   let box = inputs.values.first?.bounds else { return nil }

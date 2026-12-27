@@ -18,7 +18,7 @@ enum NavAction: String, Codable, CaseIterable, Identifiable {
         case .orbit: return "Orbit"
         case .pan: return "Pan"
         case .zoom: return "Zoom"
-        case .roll: return "Roll (sketch)"
+        case .roll: return "Roll"
         case .none: return "Off"
         }
     }

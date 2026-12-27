@@ -90,24 +90,8 @@ extern "C" SMTetMesh *sm_mesh_surface(const double *xyz, uint32_t triangleCount,
     Ng_STL_Geometry *g;
     ~Freed() { Ng_STL_DeleteGeometry(g); }
   } freed{geometry};
-  Ng_Result r = Ng_STL_InitSTLGeometry(geometry);
-  if (r != NG_OK) { fail(error, errorSize, "the surface is not closed or not valid", r); return nullptr; }
-
-  Ng_Meshing_Parameters mp;
-  mp.maxh = maxSize;
-  mp.minh = minSize;
-  mp.closeedgeenable = closeEdges;
-  mp.optvolmeshenable = 1;
-  mp.second_order = 0;
-  Ng_Mesh *mesh = Ng_NewMesh();
-  r = Ng_STL_MakeEdges(geometry, mesh, &mp);
-  // MakeEdges starts the mesh's sizes afresh, so the finer spots are asked for after it.
-  for (uint32_t i = 0; i < refineCount; i++) {
-    double p[3] = {refinePoints[3 * i], refinePoints[3 * i + 1], refinePoints[3 * i + 2]};
-    Ng_RestrictMeshSizePoint(mesh, p, refineSizes[i]);
-  }
-  // A stopped Netgen throws "Meshing stopped" from some of its steps; uncaught, that ends the whole app. Any error it
-  // throws becomes a failed step here.
+  // A stopped Netgen throws "Meshing stopped" from some of its steps, and it throws when it loses its way on a surface
+  // (scripts/netgen-patches/0002); uncaught, that ends the whole app. Any error it throws becomes a failed step here.
   bool threw = false;
   auto run = [&](auto step) -> Ng_Result {
     try {
@@ -121,6 +105,23 @@ extern "C" SMTetMesh *sm_mesh_surface(const double *xyz, uint32_t triangleCount,
     }
     return NG_ERROR;
   };
+  Ng_Result r = run([&] { return Ng_STL_InitSTLGeometry(geometry); });
+  if (threw) return nullptr;
+  if (r != NG_OK) { fail(error, errorSize, "the surface is not closed or not valid", r); return nullptr; }
+
+  Ng_Meshing_Parameters mp;
+  mp.maxh = maxSize;
+  mp.minh = minSize;
+  mp.closeedgeenable = closeEdges;
+  mp.optvolmeshenable = 1;
+  mp.second_order = 0;
+  Ng_Mesh *mesh = Ng_NewMesh();
+  r = run([&] { return Ng_STL_MakeEdges(geometry, mesh, &mp); });
+  // MakeEdges starts the mesh's sizes afresh, so the finer spots are asked for after it.
+  for (uint32_t i = 0; i < refineCount; i++) {
+    double p[3] = {refinePoints[3 * i], refinePoints[3 * i + 1], refinePoints[3 * i + 2]};
+    Ng_RestrictMeshSizePoint(mesh, p, refineSizes[i]);
+  }
   if (r == NG_OK && !cancelled()) r = run([&] { return Ng_STL_GenerateSurfaceMesh(geometry, mesh, &mp); });
   // A cancelled Netgen gives up partway and may still answer OK: what it made is thrown away.
   if (cancelled()) { fail(error, errorSize, "cancelled", 0); Ng_DeleteMesh(mesh); return nullptr; }

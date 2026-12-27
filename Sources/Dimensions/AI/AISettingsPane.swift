@@ -60,7 +60,7 @@ struct AISettingsPane: View {
                 }
                 activitySection
                 Section {
-                    DisclosureGroup("Advanced") { advanced }
+                    FoldedRows("Advanced") { advanced }
                 }
             }
         }

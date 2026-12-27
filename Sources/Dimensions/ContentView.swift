@@ -20,6 +20,8 @@ struct ContentView: View {
             // Every open (and the first save) draws a new picture of the part for the recent parts list.
             .onAppear { captureThumbnail() }
             .onChange(of: fileURL) { captureThumbnail() }
+            // Revert To gives the window a new copy of the part: everything in it (the view, Undo…) is made again for that one.
+            .id(ObjectIdentifier(file.model))
     }
 
     /// Tells the document which file it is shown from and has it draw a new picture of the part.
@@ -133,8 +135,8 @@ struct DocumentWindow: View {
         documentContent
         .toolbar {
             // The open parts, right of the window buttons, in place of the system's tab bar (see `WindowTabStrip`).
-            TabStripToolbarItem(chrome: chrome, layout: tabStrip)
-            SectionedToolbar(sections: nativeSections, titled: titled)
+            TabStripToolbarItem(chrome: chrome, layout: tabStrip, overStudioFloor: model.renderView)
+            SectionedToolbar(sections: nativeSections, titled: titled, overStudioFloor: model.renderView)
             if showsTools {
                 ToolbarItem(placement: .primaryAction) { UndoRedoButtons(model: model, ink: nil) }
             }
@@ -172,6 +174,11 @@ struct DocumentWindow: View {
             #if os(macOS)
             importPendingFile()
             Task { await model.checkOriginals() }
+            chrome.cameToFront = { [weak model] in
+                guard let model else { return }
+                if AIFeature.isAvailable { DocumentRegistry.shared.activate(model) }
+                Task { await model.checkOriginals() }  // an original may have been changed in another tab or window
+            }
             model.hostDocument = { [weak chrome] in chrome?.document }  // so an assistant can save the part
             model.nameHostDocument = { [weak chrome] in chrome?.nameUnsavedPart($0) }
             #endif
@@ -186,7 +193,6 @@ struct DocumentWindow: View {
         .onChange(of: guide.isActive) { if guide.isActive, model.workspace == .start { model.setWorkspace(.design) } }
         .onChange(of: activeState) {
             if AIFeature.isAvailable, activeState == .key { DocumentRegistry.shared.activate(model) }
-            if activeState == .key { Task { await model.checkOriginals() } }  // an original may have been changed in another window
         }
         .onChange(of: fileURL) { old, _ in
             model.fileURL = fileURL
@@ -241,7 +247,7 @@ struct DocumentWindow: View {
     private var documentContent: some View {
         DocumentPanels(model: model, guide: guide, viewport:
                         ViewportView(model: model, sceneRevision: model.sceneRevision, overlayRevision: model.overlayRevision,
-                             highlighted: model.highlighted, fitRevision: model.fitRevision,
+                             highlighted: model.highlighted, picked: model.selection, fitRevision: model.fitRevision,
                              cameraRevision: model.cameraCommand?.revision ?? 0, orthographic: model.orthographic,
                              visualStyle: model.visualStyle, printPreview: model.printPreview,
                              printLayer: model.printLayer, printNozzle: model.printNozzle,
@@ -451,7 +457,7 @@ struct LoadingCard: View {
             if let cancel { Button("Cancel", role: .cancel, action: cancel) }
         }
         .padding(DS.Spacing.space8)
-        .panelMaterial(in: .rect(cornerRadius: DS.Radius.window))
+        .floatingMaterial(in: .rect(cornerRadius: DS.Radius.window))
         .accessibilityElement(children: cancel == nil ? .combine : .contain)
     }
 }
@@ -567,7 +573,7 @@ struct StatusBar: View {
             Text(Hint.text(model.moldStatusText)).foregroundStyle(.secondary)
         } else if let session = model.sketchSession {
             hintText(session.statusText)
-                .foregroundStyle(session.message != nil || session.solve?.status == .failed ? Color.red : Color.secondary)
+                .foregroundStyle(session.messageIsRefusal || session.solve?.status == .failed ? Color.red : Color.secondary)
         } else if model.isPickingSketchPlane {
             hintText(DocumentModel.sketchPlanePrompt + " · Esc to cancel")
         } else if model.pickingSideDown {
@@ -669,7 +675,7 @@ struct Sidebar: View {
                         }
                         HeaderIconButton(systemImage: "plus", help: "Add a parameter") {
                             model.parametersOpen = true  // show the new one
-                            model.addParameter()
+                            model.addParameterToName()
                         }
                     }
                 }) {
@@ -871,7 +877,8 @@ struct ParametersList: View {
     private func row(_ p: Parameter) -> some View {
         ParameterRow(model: model, parameter: p, selected: false,
                          active: focused == p.name || renaming == p.name, renaming: renamingBinding(p.name),
-                         valueFocused: focusBinding(p.name), tabbed: { moveFocus(from: p.name, backwards: $0) })
+                         valueFocused: focusBinding(p.name), tabbed: { moveFocus(from: p.name, backwards: $0) },
+                         named: { name in DispatchQueue.main.async { focused = name } })  // once the renamed row is there
                 // The ring stays well inside the row: the list clips its rows (a ring on the edge lost its corners), so the row has room
                 // all round (padding) and the ring is drawn a little way in from the edge of that room (negative outset).
                 .padding(.horizontal, 8)
@@ -934,6 +941,12 @@ struct ParametersList: View {
         })
         .onChange(of: model.pendingParameterFolderRename) {
             if let id = model.pendingParameterFolderRename { renamingFolder = id; model.pendingParameterFolderRename = nil }
+        }
+        .onChange(of: model.pendingParameterRename, initial: true) {  // initial: + also opens a closed panel
+            guard let name = model.pendingParameterRename else { return }
+            query = ""  // a search would hide it
+            renaming = name
+            model.pendingParameterRename = nil
         }
         .contextMenu(forSelectionType: String.self) { tags in
             if tags.isEmpty {
@@ -1773,6 +1786,8 @@ struct InlineNameField: View {
     let name: String
     let commit: (String) -> Void
     let cancel: () -> Void
+    /// Tab pressed, with the name typed, once it is kept; nil leaves Tab to the system.
+    var tabbed: ((String) -> Void)?
     @State private var draft = ""
     @State private var done = false
     /// The field has had the keyboard; losing it before that (the row settling after a context menu closes) isn't a click away.
@@ -1789,6 +1804,12 @@ struct InlineNameField: View {
                 DispatchQueue.main.async { focused = true }
             }
             .onSubmit { finish(keep: true) }
+            .onKeyPress(keys: [.tab], phases: [.down]) { _ in
+                guard let tabbed else { return .ignored }
+                finish(keep: true)
+                tabbed(draft)
+                return .handled
+            }
             .platformExit { finish(keep: false) }
             .onChange(of: focused) { if focused { hadFocus = true } else if hadFocus { finish(keep: true) } }
     }
@@ -2000,6 +2021,8 @@ struct ParameterRow: View {
     @Binding var valueFocused: Bool
     /// Tab or Shift-Tab pressed in the value field.
     let tabbed: (Bool) -> Void
+    /// Tab pressed in the name field: the keyboard goes on to the value of the parameter with this name (the new one).
+    let named: (String) -> Void
     @Environment(\.accent) private var accent
     /// Why the last rename was refused (a taken or invalid name).
     @State private var renameError: String?
@@ -2065,7 +2088,9 @@ struct ParameterRow: View {
                     InlineNameField(name: parameter.name, commit: { new in
                         renameError = model.renameParameter(parameter.name, to: new)
                         renaming = false
-                    }, cancel: { renaming = false })
+                    }, cancel: { renaming = false }, tabbed: { typed in
+                        if model.document.parameters.contains(where: { $0.name == typed }) { named(typed) }  // not when it was refused
+                    })
                     .font(.body.monospaced())
                 } else {
                     // Drawn like a text field, so it reads as editable; the whole stretch up to the value is the handle.
@@ -2113,7 +2138,7 @@ struct ParameterRow: View {
                 .help("Length, angle or plain number")
             }
             if let renameError {
-                Text(renameError).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                Text(renameError).font(.caption).foregroundStyle(.red).lineLimit(3).fixedSize(horizontal: false, vertical: true)
             }
             ExpressionField(text: scrub?.expression ?? parameter.expression, excluding: parameter.name, nudges: true,
                             focusRequest: $valueFocused, tabbed: tabbed) { model.setParameter(parameter.name, expression: $0) }
@@ -2214,6 +2239,39 @@ struct UnitMenuHandle: View {
 }
 
 #if os(macOS)
+/// Sits over a text field in a list row and hands it the clicks: the list itself only lets a click on the text through to the
+/// field, so the empty part of the box, most of it with a short value, did nothing.
+private struct FieldClickHandle: NSViewRepresentable {
+    func makeNSView(context: Context) -> HandleView { HandleView() }
+    func updateNSView(_ view: HandleView, context: Context) {}
+
+    final class HandleView: NSView {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .iBeam) }
+
+        override func mouseDown(with event: NSEvent) {
+            guard let window, let field = field(at: event.locationInWindow) else { return super.mouseDown(with: event) }
+            if field.currentEditor() == nil { window.makeFirstResponder(field) }
+            field.currentEditor()?.mouseDown(with: event)  // puts the caret there, and selects on a drag or double-click
+        }
+
+        /// The text field under this view.
+        private func field(at point: NSPoint) -> NSTextField? {
+            func search(_ view: NSView) -> NSTextField? {
+                if let field = view as? NSTextField, field.isEditable, field.convert(field.bounds, to: nil).insetBy(dx: -4, dy: -4).contains(point) { return field }
+                return view.subviews.lazy.compactMap(search).first
+            }
+            var above = superview
+            while let view = above {
+                if let found = search(view) { return found }
+                if view is NSTableRowView { return nil }
+                above = view.superview
+            }
+            return nil
+        }
+    }
+}
+
 /// Sits over a title that can be dragged to change a value. It takes the mouse itself, because a
 /// list row's own tracking swallows drags that start in SwiftUI content.
 private struct ScrubHandle: NSViewRepresentable {
@@ -2375,6 +2433,9 @@ struct ExpressionField: View {
             .font(monospaced ? .body.monospaced() : .body)
             .focused($focused)
             .fieldAppearance(inSelectableRow: inSelectableRow, focused: focused)
+            #if os(macOS)
+            .overlay { if focusRequest != nil { FieldClickHandle() } }  // a field in a list row
+            #endif
             .numericEntry(if: completes)  // a size or an expression (not a name, nor the words of a text): the iPad's number pad
             .completesParameters(completes ? completionModel : nil, excluding: excluding, focused: focused)
             .onKeyPress(phases: [.down, .repeat]) { press in
@@ -2522,15 +2583,13 @@ struct SketchToolbar: View {
     /// How much of the toolbar the window has room for.
     var layout = ToolbarLayout.full
     private var shortcuts = ShortcutStore.shared  // the tooltips and keys shown follow the user's changes
-    @State private var constrainOpen = false
     @Environment(\.toolTitles) private var showsTitles
     @Environment(\.controlActiveState) private var activeState
     @AppStorage(Preferences.sketchPaper) private var sketchPaper = Preferences.SketchPaper.blue
 
-    /// The way each drawing button draws until the user picks another (the button then draws that way).
-    @State private var lastMode: [String: String] = [:]
+    // No `@State` here: the window shows `sections`, not this view itself, so nothing would be remembered. It is kept in the session.
 
-    private var groups: [ToolGroupSpec] {
+    var groups: [ToolGroupSpec] {
         let create = [drawing("Lines", SketchTool.lines), drawing("Point", SketchTool.points), drawing("Rectangles", SketchTool.rectangles),
                       drawing("Circles", SketchTool.circles), drawing("Arcs", SketchTool.arcs),
                       drawing("Other Geometry", SketchTool.otherGeometry), drawing("Text", SketchTool.texts),
@@ -2556,11 +2615,11 @@ struct SketchToolbar: View {
     private func menu(_ title: String, _ items: [GroupTool], keys: String? = nil) -> GroupTool {
         let modes = items.map { item in
             GroupTool(id: item.id, title: item.title, icon: item.icon, help: item.help, shortcut: item.shortcut, active: item.active, enabled: item.enabled) {
-                lastMode[title] = item.id
+                session.toolbarModes[title] = item.id
                 item.action()
             }
         }
-        let current = modes.first { $0.active } ?? modes.first { $0.id == lastMode[title] } ?? modes[0]
+        let current = modes.first { $0.active } ?? modes.first { $0.id == session.toolbarModes[title] } ?? modes[0]
         guard modes.count > 1 else {
             return GroupTool(id: title, title: title, icon: current.icon, help: current.help, shortcut: keys, active: current.active,
                              enabled: current.enabled, action: current.action)
@@ -2698,8 +2757,9 @@ struct SketchToolbar: View {
 
     private var constrain: GroupTool {
         GroupTool(id: "Constrain", title: "Constrain", icon: "constrain", help: "Constrain the selected sketch entities",
-                  popover: ToolPopover(isPresented: $constrainOpen, content: AnyView(constrainChoices))) {
-            constrainOpen = true
+                  popover: ToolPopover(isPresented: Binding(get: { session.choosingConstraint }, set: { session.choosingConstraint = $0 }),
+                                       content: AnyView(constrainChoices))) {
+            session.choosingConstraint = true
         }
     }
 
@@ -2724,7 +2784,7 @@ struct SketchToolbar: View {
                 let available = session.canApply(c)
                 Button {
                     model.sketchCommand { $0.apply(c) }
-                    constrainOpen = false
+                    session.choosingConstraint = false
                 } label: {
                     HStack(spacing: DS.Spacing.space3) {
                         Icon(c.icon, size: 16, renderedStroke: Icon.toolStroke)
@@ -2881,7 +2941,7 @@ struct DesignToolbar: View {
                 }
                 #if os(macOS)
                 modes.append(GroupTool(id: "bedEdge", title: "Bed Edge Bevel", icon: "bed-edge",
-                                       help: "Bevel the edge that stands on the bed, where the first layers are pressed wide", enabled: model.canBevelBedEdge) { model.bevelBedEdge() })
+                                       help: "Bevel the edge that stands on the bed, where the first layers are pressed wide", enabled: model.mayBevelBedEdge) { model.bevelBedEdge() })
                 #endif
             }
             return GroupTool(id: tool.id, title: tool.rawValue, icon: icon, help: help, shortcut: Shortcuts.label(.tool(tool)),
@@ -2935,6 +2995,8 @@ struct SectionedToolbar: ToolbarContent {
     let sections: [ToolSection]
     /// Whether Finish Sketch keeps its title (dropped on a narrow window).
     var titled = true
+    /// Over Render's floor, where the glass needs its dark backing to be read (as the panels there have).
+    var overStudioFloor = false
 
     var body: some ToolbarContent {
         // With no tools (Mold before a body is chosen) an empty middle keeps Undo at the right, where it always is.
@@ -2961,7 +3023,9 @@ struct SectionedToolbar: ToolbarContent {
     }
 
     private func item(_ i: Int) -> some ToolbarContent {
-        ToolbarItem(id: sections[i].id, placement: .principal) { Self.content(sections[i], titled: titled) }
+        ToolbarItem(id: sections[i].id, placement: .principal) {
+            Self.content(sections[i], titled: titled).environment(\.overStudioFloor, overStudioFloor)
+        }
     }
 
     /// What a section shows in the toolbar: on macOS 26 in a glass capsule of the app's own (`chromeGroup`), not the system's,

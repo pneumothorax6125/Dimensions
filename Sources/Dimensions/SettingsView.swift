@@ -177,7 +177,7 @@ struct SettingsView: View {
                 }
             }
             Section("Mouse") {
-                bindingsGrid(note: "The left button only navigates on empty space; on a face, an edge or a handle it selects or drags that. ⌃-click is a right-click on a Mac, and ⌘ with a button adds to the selection.") {
+                bindingsGrid(note: "The left button only navigates on empty space; on a face, an edge or a handle it selects or drags that. ⌃-click is a right-click on a Mac, and ⌘ with a button adds to the selection. Roll turns the picture like a sheet of paper, in a sketch only.") {
                     bindingsRow("Left button", $navigation.left, unavailable: [.control, .command])
                     bindingsRow("Right button", $navigation.right, unavailable: [.command])
                     bindingsRow("Middle button", $navigation.middle, unavailable: [.command])
@@ -345,11 +345,14 @@ struct SettingsView: View {
                 Text("How wide holes and nut pockets are made for bolts. Print File ▸ New Bolt Fit Test for a size you use, and click what fits under Print ▸ Bolt Fit. Sizes without a test are standard. What is already in a part stays as it is.")
             }
             LabeledContent {
-                TextField("Price", value: $filamentPrice, format: .currency(code: Locale.current.currency?.identifier ?? "USD"))
-                    .frame(width: 100)
-                    .multilineTextAlignment(.trailing)
-                    .labelsHidden()
-                    .accessibilityLabel("Filament price per kilogram")
+                HStack(spacing: DS.Spacing.space2) {
+                    NumberField(title: "Price", value: $filamentPrice, limit: { max(0, $0) })
+                        .frame(width: 80)
+                        .multilineTextAlignment(.trailing)
+                        .labelsHidden()
+                        .accessibilityLabel("Filament price per kilogram")
+                    Text(Locale.current.currency?.identifier ?? "USD").foregroundStyle(.secondary)
+                }
             } label: {
                 Text("Filament price per kg")
                 Text("Check for Printing shows what a part's filament costs. Leave it at 0 to show only the weight.")
@@ -372,8 +375,7 @@ struct SettingsView: View {
     private func volumeField(_ title: String, _ value: Binding<Double>) -> some View {
         // A size no printer has goes to the nearest one that is used, so the field never shows another size than the checks take.
         let range = Preferences.printerCustomRange
-        return TextField(title, value: Binding(get: { value.wrappedValue }, set: { value.wrappedValue = min(max($0, range.lowerBound), range.upperBound) }),
-                         format: .number.precision(.fractionLength(0...1)))
+        return NumberField(title: title, value: value, digits: 1, limit: { min(max($0, range.lowerBound), range.upperBound) })
             .help(String(format: "%g to %g mm", range.lowerBound, range.upperBound))
             .frame(width: 64)
             .multilineTextAlignment(.trailing)

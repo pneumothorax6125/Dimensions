@@ -49,6 +49,50 @@ import simd
         model.document.features.compactMap { f in if case .printShape(let s) = f.kind { s } else { nil } }
     }
 
+    /// Cancel took the shape away and left its parameters in the list, so the next one's were called HoneycombHole2.
+    @Test func cancelTakesTheParametersAwayToo() async throws {
+        let (model, _) = try await open([box(60, 40, 3)])
+        model.mutate("Add Parameter") { $0.parameters = [Parameter("Mine", "5 mm")] }
+        try await settle(model)
+        model.startPrintShape(.honeycomb)
+        try await click(model, from: SIMD3(0, 0, 50), SIMD3(0, 0, -1))
+        #expect(model.document.parameters.count == 5)
+        model.cancelNewFeature()
+        try await settle(model)
+        #expect(model.document.parameters.map(\.name) == ["Mine"])
+    }
+
+    /// A small hole is nearly all rim to the pointer: the tool that wants its wall got the edge, and the click did nothing.
+    @Test func aToolThatTakesFacesLooksPastTheEdges() async throws {
+        let (model, _) = try await open([box(60, 40, 3)])
+        #expect(model.edgesCanBePicked)
+        for tool in [DesignTool.printShape, .bolt, .thread, .screwPost] {
+            model.run(tool)
+            #expect(model.pendingTool == tool && !model.edgesCanBePicked, "\(tool)")
+        }
+        model.run(.fillet)
+        #expect(model.edgesCanBePicked)
+    }
+
+    /// The ball's size is shared with its socket, and the socket's other names were numbered as if they were taken.
+    @Test func aSocketAfterABallHasPlainNames() async throws {
+        let (model, _) = try await open([box(60, 40, 10)])
+        model.startPrintShape(.ball)
+        try await click(model, from: SIMD3(-20, 0, 50), SIMD3(0, 0, -1))
+        model.startPrintShape(.socket)
+        try await click(model, from: SIMD3(20, 0, 50), SIMD3(0, 0, -1))
+        #expect(shapes(model).count == 2)
+        #expect(!model.document.parameters.contains { $0.name.hasSuffix("2") }, "\(model.document.parameters.map(\.name))")
+    }
+
+    /// "teardrop" in ⌘K found Print Shape, which then started the shape used last.
+    @Test func searchingAShapeByNameStartsThatShape() async throws {
+        let (model, _) = try await open([box(60, 40, 3)])
+        model.printShapeStyle = .grip
+        try #require(PaletteSearch.rank("teardrop", model.paletteItems()).first).perform()
+        #expect(model.pendingTool == .printShape && model.printShapeStyle == .teardrop)
+    }
+
     @Test func eachShapeGoesOnWithOneClickAndComesOffWithOneUndo() async throws {
         let down = SIMD3<Double>(0, 0, -1)
         let sideways = try await block(16, sideways: true), upright = try await block(3.4, sideways: false)

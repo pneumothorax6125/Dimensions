@@ -45,6 +45,26 @@ import Testing
         #expect(m.selection == [face])
     }
 
+    /// Drawing on a body's face, the whole face lit up under the pointer and drowned the sketch's own lines. Only the tools that take
+    /// something from a body light it up.
+    @Test func aBodyLightsUpWhileSketchingOnlyForTheToolsThatUseIt() async throws {
+        let m = try await model()
+        let face = PickID(body: 0, face: 0), edge = PickID(body: 0, edge: 0)
+        #expect(!m.passesOver(face) && !m.passesOver(edge), "outside a sketch both light up")
+        m.editSketch("sk")
+        for tool in [SketchTool.select, .line, .circle, .dimension, .trim] {
+            m.setSketchTool(tool)
+            #expect(m.passesOver(face) && m.passesOver(edge), "\(tool)")
+            #expect(!m.passesOver(PickID(sketchCurve: 0)))
+        }
+        m.setSketchTool(.projectEdge)
+        #expect(m.passesOver(face) && !m.passesOver(edge))
+        m.setSketchTool(.projectAgain)
+        #expect(m.passesOver(face) && !m.passesOver(edge))
+        m.setSketchTool(.intersect)
+        #expect(!m.passesOver(face) && !m.passesOver(edge))
+    }
+
     @Test func aLockedBodyDoesNotLightUpWhileSketching() async throws {
         let m = try await model()
         m.setLocked(["a"], true)

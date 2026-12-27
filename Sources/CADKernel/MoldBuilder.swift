@@ -243,7 +243,7 @@ public enum MoldBuilder {
             axes.append((v.vector, ventDiameter / 2))
             out.ventPoints.append(v.vector)
         }
-        if gateDiameter / 2 + 1 > wall { out.warnings.append("The pour hole is wider than the wall,so it may break through the side of the mold.") }
+        if gateDiameter / 2 + 1 > wall { out.warnings.append("The pour hole is wider than the wall, so it may break through the side of the mold.") }
 
         // Does the gate meet the body? It starts just under the highest point, so it does, unless the point was placed by hand or the
         // top is narrower than the gate (a ring around a hole): then it is measured how much of its mouth is in the body. A gate that
@@ -260,6 +260,19 @@ public enum MoldBuilder {
                 if engaged < mouth * 0.25 {
                     out.warnings.append("The pour hole sits over a hole or an edge of the body, so the mold may not fill. Move it onto solid material.")
                 }
+            }
+        }
+
+        // Every other top of the body holds the last of the air, unless a vent lets it out there.
+        if let mesh {
+            let tops = MoldVents.suggest(mesh, up: up, gate: gate, gateRadius: max(gateDiameter, 8) / 2).filter { top in
+                !setup.vents.contains { v in
+                    let d = v.vector - top, rise = simd_dot(d, up)
+                    return abs(rise) < 1 && simd_length(d - up * rise) < 12
+                }
+            }
+            if !tops.isEmpty {
+                out.warnings.append("Air will be trapped at \(tops.count == 1 ? "a top" : "\(tops.count) tops") of the body, away from the pour hole. Press Auto Vents to let it out.")
             }
         }
 
@@ -403,7 +416,7 @@ public enum MoldBuilder {
         guard let built else {
             throw MoldError(message: "The pieces could not be made with this seam. Move it a little, or choose another.")
         }
-        if used != 0 { out.warnings.append("The seam was moved\(String(format: "%.2f", abs(used))) mm: exactly there it gave a broken split.") }
+        if used != 0 { out.warnings.append("The seam was moved \(String(format: "%.2f", abs(used))) mm: exactly there it gave a broken split.") }
 
         // Names and ids: "Mold bottom half", or "Mold bottom left" in a four-piece mold.
         let ids = setup.pieceIDs

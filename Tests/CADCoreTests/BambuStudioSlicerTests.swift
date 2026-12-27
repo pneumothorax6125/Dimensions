@@ -10,6 +10,16 @@ import Testing
 @Suite struct BambuStudioSlicerTests {
     static let bambuInstalled = FileManager.default.fileExists(atPath: "/Applications/BambuStudio.app")
 
+    /// Print shows the reason in its panel: Bambu Studio's sentence, not the log line it stands in.
+    @Test func aRefusalIsSaidInItsOwnWordsWithoutTheLog() {
+        let log = "There are some incorrect slicing parameters in the 3mf.\n"
+            + "[2026-12-27 01:15:30.260571] [0x00000001ef4f3f80] [error]   [BambuStudio.cpp:8031 run] got error when validate: The spiral vase mode does not work when an object contains more than one materials."
+        #expect(BambuStudioSlicerError.failed(status: 205, message: log).localizedDescription
+            == "Bambu Studio could not slice the part: The spiral vase mode does not work when an object contains more than one materials.")
+        #expect(BambuStudioSlicerError.failed(status: 156, message: "Failed slicing the model.").localizedDescription
+            == "Bambu Studio could not slice the part (exit 156). Failed slicing the model.")
+    }
+
     /// A box of the given size with one corner at the origin, as a binary STL.
     static func boxSTL(_ w: Float, _ d: Float, _ h: Float) -> Data {
         func p(_ x: Float, _ y: Float, _ z: Float) -> SIMD3<Float> { SIMD3(x * w, y * d, z * h) }

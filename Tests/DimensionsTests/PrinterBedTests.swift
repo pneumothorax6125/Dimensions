@@ -202,6 +202,33 @@ import Testing
         withExtendedLifetime(window) {}
     }
 
+    /// Show Printer Bed in an empty part did nothing: it has a bed at the origin now, with the size there is to fill.
+    @Test func anEmptyPartHasItsBedAtTheOrigin() async throws {
+        let model = DocumentModel(document: CADDocument())
+        try await Task.sleep(for: .milliseconds(50))
+        model.setWorkspace(.design)  // an empty part opens on Start
+        model.togglePrinterBed()
+        let o = model.sketchOverlay()
+        #expect(o.bed.count == 4 && !o.bedTooBig)
+        let xs = o.bed.flatMap { [$0.ax, $0.bx] }, ys = o.bed.flatMap { [$0.ay, $0.by] }
+        #expect(abs((xs.min() ?? 9) + (xs.max() ?? 9)) < 0.01 && abs((ys.min() ?? 9) + (ys.max() ?? 9)) < 0.01, "round the origin")
+        #expect(model.dimensionLabels().first { $0.id == "printer-bed" }?.text.hasPrefix("Bed of the ") == true)
+        model.setWorkspace(.test)
+        #expect(model.sketchOverlay().bed.isEmpty)
+    }
+
+    /// The bed is far bigger than most parts: turned on with a small part filling the view, nothing of it could be seen.
+    @Test func turningItOnBringsItIntoView() async throws {
+        let model = try await box("20 mm")
+        model.togglePrinterBed()
+        guard case .fit(let lo, let hi)? = model.cameraCommand?.command else { Issue.record("expected the view to move"); return }
+        let o = model.sketchOverlay()
+        #expect(o.bed.allSatisfy { $0.ax >= lo.x - 0.01 && $0.ax <= hi.x + 0.01 && $0.ay >= lo.y - 0.01 && $0.ay <= hi.y + 0.01 })
+        let moves = model.cameraCommand?.revision
+        model.togglePrinterBed()
+        #expect(!model.showPrinterBed && model.cameraCommand?.revision == moves, "the view stays when it is turned off")
+    }
+
     @Test func aPartTooBigIsDrawnAsNotFitting() async throws {
         let model = try await box("1000 mm")
         model.showPrinterBed = true
