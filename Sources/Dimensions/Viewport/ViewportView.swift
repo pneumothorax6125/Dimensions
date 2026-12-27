@@ -2398,9 +2398,11 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
                 model.finishFeatureEdit()  // done: the handles and their fields go away
             } else if cancel {
                 handlePreviewTask?.cancel()
+                let typed = field.stringValue != (handleFieldFeatures[slot]?.text ?? model.handleFieldText(for: slot))
                 model.cancelHandleEdit()
                 field.stringValue = model.handleFieldText(for: slot) ?? ""
                 window?.makeFirstResponder(self)
+                if !typed, model.newFeature != nil { model.leaveFeatureEdit() }  // nothing to take back but the step itself
             } else if tab || backtab {
                 // On to the feature's other size, keeping what was typed here if it's usable.
                 let order = handleFields.keys.sorted()

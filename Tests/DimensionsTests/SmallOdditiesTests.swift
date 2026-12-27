@@ -141,6 +141,28 @@ import simd
         #expect(abs(try #require(model.manipulatorMiddle).x - before.x) < 1e-9, "and back when it is dropped")
     }
 
+    /// A new step opens with its size being typed into. Esc there only left the field, so the step stayed after all.
+    @Test(arguments: [false, true]) func escInANewStepsSizeCancelsIt(typed: Bool) async throws {
+        var s = Sketch()
+        _ = s.addRectangle(30, 0, 50, 10)
+        let model = try await open([box, Feature(id: "sk", name: "Sketch1", .sketch(SketchFeature(plane: .xy, sketch: s)))])
+        model.run(.extrude)
+        try await settle(model)
+        #expect(model.newFeature != nil && model.document.features.count == 3)
+        let view = view(of: model), field = ValueField(frame: .zero)
+        field.handleSlot = model.activeHandleSlot
+        field.stringValue = try #require(model.handleFieldText)
+        func esc() { _ = view.control(field, textView: NSTextView(), doCommandBy: #selector(NSResponder.cancelOperation(_:))) }
+        if typed {
+            field.stringValue = "7 mm"
+            #expect(model.previewHandle("7 mm"))
+            esc()
+            #expect(model.document.features.count == 3 && field.stringValue == model.handleFieldText, "first what was typed goes")
+        }
+        esc()
+        #expect(model.document.features.count == 2 && model.newFeature == nil, "then the step")
+    }
+
     /// Esc closes every other panel of a tool; Section Analysis stayed.
     @Test func escEndsTheSectionAnalysis() async throws {
         let model = try await open([box])

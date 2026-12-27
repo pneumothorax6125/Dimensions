@@ -3212,10 +3212,6 @@ private struct DocumentDialogs: ViewModifier {
         Binding(get: { model.unlinkPrompt != nil }, set: { if !$0 { model.resolveUnlink(useValue: false) } })
     }
 
-    private var alertShown: Binding<Bool> {
-        Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } })
-    }
-
     func body(content: Content) -> some View {
         content
             .confirmationDialog(unlinkTitle, isPresented: unlinkShown, presenting: model.unlinkPrompt) { p in
@@ -3234,11 +3230,7 @@ private struct DocumentDialogs: ViewModifier {
             .sheet(isPresented: Binding(get: { model.showPhotoOutline }, set: { model.showPhotoOutline = $0 })) {
                 if let session = model.photoOutline { PhotoOutlineDialog(model: model, session: session) }
             }
-            .alert(model.alert?.title ?? "", isPresented: alertShown, presenting: model.alert) { _ in
-                Button("OK", role: .cancel) { model.alert = nil }  // the only button: Esc answers it as Return does
-            } message: { info in
-                Text(info.message)
-            }
+            .okMessage(model.alert?.title ?? "", model.alert?.message) { model.alert = nil }
     }
 }
 #endif

@@ -46,7 +46,9 @@ extension KeyWindowTests {
             window.contentView = host
             window.makeKeyAndOrderFront(nil)
             await settle()
-            let all = fields(in: host)
+            var all = fields(in: host)
+            // The field comes with the view's first layout, which takes its time while other tests keep the Mac busy.
+            for _ in 0..<200 where !all.indices.contains(index) { await settle(); all = fields(in: host) }
             try #require(all.indices.contains(index))
             window.makeFirstResponder(all[index])
             all[index].selectText(nil)
