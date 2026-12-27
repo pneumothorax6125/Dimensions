@@ -51,6 +51,12 @@ extension DocumentModel {
         if pickingSideDown { return endSideDownPick() }
         if pendingTool != nil { cancelTool() }
         endFitSpotPick()
+        let chosen = selection.count == 1 ? selection.first : nil
+        beginSidePick()
+        if let chosen, chosen.isFace { pickSideDown(chosen) }  // the face was selected first: nothing left to ask
+    }
+
+    private func beginSidePick() {
         selection = []
         sideDownNote = nil
         pickingSideDown = true
@@ -102,8 +108,10 @@ extension DocumentModel {
 
     /// The next click says which face has to look good.
     func pickGoodFace() {
-        if pickingSideDown { endSideDownPick() }
-        toggleSideDownPick()
+        endSideDownPick()
+        if pendingTool != nil { cancelTool() }
+        endFitSpotPick()
+        beginSidePick()
         pickingGoodFace = true
     }
 
@@ -123,6 +131,7 @@ extension DocumentModel {
     private func sideDownChanged() {
         #if os(macOS)
         printLayoutChanged()
+        if workspace == .print, let b = fitBounds { send(.reveal(min: b.min, max: b.max, whole: b)) }  // stood on end it can reach out of view
         #endif
     }
 }

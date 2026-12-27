@@ -53,6 +53,29 @@ import simd
         #expect(abs(try size(model).z - 20) < 0.01)
     }
 
+    /// With a face selected, This Side Down dropped it and asked for one.
+    @Test func aSelectedFaceIsTheSideThatGoesDown() async throws {
+        let model = try await box()
+        model.setWorkspace(.print)
+        model.click(try face(model, SIMD3(1, 0, 0)), additive: false)
+        model.toggleSideDownPick()
+        #expect(!model.pickingSideDown && model.selection.isEmpty)
+        #expect(abs(try size(model).z - 60) < 0.01, "it stands on the end that was selected")
+        model.click(try face(model, SIMD3(0, 1, 0)), additive: false)
+        model.pickGoodFace()
+        #expect(model.pickingGoodFace && model.document.printGoodFaces.isEmpty, "the good face is still asked for")
+        #expect(abs(try size(model).z - 60) < 0.01)
+    }
+
+    /// A tall part stood on its end reached out of the picture.
+    @Test func aPartPutOnAnotherSideStaysInView() async throws {
+        let model = try await box()
+        model.setWorkspace(.print)
+        model.pickSideDown(try face(model, SIMD3(1, 0, 0)))
+        guard case .reveal(let lo, let hi, _)? = model.cameraCommand?.command else { Issue.record("the camera was not told"); return }
+        #expect(abs(hi.z - lo.z - 60) < 0.1, "as it stands now")
+    }
+
     @Test func automaticGoesBackToTheBestSide() async throws {
         let model = try await box()
         model.setWorkspace(.print)
