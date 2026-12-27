@@ -308,6 +308,29 @@ extension DocumentModel {
 
     // MARK: drawing it
 
+    /// The colours these bodies change to on the way up, for the Render view's printed look: their heights are over the bed, whichever
+    /// way the body lies in the design. Empty when none changes.
+    func colorBands(for shown: [BodyMesh]) -> [ColorBands?] {
+        guard document.printChoices.colorChanges?.isEmpty == false, let scene = printScene else { return [] }
+        let bands = shown.map { m -> ColorBands? in
+            let own = document.printChoices.colorChanges(of: m.id).filter { $0.height > 0 }
+            guard !own.isEmpty, let i = scene.ids.firstIndex(of: m.id) else { return nil }
+            let up = SIMD3<Float>(simd_act(scene.flat[i].pose.turn.inverse, SIMD3(0, 0, 1)))
+            var low = Float.infinity, high = -Float.infinity
+            for k in stride(from: 0, to: m.mesh.positions.count - 2, by: 3) {
+                let z = simd_dot(SIMD3(m.mesh.positions[k], m.mesh.positions[k + 1], m.mesh.positions[k + 2]), up)
+                low = min(low, z)
+                high = max(high, z)
+            }
+            let steps = own.filter { low + Float($0.height) < high }.map { c -> ColorBands.Step in
+                let (r, g, b) = c.color.components
+                return ColorBands.Step(height: Float(c.height), color: SIMD4(Float(r), Float(g), Float(b), 1))
+            }
+            return steps.isEmpty ? nil : ColorBands(up: up, low: low, steps: steps)
+        }
+        return bands.contains { $0 != nil } ? bands : []
+    }
+
     /// The colours of what is drawn, in its order.
     var shownColors: [BodyColor?] {
         let shown = visibleMeshes

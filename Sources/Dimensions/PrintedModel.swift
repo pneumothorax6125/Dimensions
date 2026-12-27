@@ -17,10 +17,13 @@ final class PrintedBeads: Sendable {
     /// How long Bambu Studio took, and how long the beads took to build afterwards (seconds).
     let sliceSeconds: Double
     let buildSeconds: Double
+    /// The face of the body each band of the outside beads belongs to (see `BeadMesh.faces`): worked out only for a body with faces of
+    /// their own colour, nil otherwise.
+    let faces: [UInt32]?
     var hasInside: Bool { mesh.innerSegments > 0 }
 
-    init(mesh: BeadMesh, toolpaths: GCodeToolpaths, sliceSeconds: Double, buildSeconds: Double) {
-        self.mesh = mesh; self.toolpaths = toolpaths; self.sliceSeconds = sliceSeconds; self.buildSeconds = buildSeconds
+    init(mesh: BeadMesh, toolpaths: GCodeToolpaths, sliceSeconds: Double, buildSeconds: Double, faces: [UInt32]? = nil) {
+        self.mesh = mesh; self.toolpaths = toolpaths; self.sliceSeconds = sliceSeconds; self.buildSeconds = buildSeconds; self.faces = faces
     }
 
     /// The beads always drawn: what shows on the outside of the print, and the inner walls, which show between the outer wall's
@@ -83,10 +86,11 @@ final class PrintedBeads: Sendable {
     /// Asks for the beads of these bodies (`active`: the Render view with its printed look is showing them). Cheap to call on
     /// every update of the view: nothing happens unless the scene's revision, `active` or `insideShown` changed. `insideShown`
     /// are the bodies of a translucent filament, whose inside beads are built too.
+    /// `painted` are the bodies with faces of a look of their own, whose beads are matched to those faces.
     /// `choices` are the print settings kept with the part.
-    func request(_ meshes: [BodyMesh], revision sceneRevision: Int, active: Bool, insideShown: Set<FeatureID> = [],
+    func request(_ meshes: [BodyMesh], revision sceneRevision: Int, active: Bool, insideShown: Set<FeatureID> = [], painted: Set<FeatureID> = [],
                  choices: PrintChoices = PrintChoices()) {
-        let asked = Asked(revision: sceneRevision, active: active, inside: insideShown, choices: choices)
+        let asked = Asked(revision: sceneRevision, active: active, inside: insideShown, painted: painted, choices: choices)
         guard asked != lastAsked else { return }
         lastAsked = asked
         job?.cancel()
@@ -107,7 +111,7 @@ final class PrintedBeads: Sendable {
         for m in meshes {
             let mesh = Self.hash(m.mesh)
             wanted[m.id] = mesh
-            bodies.append(Wanted(id: m.id, mesh: mesh, body: m.mesh, inside: insideShown.contains(m.id)))
+            bodies.append(Wanted(id: m.id, mesh: mesh, body: m.mesh, inside: insideShown.contains(m.id), painted: painted.contains(m.id)))
         }
         shown = bodies
         job = Task { [weak self] in await self?.run(bodies) }
@@ -146,8 +150,8 @@ final class PrintedBeads: Sendable {
     // MARK: the work
 
     /// What `request` was last asked, to do nothing when it is asked the same again.
-    private struct Asked: Equatable { var revision: Int; var active: Bool; var inside: Set<FeatureID>; var choices: PrintChoices }
-    private struct Wanted: Sendable { var id: FeatureID; var mesh: Int; var body: Mesh; var inside: Bool }
+    private struct Asked: Equatable { var revision: Int; var active: Bool; var inside: Set<FeatureID>; var painted: Set<FeatureID>; var choices: PrintChoices }
+    private struct Wanted: Sendable { var id: FeatureID; var mesh: Int; var body: Mesh; var inside: Bool; var painted: Bool }
     /// Beads are kept by the mesh they were sliced from and the presets they were sliced with.
     private struct Key: Hashable { var mesh: Int; var presets: String }
 
@@ -187,15 +191,15 @@ final class PrintedBeads: Sendable {
         var failure: String?
         for body in bodies {
             let key = Key(mesh: body.mesh, presets: presetKey)
-            if let kept = cache[key], kept.hasInside || !body.inside { continue }
+            if let kept = cache[key], kept.hasInside || !body.inside, kept.faces != nil || !body.painted { continue }
             if status != .slicing { status = .slicing; revision += 1 }
             do {
                 let beads: PrintedBeads
                 if let kept = cache[key] {
-                    // Only the inside is missing: build it from the slice already made.
-                    beads = await Self.addInside(to: kept)
+                    // Only the inside, or which face each bead lies on, is missing: made from the slice there is.
+                    beads = await Self.complete(kept, body.body, inside: body.inside, painted: body.painted)
                 } else {
-                    beads = try await Self.make(body.body, inside: body.inside, presets: presets, slicer: slicer)
+                    beads = try await Self.make(body.body, inside: body.inside, painted: body.painted, presets: presets, slicer: slicer)
                 }
                 try Task.checkCancellation()
                 store(beads, key)
@@ -227,7 +231,7 @@ final class PrintedBeads: Sendable {
 
     /// Slices one body and builds its beads, away from the main thread: the mesh is written as an STL into a folder of its
     /// own, sliced, and its beads moved from the bed onto the model.
-    @concurrent private static func make(_ mesh: Mesh, inside: Bool, presets: BambuStudioSlicer.Presets?, slicer: Slicer)
+    @concurrent private static func make(_ mesh: Mesh, inside: Bool, painted: Bool, presets: BambuStudioSlicer.Presets?, slicer: Slicer)
         async throws -> PrintedBeads {
         let fm = FileManager.default
         let folder = fm.temporaryDirectory.appendingPathComponent("dimensions-print-\(UUID().uuidString)")
@@ -260,15 +264,19 @@ final class PrintedBeads: Sendable {
         let placed = placed_
         let beads = BeadMesh.make(placed.filtered(PrintedBeads.outsideFeatures),
                                   inner: inside ? placed.filtered(PrintedBeads.insideFeatures) : nil)
-        return PrintedBeads(mesh: beads, toolpaths: placed, sliceSeconds: sliceSeconds, buildSeconds: Date().timeIntervalSince(built))
+        let faces = painted ? beads.faces(of: mesh) : nil
+        return PrintedBeads(mesh: beads, toolpaths: placed, sliceSeconds: sliceSeconds, buildSeconds: Date().timeIntervalSince(built), faces: faces)
     }
 
-    @concurrent private static func addInside(to kept: PrintedBeads) async -> PrintedBeads {
+    /// Adds what beads made before lack: those inside the part, and the face of `mesh` each outside one lies on.
+    @concurrent private static func complete(_ kept: PrintedBeads, _ mesh: Mesh, inside: Bool, painted: Bool) async -> PrintedBeads {
         let built = Date()
-        let beads = BeadMesh.make(kept.toolpaths.filtered(PrintedBeads.outsideFeatures),
-                                  inner: kept.toolpaths.filtered(PrintedBeads.insideFeatures))
+        let beads = inside && !kept.hasInside ? BeadMesh.make(kept.toolpaths.filtered(PrintedBeads.outsideFeatures),
+                                                              inner: kept.toolpaths.filtered(PrintedBeads.insideFeatures)) : kept.mesh
+        // The outside beads come first whether or not there are inside ones, so the faces found for them still hold.
+        let faces = kept.faces ?? (painted ? beads.faces(of: mesh) : nil)
         return PrintedBeads(mesh: beads, toolpaths: kept.toolpaths, sliceSeconds: kept.sliceSeconds,
-                            buildSeconds: Date().timeIntervalSince(built))
+                            buildSeconds: Date().timeIntervalSince(built), faces: faces)
     }
 
     /// A mesh's separate pieces: triangles that share a corner (by position, as each face has corners of its own) are one

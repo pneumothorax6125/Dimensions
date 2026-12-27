@@ -3099,8 +3099,11 @@ struct ViewportView: NSViewRepresentable {
         let printedOn = renderSettings?.printedLook == true && model.sketchSession == nil && visualStyle.isShaded
         let shown = model.visibleMeshes
         let translucent = Set(shown.filter { model.displayMaterial(of: $0.id) == .glass }.map(\.id))
-        model.printedModel.request(shown, revision: sceneRevision, active: printedOn, insideShown: translucent, choices: model.document.printChoices)
+        let painted = Set(zip(shown, renderer.faceLooks).filter { !$1.isEmpty }.map(\.0.id))
+        model.printedModel.request(shown, revision: sceneRevision, active: printedOn, insideShown: translucent, painted: painted,
+                                   choices: model.document.printChoices)
         renderer.printedBeads = printedOn ? model.printedModel.beads(for: shown) : []
+        renderer.colorBands = printedOn ? model.colorBands(for: shown) : []
         renderer.sceneBounds = model.explodedSceneBounds
         view.setSpinning(spinning)
         renderer.sectionPlane = sectionPlane

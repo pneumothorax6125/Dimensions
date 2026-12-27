@@ -603,10 +603,12 @@ final class Renderer {
         var indexCount = 0
         /// The face (its index in the mesh) of each triangle, for drawing faces that have a look of their own apart.
         var triangleFace: [UInt32] = []
-        /// The faces' looks the groups below were made for. With none, the body is drawn in one go.
-        var groupLooks: [Int: FaceLook] = [:]
+        /// The looks and colours the groups below were made for. With none, the body is drawn in one go.
+        var groupKey = GroupKey()
         /// The triangles again, those of faces with a look of their own gathered by look (the rest first).
         var groupIndices: MTLBuffer?
+        /// The corners those point into, where a colour that changes on the way up cuts triangles; nil = the body's own.
+        var groupVertices: MTLBuffer?
         var groups: [FaceGroup] = []
         var segments: MTLBuffer?
         var segmentCount = 0
@@ -628,6 +630,27 @@ final class Renderer {
         var beadIndices: MTLBuffer?
         var beadOuterCount = 0
         var beadInnerCount = 0
+        /// The outside beads again, gathered by the colour they print in, and what that was made for.
+        var beadGroupKey = GroupKey()
+        var beadGroupIndices: MTLBuffer?
+        var beadGroups: [FaceGroup] = []
+    }
+    /// What a body's triangles, or its beads, are gathered by.
+    private struct GroupKey: Equatable {
+        var looks: [Int: FaceLook] = [:]
+        var bands: ColorBands?
+        /// The body's own colour: a face painted in it is not painted at all.
+        var body: SIMD4<Float>?
+        var isEmpty: Bool { looks.isEmpty && bands == nil }
+
+        /// The look of a triangle, given its face's look and the colour its height has: a painted face keeps its paint.
+        func look(face: FaceLook?, band: SIMD4<Float>?) -> FaceGroup.Kind {
+            guard let band else { return FaceGroup.Kind(look: face, color: nil) }
+            if let color = face?.color, color != body { return FaceGroup.Kind(look: face, color: nil) }
+            var own = face
+            own?.color = band
+            return FaceGroup.Kind(look: own, color: band)
+        }
     }
     private var bodies: [GPUBody] = []
     /// Each drawn body's index among the meshes (BodyMesh.index), in the same order as `bodies`.
@@ -688,11 +711,29 @@ final class Renderer {
         var material: UInt32
         var roughness: Float
     }
-    /// A run of a body's triangles in `groupIndices` drawn with one look (nil = the body's own).
+    /// A run of a body's triangles in `groupIndices`, or of its beads in `beadGroupIndices`, drawn with one look.
     private struct FaceGroup {
+        /// The look of its face (nil = the body's own) and, where the colour changed on the way up, the colour it changed to.
+        struct Kind: Hashable {
+            var look: FaceLook?
+            var color: SIMD4<Float>?
+        }
         var start: Int
         var count: Int
-        var look: FaceLook?
+        var kind: Kind
+        var look: FaceLook? { kind.look }
+
+        /// Gathers runs of indices by kind, those of the body's own look first.
+        static func gather(_ byKind: [Kind: [UInt32]], order: [Kind]) -> (indices: [UInt32], groups: [FaceGroup]) {
+            var all: [UInt32] = [], groups: [FaceGroup] = []
+            let plain = Kind()
+            for kind in [plain] + order.filter({ $0 != plain }) {
+                guard let part = byKind[kind], !part.isEmpty else { continue }
+                groups.append(FaceGroup(start: all.count, count: part.count, kind: kind))
+                all += part
+            }
+            return (all, groups)
+        }
     }
     /// A run of triangles with everything needed to draw it: what the passes loop over instead of whole bodies.
     private struct FacePiece {
@@ -734,6 +775,8 @@ final class Renderer {
     /// Each body's beads from a real slice (PrintedModel), in the same order; nil = none yet. The Render view's printed look
     /// draws them in place of the body's faces, and the drawn print look where there are none.
     var printedBeads: [PrintedBeads?] = []
+    /// The colours each body changes to on the way up, in the same order: only while the printed look shows.
+    var colorBands: [ColorBands?] = []
     /// Where depth of field is sharp, in the world; nil = the middle of the part.
     var focusPoint: SIMD3<Float>?
 
@@ -1383,6 +1426,7 @@ final class Renderer {
         var g = was
         g.mesh = mesh
         g.shift = shift
+        if g.groupVertices != nil { (g.groupKey, g.groupIndices, g.groupVertices, g.groups) = (GroupKey(), nil, nil, []) }  // cut again
         g.printFaces = nil  // made again when the print preview draws it
         g.printCorners = nil
         g.printVertexCount = 0
@@ -1436,6 +1480,7 @@ final class Renderer {
             bodies[i].beadIndices = nil
             bodies[i].beadOuterCount = 0
             bodies[i].beadInnerCount = 0
+            if !same { (bodies[i].beadGroupKey, bodies[i].beadGroupIndices, bodies[i].beadGroups) = (GroupKey(), nil, []) }
             guard let mesh = beads?.mesh, !mesh.vertices.isEmpty, !mesh.indices.isEmpty,
                   let vertices = makeBuffer(mesh.vertices) else { continue }
             let id = PickID(wholeBody: bodies[i].pickBody).raw
@@ -1459,36 +1504,76 @@ final class Renderer {
     /// changed since last time.
     private func refreshFaceGroups() {
         for i in bodies.indices {
-            let looks = faceLooks[safe: i] ?? [:]
-            guard looks != bodies[i].groupLooks else { continue }
-            bodies[i].groupLooks = looks
+            let key = groupKey(of: i)
+            guard key != bodies[i].groupKey else { continue }
+            bodies[i].groupKey = key
             bodies[i].groupIndices = nil
+            bodies[i].groupVertices = nil
             bodies[i].groups = []
-            guard !looks.isEmpty, let indexBuffer = bodies[i].indices, bodies[i].indexCount > 0,
+            bodies[i].printFaces = nil  // they lie in the order of the groups
+            bodies[i].printCorners = nil
+            bodies[i].printVertexCount = 0
+            guard !key.isEmpty, let indexBuffer = bodies[i].indices, bodies[i].indexCount > 0,
                   bodies[i].triangleFace.count * 3 == bodies[i].indexCount else { continue }
-            let idx = indexBuffer.contents().bindMemory(to: UInt32.self, capacity: bodies[i].indexCount)
-            var plain: [UInt32] = []
-            var byLook: [FaceLook: [UInt32]] = [:]
-            var order: [FaceLook] = []
-            for t in 0..<bodies[i].triangleFace.count {
-                let corners = [idx[t * 3], idx[t * 3 + 1], idx[t * 3 + 2]]
-                if let look = looks[Int(bodies[i].triangleFace[t])] {
-                    if byLook[look] == nil { order.append(look) }
-                    byLook[look, default: []] += corners
-                } else {
-                    plain += corners
-                }
+            let own = UnsafeBufferPointer(start: indexBuffer.contents().bindMemory(to: UInt32.self, capacity: bodies[i].indexCount),
+                                          count: bodies[i].indexCount)
+            var cut: ColorBands.Cut?
+            if let bands = key.bands, let faces = bodies[i].faces {
+                let n = faces.length / MemoryLayout<FaceVertex>.stride
+                cut = bands.cut(UnsafeBufferPointer(start: faces.contents().bindMemory(to: FaceVertex.self, capacity: n), count: n), own,
+                                shift: bodies[i].shift)
             }
-            var all = plain
-            var groups = [FaceGroup(start: 0, count: plain.count, look: nil)]
-            for look in order {
-                let part = byLook[look] ?? []
-                groups.append(FaceGroup(start: all.count, count: part.count, look: look))
-                all += part
+            var byKind: [FaceGroup.Kind: [UInt32]] = [:]
+            var order: [FaceGroup.Kind] = []
+            for t in 0..<(cut?.source.count ?? bodies[i].triangleFace.count) {
+                let kind = key.look(face: key.looks[Int(bodies[i].triangleFace[cut?.source[t] ?? t])], band: cut?.colors[t])
+                if byKind[kind] == nil { order.append(kind) }
+                for k in 0..<3 { byKind[kind, default: []].append(cut?.indices[3 * t + k] ?? own[3 * t + k]) }
             }
-            bodies[i].groupIndices = makeBuffer(all)
-            bodies[i].groups = groups.filter { $0.count > 0 }
+            let gathered = FaceGroup.gather(byKind, order: order)
+            bodies[i].groupIndices = makeBuffer(gathered.indices)
+            bodies[i].groupVertices = cut.flatMap { makeBuffer($0.vertices) }
+            bodies[i].groups = gathered.groups
         }
+    }
+
+    private func groupKey(of i: Int) -> GroupKey {
+        var key = GroupKey(looks: faceLooks[safe: i] ?? [:], bands: colorBands[safe: i] ?? nil)
+        if key.bands != nil { key.body = bodyColors[safe: i] ?? nil }
+        return key
+    }
+
+    /// Gathers a body's outside beads by the colour they print in: that of the painted face they lie on, or the one their height has.
+    private func refreshBeadGroups() {
+        for i in bodies.indices where bodies[i].beadOuterCount > 0 {
+            var key = groupKey(of: i)
+            guard let beads = bodies[i].beadSource else { continue }
+            if beads.faces == nil { key.looks = [:] }
+            guard key != bodies[i].beadGroupKey else { continue }
+            bodies[i].beadGroupKey = key
+            bodies[i].beadGroupIndices = nil
+            bodies[i].beadGroups = []
+            guard !key.isEmpty else { continue }
+            let size = BeadMesh.bandSize, mesh = beads.mesh
+            var byKind: [FaceGroup.Kind: [UInt32]] = [:]
+            var order: [FaceGroup.Kind] = []
+            for b in 0..<mesh.outerBands {
+                let face = beads.faces.flatMap { $0[safe: b] }.flatMap { $0 == .max ? nil : key.looks[Int($0)] }
+                let band = key.bands.flatMap { $0.color(at: $0.height(of: mesh.middle(ofBand: b))) }
+                let kind = key.look(face: face, band: band)
+                if byKind[kind] == nil { order.append(kind) }
+                byKind[kind, default: []].append(contentsOf: mesh.indices[(b * size)..<((b + 1) * size)])
+            }
+            let gathered = FaceGroup.gather(byKind, order: order)
+            bodies[i].beadGroupIndices = makeBuffer(gathered.indices)
+            bodies[i].beadGroups = gathered.groups
+        }
+    }
+
+    /// The colours of a run of a body's triangles or beads.
+    private func tint(of g: FaceGroup, body: BodyTint) -> BodyTint {
+        if let look = g.look { return Self.tint(look.color, palette: palette) }
+        return g.kind.color.map { Self.tint($0, palette: palette) } ?? body
     }
 
     /// What to draw of a body: the whole of it, or a run of triangles for each look it has. A look's material shows only
@@ -1501,23 +1586,28 @@ final class Renderer {
                               roughness: roughness, opacity: opacity)]
         }
         return b.groups.map { g in
-            guard let look = g.look else {
-                return FacePiece(vertices: faces, buffer: grouped, start: g.start, count: g.count, tint: tint, material: material,
-                                 roughness: roughness, opacity: opacity)
-            }
-            return FacePiece(vertices: faces, buffer: grouped, start: g.start, count: g.count, tint: Self.tint(look.color, palette: palette),
-                             material: materialsShown ? look.material : 0, roughness: look.roughness, opacity: opacity)
+            FacePiece(vertices: b.groupVertices ?? faces, buffer: grouped, start: g.start, count: g.count, tint: self.tint(of: g, body: tint),
+                      material: g.look.map { materialsShown ? $0.material : 0 } ?? material, roughness: g.look?.roughness ?? roughness,
+                      opacity: opacity)
         }
     }
 
-    /// A body's beads in place of its faces: the walls and surfaces in the body's colour and material, and, for a translucent
-    /// filament (glass), the infill inside them, solid, to show through the walls as it does on a real print. Faces with
-    /// a look of their own are not told apart here: a print comes out in its filament.
+    /// A body's beads in place of its faces: the walls and surfaces in the colours they print in and the body's material, and, for a
+    /// translucent filament (glass), the infill inside them, solid, to show through the walls as it does on a real print. Of a
+    /// painted face only the colour counts: a print is all of one kind of plastic.
     private func beadPieces(of i: Int, tint: BodyTint, material: UInt32, roughness: Float) -> [FacePiece]? {
         let b = bodies[i]
         guard let vertices = b.beadVertices, let beside = b.beadBeside, let indices = b.beadIndices, b.beadOuterCount > 0 else { return nil }
-        var out = [FacePiece(vertices: vertices, beside: beside, buffer: indices, start: 0, count: b.beadOuterCount, tint: tint,
+        var out: [FacePiece]
+        if let grouped = b.beadGroupIndices, !b.beadGroups.isEmpty {
+            out = b.beadGroups.map { g in
+                FacePiece(vertices: vertices, beside: beside, buffer: grouped, start: g.start, count: g.count, tint: self.tint(of: g, body: tint),
+                          material: material, roughness: roughness)
+            }
+        } else {
+            out = [FacePiece(vertices: vertices, beside: beside, buffer: indices, start: 0, count: b.beadOuterCount, tint: tint,
                              material: material, roughness: roughness)]
+        }
         if material == 2, b.beadInnerCount > 0 {
             out.append(FacePiece(vertices: vertices, beside: beside, buffer: indices, start: b.beadOuterCount, count: b.beadInnerCount,
                                  tint: tint, material: 4, roughness: roughness))
@@ -1529,8 +1619,10 @@ final class Renderer {
     /// its face the vertices next to it along the edge. A side that only one triangle of the face has is on the
     /// boundary. (The mesh shares vertices within a face, never between faces.)
     private func makePrintFaces(of body: Int) {
-        guard let faceBuffer = bodies[body].faces, let indexBuffer = bodies[body].indices else { return }
-        let indexCount = bodies[body].indexCount
+        // In the order of the face groups, so each can be drawn in its own colour.
+        let grouped = bodies[body].groupIndices
+        guard let faceBuffer = bodies[body].groupVertices ?? bodies[body].faces, let indexBuffer = grouped ?? bodies[body].indices else { return }
+        let indexCount = grouped == nil ? bodies[body].indexCount : bodies[body].groups.reduce(0) { $0 + $1.count }
         let vertexCount = faceBuffer.length / MemoryLayout<FaceVertex>.stride
         let verts = faceBuffer.contents().bindMemory(to: FaceVertex.self, capacity: vertexCount)
         let idx = indexBuffer.contents().bindMemory(to: UInt32.self, capacity: indexCount)
@@ -2345,6 +2437,7 @@ final class Renderer {
         let materialsShown = look != nil && !sectioning
         // The printed look draws a body's real beads once its slice is ready (not in the section analysis, which cuts solids).
         refreshBeads()
+        refreshBeadGroups()
         let beaded: [Bool] = bodies.indices.map { renderPrinting && !sectioning && bodies[$0].beadVertices != nil }
         // A translucent filament stays glass when its beads are drawn: their walls show the infill through them.
         let materials: [UInt32] = bodies.indices.map { i -> UInt32 in
@@ -2495,11 +2588,11 @@ final class Renderer {
             enc.setRenderPipelineState(facePipeline)
             enc.setDepthStencilState(depthState)
             for i in bodies.indices where smoothUnderBeads[i] {
-                // In the body's filament, as its beads are: faces with a look of their own are not told apart in a print.
-                var params = DrawParams(color: tints[i].face, hoverColor: tints[i].faceHover, selectColor: tints[i].faceSelected,
-                                        thickness: 0, depthBias: 0, pickable: 1, style: 0, material: materials[i],
-                                        roughness: bodyRoughness[safe: i] ?? -1)
                 for piece in facePieces[i] {
+                    // In the colours its beads have, and the body's filament.
+                    var params = DrawParams(color: piece.tint.face, hoverColor: piece.tint.faceHover, selectColor: piece.tint.faceSelected,
+                                            thickness: 0, depthBias: 0, pickable: 1, style: 0, material: materials[i],
+                                            roughness: bodyRoughness[safe: i] ?? -1)
                     enc.setVertexBuffer(piece.vertices, offset: 0, index: 0)
                     enc.setFragmentBytes(&params, length: MemoryLayout<DrawParams>.stride, index: 3)
                     enc.drawIndexedPrimitives(type: .triangle, indexCount: piece.count, indexType: .uint32,
@@ -2535,13 +2628,18 @@ final class Renderer {
                     if glassOnly { continue }
                     if b.printFaces == nil, b.printVertexCount == 0 { makePrintFaces(of: i) }
                     guard let printFaces = bodies[i].printFaces else { continue }
-                    var params = DrawParams(color: tints[i].face, hoverColor: tints[i].faceHover, selectColor: tints[i].faceSelected,
-                                            thickness: 0, depthBias: 0, pickable: 1, style: capsOnly ? DrawStyle.capsOnly : 0,
-                                            material: materials[i], roughness: materialsShown ? bodyRoughness[safe: i] ?? -1 : -1)
-                    enc.setFragmentBytes(&params, length: MemoryLayout<DrawParams>.stride, index: 3)
                     enc.setVertexBuffer(printFaces, offset: 0, index: 0)
                     enc.setFragmentBuffer(bodies[i].printCorners, offset: 0, index: 4)
-                    enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: bodies[i].printVertexCount)
+                    // Each colour it prints in on its own; the filament is one kind, so the material stays the body's.
+                    let runs = b.groupIndices == nil ? [FaceGroup(start: 0, count: bodies[i].printVertexCount, kind: .init())] : b.groups
+                    for run in runs {
+                        let t = tint(of: run, body: tints[i])
+                        var params = DrawParams(color: t.face, hoverColor: t.faceHover, selectColor: t.faceSelected,
+                                                thickness: 0, depthBias: 0, pickable: 1, style: capsOnly ? DrawStyle.capsOnly : 0,
+                                                material: materials[i], roughness: materialsShown ? bodyRoughness[safe: i] ?? -1 : -1)
+                        enc.setFragmentBytes(&params, length: MemoryLayout<DrawParams>.stride, index: 3)
+                        enc.drawPrimitives(type: .triangle, vertexStart: run.start, vertexCount: run.count)
+                    }
                     continue
                 }
                 for piece in (faces ? facePieces : pieces)[i] {

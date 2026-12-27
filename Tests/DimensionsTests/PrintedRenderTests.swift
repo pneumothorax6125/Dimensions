@@ -16,9 +16,9 @@ import simd
     }
 
     /// Slices the shown bodies with the real Bambu Studio and waits for the beads.
-    static func slice(_ model: DocumentModel, inside: Set<FeatureID> = []) async throws -> [PrintedBeads?] {
+    static func slice(_ model: DocumentModel, inside: Set<FeatureID> = [], painted: Set<FeatureID> = []) async throws -> [PrintedBeads?] {
         let printed = PrintedModel(debounce: .zero)
-        printed.request(model.visibleMeshes, revision: 1, active: true, insideShown: inside)
+        printed.request(model.visibleMeshes, revision: 1, active: true, insideShown: inside, painted: painted)
         let end = Date().addingTimeInterval(120)
         while Date() < end {
             if printed.status == .ready { break }
