@@ -12,7 +12,7 @@ enum StressPanel {
     /// One test's standing, in a word or two.
     @MainActor static func verdict(of id: String, _ model: DocumentModel) -> String {
         if let test = model.document.stressTests.first(where: { $0.id == id }), model.stressTurn(test) != nil { return "The part was turned" }
-        if model.stressFailures[id] != nil { return "Couldn't be tested" }
+        if model.stressFailure(id) != nil { return "Couldn't be tested" }
         guard let o = model.stressOutcomes[id] else { return "Not run yet" }
         if model.stressStale(id) { return "Changed, run again" }
         return answer(o, longTerm: model.document.stressTests.first { $0.id == id }?.longTerm ?? true).verdict

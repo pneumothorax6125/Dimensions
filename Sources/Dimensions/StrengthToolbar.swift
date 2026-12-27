@@ -52,7 +52,7 @@ struct StrengthToolbar: View {
     static func statusText(_ model: DocumentModel) -> String {
         guard let test = model.activeStressTest else { return "" }  // the panel says what to do first
         let verdict = StressPanel.verdict(of: test.id, model)
-        guard let o = model.stressOutcome, !model.stressStale, model.stressFailures[test.id] == nil else {
+        guard let o = model.stressOutcome, !model.stressStale, model.stressFailure(test.id) == nil else {
             return "\(test.name): \(verdict.prefix(1).lowercased() + verdict.dropFirst())"
         }
         if o.material.soft { return "\(test.name): \(verdict)" }

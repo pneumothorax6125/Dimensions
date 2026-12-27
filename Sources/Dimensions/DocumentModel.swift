@@ -390,8 +390,11 @@ final class DocumentModel {
     /// The bodies (as built then) and setup each outcome was worked out for; a rebuilt body or a changed setup makes it out
     /// of date.
     @ObservationIgnored var stressRanOn: [String: StressBasis] = [:]
-    /// Why a test's last run gave no result, by test id; gone once it is run again.
+    /// Why a test's last run gave no result, by test id; gone once it is run again. Read it with `stressFailure`, which leaves out
+    /// what no longer counts.
     var stressFailures: [String: String] = [:]
+    /// The part, the setup and the infill each of those was about.
+    @ObservationIgnored var stressFailedOn: [String: StressBasis] = [:]
     /// Which way the part lay for tests whose file doesn't say (StressTurn.swift), and whether each part was turned since.
     @ObservationIgnored var stressFacing: [String: [StressSetup.FaceDirection]] = [:]
     @ObservationIgnored var stressTurnCache: [String: (revision: Int, before: [StressSetup.FaceDirection], turn: simd_quatd?)] = [:]

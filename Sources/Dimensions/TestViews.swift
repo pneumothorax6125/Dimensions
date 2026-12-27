@@ -104,7 +104,7 @@ private struct StrengthForm: View {
         Form {
             if let test, model.stressTurn(test) != nil {
                 Section { turned(test) }
-            } else if let why = test.flatMap({ model.stressFailures[$0.id] }) {
+            } else if let why = test.flatMap({ model.stressFailure($0.id) }) {
                 Section { PanelMessage(why, tone: .bad) }
             } else if let o = model.stressOutcome, let test {
                 Section {
@@ -116,7 +116,7 @@ private struct StrengthForm: View {
                 }
             }
             // A reason already given above, or beside Run, isn't given twice.
-            if let message = model.stressMessage, message != test.flatMap({ model.stressFailures[$0.id] }), message != StressPanel.turnedLine {
+            if let message = model.stressNote {
                 Section { PanelMessage(message) }
             }
             if let test {
