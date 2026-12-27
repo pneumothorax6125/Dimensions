@@ -83,7 +83,7 @@ import simd
         let model = try await open([box, Feature(id: "sk", name: "Sketch1", .sketch(SketchFeature(plane: .xy, sketch: s)))])
         model.run(.extrude)
         #expect(model.document.features.count == 3)
-        guard case .reveal(let lo, let hi, _)? = model.cameraCommand?.command else { Issue.record("the camera was not told"); return }
+        guard case .reveal(let lo, let hi, _, _)? = model.cameraCommand?.command else { Issue.record("the camera was not told"); return }
         #expect(lo.x == 500 && hi.x == 520 && lo.y == 500 && hi.y == 510)
 
         var camera = Camera()

@@ -103,7 +103,7 @@ extension DocumentModel {
             for id in mates { doc.printDown[id] = nil }
             doc.printDown[body] = face
         }
-        sideDownChanged()
+        sideDownChanged(of: Set(mates + [body]))
     }
 
     /// The next click says which face has to look good.
@@ -125,13 +125,18 @@ extension DocumentModel {
         let ids = Set(ownBodies.filter { !isHidden($0.id) }.map(\.id)).intersection(document.printDown.keys)
         guard !ids.isEmpty else { return }
         mutate("Automatic Side Down") { doc in for id in ids { doc.printDown[id] = nil } }
-        sideDownChanged()
+        sideDownChanged(of: ids)
     }
 
-    private func sideDownChanged() {
+    private func sideDownChanged(of bodies: Set<FeatureID>) {
         #if os(macOS)
         printLayoutChanged()
-        if workspace == .print, let b = fitBounds { send(.reveal(min: b.min, max: b.max, whole: b)) }  // stood on end it can reach out of view
+        // Stood on its end a part can reach out of view.
+        guard workspace == .print, let scene = printScene, let whole = fitBounds else { return }
+        let boxes = scene.ids.indices.filter { bodies.contains(scene.ids[$0]) }.compactMap { scene.box($0) }
+        guard let first = boxes.first else { return }
+        let b = boxes.dropFirst().reduce(first) { (simd_min($0.min, $1.min), simd_max($0.max, $1.max)) }
+        send(.reveal(min: SIMD3<Float>(b.min), max: SIMD3<Float>(b.max), whole: whole, all: true))
         #endif
     }
 }

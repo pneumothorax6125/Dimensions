@@ -3136,9 +3136,9 @@ struct ViewportView: NSViewRepresentable {
             case .fit(let lo, let hi):
                 view.updateCameraInsets()
                 renderer.camera.fit(min: lo, max: hi, aspect: view.viewAspect)
-            case .reveal(let lo, let hi, let whole):
-                if !renderer.camera.shows(min: lo, max: hi, viewSize: view.bounds.size) {
-                    view.updateCameraInsets()
+            case .reveal(let lo, let hi, let whole, let all):
+                view.updateCameraInsets()
+                if !renderer.camera.shows(min: lo, max: hi, viewSize: view.bounds.size, all: all) {
                     renderer.camera.fit(min: whole.min, max: whole.max, aspect: view.viewAspect)
                 }
             case .standard(let v):

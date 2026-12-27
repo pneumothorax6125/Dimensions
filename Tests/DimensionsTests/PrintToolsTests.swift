@@ -72,8 +72,16 @@ import simd
         let model = try await box()
         model.setWorkspace(.print)
         model.pickSideDown(try face(model, SIMD3(1, 0, 0)))
-        guard case .reveal(let lo, let hi, _)? = model.cameraCommand?.command else { Issue.record("the camera was not told"); return }
+        guard case .reveal(let lo, let hi, let whole, let all)? = model.cameraCommand?.command else { Issue.record("the camera was not told"); return }
         #expect(abs(hi.z - lo.z - 60) < 0.1, "as it stands now")
+        // Framed lying down, its foot can be seen and its top can't: that is not enough.
+        let size = CGSize(width: 1200, height: 700)
+        var camera = Camera()
+        camera.visibleFraction = SIMD2(0.7, 0.85)
+        camera.fit(min: lo, max: SIMD3(hi.x, hi.y, lo.z + 5), aspect: Float(size.width / size.height))
+        #expect(camera.shows(min: lo, max: hi, viewSize: size) && !camera.shows(min: lo, max: hi, viewSize: size, all: all))
+        camera.fit(min: whole.min, max: whole.max, aspect: Float(size.width / size.height))
+        #expect(camera.shows(min: lo, max: hi, viewSize: size, all: all), "framed it is all there")
     }
 
     @Test func automaticGoesBackToTheBestSide() async throws {
