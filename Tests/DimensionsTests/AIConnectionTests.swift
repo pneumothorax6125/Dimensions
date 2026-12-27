@@ -318,7 +318,8 @@ import Testing
     private func runRelay(file: URL, lines: [String]) async throws -> [JSONValue] {
         let process = Process()
         process.executableURL = try relayProgram()
-        process.environment = ["DIMENSIONS_MCP_CONNECTION_FILE": file.path]
+        // Not opening the app: with none running, the relay started a copy of it on the user's screen at every test run.
+        process.environment = ["DIMENSIONS_MCP_CONNECTION_FILE": file.path, "DIMENSIONS_MCP_NO_LAUNCH": "1"]
         let input = Pipe(), output = Pipe()
         process.standardInput = input
         process.standardOutput = output
