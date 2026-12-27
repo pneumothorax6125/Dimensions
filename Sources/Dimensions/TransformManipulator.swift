@@ -59,8 +59,16 @@ extension DocumentModel {
 
     /// What the manipulator shows: the values being dragged, or the stored ones.
     var manipulatorValues: TransformValues? {
-        if let live = manipulatorLive { return live }
+        if let live = manipulatorLive ?? typedTransform { return live }
         return manipulatedFeature.map { transformValues($0.move) }
+    }
+
+    /// The values with the one being typed, while the body shows it already.
+    private var typedTransform: TransformValues? {
+        guard manipulatorLive == nil, let typed = handlePreviewValue, let (_, m) = manipulatedFeature else { return nil }
+        var v = transformValues(m)
+        if m.rotating { v.turn[m.arrow.index] = typed } else { v.move[m.arrow.index] = typed }
+        return v
     }
 
     /// The middle of what the feature moves, as it was before it.
@@ -81,7 +89,7 @@ extension DocumentModel {
     func manipulatorMiddle(_ id: FeatureID, _ m: MoveFeature) -> SIMD3<Double>? {
         let middle = moveInputMiddle(id)
         guard m.pivot != nil || middle != nil, let c = try? Regenerator.pivot(of: m, parameters: parameterValues, middle: middle) else { return nil }
-        return c + (manipulatorLive ?? transformValues(m)).move
+        return c + (manipulatorLive ?? (id == selectedFeature ? typedTransform : nil) ?? transformValues(m)).move
     }
 
     /// Sets where a move turns (nil: the middle of what moves) as one undo step.

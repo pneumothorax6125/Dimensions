@@ -546,6 +546,11 @@ extension DocumentModel {
         document.features.first { $0.id == id }?.typeName.lowercased() ?? ""
     }
 
+    /// Esc while a step is sized: a new one goes again, as its Cancel button has it; one that was there is just done with.
+    func leaveFeatureEdit() {
+        newFeature != nil ? cancelNewFeature() : finishFeatureEdit()
+    }
+
     /// Cancel on a feature that was just created: take it out again (and show its sketches again).
     func cancelNewFeature() {
         guard let id = newFeature, let before = documentBeforeNewFeature else { return finishFeatureEdit() }

@@ -1018,8 +1018,7 @@ struct HoleInspector: View {
             }
         }
         Section("Position on \(model.bodyName(hole.face.body))") {
-            edit.row("X", hole.u, "Move Hole") { $0.u = $1 }
-            edit.row("Y", hole.v, "Move Hole") { $0.v = $1 }
+            PositionRows(edit, on: model.placeFrame(id, on: hole.face), "Move Hole", u: hole.u, v: hole.v) { $0.u = $1 } setV: { $0.v = $1 }
         }
     }
 }
@@ -1232,8 +1231,8 @@ struct PrimitiveInspector: View {
             edit.operation(primitive.operation) { $0.operation = $1 }
         }
         Section("Position on \(planeName)") {
-            edit.row("X", primitive.u, "Move \(primitive.kind.rawValue)") { $0.u = $1 }
-            edit.row("Y", primitive.v, "Move \(primitive.kind.rawValue)") { $0.v = $1 }
+            PositionRows(edit, on: model.result.flatMap { try? Regenerator.resolvePlane(primitive.plane, $0) }, "Move \(primitive.kind.rawValue)",
+                         u: primitive.u, v: primitive.v) { $0.u = $1 } setV: { $0.v = $1 }
         }
     }
 }
@@ -1663,9 +1662,7 @@ struct PatternInspector: View {
             if pattern.along == nil {
                 SegmentedPicker(selection: Binding(get: { pattern.kind }, set: { k in
                     edit.update("Change Pattern") { p in
-                        guard p.kind != k else { return }
-                        p.kind = k
-                        p.spacing = k == .linear ? "20 mm" : "360 deg"
+                        p.change(to: k)
                     }
                 }), label: "Pattern type") { $0.rawValue }
             }

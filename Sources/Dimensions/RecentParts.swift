@@ -35,7 +35,7 @@ struct RecentPartsList: View {
             .onAppear(perform: reload)
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in reload() }
             .alert("The part couldn't be opened", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-                Button("OK") { error = nil }
+                Button("OK", role: .cancel) { error = nil }
             } message: {
                 Text(error ?? "")
             }

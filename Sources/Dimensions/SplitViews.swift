@@ -238,6 +238,7 @@ private struct PrintSplitInspector: View {
                         // Bambu Studio's printer is kept as its size, and still goes by its name here.
                         Section { Text(split.printer == PrinterPreset.customID ? model.splitPrinterTitle(split) : "Custom volume").tag(PrinterPreset.customID) }
                     }
+                    .labelsHidden()  // the section says it, and a name like "Bambu Lab X1C · P1S · P2S · A1" needs the row
                     if let preset = PrinterPreset.preset(split.printer) {
                         LabeledContent("Build volume", value: preset.sizeText)
                     } else {

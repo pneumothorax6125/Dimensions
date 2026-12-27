@@ -298,8 +298,7 @@ struct ScrewPostInspector: View {
             edit.row("Hole depth", post.depth, "Edit Hole Depth") { $0.depth = $1 }
         }
         Section("Position on \(model.bodyName(post.face.body))") {
-            edit.row("X", post.u, "Move Post") { $0.u = $1 }
-            edit.row("Y", post.v, "Move Post") { $0.v = $1 }
+            PositionRows(edit, on: model.placeFrame(id, on: post.face), "Move Post", u: post.u, v: post.v) { $0.u = $1 } setV: { $0.v = $1 }
         }
         FittingNote("The screw cuts its own thread in the hole. Add Bolt puts the screw in: click the hole.")
     }

@@ -34,6 +34,8 @@ enum CameraCommand {
     case standard(StandardView)
     /// Frames a box from where the camera looks already.
     case fit(min: SIMD3<Float>, max: SIMD3<Float>)
+    /// Frames `whole` if the box is out of view; a box that can be seen leaves the camera where it is.
+    case reveal(min: SIMD3<Float>, max: SIMD3<Float>, whole: (min: SIMD3<Float>, max: SIMD3<Float>))
 }
 
 /// Where a camera stands and where it looks: what a view change animates between.
@@ -233,6 +235,14 @@ struct Camera {
         guard c.w > 1e-6 else { return nil }
         return CGPoint(x: CGFloat((c.x / c.w + 1) / 2) * viewSize.width,
                        y: CGFloat((1 - c.y / c.w) / 2) * viewSize.height)
+    }
+
+    /// Whether the middle or a corner of a box lands in the view.
+    func shows(min lo: SIMD3<Float>, max hi: SIMD3<Float>, viewSize: CGSize) -> Bool {
+        let corners = (0..<8).map { i in SIMD3(i & 1 == 0 ? lo.x : hi.x, i & 2 == 0 ? lo.y : hi.y, i & 4 == 0 ? lo.z : hi.z) }
+        return ([(lo + hi) / 2] + corners).contains { p in
+            project(p, viewSize: viewSize).map { CGRect(origin: .zero, size: viewSize).contains($0) } ?? false
+        }
     }
 
     /// Looks straight down `normal` onto `target` (e.g. a sketch plane), keeping the distance, with the roll undone.

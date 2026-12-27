@@ -333,8 +333,7 @@ struct BoltInspector: View {
             }
         } else {
             Section("Position on \(model.bodyName(bolt.face.body))") {
-                edit.row("X", bolt.u, "Move Bolt") { $0.u = $1 }
-                edit.row("Y", bolt.v, "Move Bolt") { $0.v = $1 }
+                PositionRows(edit, on: model.placeFrame(id, on: bolt.face), "Move Bolt", u: bolt.u, v: bolt.v) { $0.u = $1 } setV: { $0.v = $1 }
             }
         }
         Section {

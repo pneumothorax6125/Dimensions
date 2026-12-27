@@ -122,8 +122,8 @@ struct SettingsView: View {
             Picker(selection: $accentSource) {
                 ForEach(Preferences.AccentSource.allCases) { Text($0.title).tag($0) }
             } label: {
-                Text("Accent color")
-                Text("The highlight color of tools and selections. While you sketch, the color of the sketch paper you chose below is used instead (the system's color for Soft blue and None).")
+                Text("Accent colour")
+                Text("The highlight colour of tools and selections. While you sketch, the colour of the sketch paper you chose below is used instead (the system's colour for Soft blue and None).")
             }
             if Preferences.PanelStyle.choices.count > 1 {
                 Picker("Panel style", selection: $panelStyle) {

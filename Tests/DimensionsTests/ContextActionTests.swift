@@ -122,5 +122,18 @@ import Testing
         model.finishFeatureEdit()
         #expect(model.newFeature == nil && model.document.features.count == 2 && model.dragHandle == nil)
         try await settle(model)
+
+        // Esc on a new step is its Cancel button; on one that was there it is only done with.
+        let kept = try #require(model.document.features.last?.id)
+        model.selectedFeature = kept
+        #expect(model.dragHandle != nil)
+        model.leaveFeatureEdit()
+        #expect(model.document.features.count == 2 && model.dragHandle == nil, "one that was there stays")
+        model.setHidden(["base"], false)
+        model.selection = [region]
+        model.run(.extrude)
+        #expect(model.newFeature != nil && model.document.features.count == 3)
+        model.leaveFeatureEdit()
+        #expect(model.document.features.count == 2 && model.newFeature == nil && model.selectedFeature == nil, "a new one goes again")
     }
 }

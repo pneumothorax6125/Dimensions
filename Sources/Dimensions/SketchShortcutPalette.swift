@@ -22,7 +22,9 @@ enum SketchShortcutList {
     static func decode(_ stored: String) -> [SketchTool] {
         guard stored.hasPrefix(prefix) else { return defaults }
         var seen = Set<SketchTool>()
-        return stored.dropFirst(prefix.count).split(separator: ",").compactMap { SketchTool(rawValue: String($0)) }.filter { seen.insert($0).inserted }
+        // (Lists stored before the tools were spelled "Centre" say "Center".)
+        return stored.dropFirst(prefix.count).replacingOccurrences(of: "Center", with: "Centre").split(separator: ",")
+            .compactMap { SketchTool(rawValue: String($0)) }.filter { seen.insert($0).inserted }
     }
 
     static func encode(_ tools: [SketchTool]) -> String { prefix + tools.map(\.rawValue).joined(separator: ",") }

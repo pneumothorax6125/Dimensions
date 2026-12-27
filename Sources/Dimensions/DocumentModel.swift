@@ -889,6 +889,16 @@ final class DocumentModel {
         return selection.compactMap { meshes[safe: $0.body]?.id }
     }
 
+    /// Edit ▸ Select All outside a sketch: every body that shows. A tool waiting for bodies gets the ones it lacks. Split and
+    /// Mold show pieces of their own, and a test takes faces: nothing to select whole there.
+    func selectShownBodies() {
+        guard [.design, .render, .print].contains(workspace) else { return }
+        let shown = meshes.map(\.id).filter { !isHidden($0) }
+        guard !shown.isEmpty else { return }
+        if let tool = pendingTool, !tool.acceptsWholeBody { return }
+        selectBodies(shown, replacing: pendingTool == nil ? [] : pickedBodies.filter(shown.contains))
+    }
+
     /// The browser's selection changed to these bodies (⌘- or ⇧-click, or ⌘A in the list). While a tool waits for
     /// bodies, each body that was added or taken out is a click for the tool; otherwise they become the selection.
     func selectBodies(_ ids: [FeatureID], replacing current: [FeatureID]) {
@@ -2307,9 +2317,9 @@ final class DocumentModel {
 
     /// The Render view shows the part alone: finished sketches and the construction planes are left out of it. They come
     /// back while a tool waits for something to be picked (a profile to extrude, a plane to sketch on), which needs them.
-    /// Print leaves them out too: they are drawn where the part was made, not where it prints.
+    /// Print, Split and Mold leave them out too: they are drawn where the part was made, not where it prints or its pieces are.
     var rendersWithoutSketchesAndPlanes: Bool {
-        (renderView || workspace == .print) && sketchSession == nil && pendingTool == nil && !showsOriginPlanes
+        (renderView || [.print, .split, .mold].contains(workspace)) && sketchSession == nil && pendingTool == nil && !showsOriginPlanes
     }
 
     /// The origin planes are offered while choosing where to sketch or where to put a primitive.

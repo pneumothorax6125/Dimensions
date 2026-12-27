@@ -74,7 +74,7 @@ import Testing
         s.setTyped(.radius, "2")
         _ = click(s, 0, 0)
         let commit = click(s, 10, 6)
-        #expect(commit == "Center Rounded Rectangle")
+        #expect(commit == "Centre Rounded Rectangle")
         #expect(lines(s).count == 4 && arcs(s).count == 4)
         for a in arcs(s) { #expect(near(s.sketch.radius(of: a) ?? 0, 2)) }
         let box = lineBox(s)

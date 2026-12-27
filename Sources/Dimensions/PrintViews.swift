@@ -221,10 +221,15 @@ private struct PrintChoiceRows: View {
         let now = model.document.printChoices[keyPath: field]
         let offered = now.map { values.contains($0) ? values : values + [$0] } ?? values
         return Picker(title, selection: Binding(get: { now }, set: { v in model.setPrintChoice(title) { $0[keyPath: field] = v } })) {
-            // The value first: the column cuts the end off, and "As in Bambu Studio (…" said nothing.
-            Text(usual.map { "\($0), as in Bambu Studio" } ?? "As in Bambu Studio").tag(V?.none)
-            Divider()
-            ForEach(offered, id: \.self) { Text(name($0)).tag(V?.some($0)) }
+            // The value alone, and what it is in the list: the column has no room for "0.2 mm, as in Bambu Studio".
+            if let usual {
+                Section("As in Bambu Studio") { Text(usual).tag(V?.none) }
+            } else {
+                Text("As in Bambu Studio").tag(V?.none)
+            }
+            Section("Always, for this part") {
+                ForEach(offered, id: \.self) { Text(name($0)).tag(V?.some($0)) }
+            }
         }
     }
 }

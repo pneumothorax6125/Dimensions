@@ -43,15 +43,15 @@ enum TransformPivot: String, CaseIterable, Identifiable {
 }
 
 enum SketchTool: String, CaseIterable, Identifiable {
-    case select = "Select", line = "Line", rectangle = "Rectangle", centerRectangle = "Center Rectangle", slot = "Slot"
+    case select = "Select", line = "Line", rectangle = "Rectangle", centerRectangle = "Centre Rectangle", slot = "Slot"
     case roundedRectangle = "Rounded Rectangle", overallSlot = "Overall Slot"
     case circle = "Circle", circle2Point = "2-Point Circle", arc = "Arc", arc3Point = "3-Point Arc", bezier = "Spline"
     case tangentArc = "Tangent Arc", ellipse = "Ellipse"
     case polygon = "Polygon", triangle = "Triangle", gear = "Gear"
-    case midpointLine = "Midpoint Line", rectangle3Point = "3-Point Rectangle", centerRoundedRectangle = "Center Rounded Rectangle"
+    case midpointLine = "Midpoint Line", rectangle3Point = "3-Point Rectangle", centerRoundedRectangle = "Centre Rounded Rectangle"
     case circle3Point = "3-Point Circle", circle2Tangent = "2-Tangent Circle", circle3Tangent = "3-Tangent Circle"
     case circumscribedPolygon = "Circumscribed Polygon", edgePolygon = "Edge Polygon"
-    case slotCenterPoint = "Center Point Slot", arcSlot3Point = "Three Point Arc Slot", arcSlotCenter = "Center Point Arc Slot"
+    case slotCenterPoint = "Centre Point Slot", arcSlot3Point = "Three Point Arc Slot", arcSlotCenter = "Centre Point Arc Slot"
     case splineControl = "Control Point Spline"
     case point = "Point", text = "Text", fillet = "Round Corner", chamfer = "Chamfer", trim = "Trim", extend = "Extend", dimension = "Dimension"
     case distance = "Distance"
@@ -142,22 +142,22 @@ enum SketchTool: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Its name among the others in its family (the key again says "R again for center").
+    /// Its name among the others in its family (the key again says "R again for centre").
     var modeTitle: String {
         switch self {
         case .line: return "line"
         case .midpointLine: return "line from its middle"
         case .rectangle: return "2-point"
-        case .centerRectangle: return "center"
+        case .centerRectangle: return "centre"
         case .rectangle3Point: return "3-point"
         case .roundedRectangle: return "rounded"
-        case .centerRoundedRectangle: return "center rounded"
-        case .slot: return "center to center"
+        case .centerRoundedRectangle: return "centre rounded"
+        case .slot: return "centre to centre"
         case .overallSlot: return "overall"
-        case .slotCenterPoint: return "center point"
+        case .slotCenterPoint: return "centre point"
         case .arcSlot3Point: return "3-point arc"
-        case .arcSlotCenter: return "center point arc"
-        case .circle: return "center"
+        case .arcSlotCenter: return "centre point arc"
+        case .circle: return "centre"
         case .circle2Point: return "2-point"
         case .circle3Point: return "3-point"
         case .circle2Tangent: return "2-tangent"
@@ -166,7 +166,7 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .circumscribedPolygon: return "circumscribed"
         case .edgePolygon: return "edge"
         case .triangle: return "triangle"
-        case .arc: return "center"
+        case .arc: return "centre"
         case .arc3Point: return "3-point"
         case .bezier: return "fit point"
         case .splineControl: return "control point"
@@ -289,31 +289,31 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .line: return "Click points to draw connected lines · Esc ends the chain"
         case .midpointLine: return "Click the middle of the line, then one end · the other end mirrors it · Esc ends"
         case .rectangle3Point: return "Click the two ends of one side (at any angle), then how far the rectangle reaches · type the length and angle, then the height"
-        case .centerRoundedRectangle: return "Click the center, then a corner · rounded by the radius (type it first or after)"
+        case .centerRoundedRectangle: return "Click the centre, then a corner · rounded by the radius (type it first or after)"
         case .circle3Point: return "Click three points the circle passes through"
         case .circle2Tangent: return "Click two lines, circles or arcs, then move to pick the circle that touches both · click to place it · or type its radius"
         case .circle3Tangent: return "Click three lines, circles or arcs: the circle that touches all three (move over the third to choose between the possible ones)"
-        case .circumscribedPolygon: return "Click the center, then the middle of a side: the circle through there touches every side · type the number of sides, or press ↑ ↓"
+        case .circumscribedPolygon: return "Click the centre, then the middle of a side: the circle through there touches every side · type the number of sides, or press ↑ ↓"
         case .edgePolygon: return "Click the two ends of one side: the polygon grows to the left of the way you went · type the number of sides, or press ↑ ↓"
-        case .slotCenterPoint: return "Click the middle of the slot, then the center of one end · type the width first or after"
-        case .arcSlot3Point: return "Click the center of one end, the center of the other, then a point the curve passes through · type the width first or after"
-        case .arcSlotCenter: return "Click the center of the arc, the center of the first end, then where the other end goes (counter-clockwise) · type the width first or after"
+        case .slotCenterPoint: return "Click the middle of the slot, then the centre of one end · type the width first or after"
+        case .arcSlot3Point: return "Click the centre of one end, the centre of the other, then a point the curve passes through · type the width first or after"
+        case .arcSlotCenter: return "Click the centre of the arc, the centre of the first end, then where the other end goes (counter-clockwise) · type the width first or after"
         case .splineControl: return "Click control points: the curve starts at the first, ends at the last and is pulled toward those between · Return or a double-click finishes · Esc cancels"
         case .rectangle: return "Click two opposite corners"
-        case .centerRectangle: return "Click the center, then a corner"
+        case .centerRectangle: return "Click the centre, then a corner"
         case .roundedRectangle: return "Click two opposite corners, rounded by the radius (type it first or after)"
-        case .ellipse: return "Click the center, then the end of one axis, then how far the other axis reaches · the axes stay square"
+        case .ellipse: return "Click the centre, then the end of one axis, then how far the other axis reaches · the axes stay square"
         case .tangentArc: return "Click the free end of a line or arc, then where the arc ends · it carries on smoothly from that end · click again to keep going"
-        case .slot: return "Click the center of one end, then the center of the other · type the width first or after"
+        case .slot: return "Click the centre of one end, then the centre of the other · type the width first or after"
         case .overallSlot: return "Click the two outside ends of the slot · type the width or the overall length"
-        case .circle: return "Click the center, then a point on the circle"
+        case .circle: return "Click the centre, then a point on the circle"
         case .circle2Point: return "Click two points on opposite sides of the circle"
-        case .polygon: return "Click the center, then a corner · type the number of sides, or press ↑ ↓"
-        case .triangle: return "Click the center, then a corner"
-        case .arc: return "Click the center, the start, then the end (counter-clockwise)"
+        case .polygon: return "Click the centre, then a corner · type the number of sides, or press ↑ ↓"
+        case .triangle: return "Click the centre, then a corner"
+        case .arc: return "Click the centre, the start, then the end (counter-clockwise)"
         case .arc3Point: return "Click the start, the end, then a point the arc passes through"
         case .bezier: return "Click points to draw a smooth spline through them, or press and drag to pull a handle · click the first point to close it · Esc ends the spline"
-        case .gear: return "Click where the center goes · set the teeth, module, pressure angle, backlash and bore before or after · gears that mesh share a module · click a gear to change it"
+        case .gear: return "Click where the centre goes · set the teeth, module, pressure angle, backlash and bore before or after · gears that mesh share a module · click a gear to change it"
         case .point: return "Click to place a point"
         case .text: return "Click where the text starts, type it, and press Return · Tab sets its size · click a text (or double-click it) to change its words or size"
         case .fillet: return "Click the corner point where two lines meet to round it with an arc"
@@ -324,7 +324,7 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .projectEdge: return "Click body edges, or curves of other sketches, to bring them into the sketch · they follow where they came from, and their points can be constrained and dimensioned · Esc ends"
         case .intersect: return "Click a body to bring in the curves where the sketch plane cuts it · they follow the body, like projected edges · Esc ends"
         case .projectAgain: return "Click a projected curve (or select one first), then the new edge it should follow: a body edge or a curve of another sketch, of the same kind · its points and what is tied to them stay · Esc ends"
-        case .distance: return "Click two items (points, lines, circles or arcs), then type the distance between them · a circle is measured from its edge, its center point from the middle"
+        case .distance: return "Click two items (points, lines, circles or arcs), then type the distance between them · a circle is measured from its edge, its centre point from the middle"
         }
     }
 }
@@ -456,7 +456,7 @@ struct SketchReferences {
 
 /// What the cursor snapped to, shown as a marker and in the status bar.
 enum SnapKind: String {
-    case point = "Point", midpoint = "Midpoint", center = "Center", curve = "On curve"
+    case point = "Point", midpoint = "Midpoint", center = "Centre", curve = "On curve"
     case vertex = "Corner", edge = "Edge", grid = "Grid"
 }
 
@@ -1307,7 +1307,7 @@ final class SketchSession {
                 return nil
             }
             addPendingDimensions([.width: .distance(rounded.corners[0], rounded.corners[1]), .height: .distance(rounded.corners[1], rounded.corners[2])])
-            return finish("Center Rounded Rectangle")
+            return finish("Centre Rounded Rectangle")
         case .circle3Point:
             if clicks.count == 2, distance(clicks[0], s) <= 1e-6 { clicks.removeLast(); return nil }
             guard clicks.count == 3 else { return nil }
@@ -1431,13 +1431,13 @@ final class SketchSession {
             let width = slotWidthValue
             var from = clicks[0], to = s
             if tool == .overallSlot {
-                // The clicks are the outside ends: the centers sit a radius inside them.
+                // The clicks are the outside ends: the centres sit a radius inside them.
                 let a = clicks[0].position, b = s.position, len = simdLength(b - a)
                 guard len > width + 1e-6 else { pendingDimensions = []; message = "The overall length must be longer than the width"; return nil }
                 let inset = (b - a) / len * (width / 2)
                 from = SketchSnap(a + inset)
                 to = SketchSnap(b - inset)
-                // A typed overall length is kept as the distance between the centers, less the width.
+                // A typed overall length is kept as the distance between the centres, less the width.
                 if let overall = pendingDimensions.last(where: { $0.input == .length }) {
                     pendingDimensions.removeAll { $0.input == .length }
                     pendingDimensions.append((.length, "(\(overall.expression)) - (\(slotWidth))", overall.value - width))
@@ -1754,13 +1754,13 @@ final class SketchSession {
         case .edgePolygon:
             return SketchSnap(a + dir * (typedValue(.length) ?? len))
         case .slot, .overallSlot:
-            // The length is from the first click to the second (the ends, or the centers); the width is drawn across it, not placed.
+            // The length is from the first click to the second (the ends, or the centres); the width is drawn across it, not placed.
             return SketchSnap(a + dir * (typedValue(.length) ?? len))
         case .rectangle, .roundedRectangle:
             let w = typedValue(.width) ?? abs(d.x), h = typedValue(.height) ?? abs(d.y)
             return SketchSnap(a + SIMD2(d.x < 0 ? -w : w, d.y < 0 ? -h : h))
         case .centerRectangle, .centerRoundedRectangle:
-            // Typed sizes are the whole rectangle's; the corner is half of them from the center.
+            // Typed sizes are the whole rectangle's; the corner is half of them from the centre.
             let w = typedValue(.width).map { $0 / 2 } ?? abs(d.x), h = typedValue(.height).map { $0 / 2 } ?? abs(d.y)
             return SketchSnap(a + SIMD2(d.x < 0 ? -w : w, d.y < 0 ? -h : h))
         case .circle:
@@ -2733,7 +2733,7 @@ final class SketchSession {
             guard let pa = position[a], let pc1 = position[c1], let pc2 = position[c2], let pb = position[b] else { return true }
             return Self.box([pa, pc1, pc2, pb], contains: uv, within: tol)
         case .ellipse(let m, let a, let b):
-            // The ellipse lies between its smaller and its larger semi-axis from the center.
+            // The ellipse lies between its smaller and its larger semi-axis from the centre.
             guard let p = position[m], let pa = position[a], let pb = position[b] else { return true }
             let d = simdLength(uv - p), r1 = simdLength(pa - p), r2 = simdLength(pb - p)
             return d >= min(r1, r2) - tol && d <= max(r1, r2) + tol
@@ -3360,7 +3360,7 @@ final class SketchSession {
             // The two ends and the sides, as they would be drawn to the cursor.
             let r = slotWidthValue / 2
             var from = a, to = c
-            if tool == .overallSlot {  // the clicks are the outside ends: the centers sit a radius inside them
+            if tool == .overallSlot {  // the clicks are the outside ends: the centres sit a radius inside them
                 let len = simdLength(c - a)
                 guard len > 2 * r + 1e-6 else { return [] }
                 let inset = (c - a) / len * r
@@ -3405,7 +3405,7 @@ final class SketchSession {
         return [outline + [outline[0]]]
     }
 
-    /// A slot between the centers of its two round ends, as it would be drawn.
+    /// A slot between the centres of its two round ends, as it would be drawn.
     private func slotOutline(from: SIMD2<Double>, to: SIMD2<Double>, radius r: Double) -> [[SIMD2<Double>]] {
         guard simdLength(to - from) > 1e-6 else { return [circle(from, r, 0, 2 * .pi)] }
         let t = atan2(to.y - from.y, to.x - from.x)

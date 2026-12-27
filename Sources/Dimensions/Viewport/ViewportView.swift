@@ -1230,9 +1230,13 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         refreshOverlay()
     }
 
-    /// Edit ▸ Select All: everything in the sketch being edited.
+    /// Edit ▸ Select All: everything in the sketch being edited, else every body that shows.
     @objc override func selectAll(_ sender: Any?) {
-        guard let session = model?.sketchSession else { return }
+        guard let session = model?.sketchSession else {
+            model?.selectShownBodies()
+            refreshOverlay()
+            return
+        }
         session.selectEverything()
         model?.overlayRevision += 1
         refreshOverlay()
@@ -1562,7 +1566,8 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             else if model.pickingFitSpot { model.endFitSpotPick() }
             else if model.makingMove != nil { model.endMakingMove() }
             else if model.pendingTool != nil { model.cancelTool() }
-            else if model.selection.isEmpty, model.dragHandle != nil || model.featureWithoutHandle != nil { model.finishFeatureEdit() }
+            else if model.selection.isEmpty, model.dragHandle != nil || model.featureWithoutHandle != nil { model.leaveFeatureEdit() }
+            else if model.selection.isEmpty, model.section != nil { model.endSection() }
             else { model.clearSelection() }
             refreshOverlay()
             return
@@ -3126,6 +3131,11 @@ struct ViewportView: NSViewRepresentable {
             case .fit(let lo, let hi):
                 view.updateCameraInsets()
                 renderer.camera.fit(min: lo, max: hi, aspect: view.viewAspect)
+            case .reveal(let lo, let hi, let whole):
+                if !renderer.camera.shows(min: lo, max: hi, viewSize: view.bounds.size) {
+                    view.updateCameraInsets()
+                    renderer.camera.fit(min: whole.min, max: whole.max, aspect: view.viewAspect)
+                }
             case .standard(let v):
                 renderer.camera.setStandard(v)
                 if let b = model.fitBounds {

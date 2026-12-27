@@ -273,7 +273,13 @@ extension DocumentModel {
         // The one shape just drawn is what Extrude is for: it asks only when there is a choice.
         if tool == .extrude, !selection.contains(where: { tool.accepts($0.kind) }) {
             let drawn = onlyShapeWaitingForSolid
-            if !drawn.isEmpty { selection = drawn }
+            if !drawn.isEmpty {
+                selection = drawn
+                // It was not pointed at, so it may be out of view: what grows then has to be seen.
+                if let id = sketchWaitingForSolid, let b = result?.sketches[id]?.bounds, let whole = fitBounds {
+                    send(.reveal(min: SIMD3<Float>(b.min), max: SIMD3<Float>(b.max), whole: whole))
+                }
+            }
         }
         if perform(tool) { return }
         pendingTool = tool
@@ -671,10 +677,10 @@ extension DocumentModel {
             add(joining(Feature(name: document.nextName("Loft"), .loft(LoftFeature(
                 sections: sections, path: loftPath(for: sections.map(\.sketch)), operation: noBodies ? .newBody : .join)))))
         case .rib:
-            guard !noBodies, let path = pathRef(curves) else { return false }
+            guard !noBodies, let path = pathRef(curves) ?? selectedSketchPath else { return false }
             add(Feature(name: document.nextName("Rib"), .rib(RibFeature(path: path, thickness: "2 mm"))))
         case .pipe:
-            guard let path = pathRef(curves) else { return false }
+            guard let path = pathRef(curves) ?? selectedSketchPath else { return false }
             add(Feature(name: document.nextName("Pipe"), .pipe(PipeFeature(path: path, diameter: "5 mm"))))
         case .snapLid: return snapLidAtOnce()
         case .hinge: return hingeAtOnce()
@@ -1402,7 +1408,15 @@ extension DocumentModel {
         return CurveRef(sketch: first.sketch, curves: ids)
     }
 
-    /// The path a loft through profiles of these sketches would follow: the selected curves that are not in one of them
+    /// The curves of the sketch selected in the timeline, when they join into one path: nothing to choose, so no click is asked for.
+    var selectedSketchPath: CurveRef? {
+        guard selection.isEmpty, let id = selectedFeature, let s = result?.sketches[id]?.solved else { return nil }
+        let drawn = s.curves.filter { !$0.construction }.map(\.id)
+        guard let first = drawn.first, let path = pathRef([(id, first)]), Set(path.curves) == Set(drawn) else { return nil }
+        return path
+    }
+
+    /// The path a loft through profiles of these sketches would follow:the selected curves that are not in one of them
     /// (a curve of a profile's own sketch lies in the profile's plane and can't lead to the next one).
     func loftPath(for sketches: [FeatureID]) -> CurveRef? {
         pathRef(selectedCurves.filter { !sketches.contains($0.sketch) })

@@ -247,8 +247,14 @@ extension DocumentModel {
         }
         let known = document.parameters.contains { $0.name == "BedEdgeBevel" }
         let parameters = known ? [] : [Parameter("BedEdgeBevel", "0.4 mm", comment: "The small bevel round the bottom edge, so the pressed-out first layers don't stick out")]
-        return addFitting(Feature(name: document.nextName("Bed Edge Bevel"), .chamfer(EdgeFeature(edges: [], faces: faces, size: "BedEdgeBevel"))), parameters,
-                          refusal: "The bottom edge can't be bevelled")
+        guard addFitting(Feature(name: document.nextName("Bed Edge Bevel"), .chamfer(EdgeFeature(edges: [], faces: faces, size: "BedEdgeBevel"))), parameters,
+                         refusal: "The bottom edge can't be bevelled") else { return false }
+        // Print shows the bodies as they lie on the plate, not where the step's arrow and size field belong: done at once there.
+        if workspace == .print {
+            newFeature = nil
+            selectedFeature = nil
+        }
+        return true
     }
     #endif
 }
@@ -276,8 +282,7 @@ struct PrintShapeInspector: View {
         }
         if shape.hasPlace {
             Section("Position on \(model.bodyName(shape.face.body))") {
-                edit.row("X", shape.u, "Move \(shape.style.title)") { $0.u = $1 }
-                edit.row("Y", shape.v, "Move \(shape.style.title)") { $0.v = $1 }
+                PositionRows(edit, on: model.placeFrame(id, on: shape.face), "Move \(shape.style.title)", u: shape.u, v: shape.v) { $0.u = $1 } setV: { $0.v = $1 }
             }
         }
         FittingNote(shape.style.note)

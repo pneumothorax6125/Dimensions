@@ -131,7 +131,7 @@ struct FeatureHUD: View {
             }
             if model.newFeature == id {
                 Button("Cancel") { model.cancelNewFeature() }
-                    .help("Take this new step out again (Esc in the field only undoes the typing)")
+                    .help("Take this new step out again (Esc; in the field, the first Esc only undoes the typing)")
             }
             // No default-button shortcut: it would take Return from the size field before the
             // field could store what was typed. Return in the field already means OK.

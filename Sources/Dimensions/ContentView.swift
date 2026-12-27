@@ -3235,7 +3235,7 @@ private struct DocumentDialogs: ViewModifier {
                 if let session = model.photoOutline { PhotoOutlineDialog(model: model, session: session) }
             }
             .alert(model.alert?.title ?? "", isPresented: alertShown, presenting: model.alert) { _ in
-                Button("OK") { model.alert = nil }
+                Button("OK", role: .cancel) { model.alert = nil }  // the only button: Esc answers it as Return does
             } message: { info in
                 Text(info.message)
             }
