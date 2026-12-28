@@ -1215,9 +1215,9 @@ final class Renderer {
             }
             occlusionNormalPipeline = try occlusionPass("faceVertex", "aoNormalFragment", .rgba8Unorm, depth: true)
             occlusionFloorPipeline = try occlusionPass("floorVertex", "aoFloorFragment", .rgba8Unorm, depth: true)
-            occlusionPipeline = try occlusionPass("noiseVertex", "aoFragment", .r8Unorm, depth: false)
+            occlusionPipeline = try occlusionPass("noiseVertex", "aoFragment", .rg8Unorm, depth: false)
             groundShadowBakePipeline = try occlusionPass("noiseVertex", "groundShadowBake", .r8Unorm, depth: false)
-            occlusionBlurPipeline = try occlusionPass("noiseVertex", "aoBlurFragment", .r8Unorm, depth: false)
+            occlusionBlurPipeline = try occlusionPass("noiseVertex", "aoBlurFragment", .rg8Unorm, depth: false)
             // The finished picture goes into the view like the grain does: over everything, no ID.
             let composite = MTLRenderPipelineDescriptor()
             composite.rasterSampleCount = samples
@@ -2145,8 +2145,8 @@ final class Renderer {
         if occlusionDepth?.width != w || occlusionDepth?.height != h {
             occlusionDepth = target(.depth32Float)
             occlusionNormals = target(.rgba8Unorm)
-            occlusionRaw = target(.r8Unorm)
-            occlusionMap = target(.r8Unorm)
+            occlusionRaw = target(.rg8Unorm)
+            occlusionMap = target(.rg8Unorm)
         }
         guard let occlusionDepth, let occlusionNormals, let occlusionRaw, let occlusionMap else { return }
         var u = uniforms

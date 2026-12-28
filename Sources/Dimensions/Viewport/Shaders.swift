@@ -1029,14 +1029,35 @@ enum Shaders {
         return float4(0.5, 0.5, 1.0, 1.0);
     }
 
+    // No edge of a real part is perfectly sharp: it is rounded a little, and the round catches the light. How much of an outer edge lies
+    // within a few pixels (0 to 1); the blur after it makes that a wide soft glow, with no line in it. Inner corners get none.
+    static float outerEdge(float3 world, float3 n, float2 uv, constant Uniforms& u, depth2d<float> depthMap, texture2d<float> normals) {
+        constexpr sampler nearest(coord::normalized, filter::nearest, address::clamp_to_edge);
+        float sum = 0.0;
+        for (int i = 0; i < 8; i++) {
+            float a = 0.785398 * float(i);
+            float2 tap = uv + float2(cos(a), sin(a)) * 2.5 / u.viewport;
+            float d = depthMap.sample(nearest, tap);
+            if (d >= 1.0) continue;
+            float3 there = normals.sample(nearest, tap).xyz * 2.0 - 1.0;
+            float3 way = unproject(tap, d, u) - world;
+            // Outer: the neighbour's face turns away in the direction it lies in. Something farther behind is no neighbour.
+            if (dot(there - n, way) <= 0.0 || dot(way, n) < -0.01 * u.sceneCenter.w) continue;
+            sum += saturate((1.0 - dot(there, n)) * 1.4 - 0.1);
+        }
+        return saturate(sum / 4.0);
+    }
+
+    // x = the occlusion, y = the glow of outer edges (the everyday view's only).
     fragment float4 aoFragment(NoiseOut in [[stage_in]], constant Uniforms& u [[buffer(1)]],
                                depth2d<float> depthMap [[texture(0)]], texture2d<float> normals [[texture(1)]]) {
         constexpr sampler nearest(coord::normalized, filter::nearest, address::clamp_to_edge);
         float2 uv = in.position.xy / u.viewport;
         float d = depthMap.sample(nearest, uv);
-        if (d >= 1.0) return float4(1.0);
-        float3 n = normalize(normals.sample(nearest, uv).xyz * 2.0 - 1.0);
-        return float4(ambientOcclusion(unproject(uv, d, u), n, in.position.xy, u, depthMap));
+        if (d >= 1.0) return float4(1.0, 0.0, 0.0, 1.0);
+        float3 n = normalize(normals.sample(nearest, uv).xyz * 2.0 - 1.0), world = unproject(uv, d, u);
+        float glow = u.satin > 0.5 ? outerEdge(world, n, uv, u, depthMap, normals) : 0.0;
+        return float4(ambientOcclusion(world, n, in.position.xy, u, depthMap), glow, 0.0, 1.0);
     }
 
     fragment float4 aoBlurFragment(NoiseOut in [[stage_in]], constant Uniforms& u [[buffer(1)]], constant PostParams& pp [[buffer(3)]],
@@ -1044,20 +1065,21 @@ enum Shaders {
         constexpr sampler nearest(coord::normalized, filter::nearest, address::clamp_to_edge);
         float2 uv = in.position.xy / u.viewport;
         float d0 = depthMap.sample(nearest, uv);
-        if (d0 >= 1.0) return float4(1.0);
+        if (d0 >= 1.0) return float4(1.0, 0.0, 0.0, 1.0);
         float3 p0 = unproject(uv, d0, u);
         float2 texel = pp.step.xy / u.viewport;
-        float sum = occlusion.sample(nearest, uv).r, weights = 1.0;
+        float2 sum = occlusion.sample(nearest, uv).rg;
+        float weights = 1.0;
         for (int i = -5; i <= 5; i++) {
             if (i == 0) continue;
             float2 tapUV = uv + texel * float(i);
             float d = depthMap.sample(nearest, tapUV);
             if (d >= 1.0) continue;
             float w = exp(-float(i * i) / 12.0) * (1.0 - smoothstep(0.0, pp.scene.x * 0.25, length(unproject(tapUV, d, u) - p0)));
-            sum += occlusion.sample(nearest, tapUV).r * w;
+            sum += occlusion.sample(nearest, tapUV).rg * w;
             weights += w;
         }
-        return float4(sum / weights);
+        return float4(sum / weights, 0.0, 1.0);
     }
 
     // MARK: the render view's finishing touches
@@ -1217,10 +1239,11 @@ enum Shaders {
     // The Render view's shadow, contact shadow and occlusion at a point of a body: x = how much of the main light reaches it,
     // y = how open it is to the room. Occlusion and contact shadows read the depth the camera sees, so they are left out of
     // the mirrored view (the reflection), and glass and see-through bodies (drawn in the glass passes) are left out of them.
-    static float2 renderShading(float3 normal, float3 world, float2 pixel, constant Uniforms& u, constant DrawParams& p,
+    // z = the glow of an outer edge, in the everyday view.
+    static float3 renderShading(float3 normal, float3 world, float2 pixel, constant Uniforms& u, constant DrawParams& p,
                                 depth2d<float> shadowMap, depth2d<float> viewDepth, texture2d<float> occlusionMap) {
         if (u.renderParams.x < 0.5) {
-            if (u.satin < 0.5 || u.look2.x <= 0.0 || (p.style & 6144u) != 0u) return float2(1.0);
+            if (u.satin < 0.5 || u.look2.x <= 0.0 || (p.style & 6144u) != 0u) return float3(1.0, 1.0, 0.0);
             // The occlusion is made at half the size, with the depth it was made from in `viewDepth`. Of the four texels round the pixel,
             // those of the same surface count: one of a surface in front or behind would leave a pale or dark rim along the edge.
             constexpr sampler corner(coord::normalized, filter::nearest, address::clamp_to_edge);
@@ -1231,7 +1254,8 @@ enum Shaders {
             float2 at = uv * size - 0.5, f = fract(at), shared = (floor(at) + 1.0) / size;
             float4 near = float4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
             float4 w = (near + 1e-3) / (1e-5 + abs(viewDepth.gather(corner, shared) - here));
-            return float2(1.0, dot(occlusionMap.gather(corner, shared), w) / dot(w, float4(1.0)));
+            w /= dot(w, float4(1.0));
+            return float3(1.0, dot(occlusionMap.gather(corner, shared), w), dot(occlusionMap.gather(corner, shared, int2(0), component::y), w));
         }
         float3 fn = facing(normal, world, u);
         float lit = shadowVisibility(world, fn, u, shadowMap);
@@ -1241,41 +1265,32 @@ enum Shaders {
             if (u.look2.x > 0.0) occlusion = occlusionMap.sample(nearestSampler, pixel / u.viewport).r;
             lit = min(lit, contactShadow(world, fn, pixel, u, viewDepth));
         }
-        return float2(lit, occlusion);
+        return float3(lit, occlusion, 0.0);
     }
 
-    // No edge of a real part is perfectly sharp: it is rounded a little, and the round catches a thin line of light. This gives the
-    // normal such a round would have within a few pixels of an outer edge (xyz), and how far it is turned (w, 0 away from edges).
-    // It reads the normals and depth the occlusion was made from. Inner corners are left alone.
-    static float4 softenedEdge(float3 n, float3 world, float2 pixel, constant Uniforms& u, depth2d<float> depthMap, texture2d<float> normals) {
-        constexpr sampler nearest(coord::normalized, filter::nearest, address::clamp_to_edge);
-        constexpr sampler lin(coord::normalized, filter::linear, address::clamp_to_edge);
-        float2 texel = 1.0 / float2(normals.get_width(), normals.get_height()), uv = pixel / u.viewport;
-        // Straight across and along first, then between them (with only four the line is jagged). Nearly all of a part is far from any edge:
-        // there these four all face as the point does, and that is the end of it.
-        const float2 round[8] = {float2(1.25, 0.0), float2(-1.25, 0.0), float2(0.0, 1.25), float2(0.0, -1.25),
-                                 float2(0.884, 0.884), float2(-0.884, 0.884), float2(-0.884, -0.884), float2(0.884, -0.884)};
-        float3 seen[8];
-        float same = 1.0;
-        for (int i = 0; i < 4; i++) {
-            seen[i] = normals.sample(lin, uv + round[i] * texel).xyz * 2.0 - 1.0;
-            same = min(same, dot(seen[i], n));
+    // Where a lid sits on a box, the flat pieces their round walls are drawn with do not quite line up, and slivers of the box's bright top
+    // show along the seam as specks. A surface so thin that nothing round the pixel faces its way is lit like what is round it.
+    static float3 withoutSlivers(float3 normal, float3 world, float2 pixel, constant Uniforms& u, depth2d<float> depthMap, texture2d<float> normals) {
+        constexpr sampler corner(coord::normalized, filter::nearest, address::clamp_to_edge);
+        float3 n = facing(normal, world, u);
+        float2 size = float2(normals.get_width(), normals.get_height()), shared = (floor(pixel / u.viewport * size - 0.5) + 1.0) / size;
+        float4 x = normals.gather(corner, shared) * 2.0 - 1.0, y = normals.gather(corner, shared, int2(0), component::y) * 2.0 - 1.0,
+               z = normals.gather(corner, shared, int2(0), component::z) * 2.0 - 1.0;
+        float4 alike = x * n.x + y * n.y + z * n.z;
+        float4 other = 1.0 - step(0.7, alike);
+        float others = dot(other, float4(1.0));
+        if (others < 3.0) return normal;
+        if (others < 4.0) {  // one of the four faces the same way: the tip of a face, or a sliver it chanced on, which ends right there
+            for (int i = 0; i < 8; i++) {
+                float a = 0.785398 * float(i);
+                if (dot(normals.sample(corner, shared + float2(cos(a), sin(a)) * 3.0 / size).xyz * 2.0 - 1.0, n) > 0.7) return normal;
+            }
         }
-        if (same > 0.97) return float4(n, 0.0);
-        for (int i = 4; i < 8; i++) seen[i] = normals.sample(lin, uv + round[i] * texel).xyz * 2.0 - 1.0;
-        float3 sum = n * 2.0;
-        for (int i = 0; i < 8; i++) {
-            float2 tap = uv + round[i] * texel;
-            float d = depthMap.sample(nearest, tap);
-            if (d >= 1.0) continue;
-            float3 there = seen[i];
-            float3 way = unproject(tap, d, u) - world;
-            // Convex: the neighbour's face turns away in the direction it lies in. Something farther behind is no neighbour.
-            if (dot(there - n, way) <= 0.0 || dot(way, n) < -0.01 * u.sceneCenter.w) continue;
-            sum += there;
-        }
-        float3 bent = normalize(sum);
-        return float4(bent, saturate((1.0 - dot(bent, n)) * 6.0));
+        float4 d = depthMap.gather(corner, shared);
+        if (any(d >= 1.0)) return normal;
+        // Only what lies right there: a thin wire in front of a wall keeps its own light.
+        if (length(unproject(shared, d.x, u) - world) > 0.01 * u.sceneCenter.w) return normal;
+        return normalize(float3(dot(x, other), dot(y, other), dot(z, other)));
     }
 
     // `whole`: a solid body that nothing cuts, so that no pixel of it is ever dropped. It is a constant where this is called.
@@ -1283,18 +1298,21 @@ enum Shaders {
                            depth2d<float> viewDepth, depth2d<float> glassBack, texture2d<float> occlusionMap, texturecube<float> envMap,
                            texture2d<float> envLUT, texture2d<float> viewNormals, bool whole) {
         if (!whole && u.clipOn != 0 && dot(in.world, u.clipPlane.xyz) - u.clipPlane.w > 1e-4) discard_fragment();
-        float2 shade = renderShading(in.normal, in.world, in.position.xy, u, p, shadowMap, viewDepth, occlusionMap);
-        if (u.satin > 0.5 && u.look2.x > 0.0 && (p.style & 6148u) == 0u) {  // not flat or see-through faces
-            float4 edge = softenedEdge(facing(in.normal, in.world, u), in.world, in.position.xy, u, viewDepth, viewNormals);
-            return shadeFace(edge.xyz, in.world, in.id, false, 1e9, u, sel, p, envMap, envLUT, shade.x, shade.y * (1.0 + 0.2 * edge.w), float4(0.0), whole);
-        }
+        float3 shade = renderShading(in.normal, in.world, in.position.xy, u, p, shadowMap, viewDepth, occlusionMap);
         float4 refraction = float4(0.0);
         if (u.renderParams.x > 0.5 && u.renderParams.z < 0.5 && u.evenLight == 0
             && p.material == 2u && u.look1.x > 0.5 && u.look3.z > 0.0 && (p.style & 4096u) != 0u) {
             refraction = glassRefraction(in.world, facing(in.normal, in.world, u), toViewer(in.world, u), in.position.xy / u.viewport,
                                          p.color.rgb, u, shadowMap, viewDepth, glassBack, envMap);
         }
-        return shadeFace(in.normal, in.world, in.id, false, 1e9, u, sel, p, envMap, envLUT, shade.x, shade.y, refraction, whole);
+        float3 normal = in.normal;
+        if (u.satin > 0.5 && u.look2.x > 0.0 && (p.style & 6148u) == 0u) {  // not flat or see-through faces
+            normal = withoutSlivers(normal, in.world, in.position.xy, u, viewDepth, viewNormals);
+        }
+        FragOut o = shadeFace(normal, in.world, in.id, false, 1e9, u, sel, p, envMap, envLUT, shade.x, shade.y, refraction, whole);
+        // Toward an outer edge a dark face gets lighter; a bright one hardly does, or its rim would be a white line.
+        if ((p.style & 4u) == 0u) o.color.rgb += 0.6 * shade.z * o.color.rgb * saturate(0.85 - max(o.color.r, max(o.color.g, o.color.b)));
+        return o;
     }
 
     fragment FragOut faceFragment(FaceOut in [[stage_in]],
@@ -1390,7 +1408,7 @@ enum Shaders {
                              texture2d<float> occlusionMap, texturecube<float> envMap, texture2d<float> envLUT) {
         if (u.clipOn != 0 && dot(in.world, u.clipPlane.xyz) - u.clipPlane.w > 1e-4) discard_fragment();
         float3 n = normalize(in.normal);
-        float2 shade = renderShading(n, in.world, in.position.xy, u, p, shadowMap, viewDepth, occlusionMap);
+        float3 shade = renderShading(n, in.world, in.position.xy, u, p, shadowMap, viewDepth, occlusionMap);
         float4 refraction = float4(0.0);
         if (u.renderParams.x > 0.5 && u.renderParams.z < 0.5 && u.evenLight == 0
             && p.material == 2u && u.look1.x > 0.5 && u.look3.z > 0.0 && (p.style & 4096u) != 0u) {
@@ -1510,7 +1528,7 @@ enum Shaders {
                                        texture2d<float> envLUT [[texture(7)]]) {
         if (u.clipOn != 0 && dot(in.world, u.clipPlane.xyz) - u.clipPlane.w > 1e-4) discard_fragment();
         // In the Render view (its printed look) a printed body is lit like any other: shadows, contact shadows and occlusion.
-        float2 shade = renderShading(in.normal, in.world, in.position.xy, u, p, shadowMap, viewDepth, occlusionMap);
+        float3 shade = renderShading(in.normal, in.world, in.position.xy, u, p, shadowMap, viewDepth, occlusionMap);
         return shadeFace(in.normal, in.world, in.id, true, printRing(in, corners), u, sel, p, envMap, envLUT, shade.x, shade.y);
     }
 

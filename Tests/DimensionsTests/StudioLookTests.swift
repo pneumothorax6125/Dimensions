@@ -6,6 +6,7 @@ import CADCore
 import CADKernel
 import Metal
 import MetalKit
+import SwiftUI
 import Testing
 import simd
 @testable import Dimensions
@@ -36,7 +37,8 @@ import simd
     }
 
     private func draw(_ model: DocumentModel, studio: Bool, dark: Bool = false, colors: [SIMD4<Float>?] = [], pitch: Float = 0.5, yaw: Float = -.pi / 3,
-                      style: VisualStyle = .shaded, meshes: [BodyMesh]? = nil, size: NSSize = NSSize(width: 900, height: 620)) async throws -> (picture: Picture, seconds: Double) {
+                      style: VisualStyle = .shaded, hovered: UInt32 = 0, meshes: [BodyMesh]? = nil,
+                      size: NSSize = NSSize(width: 900, height: 620)) async throws -> (picture: Picture, seconds: Double) {
         let view = ViewportMTKView(frame: NSRect(origin: .zero, size: size), device: nil)
         let renderer = try #require(Renderer())
         view.device = renderer.device
@@ -54,6 +56,7 @@ import simd
         renderer.showGrid = true
         renderer.studioLook = studio
         renderer.visualStyle = style
+        renderer.hovered = hovered
         renderer.bodyColors = colors
         renderer.camera.yaw = yaw
         renderer.camera.pitch = pitch
@@ -121,16 +124,177 @@ import simd
         }
     }
 
-    /// The upright edge where the plate's long and short sides meet is a thin line lighter than both of them.
+    /// Toward the upright edge where the plate's long and short sides meet, both get lighter, softly: no step on the way.
     @Test func anOuterCornerCatchesTheLight() async throws {
         let model = try await part()
         for dark in [false, true] {
             let p = try await draw(model, studio: true, dark: dark).picture
-            let y = p.h * 960 / 1240, x = p.w * 1110 / 1800, away = p.w * 24 / 1800
-            let line = (x - 4...x + 4).map { luma(p.rgb($0, y)) }.max()!
-            let sides = max(luma(p.rgb(x - away, y)), luma(p.rgb(x + away, y)))
-            #expect(line > sides + 0.06, "\(line) against \(sides)")
+            let y = p.h * 960 / 1240, x = p.w * 1110 / 1800
+            for side in [-1, 1] {
+                let toward = stride(from: 32, through: 4, by: -1).map { luma(p.rgb(x + side * $0, y)) }
+                #expect(toward.last! > toward.first! + 0.02, "\(toward)")
+                #expect(zip(toward, toward.dropFirst()).allSatisfy { abs($0 - $1) < 0.02 }, "\(toward)")
+            }
         }
+    }
+
+    /// A black edge line stands alone: the thin light line under it once stuck out beside it in broken white dashes.
+    @Test func noLightDashesBesideABlackLine() async throws {
+        let model = try await part()
+        func lightest(_ p: Picture) -> Float {  // along the plate's long upper edge: how much lighter than both faces it gets
+            var most: Float = -1
+            for x in stride(from: 480, through: 1060, by: 4) {
+                let y = 739 + (x - 427) * 189 / 683
+                func at(_ y: Int) -> Float { luma(p.rgb(p.w * x / 1800, p.h * y / 1240)) }
+                let faces = max(at(y - 10), at(y + 10))
+                for near in y - 5...y + 5 { most = max(most, at(near) - faces) }
+            }
+            return most
+        }
+        for dark in [false, true] {
+            let pointedAt = try await draw(model, studio: true, dark: dark, style: .standard, hovered: PickID(body: 0, face: 0).raw).picture
+            let always = try await draw(model, studio: true, dark: dark, style: .shadedWithVisibleEdges).picture
+            try save(pointedAt, dark ? "dark-pointed-at" : "light-pointed-at")
+            #expect(lightest(pointedAt) < 0.045, "\(lightest(pointedAt))")  // (the soft fade alone is up to 0.04)
+            #expect(lightest(always) < 0.045, "\(lightest(always))")
+        }
+    }
+
+    /// A white round box with a lid of its own on it, and a hole in the lid.
+    private func whiteBox() async throws -> (model: DocumentModel, meshes: [BodyMesh]) {
+        func round(_ id: String, _ height: String, _ diameter: String, _ op: BodyOperation = .newBody, on target: String? = nil) -> Feature {
+            Feature(id: id, name: id, .primitive(PrimitiveFeature(kind: .cylinder, plane: .xy, height: height, diameter: diameter, operation: op, target: target)))
+        }
+        let model = DocumentModel(document: CADDocument(features: [
+            round("box", "40 mm", "100 mm"), round("lid", "10 mm", "100 mm"), round("hole", "10 mm", "14 mm", .cut, on: "lid"),
+        ]))
+        for _ in 0..<2000 where model.isRegenerating || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(model.result?.errors.isEmpty == true)
+        var meshes = model.visibleMeshes
+        #expect(meshes.count == 2)
+        // Up onto the box, and turned a little: the flat pieces the two round walls are drawn with do not line up, as with real lids.
+        let c = cos(Float(0.021)), s = sin(Float(0.021))
+        func moved(_ a: [Float], up: Float) -> [Float] {
+            var out = a
+            for i in stride(from: 0, to: a.count, by: 3) {
+                let x = a[i], y = a[i + 1]
+                out[i] = x * c - y * s
+                out[i + 1] = x * s + y * c
+                out[i + 2] += up
+            }
+            return out
+        }
+        meshes[1].mesh.positions = moved(meshes[1].mesh.positions, up: 40)
+        meshes[1].mesh.normals = moved(meshes[1].mesh.normals, up: 0)
+        meshes[1].mesh.segments = moved(meshes[1].mesh.segments, up: 40)
+        return (model, meshes)
+    }
+
+    /// No thin bright line along a white part's edges, and no white specks along the seam of its lid: "I don't want that sharpness".
+    @Test func aWhitePartHasNoSharpLightLines() async throws {
+        let (model, meshes) = try await whiteBox(), white = SIMD4<Float>(0.93, 0.93, 0.93, 1)
+        for (style, name) in [(VisualStyle.standard, "white-box"), (.shadedWithVisibleEdges, "white-box-lines")] {
+            let p = try await draw(model, studio: true, colors: [white, white], style: style, meshes: meshes).picture
+            try save(p, name)
+            var sharp = 0, most: Float = 0, spots: [String] = []
+            for x in Array(p.w * 34 / 100..<p.w * 44 / 100) + Array(p.w * 56 / 100..<p.w * 66 / 100) {
+                for y in p.h * 40 / 100..<p.h * 66 / 100 {  // the lid's near half, the rim and the wall, not the floor
+                    let over = luma(p.rgb(x, y)) - max(luma(p.rgb(x, y - 7)), luma(p.rgb(x, y + 7)))
+                    most = max(most, over)
+                    if over > 0.045 { sharp += 1; spots.append("\(x),\(y)") }
+                }
+            }
+            print("SHARP \(name): \(sharp) pixels, most \(most) \(spots.prefix(12))")
+            #expect(sharp == 0, "\(sharp) pixels, most \(most), in \(name)")
+        }
+    }
+
+    // MARK: the workspaces
+
+    /// The app's own view of the part in the workspace it is in, told what ContentView tells it.
+    private struct Shown: View {
+        let model: DocumentModel, studio: Bool
+        var body: some View {
+            ViewportView(model: model, sceneRevision: model.sceneRevision, overlayRevision: model.overlayRevision, highlighted: model.highlighted,
+                         picked: model.selection, fitRevision: model.fitRevision, cameraRevision: 0, orthographic: false,
+                         visualStyle: model.visualStyle, printPreview: model.printPreview,
+                         renderSettings: model.renderView ? RenderSettings() : nil, studioLook: studio,
+                         sectionPlane: model.sectionClip, explodeOffsets: model.explodeOffsets, sketchSlice: model.sketchSlicePlane,
+                         showGrid: true, showConstraints: true)
+        }
+    }
+
+    /// The picture of a workspace, and where the plate's upright corner nearest the viewer (its middle) is in it.
+    private func shown(_ model: DocumentModel, studio: Bool) async throws -> (picture: Picture, corner: SIMD2<Int>) {
+        let host = NSHostingView(rootView: Shown(model: model, studio: studio)), size = CGSize(width: 900, height: 620)
+        host.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(200))
+        let view = try #require(model.viewportView), renderer = try #require(view.renderer), b = try #require(model.explodedSceneBounds)
+        #expect(renderer.studioLook == studio)
+        view.framebufferOnly = false
+        renderer.camera.yaw = -.pi / 3
+        renderer.camera.pitch = 0.5
+        renderer.camera.fit(min: b.min, max: b.max, aspect: Float(size.width / size.height))
+        var picture: Picture?
+        for _ in 0..<40 {
+            view.draw(view.bounds)
+            renderer.waitForGPU()
+            try await Task.sleep(for: .milliseconds(8))
+            guard let t = view.fullSizeTexture else { continue }
+            var bytes = [UInt8](repeating: 0, count: t.width * t.height * 4)
+            t.getBytes(&bytes, bytesPerRow: t.width * 4, from: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0)
+            picture = Picture(w: t.width, h: t.height, bytes: bytes)
+        }
+        let p = try #require(picture), eye = renderer.camera.eye
+        // The plate where it is drawn: Print lays the bodies out on the bed.
+        let plate = model.visibleMeshes[0].mesh.positions, offset = model.explodeOffsets.first ?? .zero
+        var corner = SIMD3<Float>(repeating: .infinity)
+        for i in stride(from: 0, to: plate.count, by: 3) {
+            let at = SIMD3(plate[i], plate[i + 1], plate[i + 2]) + offset
+            if simd_distance(at, eye) < simd_distance(corner, eye) { corner = at }  // the nearest is the corner's top
+        }
+        corner.z -= 6
+        let at = try #require(renderer.camera.project(corner, viewSize: view.bounds.size)), scale = CGFloat(p.w) / view.bounds.width
+        return (p, SIMD2(Int(at.x * scale), Int(at.y * scale)))
+    }
+
+    /// Where parts are worked on, whichever the workspace, its corners fade softly to light and have no sharp line.
+    @Test(arguments: ["design", "strength", "motion", "print", "split", "mold"]) func cornersAreSoftInEveryWorkspace(_ name: String) async throws {
+        let model = try await part()
+        switch name {
+        case "strength": model.openTest(.strength)
+        case "motion": model.openTest(.motion)
+        case "print": model.setWorkspace(.print)
+        case "split": model.setWorkspace(.print); model.setWorkspace(.split)
+        case "mold": model.setWorkspace(.mold)
+        default: model.setWorkspace(.design)
+        }
+        let (p, c) = try await shown(model, studio: true), plain = try await shown(model, studio: false)
+        try save(p, "workspace-\(name)")
+        #expect(p.bytes != plain.picture.bytes)
+        for side in [-1, 1] {
+            let toward = stride(from: 16, through: 3, by: -1).map { luma(p.rgb(c.x + side * $0, c.y)) }
+            let without = luma(plain.picture.rgb(c.x + side * 3, c.y)) - luma(plain.picture.rgb(c.x + side * 16, c.y))
+            #expect(toward.last! > toward.first! + 0.015, "\(name): \(toward)")
+            #expect(without < 0.01, "\(name): \(without)")  // it is the studio light that does it
+            #expect(zip(toward, toward.dropFirst()).allSatisfy { abs($0 - $1) < 0.02 }, "\(name): \(toward)")
+        }
+        let line = (c.x - 4...c.x + 4).map { luma(p.rgb($0, c.y)) }.max()!
+        #expect(line < max(luma(p.rgb(c.x - 10, c.y)), luma(p.rgb(c.x + 10, c.y))) + 0.045, "\(name): \(line)")
+    }
+
+    /// Render and Print's Layers have a light of their own: the switch changes not a pixel there.
+    @Test(arguments: ["render", "layers"]) func viewsWithTheirOwnLightAreLeftAlone(_ name: String) async throws {
+        let model = try await part()
+        model.setWorkspace(name == "render" ? .render : .print)
+        if name == "layers" { model.setPrintPreview(true) }
+        #expect(name == "render" ? model.renderView : model.printPreview)
+        let studio = try await shown(model, studio: true).picture, plain = try await shown(model, studio: false).picture
+        try save(studio, "workspace-\(name)")
+        #expect(studio.bytes == plain.bytes)
     }
 
     /// The ground just beside the plate, on the side away from the light, is darker than the plain background.
