@@ -8,66 +8,54 @@ with or endorsed by the SimplMaker project.
 
 <img src="docs/images/icon.png" width="110" align="right" alt="The Dimensions icon: a blue glass cube">
 
-**Find out if your part will break before you print it.**
+Dimensions is a hobby project: a Mac app for designing parts for 3D printing. The modelling comes from SimplMaker. This fork mostly
+adds things around it, such as a strength test, print checks and ray traced pictures.
 
-Dimensions is a Mac app for designing things you 3D print. Drawing the part is only the start. You can hang a weight on it, see where
-it would snap, lay it out on the printer's bed, and look at a picture of the finished print, layer lines included. Nothing has been
-printed yet.
+It's a work in progress, so expect rough edges.
 
-![The Design workspace with a cube modelled on the NumPy logo](docs/images/screenshot.webp)
+![The Design workspace with a headphone stand in blue and white](docs/images/screenshot.webp)
 
-## Will it hold?
+## Strength test
 
 ![A shelf bracket with 22 kg on it. Its top corner is red and the app says it may break](docs/images/strength.webp)
 
-Click the face that's screwed to the wall. Click the face that carries the weight. Type 22 kg and press Run.
+You pick the face that is fixed and the face that carries the weight, and the app estimates whether the part will hold. Red is where
+it is closest to breaking. In this example, 22 kg is a little too much for the bracket.
 
-This bracket may break: the corner by the wall is red, and the app says it could give way at 94 % of that weight. **Show Weakest
-Spot** takes you there, and **What Would Fix It** looks for a change that helps.
+It takes the walls, infill, filament and layer direction into account, and whether the weight stays on for a long time. It is only an
+estimate, and real prints vary, so please don't rely on it for anything where a failure could hurt someone.
 
-It knows this is a print and not a solid block. The walls, the infill, the filament and the direction of the layers all count, and so
-does time, because plastic slowly gives when a weight stays on it. It can even check whether double-sided tape would let go first.
+## Ray traced pictures
 
-It's still an estimate. Don't hang anything over your head because an app said so.
+![A twisted vase in shiny blue filament, close enough to see every printed layer](docs/images/raytraced-printed.webp)
 
-## See it before it exists
+This is a render, not a photo. The layer lines come from slicing the part with Bambu Studio, which has to be installed for this.
 
-<table>
-<tr>
-<td width="50%"><img src="docs/images/raytraced.webp" alt="The cube, ray traced, with smooth faces"></td>
-<td width="50%"><img src="docs/images/raytraced-printed.webp" alt="The same cube close up, ray traced with the layer lines of a real print"></td>
-</tr>
-<tr>
-<td align="center">Ray traced</td>
-<td align="center">Ray traced, as it would print</td>
-</tr>
-</table>
+It also works without the layer lines, and with other materials such as metal and glass.
 
-Both pictures come straight out of the app. The lines on the right aren't a texture. Dimensions has Bambu Studio slice the part, then
-builds every line of plastic and ray traces that. You need Bambu Studio installed for it.
+## Getting ready to print
 
-## Get it off the screen
+![The stand's three pieces on the printer's bed, with two warnings about round undersides](docs/images/print.webp)
 
-![The cube in pieces on the printer's bed, with one warning about a wide flat roof](docs/images/print.webp)
+The Print workspace suggests a side to print each piece on, lays the pieces out on the bed, and points out things that may go wrong,
+such as a round underside or a tight fit. You can then open the result in Bambu Studio. The checks go by simple rules, so the slicer
+has the last word.
 
-The Print workspace turns each piece the way it should print and sets it on your printer's bed. It warns you in plain words: this roof
-is too wide to print in the air, these two pieces will be a tight fit. When you're happy, one button opens it all in Bambu Studio.
+## Other things it can do
 
-## And also
+- Move a piece and see what it bumps into
+- Split a part that is too big for the bed, with connectors to join it again
+- Make a simple mold for casting copies (experimental)
+- Add bolts with their holes, snap lids, hinges and Gridfinity bins
+- Trace the outline of a flat object from a photo on a sheet of paper
+- Let an AI assistant such as Claude work on the open part (off by default)
 
-- **Does it move?** Slide a piece and see what it hits on the way.
-- **Too big for the bed?** Split cuts the part up and adds the connectors that join it again.
-- **Need ten of them?** Mold makes a printable mold, so you can cast copies. This one is still experimental.
-- **Nuts and bolts.** Add a bolt and its hole comes with it. There are snap lids, hinges and Gridfinity bins too.
-- **Copy a real object.** Photograph something flat on a sheet of paper and get its outline at the right size.
-- **Ask Claude.** An AI assistant can build and change the part while you watch. It's off until you switch it on.
-- **Change your mind.** Give a size a name, change the number later, and the whole part follows.
+It opens `.simplmaker` files, and your parts stay on your own Mac.
 
-No account, no cloud, no price. Your parts are files on your own Mac, and your old `.simplmaker` files open too.
+## Building it
 
-## Try it
-
-There's no download yet, so for now you build it. You need an Apple silicon Mac with macOS 15 or later, and Xcode 26 or later.
+There is no download yet, so you have to build it yourself. You need an Apple silicon Mac with macOS 15 or later, and Xcode 26 or
+later.
 
 ```sh
 brew install cmake ninja
@@ -78,24 +66,24 @@ scripts/build-netgen.sh           # the strength test's library, also once
 scripts/bundle-app.sh --open      # makes dist/Dimensions.app and opens it
 ```
 
-Prefer Xcode? Run the two library scripts first, then open `Dimensions.xcodeproj` and run **DimensionsApp**. The tests run with
+To use Xcode, run the two library scripts first, then open `Dimensions.xcodeproj` and run **DimensionsApp**. The tests run with
 `swift test`.
 
-An app you build this way doesn't phone home: no statistics and no update checks.
+An app built this way sends no statistics and doesn't check for updates.
 
-## Looking inside
+## The code
 
-It's Swift, SwiftUI and Metal. The code is in `Sources`, from the bottom up:
+It is written in Swift, with SwiftUI and Metal. The main parts, all in `Sources`:
 
 - `CKernel` and `CADKernel` do the solid geometry, with OpenCASCADE underneath.
 - `CADCore` holds the part itself: sketches, named sizes and the list of steps.
 - `CADStress` and `CMesher` are the strength test. Netgen cuts the part into small pieces and Dimensions' own solver does the rest.
 - `Dimensions` is the app: the windows, the drawing on screen and the ray tracer.
 
-[docs/FEATURE-NOTES.md](docs/FEATURE-NOTES.md) goes into detail.
+There is more in [docs/FEATURE-NOTES.md](docs/FEATURE-NOTES.md).
 
-Found a bug or have an idea? [Open an issue](https://github.com/pneumothorax6125/Dimensions/issues), and have a quick look at
-[CONTRIBUTING.md](CONTRIBUTING.md) first.
+If you find a bug or have an idea, please [open an issue](https://github.com/pneumothorax6125/Dimensions/issues). There are a few notes
+in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
@@ -103,7 +91,7 @@ Dimensions is under the [GNU GPL](LICENSE), version 3 or later. SimplMaker is ©
 © 2026 pneumothorax6125. The SimplMaker name and icon belong to that project and aren't part of the license, as
 [TRADEMARK.md](TRADEMARK.md) explains.
 
-It stands on other people's work:
+Most of the hard work was done by others. Besides SimplMaker, it uses:
 
 | What | Used for | License |
 |---|---|---|
@@ -120,4 +108,4 @@ OpenCASCADE and Netgen are separate library files inside the app, so you can swa
 app, under **Dimensions → About Dimensions**. [CalculiX](http://www.calculix.de) (GPL-2) double-checks the strength test's answers in
 the tests, and isn't part of the app.
 
-The cube in the pictures is modelled on the [NumPy](https://numpy.org) logo. NumPy has nothing to do with this project.
+The headphone stand in the pictures is in [docs/examples](docs/examples/headphone-stand.dimensions), if you want something to open.

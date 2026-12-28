@@ -1,6 +1,6 @@
 // The README's pictures: whole windows of the app and ray traced pictures, of example parts made for it. Runs only when README_DIR is
 // set (it opens windows and checks little):
-//   README_DIR=/path/to/dir README_CUBE=/path/to/cube.dimensions swift test --filter ReadmePictureTests
+//   README_DIR=/path/to/dir swift test --filter ReadmePictureTests
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
 #if os(macOS)
@@ -18,7 +18,7 @@ import simd
     private func settle(_ model: DocumentModel) async throws {
         try await Task.sleep(for: .milliseconds(20))
         for _ in 0..<4000 where !model.isRebuildIdle || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(model.result?.errors.isEmpty == true, "\(String(describing: model.result?.errors))")
+        #expect(model.result?.errors.isEmpty == true, "\(model.result?.errors.map { "\($0)" }.joined(separator: "; ") ?? "no result")")
     }
 
     /// A shelf bracket: a wall plate with two screw holes, an arm, and a brace between them.
@@ -42,15 +42,17 @@ import simd
         return model
     }
 
-    private func cube() async throws -> DocumentModel {
-        let path = try #require(ProcessInfo.processInfo.environment["README_CUBE"])
-        let model = DocumentModel(document: try CADDocument.decode(Data(contentsOf: URL(fileURLWithPath: path))))
+    /// The headphone stand in docs/examples: a base, a post and a saddle that push together.
+    private func stand() async throws -> DocumentModel {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("docs/examples/headphone-stand.dimensions")
+        let model = DocumentModel(document: try CADDocument.decode(Data(contentsOf: file)))
         try await settle(model)
         return model
     }
 
     /// The whole window as the screen shows it.
-    private func shoot(_ model: DocumentModel, _ name: String, title: String, yaw: Float = -.pi / 3, pitch: Float = 0.45, zoom: Float = 1,
+    private func shoot(_ model: DocumentModel, _ name: String, title: String, yaw: Float = -.pi / 3, pitch: Float = 0.45, zoom: Float? = nil,
                        prepare: () async throws -> Void) async throws {
         let window = NSWindow(contentRect: NSRect(x: 60, y: 60, width: 1440, height: 900),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -66,12 +68,16 @@ import simd
         try await prepare()
         try await settle(model)
         try await Task.sleep(for: .seconds(1))
-        let view = try #require(model.viewportView), renderer = try #require(view.renderer), b = try #require(model.explodedSceneBounds)
-        renderer.camera.yaw = yaw
-        renderer.camera.pitch = pitch
-        renderer.camera.fit(min: b.min, max: b.max, aspect: 0.9)
-        renderer.camera.distance /= zoom
-        for _ in 0..<30 {
+        let view = try #require(model.viewportView), renderer = try #require(view.renderer)
+        for _ in 0..<40 {
+            // Without a zoom the view is left as the app fits it. Set every time: the app fits it again when a workspace opens.
+            if let zoom {
+                let b = try #require(model.explodedSceneBounds)
+                renderer.camera.yaw = yaw
+                renderer.camera.pitch = pitch
+                renderer.camera.fit(min: b.min, max: b.max, aspect: 0.9)
+                renderer.camera.distance /= zoom
+            }
             view.draw(view.bounds)
             try await Task.sleep(for: .milliseconds(50))
         }
@@ -102,38 +108,91 @@ import simd
         }
     }
 
+    @Test func design() async throws {
+        let model = try await stand()
+        try await shoot(model, "screenshot", title: "Headphone Stand", yaw: -.pi / 3, pitch: 0.3, zoom: 1.25) {}
+    }
+
     @Test func print() async throws {
-        let model = try await cube()
-        try await shoot(model, "print", title: "NumPy", zoom: 0.85) {
+        let model = try await stand()
+        try await shoot(model, "print", title: "Headphone Stand") {
             model.setWorkspace(.print)
             model.setPrintPreview(true)
         }
     }
 
-    /// The cube path traced to the end, as an export is: smooth, and as it would come off the printer, in the beads Bambu Studio lays.
-    @Test(arguments: [false, true]) func rayTraced(printed: Bool) async throws {
-        if printed && !FileManager.default.fileExists(atPath: "/Applications/BambuStudio.app") { return }
-        let model = try await cube()
-        let b = try #require(model.sceneBounds), centre = (b.min + b.max) / 2
-        let bodies = model.visibleMeshes
+    // MARK: Ray traced
+
+    /// A closed smooth curve through points given by angle (a radius for each), as Béziers.
+    private func ring(_ sketch: inout Sketch, _ name: String, at c: SIMD2<Double>, count: Int, radius: (Double) -> Double) -> [EntityID] {
+        let p = (0..<count).map { i -> SIMD2<Double> in
+            let a = 2 * Double.pi * Double(i) / Double(count)
+            return c + radius(a) * SIMD2(cos(a), sin(a))
+        }
+        func point(_ v: SIMD2<Double>, _ id: String) -> EntityID { sketch.addPoint(v.x, v.y, id: id) }
+        let ends = p.indices.map { point(p[$0], "\(name)p\($0)") }
+        return p.indices.map { i in
+            let before = p[(i + count - 1) % count], a = p[i], b = p[(i + 1) % count], after = p[(i + 2) % count]
+            let one = point(a + (b - before) / 6, "\(name)a\(i)"), two = point(b - (after - a) / 6, "\(name)b\(i)")
+            return sketch.addBezier(start: ends[i], control1: one, control2: two, end: ends[(i + 1) % count], id: "\(name)\(i)")
+        }
+    }
+
+    /// A twisted vase with soft flutes, open at the top.
+    private func vase(_ d: inout CADDocument, _ id: String, at c: SIMD2<Double>, radius: Double, height: Double, turn: Double, flutes: Int = 9) {
+        var sketch = Sketch()
+        func fluted(_ r: Double) -> (Double) -> Double { { r + 0.075 * radius * cos(Double(flutes) * $0) } }
+        let outer = ring(&sketch, "o", at: c, count: flutes * 6, radius: fluted(radius))
+        let inner = ring(&sketch, "i", at: c, count: flutes * 6, radius: fluted(radius - 2))
+        d.features += [
+            Feature(id: id + "_s", name: "Flutes", .sketch(SketchFeature(plane: .xy, sketch: sketch))),
+            Feature(id: id, name: "Vase", .twistSweep(TwistSweepFeature(
+                sketch: id + "_s", profiles: [ProfileRef(curves: outer + inner, hintU: c.x + radius - 1, hintV: c.y)],
+                distance: "\(height) mm", endAngle: "\(turn) deg", pivotU: "\(c.x) mm", pivotV: "\(c.y) mm"))),
+            Feature(id: id + "_floor", name: "Floor", .primitive(PrimitiveFeature(
+                kind: .cylinder, plane: .xy, u: "\(c.x) mm", v: "\(c.y) mm", height: "2 mm", diameter: "\(2 * radius - 2) mm",
+                operation: .join, target: id))),
+        ]
+        d.hidden.insert(id + "_s")
+    }
+
+    /// The samples of an export; fewer while the pictures are being tried out.
+    private var samples: Int { ProcessInfo.processInfo.environment["README_SAMPLES"].flatMap(Int.init) ?? Renderer.exportTraceSamples }
+
+    private struct Finish { var material: UInt32 = 4; var hex: String; var roughness: Float = -1 }
+    /// Silk filament in the app's own accent colour (`DS.brand`).
+    private let silk = Finish(hex: "#5A80F0", roughness: 0.12)
+
+    private func trace(_ model: DocumentModel, _ name: String, finishes: [String: Finish], floor: RenderSettings.Floor, room: RenderSettings.Environment,
+                       size: NSSize, yaw: Float, pitch: Float, distance: Float, target: SIMD3<Float>, printed: Bool = false) async throws {
         var settings = RenderSettings.fresh
         settings.apply(RenderSettings.Quality.rayTraced)
-        let colours: [SIMD4<Float>?] = bodies.map { body in
-            let c = (model.document.bodyColors[body.id] ?? BodyColor(hex: "#F2F2F0")!).components
-            return SIMD4(Float(c.0), Float(c.1), Float(c.2), 1)
-        }
+        settings.floor = floor
+        settings.environment = room
         settings.printedLook = printed
+        let looks = try model.visibleMeshes.map { try #require(finishes[$0.id], "no finish for \($0.id)") }
         let beads = printed ? try await PrintedRenderTests.slice(model, inside: []) : []
-        let look = Renderer.PrintLook.render(process: BambuStudioProcess.read(), layer: 0.2, nozzle: 0.4)
         let views = RenderViewTests()
-        // The printed one is seen from near by, where its layers show.
-        let target = printed ? SIMD3(b.max.x - 14, b.min.y, b.max.z - 14) : centre
         let (picture, _, _) = try await views.render(
-            model, name: "raytraced", settings: settings, grid: false, size: NSSize(width: 800, height: 600), yaw: -.pi / 3, pitch: 0.42,
-            orthographic: false, distance: simd_length(b.max - b.min) * (printed ? 0.75 : 1.8), materials: Array(repeating: 4, count: bodies.count),
-            colors: colours, roughness: Array(repeating: -1, count: bodies.count), target: target, printLook: look, sketches: false,
-            printedBeads: beads, traceSamples: Renderer.exportTraceSamples)
-        try views.dump(picture, to: directory + (printed ? "/raytraced-printed.png" : "/raytraced.png"))
+            model, name: name, settings: settings, grid: false, size: size, yaw: yaw, pitch: pitch, orthographic: false, distance: distance,
+            materials: looks.map(\.material), colors: looks.map { look in
+                let c = BodyColor(hex: look.hex)!.components
+                return SIMD4(Float(c.0), Float(c.1), Float(c.2), 1)
+            }, roughness: looks.map(\.roughness), focus: target, target: target,
+            printLook: Renderer.PrintLook.render(process: BambuStudioProcess.read(), layer: 0.2, nozzle: 0.4), sketches: false,
+            printedBeads: beads, traceSamples: samples)
+        try views.dump(picture, to: directory + "/\(name).png")
+    }
+
+    /// The vase from near by, in the beads Bambu Studio lays.
+    @Test func printedVase() async throws {
+        if !FileManager.default.fileExists(atPath: "/Applications/BambuStudio.app") { return }
+        var d = CADDocument()
+        vase(&d, "vase", at: SIMD2(0, 0), radius: 24, height: 60, turn: 70)
+        let model = DocumentModel(document: d)
+        try await settle(model)
+        try await trace(model, "raytraced-printed", finishes: ["vase": silk], floor: .charcoal, room: .softboxStudio,
+                        size: NSSize(width: 960, height: 600), yaw: -.pi / 2.3, pitch: 0.42, distance: 92, target: SIMD3(0, 0, 46), printed: true)
     }
 }
 #endif
