@@ -6,103 +6,118 @@ with or endorsed by the SimplMaker project.
 
 ---
 
-<img src="docs/images/icon.png" width="128" alt="The Dimensions icon: a blue glass cube">
+<img src="docs/images/icon.png" width="110" align="right" alt="The Dimensions icon: a blue glass cube">
 
-Dimensions is a native, **parametric** CAD app for the Mac, for people who design parts to 3D print. You sketch, extrude, fillet and
-chamfer, and every size can use named parameters, so changing one number rebuilds the whole part. Then you test the part, get it
-ready to print and make a picture of it, all in the same window. It is free and open source, with no account, no subscription and
-no cloud: your parts are plain files on your Mac.
+**Find out if your part will break before you print it.**
 
-![Dimensions with a cube modelled on the NumPy logo open, and the browser, parameters, colours and timeline around it](docs/images/screenshot.webp)
+Dimensions is a Mac app for designing things you 3D print. Drawing the part is only the start. You can hang a weight on it, see where
+it would snap, lay it out on the printer's bed, and look at a picture of the finished print, layer lines included. Nothing has been
+printed yet.
 
-It runs on macOS 15 or later on Apple silicon. There is no download yet, so you [build it yourself](#build-it-yourself).
+![The Design workspace with a cube modelled on the NumPy logo](docs/images/screenshot.webp)
 
-## What it does
+## Will it hold?
 
-The app is divided into workspaces, one for each stage of the work:
+![A shelf bracket with 22 kg on it. Its top corner is red and the app says it may break](docs/images/strength.webp)
 
-- **Design:** draw the part with sketches, shapes and a timeline of steps you can go back and change. There are bolts with their holes,
-  snap lids, hinges, screw posts and Gridfinity bins ready to use, and a drawing with sizes to print or save as a PDF.
-- **Test:** see whether the part holds a weight and where it is weakest, and whether its moving pieces run without hitting anything.
-  The results are estimates: don't trust them with anyone's safety.
-- **Print:** lay the part on the bed, check it for printing problems, see its layers and weight, and open it in Bambu Studio.
-- **Split:** cut a part that is too big for the bed into pieces, with connectors to join them.
-- **Render:** show the part on a floor, in a light you set, and save a picture.
-- **Mold** (experimental): make a printable mold of a part, to cast copies of it.
+Click the face that's screwed to the wall. Click the face that carries the weight. Type 22 kg and press Run.
 
-AI assistants such as Claude can also read and change the open part, if you turn that on in Settings. It is off until you do.
+This bracket may break: the corner by the wall is red, and the app says it could give way at 94 % of that weight. **Show Weakest
+Spot** takes you there, and **What Would Fix It** looks for a change that helps.
 
-Dimensions opens SimplMaker's `.simplmaker` files, and saves its own as `.dimensions`.
+It knows this is a print and not a solid block. The walls, the infill, the filament and the direction of the layers all count, and so
+does time, because plastic slowly gives when a weight stays on it. It can even check whether double-sided tape would let go first.
 
-## Build it yourself
+It's still an estimate. Don't hang anything over your head because an app said so.
 
-You need a Mac with Apple silicon, Xcode 26 or later (Swift 6.2), and CMake and Ninja to build two libraries once:
+## See it before it exists
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/raytraced.webp" alt="The cube, ray traced, with smooth faces"></td>
+<td width="50%"><img src="docs/images/raytraced-printed.webp" alt="The same cube close up, ray traced with the layer lines of a real print"></td>
+</tr>
+<tr>
+<td align="center">Ray traced</td>
+<td align="center">Ray traced, as it would print</td>
+</tr>
+</table>
+
+Both pictures come straight out of the app. The lines on the right aren't a texture. Dimensions has Bambu Studio slice the part, then
+builds every line of plastic and ray traces that. You need Bambu Studio installed for it.
+
+## Get it off the screen
+
+![The cube in pieces on the printer's bed, with one warning about a wide flat roof](docs/images/print.webp)
+
+The Print workspace turns each piece the way it should print and sets it on your printer's bed. It warns you in plain words: this roof
+is too wide to print in the air, these two pieces will be a tight fit. When you're happy, one button opens it all in Bambu Studio.
+
+## And also
+
+- **Does it move?** Slide a piece and see what it hits on the way.
+- **Too big for the bed?** Split cuts the part up and adds the connectors that join it again.
+- **Need ten of them?** Mold makes a printable mold, so you can cast copies. This one is still experimental.
+- **Nuts and bolts.** Add a bolt and its hole comes with it. There are snap lids, hinges and Gridfinity bins too.
+- **Copy a real object.** Photograph something flat on a sheet of paper and get its outline at the right size.
+- **Ask Claude.** An AI assistant can build and change the part while you watch. It's off until you switch it on.
+- **Change your mind.** Give a size a name, change the number later, and the whole part follows.
+
+No account, no cloud, no price. Your parts are files on your own Mac, and your old `.simplmaker` files open too.
+
+## Try it
+
+There's no download yet, so for now you build it. You need an Apple silicon Mac with macOS 15 or later, and Xcode 26 or later.
 
 ```sh
 brew install cmake ninja
-git clone https://github.com/pneumothorax6125/Dimensions.git && cd Dimensions
-scripts/build-occt.sh                  # once: builds OpenCASCADE 8.0.1 into ThirdParty/occt (30 to 60 minutes)
-scripts/build-netgen.sh                # once: builds Netgen, for the strength test, into ThirdParty/netgen
-scripts/bundle-app.sh --debug --open   # builds dist/Dimensions.app and launches it
+git clone https://github.com/pneumothorax6125/Dimensions.git
+cd Dimensions
+scripts/build-occt.sh             # the geometry library. Slow, 30 to 60 minutes, but only once
+scripts/build-netgen.sh           # the strength test's library, also once
+scripts/bundle-app.sh --open      # makes dist/Dimensions.app and opens it
 ```
 
-Launch the bundle rather than using `swift run`: the bundle declares the `.dimensions` document type, which Open Recent, autosave and
-versions depend on. You can also open `Dimensions.xcodeproj` in Xcode, choose the **DimensionsApp** scheme and press ⌘R.
-`Sources/Dimensions` is a synchronized folder, so new Swift files there join the app without being added to the project.
+Prefer Xcode? Run the two library scripts first, then open `Dimensions.xcodeproj` and run **DimensionsApp**. The tests run with
+`swift test`.
 
-```sh
-swift test                 # unit and integration tests
-scripts/test-kernel.sh     # the C-level kernel test (also runs on Linux)
-scripts/bundle-app.sh      # a release build, ad-hoc signed, in dist/
-```
+An app you build this way doesn't phone home: no statistics and no update checks.
 
-A build you make yourself doesn't look for updates and sends no usage statistics.
+## Looking inside
 
-The version comes from `VERSION`, and the build number from the commit count.
+It's Swift, SwiftUI and Metal. The code is in `Sources`, from the bottom up:
 
-## Architecture
+- `CKernel` and `CADKernel` do the solid geometry, with OpenCASCADE underneath.
+- `CADCore` holds the part itself: sketches, named sizes and the list of steps.
+- `CADStress` and `CMesher` are the strength test. Netgen cuts the part into small pieces and Dimensions' own solver does the rest.
+- `Dimensions` is the app: the windows, the drawing on screen and the ray tracer.
 
-| Layer | What | Where |
-|---|---|---|
-| App | SwiftUI panels, AppKit + Metal viewport with GPU ID-buffer picking | `Sources/Dimensions` |
-| Core | Expressions with units, parameters, sketch model, constraint solver, document model. Pure Swift with no dependencies. | `Sources/CADCore` |
-| Kernel (Swift) | Wrappers and the timeline **regenerator** | `Sources/CADKernel` |
-| Kernel (C API) | Plain C API over OpenCASCADE, with persistent face/edge naming | `Sources/CKernel` |
-| OpenCASCADE 8 | Minimal build, linked as the replaceable `libDimensionsOCCT.dylib` | `ThirdParty/occt` (built by `scripts/build-occt.sh`) |
-| Netgen 6.2 | The strength test's mesh generator, linked as replaceable libraries | `ThirdParty/netgen` (built by `scripts/build-netgen.sh`) |
+[docs/FEATURE-NOTES.md](docs/FEATURE-NOTES.md) goes into detail.
 
-Faces and edges have **persistent names** built from stable IDs and the kernel's history. For example, an extrusion's top face is `plate.end`, and the edge between two of its sides is `plate.side.L0|plate.side.L1`. Features refer to geometry by these names, so a fillet stays on the right edge when you change the dimensions upstream.
-
-See [PLAN.md](PLAN.md) for the design notes and roadmap, and [docs/FEATURE-NOTES.md](docs/FEATURE-NOTES.md) for how each feature behaves.
-Both began as SimplMaker's, and [SimplMaker's documentation](https://simplmaker.com/docs/) explains the basics the two apps share.
-
-## Contributing
-
-Dimensions is a personal project. If a bug is in SimplMaker too, or an idea would suit both apps, please take it to
-[SimplMaker](https://github.com/atlemo/SimplMaker) first. Please don't send it bugs that only Dimensions has.
+Found a bug or have an idea? [Open an issue](https://github.com/pneumothorax6125/Dimensions/issues), and have a quick look at
+[CONTRIBUTING.md](CONTRIBUTING.md) first.
 
 ## License
 
-Dimensions is free software: you can redistribute it and change it under the terms of the
-[GNU General Public License](LICENSE), version 3 or later. SimplMaker is copyright © 2026 Atle Mo; the changes made in Dimensions are
-copyright © 2026 pneumothorax6125.
+Dimensions is under the [GNU GPL](LICENSE), version 3 or later. SimplMaker is © 2026 Atle Mo, and the changes made here are
+© 2026 pneumothorax6125. The SimplMaker name and icon belong to that project and aren't part of the license, as
+[TRADEMARK.md](TRADEMARK.md) explains.
 
-The name **SimplMaker** and its app icon are not covered by the GPL and belong to the original project: see [TRADEMARK.md](TRADEMARK.md).
-Dimensions has a name and an icon of its own.
+It stands on other people's work:
 
-Dimensions builds on other free software, whose licenses are shown under **Dimensions → About Dimensions** (the texts are in
-`Sources/Dimensions/LicenseTexts.swift`):
+| What | Used for | License |
+|---|---|---|
+| [OpenCASCADE](https://dev.opencascade.org) (with DelaBella and FlexLexer.h) | Solid geometry | LGPL-2.1 with the OCCT exception (MIT, BSD) |
+| [Netgen](https://ngsolve.org), changed by `scripts/netgen-patches` | The strength test's mesh | LGPL-2.1 |
+| [Sparkle](https://sparkle-project.org) | Updates | MIT |
+| [TelemetryDeck](https://github.com/TelemetryDeck/SwiftSDK) | Statistics, unused in your own build | MIT |
+| [Lucide](https://lucide.dev) and Feather | Small icons | ISC and MIT |
+| [Instrument Sans](https://github.com/Instrument/instrument-sans) | Lettering in drawings | OFL 1.1 |
+| [openGrid](https://www.opengrid.world/guides/) by David D | Sizes of the openGrid snap | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Poly Haven](https://polyhaven.com) | Rooms that light the ray traced pictures | CC0 |
 
-- [OpenCASCADE Technology](https://dev.opencascade.org), the geometry kernel: LGPL-2.1 with the OCCT exception. It is built unmodified
-  and linked as a separate library, `libDimensionsOCCT.dylib`, so you can replace it with your own build, made with
-  `scripts/build-occt.sh`. The parts of OCCT that Dimensions uses include DelaBella (MIT) and flex's `FlexLexer.h` (BSD).
-- [Netgen](https://ngsolve.org) 6.2.2608, the strength test's mesh generator: LGPL-2.1, linked as replaceable libraries
-  (`libnglib.dylib`, `libngcore.dylib`). Built by `scripts/build-netgen.sh` with a few small changes, in `scripts/netgen-patches/`.
-  The strength test's solver is Dimensions' own. CalculiX (GPL-2) is built by `scripts/build-calculix.sh` only to check that
-  solver in the tests; it is never part of the app.
-- [Sparkle](https://sparkle-project.org) for updates (MIT) and the [TelemetryDeck SDK](https://github.com/TelemetryDeck/SwiftSDK) (MIT).
-- The small line icons are from [Lucide](https://lucide.dev) (ISC; parts from Feather, MIT).
-- The letters of Drawing With Sizes are [Instrument Sans](https://github.com/Instrument/instrument-sans) (SIL Open Font License 1.1; the
-  text is in `Sources/Dimensions/Resources/Fonts/OFL.txt`).
-- The openGrid Snap (Mounts) follows the sizes of [openGrid](https://www.opengrid.world/guides/) by David D
-  ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); the shape is Dimensions' own.
+OpenCASCADE and Netgen are separate library files inside the app, so you can swap in your own builds. The full license texts are in the
+app, under **Dimensions → About Dimensions**. [CalculiX](http://www.calculix.de) (GPL-2) double-checks the strength test's answers in
+the tests, and isn't part of the app.
+
+The cube in the pictures is modelled on the [NumPy](https://numpy.org) logo. NumPy has nothing to do with this project.
