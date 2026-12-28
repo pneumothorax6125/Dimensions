@@ -35,7 +35,7 @@ import Testing
     }
 
     /// + made a parameter that wasn't ready for its name: what was typed next ran as tool shortcuts. And Tab after the name stayed in
-    /// the name, so the size typed next replaced it. (Before the clicks below: after their posted mouse events the process ends.)
+    /// the name, so the size typed next replaced it.
     @Test func aNewParameterTakesItsNameAndThenItsSize() async throws {
         let model = DocumentModel(document: CADDocument())
         for _ in 0..<1000 where model.isRegenerating || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
@@ -87,6 +87,7 @@ import Testing
         let host = NSHostingView(rootView: ParametersList(model: model).frame(width: 260, height: 400))
         window.contentView = host
         window.orderFrontRegardless()
+        keepTheMainRunLoopGoing()
         try await Task.sleep(for: .milliseconds(400))
         // No waiting from here on: the clicks are answered at once.
         let field = try #require(allSubviews(of: host).compactMap { $0 as? NSTextField }.first { $0.stringValue.hasPrefix("31") })
@@ -103,6 +104,15 @@ import Testing
             #expect(field.currentEditor() != nil, "a click \(across) of the way across")
         }
         window.orderOut(nil)
+    }
+
+    /// A field following a press makes AppKit listen for the window server's events, and from then on each real one (the mouse moving, say)
+    /// stops the main run loop, long after the test. An app starts its loop again; the tests' process ends when its loop stops, as if all
+    /// were well, and the tests still to come are left out. So the rest of the run goes on in a loop that is started again. The process
+    /// ends when the tests are done, as always: they call `exit`.
+    private func keepTheMainRunLoopGoing() {
+        CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue) { while true { CFRunLoopRun() } }
+        CFRunLoopWakeUp(CFRunLoopGetMain())
     }
 }
 #endif

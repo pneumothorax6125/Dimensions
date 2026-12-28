@@ -123,10 +123,17 @@ import Testing
     @Test func theSameServerKeepsItsPortWhenRestarted() async throws {
         let s = Setup(); defer { s.cleanUp() }
         s.defaults.set(true, forKey: AIConnection.enabledKey)
+        s.defaults.set(Int.random(in: 20_000..<47_000), forKey: AIConnection.portKey)  // one of its own, that no other test asks for
         let first = s.connection()
         await first.refresh()
         let port = try #require(first.port)
         first.stop()
+        // Another server starts in between, as other tests' do at the same time: it takes the usual port if that is free.
+        let other = Setup(); defer { other.cleanUp() }
+        other.defaults.set(true, forKey: AIConnection.enabledKey)
+        let neighbour = other.connection()
+        await neighbour.refresh()
+        defer { neighbour.stop() }
         let second = s.connection()
         await second.refresh()
         defer { second.stop() }
