@@ -277,7 +277,7 @@ struct SettingsView: View {
             }
             Toggle(isOn: $studioLook) {
                 Text("Studio light")
-                Text("Parts look like satin steel, with soft reflections and shadows. Turn it off for plain shading, or if a big part turns slowly.")
+                Text("Parts have a soft shine, with gentle reflections and shadows. Turn it off for plain shading, or if a big part turns slowly.")
             }
             Toggle("Show axes", isOn: $showAxes)
             Toggle("Show sketch constraints", isOn: $showConstraints)

@@ -263,7 +263,7 @@ final class PrintedBeads: Sendable {
         let built = Date()
         let placed = placed_
         let beads = BeadMesh.make(placed.filtered(PrintedBeads.outsideFeatures),
-                                  inner: inside ? placed.filtered(PrintedBeads.insideFeatures) : nil)
+                                  inner: inside ? placed.filtered(PrintedBeads.insideFeatures) : nil, painted: painted ? mesh : nil)
         let faces = painted ? beads.faces(of: mesh) : nil
         return PrintedBeads(mesh: beads, toolpaths: placed, sliceSeconds: sliceSeconds, buildSeconds: Date().timeIntervalSince(built), faces: faces)
     }
@@ -271,10 +271,11 @@ final class PrintedBeads: Sendable {
     /// Adds what beads made before lack: those inside the part, and the face of `mesh` each outside one lies on.
     @concurrent private static func complete(_ kept: PrintedBeads, _ mesh: Mesh, inside: Bool, painted: Bool) async -> PrintedBeads {
         let built = Date()
-        let beads = inside && !kept.hasInside ? BeadMesh.make(kept.toolpaths.filtered(PrintedBeads.outsideFeatures),
-                                                              inner: kept.toolpaths.filtered(PrintedBeads.insideFeatures)) : kept.mesh
-        // The outside beads come first whether or not there are inside ones, so the faces found for them still hold.
-        let faces = kept.faces ?? (painted ? beads.faces(of: mesh) : nil)
+        // Built again from the slice, with what they had: beads matched to faces are cut where the faces meet.
+        let inside = inside || kept.hasInside, painted = painted || kept.faces != nil
+        let beads = BeadMesh.make(kept.toolpaths.filtered(PrintedBeads.outsideFeatures),
+                                  inner: inside ? kept.toolpaths.filtered(PrintedBeads.insideFeatures) : nil, painted: painted ? mesh : nil)
+        let faces = painted ? beads.faces(of: mesh) : nil
         return PrintedBeads(mesh: beads, toolpaths: kept.toolpaths, sliceSeconds: kept.sliceSeconds,
                             buildSeconds: Date().timeIntervalSince(built), faces: faces)
     }

@@ -99,6 +99,26 @@ public struct GCodeToolpaths: Equatable, Sendable {
         return out
     }
 
+    /// The same beads with some segments cut into shorter ones that follow on from each other: by segment, how far along it each cut
+    /// is (0 to 1, in order).
+    public func divided(at cuts: [Int: [Float]]) -> GCodeToolpaths {
+        guard !cuts.isEmpty else { return self }
+        var out = GCodeToolpaths()
+        out.layerZ = layerZ
+        out.reserve(count + cuts.values.reduce(0) { $0 + $1.count })
+        for i in 0..<count {
+            let a = SIMD3(points[6 * i], points[6 * i + 1], points[6 * i + 2]), b = SIMD3(points[6 * i + 3], points[6 * i + 4], points[6 * i + 5])
+            var from = a
+            for to in (cuts[i] ?? []).map({ a + (b - a) * $0 }) + [b] {
+                out.points.append(contentsOf: [from.x, from.y, from.z, to.x, to.y, to.z])
+                out.widths.append(widths[i]); out.heights.append(heights[i])
+                out.features.append(features[i]); out.layers.append(layers[i])
+                from = to
+            }
+        }
+        return out
+    }
+
     /// Where an outer wall loop starts: the seam, the small blob or gap the printer leaves where a loop begins and ends.
     public struct Seam: Equatable, Sendable {
         public var layer: Int

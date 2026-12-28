@@ -234,9 +234,9 @@ extension DocumentModel {
                 }
                 results[setup.id] = built
                 // A plaster mold draws its plaster halves beside the body; its pieces to print are drawn as they stand for each pour.
-                halfMeshes[setup.id] = (built.plaster?.blocks ?? built.halves).compactMap { try? $0.body.tessellate() }
+                halfMeshes[setup.id] = (built.plaster?.blocks ?? built.halves).compactMap { try? $0.body.viewMesh() }
                 pourMeshes[setup.id] = built.plaster?.pours.map { pour in
-                    pour.compactMap { piece in (try? piece.body.tessellate()).map { (piece.id, piece.name, $0) } }
+                    pour.compactMap { piece in (try? piece.body.viewMesh()).map { (piece.id, piece.name, $0) } }
                 }
                 markerMeshes[setup.id] = Self.markers(of: built)
             }

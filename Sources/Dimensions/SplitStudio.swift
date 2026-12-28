@@ -184,7 +184,7 @@ extension DocumentModel {
                     built = PrintSplitResult(setup: setup, error: "The body this split is made of is gone.")
                 }
                 results[setup.id] = built
-                meshes[setup.id] = built.pieces.compactMap { piece in (try? piece.body.tessellate()).map { (piece, $0) } }
+                meshes[setup.id] = built.pieces.compactMap { piece in (try? piece.body.viewMesh()).map { (piece, $0) } }
             }
             await self.finishSplits(results, meshes, setups: setups, generation: gen, fit: fit)
         }

@@ -135,19 +135,18 @@ struct FeatureHUD: View {
             }
             // No default-button shortcut: it would take Return from the size field before the
             // field could store what was typed. Return in the field already means OK.
-            // A move or a turn makes nothing, so it is never "Create".
-            Button(FinishTitle.of(new: model.newFeature == id && model.transformAxis(id) == nil)) { model.finishFeatureEdit() }
+            Button(FinishTitle.of(new: model.newFeature == id)) { model.finishFeatureEdit() }
                 .help(FinishTitle.help(new: model.newFeature == id))
         }
     }
 }
 
-/// What the button that ends a step says: it makes a new one, and is done with one that was there. (The iPad says OK, which is
-/// what its number pad and its tutorial say.)
+/// What the button that ends a step says: OK to a new one, Done with one that was there. (The iPad always says OK, which is what its
+/// number pad and its tutorial say.)
 enum FinishTitle {
     static func of(new: Bool) -> String {
         #if os(macOS)
-        new ? "Create" : "Done"
+        new ? "OK" : "Done"
         #else
         "OK"
         #endif

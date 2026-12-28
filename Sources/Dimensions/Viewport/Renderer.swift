@@ -1029,7 +1029,7 @@ final class Renderer {
     var renderPrint = PrintLook.render(process: nil, layer: 0.2, nozzle: 0.4)
     /// The Render view's floor and light; nil: not rendering. Only for the shaded styles, and not while sketching.
     var renderSettings: RenderSettings?
-    /// The everyday view as in a studio: satin steel that mirrors a soft room, darker corners, a soft shadow on the ground and a
+    /// The everyday view as in a studio: satin plastic that mirrors a soft room, darker corners, a soft shadow on the ground and a
     /// background that is lighter or darker toward the top. Off: one light beside the camera and a plain background.
     var studioLook = false
     /// What the bodies take up, for the size of the Render view's floor.

@@ -728,6 +728,9 @@ public final class KBody: @unchecked Sendable {
         return Mesh(m.pointee, faceNames: faceNames, edgeNames: edgeNames)
     }
 
+    /// The mesh to look at: about 50 pieces to a full circle, so that a round edge has no corners from near by either.
+    public func viewMesh() throws -> Mesh { try tessellate(angularDeflection: 0.12) }
+
     /// Reads a STEP file's contents into one body with all its solids. Faces are named
     /// "<featureID>.face<n>" by their place in the file.
     public static func importSTEP(_ data: Data, featureID: String) throws -> KBody {

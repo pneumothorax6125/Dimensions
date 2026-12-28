@@ -705,7 +705,8 @@ enum Shaders {
 
     // The room a body mirrors while you design: a bright sky, a dim horizon, a darker ground, one big soft lamp and two weaker ones.
     // It stands still in the world, so turning the part makes the light glide over it, which is what shows its shape.
-    static float3 satinRoom(float3 d) {
+    // `lamps`: how strong the tall lamps' streaks are, from 0 to 1.
+    static float3 satinRoom(float3 d, float lamps) {
         float3 horizon = float3(0.46, 0.48, 0.52);
         float3 c = mix(horizon, float3(0.98, 1.0, 1.04), smoothstep(-0.05, 0.8, d.z));
         c = mix(c, float3(0.42, 0.42, 0.44), smoothstep(-0.05, -0.8, d.z));
@@ -716,40 +717,48 @@ enum Shaders {
         // these are the streaks that run along a rod or round a hole.
         float low = smoothstep(-0.95, -0.55, d.z) * (1.0 - smoothstep(0.15, 0.6, d.z));
         float2 a = d.xy / max(length(d.xy), 1e-3);
-        c += low * (0.60 * smoothstep(0.55, 1.0, dot(a, float2(0.920, -0.391))) + 0.30 * smoothstep(0.65, 1.0, dot(a, float2(-0.309, -0.951)))
+        c += (1.0 - lamps) * low * 0.42;  // what the lamps no longer give in streaks comes evenly from all round
+        c += lamps * low * (0.60 * smoothstep(0.55, 1.0, dot(a, float2(0.920, -0.391))) + 0.30 * smoothstep(0.65, 1.0, dot(a, float2(-0.309, -0.951)))
                     + 0.52 * smoothstep(0.55, 1.0, dot(a, float2(-0.940, 0.342))) + 0.30 * smoothstep(0.65, 1.0, dot(a, float2(0.391, 0.920))));
         return c;
     }
 
-    // A body in that room. One without a colour of its own is satin steel; one with a colour keeps it, as satin plastic with a soft
-    // sheen. `lighting` is the light from beside the camera, which keeps two faces next to each other apart from every side.
-    static float3 satinShade(float3 n, float3 v, float3 world, float3 base, float lighting, float spec, float occlusion, bool steel,
+    // A body in that room: satin plastic with a soft sheen. A grey or white one mirrors the lamps only faintly: at full strength their
+    // streaks made it look like polished metal. `plain`: a body without a colour of its own. `lighting` is the light from beside the
+    // camera, which keeps two faces next to each other apart from every side.
+    static float3 satinShade(float3 n, float3 v, float3 world, float3 base, float lighting, float spec, float occlusion, bool plain,
                              constant Uniforms& u) {
         // A brushed surface's reflection leans toward its normal, and where on the part it is seen from counts too: a big flat face
         // shows a gradient instead of one flat grey.
         float3 r = normalize(mix(reflect(-v, n), n, 0.3));
-        float3 room = satinRoom(normalize((world - u.sceneCenter.xyz) / max(u.sceneCenter.w, 1.0) * 0.9 + r));
-        float rim = pow(1.0 - max(dot(n, v), 0.0), 4.0), pale = 0.0;
+        // A pale colour gets less of the light and more of the room: in the full light a white top would be all white, with nothing
+        // left to tell a slope by, and it is the room's light and dark that show one.
+        float light = dot(base, float3(0.3, 0.59, 0.11)), pale = plain ? 0.0 : smoothstep(0.65, 0.9, light);
+        // Pure white is drawn as white paper is, a little under it: otherwise its shine and its tops are all lost in the light background.
+        if (!plain) base *= min(1.0, 0.96 / max(light, 1e-3));
+        float3 room = satinRoom(normalize((world - u.sceneCenter.xyz) / max(u.sceneCenter.w, 1.0) * 0.9 + r), plain ? 0.25 : mix(1.0, 0.25, pale));
+        float rim = pow(1.0 - max(dot(n, v), 0.0), 4.0);
         float3 c;
-        if (steel) {
-            c = base * (0.34 * lighting + 0.80 * room) + 0.10 * rim * room + spec * 0.6;
+        if (plain) {
+            c = base * (0.52 * lighting + 0.66 * room) + 0.08 * rim * room + spec * 0.25;
         } else {
-            // A pale colour gets less of the light and more of the room: in the full light a white top would be all white, with nothing
-            // left to tell a slope by, and it is the room's light and dark that show one.
-            pale = smoothstep(0.65, 0.9, dot(base, float3(0.3, 0.59, 0.11)));
             c = base * (0.20 * pale +mix(0.80, 0.32, pale) * lighting + mix(0.24, 0.38, pale) * room) + (0.05 + 0.20 * rim) * room * 0.6 + spec * 0.5;
         }
         c *= mix(occlusion, 1.0, pale);
         // Bright spots roll off instead of clipping to white.
-        // Steel stops short of it, so that a bright face still stands out from the light background.
-        float knee = steel ? 0.60 : mix(0.8, 0.76, pale), most = steel ? 0.25 : 0.2;
+        // A plain body stops short of it, so that a bright face still stands out from the light background.
+        float knee = plain ? 0.60 : mix(0.8, 0.76, pale), most = plain ? 0.25 : 0.2;
         float3 over = max(c - knee, float3(0.0));
-        // On a pale part the shade of the corners comes after that: a bright face would swallow it.
-        c = (min(c, float3(knee)) + most * (1.0 - exp(-over / most))) * mix(1.0, occlusion, pale);
+        c = min(c, float3(knee)) + most * (1.0 - exp(-over / most));
+        // White stays white all round: light tops over mid grey sides looked like silver. Only what is dark is lifted, so the shine stays,
+        // and not as far as the tops: with walls as light as those the shape is lost.
+        c += 0.68 * pale * max(base * mix(0.878, 0.97, smoothstep(0.5, 0.95, n.z)) - c, float3(0.0));
+        // On a pale part the shade of the corners comes after that, and a little stronger: a bright face would swallow it.
+        c *= mix(1.0, pow(max(occlusion, 0.0), 1.1), pale);
         // And a weak light runs low over its tops, from the side the ground shadow falls away from: it leaves a flat top as it is, and
         // shows a shallow slope from wherever it is looked at.
         float slope = dot(n.xy, float2(-0.786, -0.618));
-        return c + base * (pale * smoothstep(0.3, 0.8, n.z) * 0.68 * slope / (1.0 + 4.0 * abs(slope)));
+        return c + base * (pale * smoothstep(0.3, 0.8, n.z) * 0.84 * slope / (1.0 + 10.0 * abs(slope)));
     }
 
     // Lighting, hover and selection colours; `print` gives the surface the look of an FDM print. `lit` is how much of
@@ -811,8 +820,8 @@ enum Shaders {
         FragOut o;
         o.color = (p.style & 4u) != 0 ? float4(base, 1.0) : float4(base * lighting * groove + spec, 1.0);
         if (u.satin > 0.5 && !print && (p.style & 4u) == 0) {
-            bool steel = all(abs(p.color.rgb - u.faceColor.rgb) < float3(0.002));
-            o.color.rgb = satinShade(n, v, world, base, lighting, spec, occlusion, steel, u);
+            bool plain = all(abs(p.color.rgb - u.faceColor.rgb) < float3(0.002));
+            o.color.rgb = satinShade(n, v, world, base, lighting, spec, occlusion, plain, u);
         }
         float opacity = 1.0;
         // The print look takes part in the Render view's light too: its tilted normal breaks the highlights and the room's
@@ -1361,7 +1370,7 @@ enum Shaders {
         }
         FragOut o = shadeFace(normal, in.world, in.id, false, 1e9, u, sel, p, envMap, envLUT, shade.x, shade.y, refraction, whole);
         // Toward an outer edge a dark face gets lighter; a bright one hardly does, or its rim would be a white line.
-        if ((p.style & 4u) == 0u) o.color.rgb += 0.6 * shade.z * o.color.rgb * saturate(0.85 - max(o.color.r, max(o.color.g, o.color.b)));
+        if ((p.style & 4u) == 0u) o.color.rgb += 0.5 * shade.z * o.color.rgb * saturate(0.85 - max(o.color.r, max(o.color.g, o.color.b)));
         return o;
     }
 

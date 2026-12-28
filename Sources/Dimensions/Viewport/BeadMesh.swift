@@ -2,6 +2,7 @@
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
+import CADKernel
 import simd
 
 /// The beads of a sliced body as a triangle mesh the renderer draws like a body's faces. A bead is a stadium in cross-section
@@ -33,10 +34,12 @@ struct BeadMesh: Sendable {
 
     /// The mesh of the outside beads and, when given, the inside ones after them (drawn only where they show through a
     /// translucent filament).
-    static func make(_ outer: GCodeToolpaths, inner: GCodeToolpaths? = nil) -> BeadMesh {
+    /// `painted`: the body, when it has faces of their own colour; its outside beads are cut where they pass from one face to the
+    /// next, so a colour ends at its face's edge.
+    static func make(_ outer: GCodeToolpaths, inner: GCodeToolpaths? = nil, painted: Mesh? = nil) -> BeadMesh {
         var b = Builder()
         b.reserve(segments: outer.count + (inner?.count ?? 0))
-        b.add(outer)
+        b.add(painted.map { outer.divided(at: faceCuts(outer, on: $0)) } ?? outer)
         var m = BeadMesh()
         m.outerIndexCount = b.indices.count
         m.outerSegments = outer.count
@@ -48,6 +51,14 @@ struct BeadMesh: Sendable {
         m.beside = b.beside
         m.indices = b.indices
         return m
+    }
+
+    /// The lines that fill a flat surface lie side by side; everything else is a wall, stacked layer on layer.
+    static func isWall(_ f: GCodeToolpaths.Feature) -> Bool {
+        switch f {
+        case .topSurface, .bottomSurface, .ironing, .bridge, .internalSolidInfill, .sparseInfill: false
+        default: true
+        }
     }
 
     /// One corner of the bead's cross-section: where it is (across, up from the bead's middle) and its normal there.
@@ -129,11 +140,7 @@ struct BeadMesh: Sendable {
                 }
                 // A layer height or line width the slicer did not say (0) falls back to the usual 0.2 mm layer and 0.4 mm nozzle.
                 let w = t.widths[i] > 0.01 ? t.widths[i] : 0.4, h = t.heights[i] > 0.01 ? t.heights[i] : 0.2
-                // The lines that fill a flat surface lie side by side; everything else is a wall, stacked layer on layer.
-                switch t.features[i] {
-                case .topSurface, .bottomSurface, .ironing, .bridge, .internalSolidInfill, .sparseInfill: kind = BeadMesh.surfaceLine
-                default: kind = BeadMesh.wall
-                }
+                kind = BeadMesh.isWall(t.features[i]) ? BeadMesh.wall : BeadMesh.surfaceLine
                 if path.count >= 2 { sweep(path, width: w, height: h) }
                 i = j + 1
             }

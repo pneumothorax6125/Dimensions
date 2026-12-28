@@ -109,6 +109,55 @@ import simd
         #expect(looked > 100 && wrong == 0, "\(wrong) of \(looked)")
     }
 
+    /// A painted floor that runs smoothly into the next face had a ragged edge: a stretch of a line several millimetres long took one
+    /// colour, whichever face its middle was on.
+    @Test func aLineChangesColourWhereTheFaceEnds() throws {
+        // Two level faces side by side, meeting along x = 10.
+        let xs: [Float] = [0, 10, 10, 20], corners = xs.flatMap { [SIMD3($0, 0, 0.2), SIMD3($0, 20, 0.2)] as [SIMD3<Float>] }
+        let body = Mesh(positions: corners.flatMap { [$0.x, $0.y, $0.z] }, normals: corners.flatMap { _ in [0, 0, 1] as [Float] },
+                        indices: [0, 2, 1, 1, 2, 3, 4, 6, 5, 5, 6, 7], triangleFace: [0, 0, 1, 1], segments: [], segmentEdge: [],
+                        faceNames: ["left", "right"], edgeNames: [])
+        // Lines at a slant, straight across, and one that stays on its own face.
+        for (line, crosses) in [([SIMD2<Float>(2, 2), SIMD2(17, 17)], true), ([SIMD2(18.5, 6), SIMD2(1, 6)], true),
+                                ([SIMD2(8.5, 1), SIMD2(10.9, 19)], true), ([SIMD2(1, 1), SIMD2(8, 8)], false)] {
+            let paths = BeadMeshTests.wall(line, feature: "Top surface")
+            let mesh = BeadMesh.make(paths, painted: body), faces = mesh.faces(of: body)
+            #expect(Set(faces) == (crosses ? [0, 1] : [0]), "\(line)")
+            for (i, face) in faces.enumerated() {
+                let (a, b) = mesh.ends(ofBand: i)
+                let over = face == 0 ? max(a.x, b.x) - 10 : 10 - min(a.x, b.x)
+                #expect(over < 0.02, "\(line): the colour of face \(face) runs \(over) mm onto the other")
+            }
+            // Cutting a line changes nothing about its shape.
+            let whole = BeadMesh.make(paths)
+            #expect(mesh.outerSegments == whole.outerSegments)
+            let (lo, hi) = (mesh.vertices.map(\.px).min()!, mesh.vertices.map(\.px).max()!)
+            #expect(abs(lo - whole.vertices.map(\.px).min()!) < 1e-4 && abs(hi - whole.vertices.map(\.px).max()!) < 1e-4)
+        }
+    }
+
+    /// Only for looking at: the headphone stand's tray with its floor painted, in real beads, from above.
+    @Test(.enabled(if: hasBambuStudio && ProcessInfo.processInfo.environment["RENDER_DUMP_DIR"] != nil)) func aPaintedTrayAsAPicture() async throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("docs/examples/headphone-stand.dimensions")
+        var d = try CADDocument.decode(Data(contentsOf: file))
+        d.hidden.formUnion(["post", "saddle"])
+        let model = DocumentModel(document: d)
+        try await Task.sleep(for: .milliseconds(20))
+        for _ in 0..<4000 where !model.isRebuildIdle || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
+        let base = try #require(model.visibleMeshes.first { $0.id == "base" }), body = try #require(model.result?.body("base"))
+        try #require(model.visibleMeshes.count == 1)
+        let floor = try #require(base.mesh.faceNames.firstIndex { $0.hasPrefix("tray.") && !$0.contains("side") }, "\(base.mesh.faceNames)")
+        let c = try body.faceCenter(base.mesh.faceNames[floor])
+        let beads = try await PrintedRenderTests.slice(model, painted: ["base"])
+        _ = try await RenderViewTests().render(
+            model, name: "painted-tray", settings: printed, grid: false, size: NSSize(width: 900, height: 500), yaw: -.pi / 2, pitch: 1.1,
+            orthographic: true, distance: 110, materials: [4], colors: [SIMD4(0.75, 0.77, 0.8, 1)], roughness: [-1],
+            faceLooks: [[floor: Renderer.FaceLook(color: SIMD4(0.9, 0.35, 0.15, 1), material: 0, roughness: -1)]],
+            target: SIMD3(Float(c.x), Float(c.y), Float(c.z)), printLook: Renderer.PrintLook(layer: 0.2, lineWidth: 0.42), sketches: false,
+            printedBeads: beads)
+    }
+
     /// The colour changes kept with the part are the ones the printed look gets, measured from the bed.
     @Test func theColourChangesOfThePartReachThePrintedLook() async throws {
         let model = try await cube()

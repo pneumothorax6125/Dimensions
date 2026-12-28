@@ -386,7 +386,7 @@ extension DocumentModel {
     /// What that button does next.
     var confirmTitle: String {
         if reselecting != nil || repicking != nil { return "Done" }
-        return pendingTool == .split ? "Next" : "Create"  // cutting a body apart goes on to what cuts it
+        return pendingTool == .split ? "Next" : "OK"  // cutting a body apart goes on to what cuts it
     }
 
     /// A viewport click while a tool waits for input.

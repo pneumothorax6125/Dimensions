@@ -202,6 +202,83 @@ import simd
         try save(try await nearTheCollar(try await stand()), ProcessInfo.processInfo.environment["STUDIO_NAME"] ?? "collar")
     }
 
+    /// The stand without colours of its own, or in light greys with a white post, from the front: how much its post differs from light
+    /// to dark across its front and its rounded edges.
+    private func plainStand(pale: Bool) async throws -> (picture: Picture, across: [Float]) {
+        let model = try await stand()
+        let grey = SIMD4<Float>(0xC9 / 255, 0xCD / 255, 0xD2 / 255, 1), white = SIMD4<Float>(0xE9 / 255, 0xEC / 255, 0xF2 / 255, 1)
+        let colors = model.visibleMeshes.map { pale ? ($0.id == "post" ? white : grey) : nil }
+        let p = try await draw(model, studio: true, colors: colors, pitch: 0.2, yaw: -.pi / 2.6,
+                               size: NSSize(width: 800, height: 900)).picture
+        let b = try #require(model.visibleMeshes.first { $0.id == "post" }).mesh
+        var lo = SIMD3<Float>(repeating: .infinity), hi = -lo
+        for i in stride(from: 0, to: b.positions.count, by: 3) {
+            let v = SIMD3(b.positions[i], b.positions[i + 1], b.positions[i + 2])
+            lo = simd_min(lo, v); hi = simd_max(hi, v)
+        }
+        // A row of pixels across the post, well above its slot, from inside one outline to the other (at the outline it is always darker).
+        let z = lo.z + (hi.z - lo.z) * 0.68
+        let spots = [SIMD3(lo.x, lo.y, z), SIMD3(hi.x, lo.y, z), SIMD3(lo.x, hi.y, z), SIMD3(hi.x, hi.y, z)].map(p.place)
+        let from = spots.map(\.x).min()! + 20, to = spots.map(\.x).max()! - 20, y = spots.map(\.y).reduce(0, +) / 4
+        let row = stride(from: from, through: to, by: 2).map { p.rgb($0, y) }
+        return (p, row.filter { $0.z - $0.x < 0.15 }.map(luma))  // not the blue axis that runs down it
+    }
+
+    /// Grey and white parts looked like polished metal, a rod with rounded edges most of all, though they are printed in plastic.
+    /// They keep a soft shine: the shape still shows.
+    @Test(arguments: [false, true]) func aGreyPartDoesNotLookLikeMetal(pale: Bool) async throws {
+        let (p, across) = try await plainStand(pale: pale)
+        try save(p, (ProcessInfo.processInfo.environment["STUDIO_NAME"] ?? "stand") + (pale ? "-pale" : "-plain"))
+        let change = try #require(across.max()) - (try #require(across.min()))
+        #expect(change < 0.18, "streaks as on metal: \(change), \(across)")
+        #expect(change > 0.05, "no shine left: \(change)")
+    }
+
+    /// A white part looked silver: its tops were light, but its sides mid grey. From every side the whole of it is light, and still
+    /// darker at the sides than on top, so that its shape shows.
+    @Test(arguments: [Float(-2.2), -1, 0.2, 1.4, 2.6]) func aWhitePartLooksWhite(yaw: Float) async throws {
+        let model = try await stand(), white = SIMD4<Float>(0xE9 / 255, 0xEC / 255, 0xF2 / 255, 1)
+        func picture(_ color: SIMD4<Float>) async throws -> Picture {
+            try await draw(model, studio: true, colors: model.visibleMeshes.map { _ in color }, pitch: 0.55, yaw: yaw,
+                           size: NSSize(width: 700, height: 800), grid: false).picture
+        }
+        let p = try await picture(white), red = try await picture(SIMD4(0.8, 0.1, 0.1, 1))
+        try save(p, (ProcessInfo.processInfo.environment["STUDIO_NAME"] ?? "stand") + "-white\(yaw)")
+        // The part is where the same picture in red is red; its light from dark to bright, without its shaded corners and brightest spots.
+        var light: [Float] = []
+        for y in stride(from: 0, to: p.h, by: 3) {
+            for x in stride(from: 0, to: p.w, by: 3) where red.rgb(x, y).x > red.rgb(x, y).z + 0.2 { light.append(luma(p.rgb(x, y))) }
+        }
+        light.sort()
+        try #require(light.count > 5000)
+        let dark = light[light.count / 10], bright = light[light.count * 9 / 10]
+        #expect(dark > 0.7, "grey sides: \(dark) to \(bright)")
+        #expect(bright > dark + 0.06 && bright < 0.93, "\(dark) to \(bright)")
+    }
+
+    /// A pure white round part had a top, a wall and a hollow in as good as the same white, hard to tell apart: from every side the wall is
+    /// clearly darker than the top, and both than the background.
+    @Test(arguments: [Float(-2.2), -1, 0.2, 1.4, 2.6]) func aWhitePartCanBeMadeOut(yaw: Float) async throws {
+        func round(_ id: String, _ height: String, _ diameter: String, _ op: BodyOperation = .newBody) -> Feature {
+            Feature(id: id, name: id, .primitive(PrimitiveFeature(kind: .cylinder, plane: .xy, height: height, diameter: diameter, operation: op,
+                                                                  target: op == .cut ? "cup" : nil)))
+        }
+        let model = DocumentModel(document: CADDocument(features: [round("cup", "60 mm", "60 mm"), round("hollow", "61 mm", "36 mm", .cut)]))
+        for _ in 0..<2000 where model.isRegenerating || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
+        let p = try await draw(model, studio: true, colors: [SIMD4(1, 1, 1, 1)], pitch: 0.5, yaw: yaw, size: NSSize(width: 700, height: 700), grid: false).picture
+        try save(p, (ProcessInfo.processInfo.environment["STUDIO_NAME"] ?? "cup") + "-cup\(yaw)")
+        // The eye is at yaw round the part: the wall and the rim toward it, a little beside the middle.
+        func light(_ r: Float, _ turn: Float, _ z: Float) -> Float {
+            let c = p.place(SIMD3(r * cos(yaw + turn), r * sin(yaw + turn), z))
+            return luma(p.rgb(c.x, c.y))
+        }
+        for turn: Float in [-0.5, 0.15, 0.5] {
+            let wall = light(30, turn, 30), top = light(24, turn, 60)
+            #expect(top > wall + 0.08, "at \(turn): the top \(top), the wall \(wall)")
+            #expect(wall > 0.68 && top < 0.93, "at \(turn): the top \(top), the wall \(wall)")
+        }
+    }
+
     /// The plate's flat top mirrors the room, so it goes from darker to lighter across; the plain shading gives it one grey.
     @Test func aFlatFaceMirrorsTheRoom() async throws {
         let model = try await part()

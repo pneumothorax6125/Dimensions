@@ -79,7 +79,7 @@ import Testing
 
     @Test func aPartWithASolidKeepsTheSelectionHint() async throws {
         let model = try await loaded(.demo())
-        #expect(model.idleHint.hasPrefix("Click a side or an edge · ⇧-click the whole part · ⌘-click to add"), "\(model.idleHint)")
+        #expect(model.idleHint.hasPrefix("Click a side or edge · ⇧-click the part · ⌘-click to add"), "\(model.idleHint)")
     }
 
     /// Test and Print have nothing to do with outlines and edges: their panel says what to do.

@@ -118,6 +118,7 @@
 #include <Message_Messenger.hxx>
 #include <Message_PrinterOStream.hxx>
 #include <OSD_Parallel.hxx>
+#include <Poly_PolygonOnTriangulation.hxx>
 #include <Poly_Triangulation.hxx>
 #include <RWStl.hxx>
 #include <STEPControl_Reader.hxx>
@@ -5625,10 +5626,23 @@ SKMesh *sk_body_tessellate(SKHandle body, double linearDeflection, double angula
   }
   for (int j = 1; j <= b->edges.Extent(); ++j) {
     if (b->edgeHidden[j - 1]) continue;
-    BRepAdaptor_Curve c(TopoDS::Edge(b->edges(j)));
-    GCPnts_TangentialDeflection d(c, angularDeflection, linearDeflection);
-    for (int k = 1; k < d.NbPoints(); ++k) {
-      gp_Pnt p = d.Value(k), q = d.Value(k + 1);
+    std::vector<gp_Pnt> line;
+    // Along the very points the faces beside it were meshed with: a line with points of its own dips in and out of them.
+    Handle(Poly_PolygonOnTriangulation) along;
+    Handle(Poly_Triangulation) tri;
+    TopLoc_Location loc;
+    const TopoDS_Shape meshed = copy.ModifiedShape(b->edges(j));
+    if (!meshed.IsNull()) BRep_Tool::PolygonOnTriangulation(TopoDS::Edge(meshed), along, tri, loc);
+    if (!along.IsNull() && !tri.IsNull()) {
+      const gp_Trsf tr = loc.Transformation();
+      for (int k = 1; k <= along->NbNodes(); ++k) line.push_back(tri->Node(along->Node(k)).Transformed(tr));
+    } else {
+      BRepAdaptor_Curve c(TopoDS::Edge(b->edges(j)));
+      GCPnts_TangentialDeflection d(c, angularDeflection, linearDeflection);
+      for (int k = 1; k <= d.NbPoints(); ++k) line.push_back(d.Value(k));
+    }
+    for (size_t k = 1; k < line.size(); ++k) {
+      const gp_Pnt &p = line[k - 1], &q = line[k];
       seg.insert(seg.end(), {(float)p.X(), (float)p.Y(), (float)p.Z(), (float)q.X(), (float)q.Y(), (float)q.Z()});
       segEdge.push_back((uint32_t)(j - 1));
     }

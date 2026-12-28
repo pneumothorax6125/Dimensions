@@ -1,6 +1,7 @@
 // The README's pictures: whole windows of the app and ray traced pictures, of example parts made for it. Runs only when README_DIR is
 // set (it opens windows and checks little):
-//   README_DIR=/path/to/dir swift test --filter ReadmePictureTests
+//   README_DIR=/path/to/dir swift test --filter ReadmePictureTests/design
+// One at a time: right after the ray traced picture, a window was caught with an older frame in it.
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
 #if os(macOS)
@@ -42,9 +43,10 @@ import simd
         return model
     }
 
-    /// The headphone stand in docs/examples: a base, a post and a saddle that push together.
+    /// The headphone stand in docs/examples: a base, a post and a saddle that push together. (README_STAND: another copy of it, for when
+    /// the one in docs/examples has been tried out in the app.)
     private func stand() async throws -> DocumentModel {
-        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let file = ProcessInfo.processInfo.environment["README_STAND"].map { URL(fileURLWithPath: $0) } ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("docs/examples/headphone-stand.dimensions")
         let model = DocumentModel(document: try CADDocument.decode(Data(contentsOf: file)))
         try await settle(model)

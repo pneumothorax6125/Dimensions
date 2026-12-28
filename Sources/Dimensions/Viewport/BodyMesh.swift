@@ -18,17 +18,23 @@ struct BodyMesh: Sendable {
 /// body) keeps its mesh instead of being tessellated again.
 final class MeshCache: @unchecked Sendable {
     private let lock = NSLock()
-    private var meshes: [ObjectIdentifier: (body: KBody, mesh: Mesh)] = [:]  // holds the body, so its id isn't reused
+    private var meshes: [ObjectIdentifier: (body: KBody, mesh: Mesh, quick: Bool)] = [:]  // holds the body, so its id isn't reused
 
-    func meshes(for bodies: [BodyResult]) -> [BodyMesh] {
+    /// `quick`: while a size is dragged, when a body is drawn anew many times a second. Its round edges are coarser then, until the
+    /// next call without it.
+    func meshes(for bodies: [BodyResult], quick: Bool = false) -> [BodyMesh] {
         lock.lock(); defer { lock.unlock() }
-        var kept: [ObjectIdentifier: (body: KBody, mesh: Mesh)] = [:]
+        var kept: [ObjectIdentifier: (body: KBody, mesh: Mesh, quick: Bool)] = [:]
         var out: [BodyMesh] = []
         for (i, b) in bodies.enumerated() {
             let key = ObjectIdentifier(b.body)
-            guard let mesh = meshes[key]?.mesh ?? (try? b.body.tessellate()) else { continue }
-            kept[key] = (b.body, mesh)
-            out.append(BodyMesh(index: i, id: b.id, name: b.name, mesh: mesh))
+            var entry = meshes[key]
+            if entry == nil || (entry?.quick == true && !quick) {
+                entry = (try? quick ? b.body.tessellate() : b.body.viewMesh()).map { (b.body, $0, quick) }
+            }
+            guard let entry else { continue }
+            kept[key] = entry
+            out.append(BodyMesh(index: i, id: b.id, name: b.name, mesh: entry.mesh))
         }
         meshes = kept
         return out

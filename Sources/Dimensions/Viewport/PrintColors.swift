@@ -1,6 +1,7 @@
 // A print in more than one colour, for drawing: which painted face each bead belongs to, and the colours that change on the way up.
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
+import CADCore
 import CADKernel
 import Foundation
 import simd
@@ -187,7 +188,7 @@ extension BeadMesh {
     var outerBands: Int { outerIndexCount / Self.bandSize }
 
     /// The middles of a band's two rings.
-    private func ends(ofBand i: Int) -> (SIMD3<Float>, SIMD3<Float>) {
+    func ends(ofBand i: Int) -> (SIMD3<Float>, SIMD3<Float>) {
         // Opposite corners of a ring: its middle is halfway between them.
         func ring(_ first: UInt32) -> SIMD3<Float> {
             let a = vertices[Int(first)], b = vertices[Int(first) + 2 * Self.halfSides - 1]
@@ -207,6 +208,43 @@ extension BeadMesh {
     func direction(ofBand i: Int) -> SIMD3<Float> {
         let (a, b) = ends(ofBand: i), d = b - a, l = simd_length(d)
         return l > 1e-5 ? d / l : .zero
+    }
+
+    /// Where along each segment the bead passes from one face of the body to another: looked for every millimetre, then narrowed down.
+    static func faceCuts(_ t: GCodeToolpaths, on body: Mesh) -> [Int: [Float]] {
+        let finder = FaceFinder(body), chunk = 1024, chunks = (t.count + chunk - 1) / chunk
+        var found = [[(Int, [Float])]](repeating: [], count: chunks)
+        found.withUnsafeMutableBufferPointer { buffer in
+            nonisolated(unsafe) let to = buffer.baseAddress
+            DispatchQueue.concurrentPerform(iterations: chunks) { c in
+                var mine: [(Int, [Float])] = []
+                for i in (c * chunk)..<min((c + 1) * chunk, t.count) {
+                    let s = t[i], d = s.end - s.start, length = simd_length(d)
+                    guard length > 0.02 else { continue }
+                    let along = d / length, wall = isWall(s.feature), height = s.height > 0.01 ? s.height : 0.2
+                    func face(_ f: Float) -> UInt32 {  // where the middle of the bead is, as for a band
+                        finder.face(at: s.start + d * f - SIMD3(0, 0, height / 2), wall: wall, along: along) ?? .max
+                    }
+                    let steps = Int(length.rounded(.up))
+                    var cuts: [Float] = [], before = face(0)
+                    for k in 1...steps {
+                        let next = Float(k) / Float(steps), now = face(next)
+                        if now != before {
+                            var lo = Float(k - 1) / Float(steps), hi = next
+                            while (hi - lo) * length > 0.01 {
+                                let middle = (lo + hi) / 2
+                                if face(middle) == before { lo = middle } else { hi = middle }
+                            }
+                            if hi * length > 0.01, (1 - hi) * length > 0.01 { cuts.append(hi) }
+                        }
+                        before = now
+                    }
+                    if !cuts.isEmpty { mine.append((i, cuts)) }
+                }
+                to?[c] = mine
+            }
+        }
+        return Dictionary(uniqueKeysWithValues: found.joined())
     }
 
     /// The face of the body each band of the outside beads belongs to. Takes a while on a large part: not on the main thread.

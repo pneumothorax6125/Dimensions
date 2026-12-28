@@ -60,6 +60,9 @@ extension DocumentModel {
     /// The Test workspace is open on its Motion side.
     var motionOpen: Bool { workspace == .test && testMode == .motion }
 
+    /// How the view draws the bodies: as chosen in View ▸ Visual Style, but in Motion without edge lines, where only the moving matters.
+    var shownStyle: VisualStyle { motionOpen && visualStyle.isShaded ? .shaded : visualStyle }
+
     private var motionOrigin: MotionState.Origin {
         .init(bodies: Dictionary(bodies.map { ($0.id, ObjectIdentifier($0.body)) }, uniquingKeysWith: { a, _ in a }),
               parameters: document.parameters, references: referenceIDs, setup: motionSetup)

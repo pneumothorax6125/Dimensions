@@ -251,7 +251,7 @@ struct DocumentWindow: View {
                         ViewportView(model: model, sceneRevision: model.sceneRevision, overlayRevision: model.overlayRevision,
                              highlighted: model.highlighted, picked: model.selection, fitRevision: model.fitRevision,
                              cameraRevision: model.cameraCommand?.revision ?? 0, orthographic: model.orthographic,
-                             visualStyle: model.visualStyle, printPreview: model.printPreview,
+                             visualStyle: model.shownStyle, printPreview: model.printPreview,
                              printLayer: model.printLayer, printNozzle: model.printNozzle,
                              renderSettings: model.renderView ? model.renderSettings : nil, studioLook: studioLook,
                              printedRevision: model.printedModel.revision,

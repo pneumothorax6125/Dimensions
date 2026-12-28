@@ -1821,7 +1821,8 @@ final class DocumentModel {
         // While an arrow or manipulator is being dragged, the threads after the feature are left out of each preview
         // (see Regenerator.regenerate): built once, on the drop. If leaving them out makes a feature fail that
         // built before (one that works on a thread's faces), the preview is built in full.
-        let draftAfter = preview != nil && (handleDragStart != nil || manipulatorStart != nil) ? previewFeature : nil
+        let dragged = preview != nil && (handleDragStart != nil || manipulatorStart != nil)
+        let draftAfter = dragged ? previewFeature : nil
         let known = Set(result?.errors.keys.map { $0 } ?? [])
         let threadDraftSeconds = progressiveThreads
         let job: @MainActor () -> Void = {
@@ -1859,7 +1860,7 @@ final class DocumentModel {
                         r = Regenerator.regenerate(snapshot, cache: cache, progress: progress)
                     }
                 }
-                let meshes = meshCache.meshes(for: r.bodies)
+                let meshes = meshCache.meshes(for: r.bodies, quick: dragged)
                 await self.finishRegen(r, meshes, generation: gen, fit: fit, previewFeature: previewFeature)
             }
         }
