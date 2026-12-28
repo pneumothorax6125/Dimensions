@@ -13,6 +13,7 @@ labels: bug
 2.
 
 **Your setup**
-- SimplMaker version (SimplMaker → About):
+- Dimensions version (Dimensions → About Dimensions):
 - macOS version:
-- A `.simplmaker` file that shows the problem, or a screenshot, if you can attach one:
+- Does it happen in SimplMaker too, if you have it?
+- A `.dimensions` file that shows the problem, or a screenshot, if you can attach one:

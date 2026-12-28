@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
-  - name: Documentation
+  - name: SimplMaker
+    url: https://github.com/atlemo/SimplMaker/issues
+    about: Dimensions is a fork of SimplMaker. If the bug is in SimplMaker too, or the idea would suit both, please take it there.
+  - name: SimplMaker's documentation
     url: https://simplmaker.com/docs/
-    about: Most questions are answered there.
+    about: It explains the basics the two apps share.

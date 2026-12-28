@@ -1,6 +1,6 @@
 ---
 name: Idea or feature request
-about: Something SimplMaker could do, or do better
+about: Something Dimensions could do, or do better
 labels: enhancement
 ---
 
