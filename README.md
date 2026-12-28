@@ -8,10 +8,8 @@ with or endorsed by the SimplMaker project.
 
 <img src="docs/images/icon.png" width="110" align="right" alt="The Dimensions icon: a blue glass cube">
 
-Dimensions is a hobby project: a Mac app for designing parts for 3D printing. The modelling comes from SimplMaker. This fork mostly
-adds things around it, such as a strength test, print checks and ray traced pictures.
-
-It's a work in progress, so expect rough edges.
+Dimensions is a Mac app for designing parts for 3D printing. The modelling comes from SimplMaker. This fork mostly adds things around
+it, like a strength test and ray traced pictures. I work on it as a hobby and it still has bugs.
 
 ![The Design workspace with a headphone stand in blue and white](docs/images/screenshot.webp)
 
@@ -19,27 +17,26 @@ It's a work in progress, so expect rough edges.
 
 ![A shelf bracket with 22 kg on it. Its top corner is red and the app says it may break](docs/images/strength.webp)
 
-You pick the face that is fixed and the face that carries the weight, and the app estimates whether the part will hold. Red is where
-it is closest to breaking. In this example, 22 kg is a little too much for the bracket.
+You pick the face that is fixed and the face that carries the weight, and the app estimates whether the part will hold. The red areas
+are closest to breaking. The bracket in the picture has 22 kg on it, which is a little too much.
 
-It takes the walls, infill, filament and layer direction into account, and whether the weight stays on for a long time. It is only an
-estimate, and real prints vary, so please don't rely on it for anything where a failure could hurt someone.
+The estimate depends on the walls, infill, filament and layer direction, and on whether the weight stays there for a long time. Real
+prints vary. Please don't rely on it for anything where a failure could hurt someone.
 
 ## Ray traced pictures
 
 ![A twisted vase in shiny blue filament, close enough to see every printed layer](docs/images/raytraced-printed.webp)
 
-This is a render, not a photo. The layer lines come from slicing the part with Bambu Studio, which has to be installed for this.
-
-It also works without the layer lines, and with other materials such as metal and glass.
+The app made this picture. To get the layer lines right it slices the part with Bambu Studio, which you need to have installed. Without
+Bambu Studio you can still make pictures with a smooth surface, in plastic, metal or glass.
 
 ## Getting ready to print
 
 ![The stand's three pieces on the printer's bed, with two warnings about round undersides](docs/images/print.webp)
 
-The Print workspace suggests a side to print each piece on, lays the pieces out on the bed, and points out things that may go wrong,
-such as a round underside or a tight fit. You can then open the result in Bambu Studio. The checks go by simple rules, so the slicer
-has the last word.
+The Print workspace suggests which side each piece should lie on and arranges the pieces on the bed. It also warns about things that
+may go wrong, like a round underside or a tight fit. These checks follow simple rules and can miss things. When you are done, you can
+open the result in Bambu Studio and look at it there before printing.
 
 ## Other things it can do
 
@@ -54,8 +51,7 @@ It opens `.simplmaker` files, and your parts stay on your own Mac.
 
 ## Building it
 
-There is no download yet, so you have to build it yourself. You need an Apple silicon Mac with macOS 15 or later, and Xcode 26 or
-later.
+There is no download yet. To build it yourself you need an Apple silicon Mac with macOS 15 or later, and Xcode 26 or later.
 
 ```sh
 brew install cmake ninja
@@ -75,10 +71,11 @@ An app built this way sends no statistics and doesn't check for updates.
 
 It is written in Swift, with SwiftUI and Metal. The main parts, all in `Sources`:
 
-- `CKernel` and `CADKernel` do the solid geometry, with OpenCASCADE underneath.
-- `CADCore` holds the part itself: sketches, named sizes and the list of steps.
-- `CADStress` and `CMesher` are the strength test. Netgen cuts the part into small pieces and Dimensions' own solver does the rest.
-- `Dimensions` is the app: the windows, the drawing on screen and the ray tracer.
+- `CKernel` and `CADKernel` do the solid geometry, using OpenCASCADE.
+- `CADCore` stores the part, with its sketches, named sizes and list of steps.
+- `CADStress` and `CMesher` are the strength test. Netgen cuts the part into small pieces, and a solver written for Dimensions
+  calculates the stress in them.
+- `Dimensions` is the app, including the windows, the 3D view and the ray tracer.
 
 There is more in [docs/FEATURE-NOTES.md](docs/FEATURE-NOTES.md).
 
@@ -91,7 +88,7 @@ Dimensions is under the [GNU GPL](LICENSE), version 3 or later. SimplMaker is ©
 © 2026 pneumothorax6125. The SimplMaker name and icon belong to that project and aren't part of the license, as
 [TRADEMARK.md](TRADEMARK.md) explains.
 
-Most of the hard work was done by others. Besides SimplMaker, it uses:
+Besides SimplMaker, it uses these projects:
 
 | What | Used for | License |
 |---|---|---|
@@ -104,8 +101,8 @@ Most of the hard work was done by others. Besides SimplMaker, it uses:
 | [openGrid](https://www.opengrid.world/guides/) by David D | Sizes of the openGrid snap | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [Poly Haven](https://polyhaven.com) | Rooms that light the ray traced pictures | CC0 |
 
-OpenCASCADE and Netgen are separate library files inside the app, so you can swap in your own builds. The full license texts are in the
-app, under **Dimensions → About Dimensions**. [CalculiX](http://www.calculix.de) (GPL-2) double-checks the strength test's answers in
-the tests, and isn't part of the app.
+OpenCASCADE and Netgen are separate library files inside the app, and you can replace them with your own builds. The full license texts
+are in the app, under **Dimensions → About Dimensions**. The tests compare the strength test's answers with
+[CalculiX](http://www.calculix.de) (GPL-2), which isn't part of the app.
 
-The headphone stand in the pictures is in [docs/examples](docs/examples/headphone-stand.dimensions), if you want something to open.
+You can open the headphone stand from the pictures yourself. It is in [docs/examples](docs/examples/headphone-stand.dimensions).
