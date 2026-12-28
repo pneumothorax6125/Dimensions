@@ -9,7 +9,8 @@ with or endorsed by the SimplMaker project.
 <img src="docs/images/icon.png" width="110" align="right" alt="The Dimensions icon: a blue glass cube">
 
 Dimensions is a Mac app for designing parts for 3D printing. The modelling comes from SimplMaker. This fork mostly adds things around
-it, like a strength test and ray traced pictures. I work on it as a hobby and it still has bugs.
+it, like a strength test and ray traced pictures. I work on it as a hobby and I am still adding and
+fixing things.
 
 ![The Design workspace with a headphone stand in blue and white](docs/images/screenshot.webp)
 
