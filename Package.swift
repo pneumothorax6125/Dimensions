@@ -52,6 +52,7 @@ let package = Package(
         // Used by the Xcode app project (Dimensions.xcodeproj).
         .library(name: "CADCore", targets: ["CADCore"]),
         .library(name: "CADKernel", targets: ["CADKernel"]),
+        .library(name: "CADStress", targets: ["CADStress"]),
     ],
     dependencies: [
         // Auto-updates (appcast + EdDSA-signed archives). A binary framework, embedded by scripts/bundle-app.sh.

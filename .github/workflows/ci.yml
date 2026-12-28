@@ -61,6 +61,23 @@ jobs:
         with:
           path: ThirdParty/occt
           key: occt-${{ runner.os }}-${{ hashFiles('scripts/build-occt.sh') }}
+      - name: Restore Netgen
+        id: netgen
+        uses: actions/cache/restore@v4
+        with:
+          path: ThirdParty/netgen
+          key: netgen-${{ runner.os }}-${{ hashFiles('scripts/build-netgen.sh', 'scripts/netgen-patches/*') }}
+      - name: Build Netgen
+        if: steps.netgen.outputs.cache-hit != 'true'
+        run: |
+          brew list ninja >/dev/null 2>&1 || brew install ninja
+          scripts/build-netgen.sh
+      - name: Save Netgen
+        if: steps.netgen.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ThirdParty/netgen
+          key: netgen-${{ runner.os }}-${{ hashFiles('scripts/build-netgen.sh', 'scripts/netgen-patches/*') }}
       - name: Kernel tests (C)
         run: scripts/test-kernel.sh
       - name: Build
@@ -70,14 +87,14 @@ jobs:
       - name: Xcode project
         run: |
           set -o pipefail
-          xcodebuild -project SimplMaker.xcodeproj -scheme SimplMakerApp -configuration Debug \
+          xcodebuild -project Dimensions.xcodeproj -scheme DimensionsApp -configuration Debug \
             -destination 'platform=macOS' build | tail -n 30
-          test -f "$(xcodebuild -project SimplMaker.xcodeproj -scheme SimplMakerApp -showBuildSettings | awk '/ BUILT_PRODUCTS_DIR /{print $3}')/SimplMaker.app/Contents/Resources/AppIcon.icns"
+          test -f "$(xcodebuild -project Dimensions.xcodeproj -scheme DimensionsApp -showBuildSettings | awk '/ BUILT_PRODUCTS_DIR /{print $3}')/Dimensions.app/Contents/Resources/AppIcon.icns"
       - name: Bundle app
         run: |
           scripts/bundle-app.sh
-          ditto -c -k --keepParent dist/SimplMaker.app dist/SimplMaker.zip
+          ditto -c -k --keepParent dist/Dimensions.app dist/Dimensions.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: SimplMaker-macOS
-          path: dist/SimplMaker.zip
+          name: Dimensions-macOS
+          path: dist/Dimensions.zip

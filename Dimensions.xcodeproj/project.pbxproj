@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		4128102F9B727A5EE2B93976 /* CADKernel in Frameworks */ = {isa = PBXBuildFile; productRef = 287A5E78A75C340F28E8DE77 /* CADKernel */; };
 		46339D3E64EFB926D17CB68A /* CADCore in Frameworks */ = {isa = PBXBuildFile; productRef = EE92712BD4279C1BADFBBF6B /* CADCore */; };
+		5D7E9A1C3B4F6082D1A7C5E9 /* CADStress in Frameworks */ = {isa = PBXBuildFile; productRef = 9F1B3D5E7A2C4608B6D8E0F2 /* CADStress */; };
 		8C3F2E7A4D9B6A1CAE5F7D32 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 7B2E1D6F3C8A5F0B9D4E6C21 /* Sparkle */; };
 		A4D81C3E7B2F5096CE1D8A47 /* TelemetryDeck in Frameworks */ = {isa = PBXBuildFile; productRef = B93E2F5A6C1D8047AE3B5D92 /* TelemetryDeck */; };
 		96BEDF105C98299B88C3483E /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 72F05ED180AF401B033E9524 /* AppIcon.icon */; };
@@ -82,6 +83,7 @@
 			files = (
 				46339D3E64EFB926D17CB68A /* CADCore in Frameworks */,
 				4128102F9B727A5EE2B93976 /* CADKernel in Frameworks */,
+				5D7E9A1C3B4F6082D1A7C5E9 /* CADStress in Frameworks */,
 				8C3F2E7A4D9B6A1CAE5F7D32 /* Sparkle in Frameworks */,
 				A4D81C3E7B2F5096CE1D8A47 /* TelemetryDeck in Frameworks */,
 			);
@@ -176,6 +178,7 @@
 			packageProductDependencies = (
 				EE92712BD4279C1BADFBBF6B /* CADCore */,
 				287A5E78A75C340F28E8DE77 /* CADKernel */,
+				9F1B3D5E7A2C4608B6D8E0F2 /* CADStress */,
 				7B2E1D6F3C8A5F0B9D4E6C21 /* Sparkle */,
 				B93E2F5A6C1D8047AE3B5D92 /* TelemetryDeck */,
 			);
@@ -668,6 +671,10 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 6A1D0C5E2B7F4E9A8C3D5B10 /* XCRemoteSwiftPackageReference "Sparkle" */;
 			productName = Sparkle;
+		};
+		9F1B3D5E7A2C4608B6D8E0F2 /* CADStress */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CADStress;
 		};
 		B93E2F5A6C1D8047AE3B5D92 /* TelemetryDeck */ = {
 			isa = XCSwiftPackageProductDependency;
