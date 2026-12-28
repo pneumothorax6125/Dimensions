@@ -526,6 +526,8 @@ final class Renderer {
     /// The everyday view's studio look: its soft shadow on the ground and its background.
     private let groundShadowPipeline: MTLRenderPipelineState
     private let groundShadowBakePipeline: MTLRenderPipelineState
+    private let groundShadowBlurPipeline: MTLRenderPipelineState
+    private var groundShadowHalfBlurred: MTLTexture?
     /// The shadow as last made, and what it was made of: the light stands still, so turning the part needs no new one.
     private var groundShadow: (picture: MTLTexture, floor: SIMD4<Float>, of: [ShadowCaster])?
     /// How often the ground's shadow was made: for the tests.
@@ -1217,6 +1219,7 @@ final class Renderer {
             occlusionFloorPipeline = try occlusionPass("floorVertex", "aoFloorFragment", .rgba8Unorm, depth: true)
             occlusionPipeline = try occlusionPass("noiseVertex", "aoFragment", .rg8Unorm, depth: false)
             groundShadowBakePipeline = try occlusionPass("noiseVertex", "groundShadowBake", .r8Unorm, depth: false)
+            groundShadowBlurPipeline = try occlusionPass("noiseVertex", "groundShadowBlur", .r8Unorm, depth: false)
             occlusionBlurPipeline = try occlusionPass("noiseVertex", "aoBlurFragment", .rg8Unorm, depth: false)
             // The finished picture goes into the view like the grain does: over everything, no ID.
             let composite = MTLRenderPipelineDescriptor()
@@ -1972,7 +1975,9 @@ final class Renderer {
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: Int(side), height: Int(side), mipmapped: false)
         d.usage = [.renderTarget, .shaderRead]
         d.storageMode = .private
-        guard let picture = groundShadow?.picture ?? device.makeTexture(descriptor: d) else { return }
+        guard let picture = groundShadow?.picture ?? device.makeTexture(descriptor: d),
+              let half1 = groundShadowHalfBlurred ?? device.makeTexture(descriptor: d) else { return }
+        groundShadowHalfBlurred = half1
         var u = uniforms
         let light = Self.lightProjection(toward: Self.studioLight, lo: b.min, hi: b.max)
         u.lightDir = SIMD4(Self.studioLight, 1)
@@ -1993,6 +1998,16 @@ final class Renderer {
         enc.setFragmentTexture(shadowMap, index: 1)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         enc.endEncoding()
+        for (from, to, way) in [(picture, half1, SIMD2<Float>(1, 0)), (half1, picture, SIMD2<Float>(0, 1))] {
+            pass.colorAttachments[0].texture = to
+            guard let enc = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }
+            var way = way
+            enc.setRenderPipelineState(groundShadowBlurPipeline)
+            enc.setFragmentBytes(&way, length: MemoryLayout<SIMD2<Float>>.stride, index: 4)
+            enc.setFragmentTexture(from, index: 0)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            enc.endEncoding()
+        }
         groundShadow = (picture, floor, casters)
         groundShadowsMade += 1
     }
@@ -2508,7 +2523,7 @@ final class Renderer {
                 uniforms.sceneCenter = SIMD4((b.min + b.max) * 0.5, part)
                 if sectionPlane == nil, sketchSlice == nil, size.width >= 16, size.height >= 16 {
                     studioOcclusion = true
-                    uniforms.look2 = SIMD4(0.6, part * 0.07, 8, 0)
+                    uniforms.look2 = SIMD4(0.6, part * 0.06, 16, 0)
                     studioShadow = !camera.isBelowGround && overlay.bedPlateCount == 0
                 }
             }

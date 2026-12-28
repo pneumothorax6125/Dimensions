@@ -14,6 +14,8 @@ import simd
 @MainActor @Suite(.serialized) struct StudioLookTests {
     private struct Picture {
         var w: Int, h: Int, bytes: [UInt8]
+        /// Where a point of the model lies in the picture.
+        var place: (SIMD3<Float>) -> SIMD2<Int> = { _ in .zero }
         func rgb(_ x: Int, _ y: Int) -> SIMD3<Float> {
             let i = (min(max(y, 0), h - 1) * w + min(max(x, 0), w - 1)) * 4
             return SIMD3(Float(bytes[i + 2]), Float(bytes[i + 1]), Float(bytes[i])) / 255
@@ -38,7 +40,8 @@ import simd
 
     private func draw(_ model: DocumentModel, studio: Bool, dark: Bool = false, colors: [SIMD4<Float>?] = [], pitch: Float = 0.5, yaw: Float = -.pi / 3,
                       style: VisualStyle = .shaded, hovered: UInt32 = 0, meshes: [BodyMesh]? = nil,
-                      size: NSSize = NSSize(width: 900, height: 620)) async throws -> (picture: Picture, seconds: Double) {
+                      size: NSSize = NSSize(width: 900, height: 620), near: (target: SIMD3<Float>, distance: Float)? = nil,
+                      grid: Bool = true) async throws -> (picture: Picture, seconds: Double) {
         let view = ViewportMTKView(frame: NSRect(origin: .zero, size: size), device: nil)
         let renderer = try #require(Renderer())
         view.device = renderer.device
@@ -53,7 +56,7 @@ import simd
         renderer.setScene(meshes ?? model.visibleMeshes)
         renderer.sceneBounds = model.explodedSceneBounds
         renderer.palette = .make(dark: dark, increaseContrast: false)
-        renderer.showGrid = true
+        renderer.showGrid = grid
         renderer.studioLook = studio
         renderer.visualStyle = style
         renderer.hovered = hovered
@@ -62,6 +65,10 @@ import simd
         renderer.camera.pitch = pitch
         let b = try #require(model.explodedSceneBounds)
         renderer.camera.fit(min: b.min, max: b.max, aspect: Float(size.width / size.height))
+        if let near {
+            renderer.camera.target = near.target
+            renderer.camera.distance = near.distance
+        }
         let c = renderer.palette.background
         view.clearColor = MTLClearColor(red: Double(c.x), green: Double(c.y), blue: Double(c.z), alpha: 1)
         var picture: Picture?, best = Double.infinity
@@ -73,7 +80,11 @@ import simd
                 if picture != nil { best = min(best, renderer.lastGPUSeconds) }
                 var bytes = [UInt8](repeating: 0, count: t.width * t.height * 4)
                 t.getBytes(&bytes, bytesPerRow: t.width * 4, from: MTLRegionMake2D(0, 0, t.width, t.height), mipmapLevel: 0)
-                picture = Picture(w: t.width, h: t.height, bytes: bytes)
+                let camera = renderer.camera, w = t.width, h = t.height
+                picture = Picture(w: w, h: h, bytes: bytes) { world in
+                    let p = camera.project(world, viewSize: CGSize(width: w, height: h)) ?? .zero
+                    return SIMD2(Int(p.x), Int(p.y))
+                }
             }
         }
         return (try #require(picture), best)
@@ -101,6 +112,69 @@ import simd
         try save(try await draw(model, studio: true, dark: true).picture, "dark-studio")
         try save(try await draw(model, studio: true, colors: [nil, red]).picture, "light-studio-red")
         try save(try await draw(model, studio: true, yaw: 0.7).picture, "light-studio-turned")
+    }
+
+    /// The headphone stand in docs/examples: a tall post in a rounded collar on a base.
+    private func stand() async throws -> DocumentModel {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("docs/examples/headphone-stand.dimensions")
+        let model = DocumentModel(document: try CADDocument.decode(Data(contentsOf: file)))
+        for _ in 0..<4000 where model.isRegenerating || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(model.result?.errors.isEmpty == true)
+        return model
+    }
+
+    /// Near by, the stand's shades are clean: the flat floor of its tray has no stains, though the foot of the collar is still a little darker
+    /// than the base round it, as a corner is.
+    @Test func theCornersAreShadedWithoutStains() async throws {
+        let p = try await nearTheCollar(try await stand())
+        func light(_ x: Float, _ y: Float, _ z: Float) -> Float {
+            let c = p.place(SIMD3(x, y, z))
+            var sum: Float = 0
+            for dy in -2...2 { for dx in -2...2 { sum += luma(p.rgb(c.x + dx, c.y + dy)) } }
+            return sum / 25
+        }
+        // Along the middle of the tray's floor the light changes slowly; the edge of a stain is a step (0.014 when there were some).
+        let floor = stride(from: Float(-40), through: 40, by: 2).map { light($0, -31, 10) }
+        #expect(zip(floor, floor.dropFirst()).allSatisfy { abs($0 - $1) < 0.011 }, "\(floor)")
+        // The base in front of the collar's foot, against the base far from it.
+        let foot = light(0, -7, 16), open = light(-46, 0, 16)
+        #expect(foot < open - 0.012, "\(foot) against \(open)")
+        #expect(foot > open - 0.07, "\(foot) against \(open)")
+    }
+
+    /// The soft shadow on the ground has no grain: next to each other, its spots are as good as the same.
+    @Test func theGroundShadowHasNoGrain() async throws {
+        let model = try await stand()
+        let p = try await draw(model, studio: true, pitch: 0.6, yaw: -.pi / 3, size: NSSize(width: 1000, height: 524), near: (SIMD3(8, 5, 22), 150),
+                               grid: false).picture
+        var worst: Float = 0
+        for x: Float in stride(from: 75, through: 150, by: 15) {
+            for y: Float in stride(from: 40, through: 140, by: 20) {
+                let c = p.place(SIMD3(x, y, 0))
+                guard c.x > 20, c.y > 20, c.x < p.w - 20, c.y < p.h - 20 else { continue }
+                var sum: Float = 0
+                for dy in -12...12 {
+                    for dx in -12...12 {
+                        func at(_ i: Int, _ j: Int) -> Float { luma(p.rgb(c.x + dx + i, c.y + dy + j)) }
+                        let bump = at(0, 0) - (at(-6, 0) + at(6, 0) + at(0, -6) + at(0, 6)) / 4
+                        sum += bump * bump
+                    }
+                }
+                worst = max(worst, (sum / 625).squareRoot())
+            }
+        }
+        #expect(worst > 0 && worst < 0.0022, "\(worst)")
+    }
+
+    private func nearTheCollar(_ model: DocumentModel) async throws -> Picture {
+        let blue = SIMD4<Float>(0x5A / 255, 0x80 / 255, 0xF0 / 255, 1), pale = SIMD4<Float>(0xE9 / 255, 0xEC / 255, 0xF2 / 255, 1)
+        return try await draw(model, studio: true, colors: model.visibleMeshes.map { $0.id == "post" ? pale : blue }, pitch: 0.6, yaw: -.pi / 3,
+                              size: NSSize(width: 1000, height: 524), near: (SIMD3(8, 5, 22), 150)).picture
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["STUDIO_DIR"] != nil)) func collarPicture() async throws {
+        try save(try await nearTheCollar(try await stand()), ProcessInfo.processInfo.environment["STUDIO_NAME"] ?? "collar")
     }
 
     /// The plate's flat top mirrors the room, so it goes from darker to lighter across; the plain shading gives it one grey.

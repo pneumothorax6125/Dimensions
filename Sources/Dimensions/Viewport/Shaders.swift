@@ -488,6 +488,33 @@ enum Shaders {
         return mix(1.0, open * open, strength);
     }
 
+    // The same for the everyday view, which has few samples and is looked at from very near. Instead of asking whether something is in
+    // front of a point, which stains a face beside anything that merely stands in front of it on screen, it asks how high what is seen
+    // round the point rises over the surface there, and counts it less the farther away it really is.
+    static float cornerShade(float3 world, float3 n, float2 pixel, constant Uniforms& u, depth2d<float> depthMap) {
+        float strength = u.look2.x, radius = u.look2.y;
+        if (strength <= 0.0) return 1.0;
+        int count = int(u.look2.z);
+        constexpr sampler nearest(coord::normalized, filter::nearest, address::clamp_to_edge);
+        float3 v = toViewer(world, u);
+        float3 right = normalize(cross(abs(v.z) < 0.99 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0), v)), up = cross(v, right);
+        float turn = 6.2831853 * ign(pixel);
+        float shade = 0.0;
+        for (int i = 0; i < count; i++) {
+            float2 d = vogelDisc(i, count, turn);
+            d *= length(d);  // denser toward the middle, where it matters most
+            float4 clip = u.viewProj * float4(world + (right * d.x + up * d.y) * radius, 1.0);
+            float2 uv = clip.xy / clip.w * float2(0.5, -0.5) + 0.5;
+            if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) continue;
+            float seen = depthMap.sample(nearest, uv);
+            if (seen >= 1.0) continue;
+            float3 way = unproject(uv, seen, u) - world;
+            float far = length(way), near = saturate(1.0 - far * far / (radius * radius));
+            shade += near * saturate((dot(way, n) - radius * 0.01) / max(far, radius * 0.01));
+        }
+        return 1.0 - strength * saturate(shade / float(count) * 3.2);
+    }
+
     // Contact shadows: a short march from the point toward the main light through the same depth. Sharp where the
     // shadow map's soft shadow is not, right where bodies touch the floor and each other.
     static float contactShadow(float3 world, float3 n, float2 pixel, constant Uniforms& u, depth2d<float> depthMap) {
@@ -908,6 +935,20 @@ enum Shaders {
         return float4(dark / 8.0 * (1.0 - smoothstep(0.85, 1.0, max(abs(q.x), abs(q.y)))));
     }
 
+    // Evens out what grain the sampling left in that picture: a small blur, one way at a time (`way`, in texels).
+    fragment float4 groundShadowBlur(float4 position [[position]],
+                                     constant float2& way [[buffer(4)]],
+                                     texture2d<float> made [[texture(0)]]) {
+        constexpr sampler nearest(coord::pixel, filter::nearest, address::clamp_to_edge);
+        float sum = 0.0, weights = 0.0;
+        for (int i = -8; i <= 8; i++) {
+            float w = exp(-float(i * i) / 20.0);
+            sum += made.sample(nearest, position.xy + way * float(i)).r * w;
+            weights += w;
+        }
+        return float4(sum / weights);
+    }
+
     // A blurred reflection is made apart, from many mirror views tilted a little differently (each moves what is
     // reflected sideways by its height, so the foot of a body stays sharp and the top blurs the most), added up in a
     // texture: premultiplied colour and, in alpha, how much of the floor the reflection takes. This is one view.
@@ -1057,7 +1098,8 @@ enum Shaders {
         if (d >= 1.0) return float4(1.0, 0.0, 0.0, 1.0);
         float3 n = normalize(normals.sample(nearest, uv).xyz * 2.0 - 1.0), world = unproject(uv, d, u);
         float glow = u.satin > 0.5 ? outerEdge(world, n, uv, u, depthMap, normals) : 0.0;
-        return float4(ambientOcclusion(world, n, in.position.xy, u, depthMap), glow, 0.0, 1.0);
+        float open = u.satin > 0.5 ? cornerShade(world, n, in.position.xy, u, depthMap) : ambientOcclusion(world, n, in.position.xy, u, depthMap);
+        return float4(open, glow, 0.0, 1.0);
     }
 
     fragment float4 aoBlurFragment(NoiseOut in [[stage_in]], constant Uniforms& u [[buffer(1)]], constant PostParams& pp [[buffer(3)]],
