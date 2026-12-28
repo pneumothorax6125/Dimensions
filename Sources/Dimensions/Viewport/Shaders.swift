@@ -96,7 +96,7 @@ enum Shaders {
         float2 dir [[flat]];   // the line's direction on screen, in framebuffer pixels (y down), for dashes
         float2 tip [[flat]];   // an arrowhead's tip, or a dashed line's start, in framebuffer pixels
         uint id [[flat]];
-        float fade;            // opacity of a fading line (style 512), 1 otherwise; 0 to 1 along a line fading in (style 1024)
+        float fade;            // opacity of a fading line (style 512), 1 otherwise
     };
     // The pick ID is kept as four 8-bit channels (RGBA8Uint, little-endian, so the four bytes are the UInt32): iPads cannot
     // multisample a 32-bit integer format, and the ID buffer is multisampled like the picture.
@@ -729,19 +729,27 @@ enum Shaders {
         // shows a gradient instead of one flat grey.
         float3 r = normalize(mix(reflect(-v, n), n, 0.3));
         float3 room = satinRoom(normalize((world - u.sceneCenter.xyz) / max(u.sceneCenter.w, 1.0) * 0.9 + r));
-        float rim = pow(1.0 - max(dot(n, v), 0.0), 4.0);
+        float rim = pow(1.0 - max(dot(n, v), 0.0), 4.0), pale = 0.0;
         float3 c;
         if (steel) {
             c = base * (0.34 * lighting + 0.80 * room) + 0.10 * rim * room + spec * 0.6;
         } else {
-            c = base * (0.80 * lighting + 0.24 * room) + (0.05 + 0.20 * rim) * room * 0.6 + spec * 0.5;
+            // A pale colour gets less of the light and more of the room: in the full light a white top would be all white, with nothing
+            // left to tell a slope by, and it is the room's light and dark that show one.
+            pale = smoothstep(0.65, 0.9, dot(base, float3(0.3, 0.59, 0.11)));
+            c = base * (0.20 * pale +mix(0.80, 0.32, pale) * lighting + mix(0.24, 0.38, pale) * room) + (0.05 + 0.20 * rim) * room * 0.6 + spec * 0.5;
         }
-        c *= occlusion;
+        c *= mix(occlusion, 1.0, pale);
         // Bright spots roll off instead of clipping to white.
         // Steel stops short of it, so that a bright face still stands out from the light background.
-        float knee = steel ? 0.60 : 0.8, most = steel ? 0.25 : 0.2;
+        float knee = steel ? 0.60 : mix(0.8, 0.76, pale), most = steel ? 0.25 : 0.2;
         float3 over = max(c - knee, float3(0.0));
-        return min(c, float3(knee)) + most * (1.0 - exp(-over / most));
+        // On a pale part the shade of the corners comes after that: a bright face would swallow it.
+        c = (min(c, float3(knee)) + most * (1.0 - exp(-over / most))) * mix(1.0, occlusion, pale);
+        // And a weak light runs low over its tops, from the side the ground shadow falls away from: it leaves a flat top as it is, and
+        // shows a shallow slope from wherever it is looked at.
+        float slope = dot(n.xy, float2(-0.786, -0.618));
+        return c + base * (pale * smoothstep(0.3, 0.8, n.z) * 0.68 * slope / (1.0 + 4.0 * abs(slope)));
     }
 
     // Lighting, hover and selection colours; `print` gives the surface the look of an FDM print. `lit` is how much of
@@ -1895,8 +1903,7 @@ enum Shaders {
         float2 anchor = (p.style & 8u) != 0 ? tipClip : sa;
         o.tip = float2(anchor.x + halfSize.x, halfSize.y - anchor.y);
         o.id = s.id;
-        o.fade = fading ? float(atB ? (s.id >> 16) : (s.id & 0xFFFFu)) / 65535.0
-                        : ((p.style & 1024u) != 0 ? (atB ? 1.0 : 0.0) : 1.0);
+        o.fade = fading ? float(atB ? (s.id >> 16) : (s.id & 0xFFFFu)) / 65535.0 : 1.0;
         return o;
     }
 
@@ -1969,8 +1976,7 @@ enum Shaders {
             if (isSelected(in.id, sel, u.selectedCount) || edgeSelected(in.id, sel, u.selectedCount)) c = p.selectColor;
         }
         FragOut o;
-        float fade = (p.style & 1024u) != 0 ? smoothstep(0.0, 0.8, in.fade) : in.fade;
-        o.color = float4(c.rgb, c.a * coverage * fade);
+        o.color = float4(c.rgb, c.a * coverage * in.fade);
         o.id = packID(p.pickable != 0 ? in.id : 0);
         return o;
     }

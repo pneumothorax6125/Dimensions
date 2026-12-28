@@ -395,7 +395,6 @@ struct TabStripLayout: Equatable {
 struct TabStripToolbarItem: ToolbarContent {
     let chrome: WindowChrome
     let layout: TabStripLayout
-    var overStudioFloor = false
 
     var body: some ToolbarContent {
         if #available(macOS 26.0, *) {
@@ -407,7 +406,7 @@ struct TabStripToolbarItem: ToolbarContent {
 
     private var item: some ToolbarContent {
         ToolbarItem(id: "tabs", placement: .navigation) {
-            WindowTabStrip(chrome: chrome, layout: layout).environment(\.overStudioFloor, overStudioFloor)
+            WindowTabStrip(chrome: chrome, layout: layout)
         }
     }
 }
@@ -427,7 +426,7 @@ struct WindowTabStrip: View {
             NewPartButton(chrome: chrome)
         }
         .padding(TabStripLayout.inset)
-        .panelMaterial(in: Capsule())
+        .floatingMaterial(in: Capsule())
         .fixedSize()
         .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.15), value: chrome.tabs)
         .accessibilityElement(children: .contain)

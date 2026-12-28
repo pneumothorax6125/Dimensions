@@ -214,9 +214,7 @@ import simd
         #expect(model.document.features.map(\.id) == ["a"])
         try await settle(model)
 
-        model.click(try pick(model, "a.top"), additive: false)
-        #expect(!model.deleteSelected() && model.document.features.count == 1, "a picked face is not a step")
-        // A body picked in the browser: the same as its own menu's Delete, which ⌫ only answered with a beep.
+        // A body picked in the browser, which ⌫ only answered with a beep.
         model.selection = [PickID(wholeBody: 0)]
         let before = model.document
         #expect(model.deleteSelected() && model.document.features.isEmpty)
@@ -226,6 +224,97 @@ import simd
         model.selectedFeature = "a"
         model.setWorkspace(.print)
         #expect(!model.deleteSelected() && model.document.features.count == 1, "only where the timeline is")
+    }
+
+    /// Something clicked in the view and ⌫: it only beeped. It deletes the step that made what was clicked, as a double-click opens it.
+    @Test func deleteTakesOutWhatIsClickedInTheView() async throws {
+        let demo = CADDocument.demo()
+        func clicked(_ name: @escaping (String) -> Bool, edge: Bool = false, answer: DeleteQuestion.Answer = .delete) async throws
+            -> (deleted: Bool, gone: Set<FeatureID>, asked: Int) {
+            let model = DocumentModel(document: demo)
+            try await settle(model)
+            var asked = 0
+            model.confirmDelete = { _ in asked += 1; return answer }
+            let mesh = try #require(model.meshes.first).mesh
+            let i = try #require((edge ? mesh.edgeNames : mesh.faceNames).firstIndex(where: name))
+            model.click(edge ? PickID(body: 0, edge: i) : PickID(body: 0, face: i), additive: false)
+            let deleted = model.deleteSelected()
+            try await settle(model)
+            if deleted, answer == .delete { #expect(model.selection.isEmpty, "nothing stays picked") }
+            return (deleted, Set(demo.features.map(\.id)).subtracting(model.document.features.map(\.id)), asked)
+        }
+        let hole = try await clicked { $0.hasPrefix("pin.") }
+        #expect(hole.deleted && hole.gone == ["pin"], "the wall of a hole: the hole goes, not the plate: \(hole)")
+        let rim = try await clicked({ $0.contains("pin.") && $0.contains("plate.") }, edge: true)
+        #expect(rim.deleted && rim.gone == ["pin"], "its rim, where it meets the plate: the later of the two: \(rim)")
+        let top = try await clicked { $0 == "plate.end" }
+        #expect(top.gone == ["plate"] && top.asked == 1, "other steps are built on the plate: it asks first: \(top)")
+        let kept = try await clicked({ $0 == "plate.end" }, answer: .cancel)
+        #expect(kept.deleted && kept.gone.isEmpty, "Cancel keeps it, without a beep")
+
+        let model = DocumentModel(document: demo)
+        try await settle(model)
+        model.confirmDelete = { _ in .delete }
+        let slot = try #require(model.sketchSlots.firstIndex(of: "base")) + 1
+        model.click(PickID(region: 0, slot: slot), additive: false)
+        #expect(model.deleteSelected() && !model.document.features.contains { $0.id == "base" }, "a sketch's area: the sketch")
+        try await settle(model)
+    }
+
+    /// A whole part picked and ⌫: only the step it is named after went, and the steps built on it were left broken.
+    @Test func deleteTakesOutAWholePart() async throws {
+        func press(_ features: [Feature], _ bodies: [FeatureID], answer: DeleteQuestion.Answer = .delete, locked: [FeatureID] = [],
+                   parameters: [Parameter] = []) async throws
+            -> (deleted: Bool, left: [FeatureID], asked: [DeleteQuestion], model: DocumentModel) {
+            let model = try await open(features, parameters: parameters)
+            if !locked.isEmpty { model.setLocked(locked, true) }
+            var asked: [DeleteQuestion] = []
+            model.confirmDelete = { asked.append($0); return answer }
+            for id in bodies {
+                let i = try #require(model.meshes.firstIndex { $0.id == id }, "\(id) is there")
+                model.click(PickID(body: i, face: 0), additive: true, whole: true)
+            }
+            let deleted = model.deleteSelected()
+            try await settle(model)
+            return (deleted, model.document.features.map(\.id), asked, model)
+        }
+        // The demo part is one body: its sketches, its holes and its rounding go with it, without a question.
+        let demo = CADDocument.demo()
+        let whole = try await press(demo.features, ["plate"], parameters: demo.parameters)
+        #expect(whole.deleted && whole.asked.isEmpty && whole.model.meshes.isEmpty && whole.model.selection.isEmpty)
+        #expect(whole.left.isEmpty, "nothing is left behind: \(whole.left)")
+
+        let two = [box("a", "Box1"), box("b", "Box2", u: "40 mm")]
+        func move(_ ids: [FeatureID]) -> Feature { Feature(id: "m", name: "Move1", .move(MoveFeature(bodies: ids, dx: "5 mm"))) }
+        let moved = try await press(two + [move(["a", "b"])], ["a"])
+        #expect(moved.left == ["b", "m"] && moved.asked.isEmpty && moved.model.result?.errors.isEmpty == true, "the other part keeps its move")
+        guard case .move(let m)? = moved.model.document.features.last?.kind else { Issue.record("no move"); return }
+        #expect(m.bodies == ["b"])
+        let alone = try await press(two + [move(["a"])], ["a"])
+        #expect(alone.left == ["b"], "a move of this part alone goes")
+        let together = try await press(two, ["a", "b"])
+        #expect(together.left.isEmpty, "two parts at once")
+        let locked = try await press(two, ["a"], locked: ["a"])
+        #expect(!locked.deleted && locked.left.count == 2, "a locked part stays")
+
+        // Joined out of two boxes: both go.
+        let joined = Feature(id: "j", name: "Combine1", .combine(CombineFeature(target: "a", tools: ["b"])))
+        let both = try await press([box("a", "Box1"), box("b", "Box2", u: "10 mm"), joined], ["a"])
+        #expect(both.left.isEmpty, "\(both.left)")
+
+        // Another part that needs this one: it asks, naming the step.
+        let copy = Feature(id: "p", name: "Pattern1", .pattern(PatternFeature(kind: .linear, bodies: ["a"], count: "2", spacing: "60 mm", operation: .newBody)))
+        let asked = try await press([box("a", "Box1"), copy], ["a"], answer: .cancel)
+        #expect(asked.deleted && asked.left == ["a", "p"] && asked.asked.first?.message.contains("Pattern1") == true, "\(asked.asked)")
+
+        // One half of a cut box: there is no taking it out alone.
+        let cut = Feature(id: "s", name: "Split1", .split(SplitFeature(bodies: ["a"], tool: .plane(.yz))))
+        let halves = try await open([box("a", "Box1"), cut])
+        try #require(halves.meshes.count == 2)
+        let half = try await press([box("a", "Box1"), cut], [halves.meshes[0].id], answer: .cancel)
+        #expect(half.asked.count == 1 && half.left == ["a", "s"], "the other half would go too: it asks")
+        let pair = try await press([box("a", "Box1"), cut], halves.meshes.map(\.id))
+        #expect(pair.asked.isEmpty && pair.left.isEmpty, "both halves picked: nothing to ask")
     }
 
     /// DIM-58: "plate.end" says nothing to a person.

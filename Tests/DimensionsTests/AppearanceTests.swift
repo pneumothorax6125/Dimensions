@@ -27,7 +27,8 @@ import Testing
         try await settle(model)
         #expect(model.appearanceTargets.isEmpty)
         model.click(PickID(body: 1, face: 0), additive: false)
-        #expect(model.appearanceTargets == ["b"], "a face stands for its body")
+        #expect(model.appearanceTargets.isEmpty, "a face stands for itself")
+        model.selectBody("b")
         model.selectBody("a", additive: true)
         #expect(model.appearanceTargets == ["a", "b"], "in body order")
 
@@ -39,6 +40,67 @@ import Testing
 
         model.setBodyColor(nil, of: ["a"])
         #expect(model.displayColor(of: "a") == nil && model.displayColor(of: "b") == copper, "back to the default")
+    }
+
+    /// A click lit up one side of a part, and the colour then went to all of it. What lights up is what changes, in every workspace.
+    @Test(arguments: [Workspace.design, .test, .print, .render])
+    func whatLightsUpIsWhatTheColourGoesTo(_ workspace: Workspace) async throws {
+        let model = DocumentModel(document: twoBoxes())
+        try await settle(model)
+        model.setWorkspace(workspace)
+        let side = PickID(body: 1, face: 0), other = PickID(body: 1, face: 2)
+        model.click(side, additive: false)
+        #expect(model.selection == [side] && model.highlighted == [side.raw], "a click: that side")
+        #expect(model.appearanceTargets.isEmpty && model.appearanceFaces.count == 1, "and the colour goes to that side only")
+        model.click(other, additive: true)
+        #expect(model.appearanceFaces.count == 2, "⌘-click adds a side")
+
+        model.click(side, additive: false, whole: true)
+        #expect(model.highlighted == [PickID(wholeBody: 1).raw], "⇧-click: all of the part, wherever on it the click is")
+        #expect(model.appearanceTargets == ["b"] && model.appearanceFaces.isEmpty)
+        model.click(PickID(body: 0, edge: 1), additive: true, whole: true)
+        #expect(model.selectedBodies == ["b", "a"], "⇧⌘-click adds a part")
+        model.click(PickID(body: 0, face: 3), additive: true, whole: true)
+        #expect(model.selectedBodies == ["b"], "and takes it out")
+        model.click(PickID(body: 0, face: 3), additive: true)
+        #expect(model.appearanceTargets == ["b"] && model.appearanceFaces.map(\.body) == ["a"], "a part and a side of another: both are coloured")
+        model.click(other, additive: true)
+        #expect(model.appearanceTargets.isEmpty && model.appearanceFaces.count == 2, "a side of a part that was picked whole: that side instead")
+        model.click(side, additive: true, whole: true)
+        #expect(model.appearanceTargets == ["b"] && model.appearanceFaces.map(\.body) == ["a"], "the whole takes its sides in")
+        model.click(side, additive: false, whole: true)
+        model.click(side, additive: false, whole: true)
+        #expect(model.selection.isEmpty, "a second click lets go, as for a side")
+        #expect(model.shiftPicksWholePart, "with ⇧ held the whole part lights up under the pointer")
+    }
+
+    @Test func shiftIsNoWholePartWhileAToolWaits() async throws {
+        let model = DocumentModel(document: twoBoxes())
+        try await settle(model)
+        model.run(.fillet)
+        try #require(model.pendingTool == .fillet)
+        #expect(!model.shiftPicksWholePart)
+        model.click(PickID(body: 0, edge: 1), additive: false, whole: true)
+        model.click(PickID(body: 0, edge: 2), additive: false, whole: true)
+        let wholes = model.selection.filter(\.isWholeBody)
+        #expect(wholes.isEmpty, "the tool asks for edges: ⇧ still adds them")
+    }
+
+    /// A side had a colour of its own, and the whole part turned red around it.
+    @Test func colouringAWholePartColoursItsSidesToo() async throws {
+        let model = DocumentModel(document: twoBoxes())
+        try await settle(model)
+        let red = try #require(BodyColor(hex: "#D23B30")), blue = try #require(BodyColor(hex: "#3A78D0"))
+        model.click(PickID(body: 0, face: 0), additive: false)
+        let side = try #require(model.appearanceFaces.first)
+        model.setFaceColor(blue, of: [side])
+        model.setFaceMaterial(.metal, of: [side])
+        model.previewBodyColor(red, of: ["a"])
+        #expect(model.displayColor(of: side) == red, "already while the colour is being picked")
+        model.setBodyColor(red, of: ["a"])
+        #expect(model.displayColor(of: side) == red && model.displayMaterial(of: side) == .metal, "only the colour")
+        model.setBodyMaterial(.wood, of: ["a"])
+        #expect(model.displayMaterial(of: side) == .wood && model.document.faceAppearance.isEmpty)
     }
 
     @Test func openingThePanelCancelsAWaitingTool() async throws {

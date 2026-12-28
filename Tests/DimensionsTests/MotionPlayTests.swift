@@ -62,6 +62,23 @@ import Testing
         #expect(model.document.parameters[0].expression == "0 mm", "the part itself is as it was")
     }
 
+    /// A piece pressed, then another hidden (here or in another workspace): it came back whole until the next press.
+    @Test(arguments: [Workspace.test, .design]) func whatIsHiddenAfterAPressIsNotDrawn(hiddenIn: Workspace) async throws {
+        let model = try await model(presses: 1)
+        try click(model, "button")
+        try await rest(model)
+        model.setWorkspace(hiddenIn)
+        model.setHidden(["pencil"], true)
+        for _ in 0..<1000 where model.isRegenerating { try await Task.sleep(for: .milliseconds(5)) }
+        model.setWorkspace(.test)
+        #expect(model.motionOpen)
+        #expect(model.visibleMeshes.map(\.id) == ["button"], "hidden before the next press")
+        #expect(abs((bottom(model, "button") ?? -1) - 8) < 1e-3, "and the button stays in")
+        model.setHidden(["pencil"], false)
+        for _ in 0..<1000 where model.isRegenerating { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(Set(model.visibleMeshes.map(\.id)) == ["button", "pencil"], "and shown again at once")
+    }
+
     // MARK: looking inside
 
     /// Section Analysis is there without leaving Motion: it asks where to cut, and that click cuts rather than presses.

@@ -41,7 +41,7 @@ import simd
     private func draw(_ model: DocumentModel, studio: Bool, dark: Bool = false, colors: [SIMD4<Float>?] = [], pitch: Float = 0.5, yaw: Float = -.pi / 3,
                       style: VisualStyle = .shaded, hovered: UInt32 = 0, meshes: [BodyMesh]? = nil,
                       size: NSSize = NSSize(width: 900, height: 620), near: (target: SIMD3<Float>, distance: Float)? = nil,
-                      grid: Bool = true) async throws -> (picture: Picture, seconds: Double) {
+                      grid: Bool = true, overlay: SketchOverlay? = nil) async throws -> (picture: Picture, seconds: Double) {
         let view = ViewportMTKView(frame: NSRect(origin: .zero, size: size), device: nil)
         let renderer = try #require(Renderer())
         view.device = renderer.device
@@ -55,6 +55,7 @@ import simd
         window.contentView = view
         renderer.setScene(meshes ?? model.visibleMeshes)
         renderer.sceneBounds = model.explodedSceneBounds
+        if let overlay { renderer.setOverlay(overlay) }
         renderer.palette = .make(dark: dark, increaseContrast: false)
         renderer.showGrid = grid
         renderer.studioLook = studio
@@ -112,6 +113,30 @@ import simd
         try save(try await draw(model, studio: true, dark: true).picture, "dark-studio")
         try save(try await draw(model, studio: true, colors: [nil, red]).picture, "light-studio-red")
         try save(try await draw(model, studio: true, yaw: 0.7).picture, "light-studio-turned")
+    }
+
+    /// The arrow that sizes a step (a double-click on it) was orange, dashed and ringed in black: it is one solid line in the accent
+    /// colour, also over a part in that same blue.
+    @Test(arguments: [false, true]) func theSizeArrowIsASolidLineInTheAccentColour(dark: Bool) async throws {
+        let model = DocumentModel(document: .demo())
+        for _ in 0..<2000 where model.isRegenerating || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
+        model.editFeature("plate")
+        let overlay = model.sketchOverlay()
+        let shaft = try #require(overlay.handle.first, "the step has an arrow")
+        let accent = ViewportPalette.dragger()
+        for (name, colors) in [("grey", []), ("blue", Array(repeating: accent, count: model.meshes.count)),
+                               ("white", Array(repeating: SIMD4<Float>(1, 1, 1, 1), count: model.meshes.count))] as [(String, [SIMD4<Float>?])] {
+            let p = try await draw(model, studio: true, dark: dark, colors: colors, overlay: overlay).picture
+            try save(p, "arrow-\(name)-\(dark ? "dark" : "light")")
+            let a = SIMD3(shaft.ax, shaft.ay, shaft.az), b = SIMD3(shaft.bx, shaft.by, shaft.bz)
+            let from = p.place(a), to = p.place(b)
+            #expect(abs(to.y - from.y) > 40, "long enough on screen to tell a line from dashes")
+            for k in 1...30 {
+                let c = p.place(a + (b - a) * Float(k) / 60)  // the first half: clear of the head
+                let seen = p.rgb(c.x, c.y)
+                #expect(simd_length(seen - SIMD3(accent.x, accent.y, accent.z)) < 0.06, "\(name), \(k) of 60: \(seen)")
+            }
+        }
     }
 
     /// The headphone stand in docs/examples: a tall post in a rounded collar on a base.
@@ -280,6 +305,43 @@ import simd
             }
             print("SHARP \(name): \(sharp) pixels, most \(most) \(spots.prefix(12))")
             #expect(sharp == 0, "\(sharp) pixels, most \(most), in \(name)")
+        }
+    }
+
+    /// A round white top with a shallow dish in it: the top stays short of white, and the dish can be told from the flat round it.
+    @Test func aWhiteTopKeepsItsShape() async throws {
+        var positions: [Float] = [], normals: [Float] = [], indices: [UInt32] = []
+        let around = 180, slope: Float = 0.14, high: Float = 20
+        // Two rings of faces, each with corners of its own, so that the edge between them is sharp: the dish, and the flat round it.
+        for (from, to, steep) in [(Float(4), Float(26), slope), (26, 48, 0)] {
+            let start = UInt32(positions.count / 3)
+            for i in 0...around {
+                let a = Float(i) / Float(around) * 2 * .pi, out = SIMD2(cos(a), sin(a)), n = simd_normalize(SIMD3(-steep * out.x, -steep * out.y, 1))
+                for r in [from, to] {
+                    positions += [r * out.x, r * out.y, high - steep * (26 - r)]
+                    normals += [n.x, n.y, n.z]
+                }
+                if i < around {
+                    let k = start + UInt32(i * 2)
+                    indices += [k, k + 1, k + 2, k + 2, k + 1, k + 3]
+                }
+            }
+        }
+        let mesh = Mesh(positions: positions, normals: normals, indices: indices, triangleFace: [UInt32](repeating: 0, count: indices.count / 3),
+                        segments: [], segmentEdge: [], faceNames: ["top"], edgeNames: [])
+        let model = try await part(), white = SIMD4<Float>(0.95, 0.95, 0.95, 1)
+        for (dark, yaw) in [(false, -Float.pi / 3), (false, 0.7), (true, -Float.pi / 3)] {
+            let p = try await draw(model, studio: true, dark: dark, colors: [white], pitch: 0.7, yaw: yaw,
+                                   meshes: [BodyMesh(index: 0, id: "top", name: "top", mesh: mesh)]).picture
+            try save(p, "white-dish-\(dark ? "dark" : "light")-\(yaw)")
+            func light(_ r: Float, _ a: Float) -> Float {
+                let c = p.place(SIMD3(r * cos(a), r * sin(a), high - (r < 26 ? slope * (26 - r) : 0)))
+                return luma(p.rgb(c.x, c.y))
+            }
+            let angles = (0..<12).map { (Float($0) + 0.5) * .pi / 6 }  // none of them behind the blue axis
+            let flat = angles.map { light(36, $0) }, dish = angles.map { light(17, $0) }
+            #expect(flat.max()! < 0.92 && flat.min()! > 0.75, "\(flat)")
+            #expect(zip(flat, dish).map { abs($0 - $1) }.max()! > 0.04, "\(flat) against \(dish)")
         }
     }
 

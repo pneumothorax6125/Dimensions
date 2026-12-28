@@ -4,7 +4,7 @@
 //   trackpad: two-finger scroll = pan, ⇧ = orbit, pinch = zoom, rotate = spin
 //   mouse:    left-drag on empty space = orbit, right/middle-drag = pan, wheel = zoom
 //   All of it can be changed in Settings → Navigation (see NavigationConfig).
-//   click = select face/edge/profile (⇧/⌘ to add), Esc = clear selection
+//   click = select face/edge/profile (⌘ to add), ⇧-click = the whole part, Esc = clear selection
 // In sketch mode, clicks go to the active sketch tool; see SketchSession.
 //
 // Copyright © 2026 Atle Mo
@@ -978,7 +978,20 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         // ⌥ turns snapping off and on while drawing: update the preview right away.
         if model?.sketchSession != nil { sketchEvent(.moved, at: nil, additive: false) }
         updateHoverGroup()
+        updateWholeHover()
         super.flagsChanged(with: event)
+    }
+
+    /// Whether all of a part lights up under the pointer: a tool wants bodies, or ⇧ is held, since a ⇧-click picks the whole part.
+    var hoverTakesWholePart: Bool {
+        guard let model else { return false }
+        return model.picksWholeBodies || model.shiftPicksWholePart && NSEvent.modifierFlags.contains(.shift)
+    }
+
+    private func updateWholeHover() {
+        guard let renderer, renderer.wholeBodies != hoverTakesWholePart else { return }
+        renderer.wholeBodies = hoverTakesWholePart
+        needsDisplay = true
     }
 
     // MARK: mouse
@@ -991,6 +1004,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             updateCursor()
         }
         requestPick(at: p)
+        updateWholeHover()
         updatePrompt()  // the prompt drops out once the pointer moves onto the toolbar
         if manipulatorDrag == nil {
             let over = manipulatorLayout?.hit(p)
@@ -1044,6 +1058,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         }
         // (In Test ▸ Motion two quick clicks are a press and a release.)
         if event.clickCount == 2, model?.sketchSession == nil, model?.motionOpen != true, let renderer {
+            if event.modifierFlags.contains(.shift), model?.shiftPicksWholePart == true { return }  // the first click picked the whole part
             let f = renderer.camera.forward
             model?.doubleClick(renderer.hovered == 0 ? nil : PickID(raw: renderer.hovered),
                                viewDirection: SIMD3(Double(f.x), Double(f.y), Double(f.z)), additive: additive)
@@ -1321,9 +1336,9 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             }
             return
         }
-        let additive = event.modifierFlags.contains(.shift) || event.modifierFlags.contains(.command)
+        let additive = event.modifierFlags.contains(.command), whole = event.modifierFlags.contains(.shift)
         let single = event.modifierFlags.contains(.option)  // one letter of a text, not all of it
-        whenPicked(at: p) { [weak self] in self?.performClick(at: p, additive: additive, single: single) }
+        whenPicked(at: p) { [weak self] in self?.performClick(at: p, additive: additive, single: single, whole: whole) }
     }
 
     /// A click acts on what is under the pointer now: if the last move's pick hasn't come back (or was for
@@ -1347,7 +1362,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         }
     }
 
-    private func performClick(at p: NSPoint, additive: Bool, single: Bool = false) {
+    private func performClick(at p: NSPoint, additive: Bool, single: Bool = false, whole: Bool = false) {
         guard let renderer, let model, model.sketchSession == nil else { return }
         let ray = renderer.camera.ray(at: p, viewSize: bounds.size)
         model.clickRay = (SIMD3(Double(ray.origin.x), Double(ray.origin.y), Double(ray.origin.z)),
@@ -1362,12 +1377,12 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             pick = OriginPlane.xy.pickID
         }
         // Test ▸ Motion: the piece that went in may no longer be under the pointer. Clicked at the same spot again, it comes out.
-        if model.motionOpen, !additive, model.pendingTool == nil, model.motion.pressedIn, let last = lastPress, last.pose == renderer.camera.pose,
+        if model.motionOpen, !additive, !whole, model.pendingTool == nil, model.motion.pressedIn, let last = lastPress, last.pose == renderer.camera.pose,
            hypot(p.x - last.at.x, p.y - last.at.y) < 6, let piece = model.motion.piece, model.pressMotion(piece) {
             refreshOverlay()
             return
         }
-        model.click(pick, additive: additive, single: single)
+        model.click(pick, additive: additive, single: single, whole: whole)
         lastPress = model.motionOpen && model.motion.pressedIn ? (p, renderer.camera.pose) : nil
         refreshOverlay()
     }
@@ -1608,7 +1623,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         guard let renderer, let model else { return }
         renderer.setOverlay(model.sketchOverlay())
         renderer.selected = model.highlighted
-        renderer.wholeBodies = model.picksWholeBodies
+        renderer.wholeBodies = hoverTakesWholePart
         needsDisplay = true
     }
 
@@ -2569,16 +2584,32 @@ extension DocumentModel {
     }
 
     /// Edit ▸ Delete (⌫): what is selected in an open sketch, else the selected step of the timeline. False when there is nothing
-    /// to delete: nothing selected, a face picked (which is no step), or a locked step. A whole body picked in the browser is the
-    /// step it is named after, as in its own menu.
+    /// to delete: nothing selected, things of several steps picked, or a locked step. What lights up is what goes: a whole part with
+    /// all that made it, and for a side or an edge the step that made it, which the timeline lights up.
     @discardableResult
     func deleteSelected() -> Bool {
         if deleteInSketch() { return true }
-        let picked = selectedBody ?? (selection.isEmpty ? selectedFeature : nil)
+        let parts = selectedBodies
+        if !parts.isEmpty {
+            guard !workspace.hidesTimeline, pendingTool == nil, !selection.contains(where: isLockedPick) else { return false }
+            let before = documentRevision
+            guard askThenDeleteParts(parts) else { return false }
+            if documentRevision != before { selection = [] }  // Cancel leaves them picked
+            return true
+        }
+        let picked = selection.isEmpty ? selectedFeature : pickedStep
         guard !workspace.hidesTimeline, pendingTool == nil, let step = picked, !isLocked(step),
-              document.index(of: step) != nil else { return false }
+              !selection.contains(where: isLockedPick), document.index(of: step) != nil else { return false }
         askThenDeleteFeature(step)
+        if document.index(of: step) == nil { selection = [] }  // Cancel leaves it picked
         return true
+    }
+
+    /// The one step behind everything picked in the view: what made a face or an edge, the sketch of an area or a curve, a plane.
+    private var pickedStep: FeatureID? {
+        let steps = selection.map { creatingFeature(of: $0) ?? profile(of: $0)?.sketch ?? curve(of: $0)?.sketch ?? constructionPlane(of: $0) }
+        guard let first = steps.first, steps.allSatisfy({ $0 == first }) else { return nil }
+        return first
     }
 }
 
@@ -3158,7 +3189,7 @@ struct ViewportView: NSViewRepresentable {
         renderer.setOverlay(model.sketchOverlay())
         renderer.setStress(model.stressOverlay())
         renderer.selected = highlighted
-        renderer.wholeBodies = model.picksWholeBodies
+        renderer.wholeBodies = view.hoverTakesWholePart
         view.needsDisplay = true
     }
 }

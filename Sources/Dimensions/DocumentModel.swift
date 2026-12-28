@@ -292,9 +292,6 @@ final class DocumentModel {
     private(set) var colorPreview: (bodies: [FeatureID], color: BodyColor)?
     /// A roughness being set with the slider, shown on bodies until it is let go (see previewBodyRoughness).
     private(set) var roughnessPreview: (bodies: [FeatureID], roughness: Double)?
-    /// What the Appearance panel changes: whole bodies, or single faces of them.
-    enum AppearanceMode: String, Hashable { case bodies, faces }
-    var appearanceMode = AppearanceMode.bodies
     /// A colour or roughness shown on faces while it is being set, before it is kept (see previewFaceColor).
     private(set) var faceColorPreview: (faces: [FaceRef], color: BodyColor)?
     private(set) var faceRoughnessPreview: (faces: [FaceRef], roughness: Double)?
@@ -977,7 +974,7 @@ final class DocumentModel {
         #if os(macOS)
         if workspace == .print { return printShownMeshes }  // Print shows the bodies as they lie on the bed
         // A piece pressed in, or the presses being played; not once the part has changed.
-        if motionOpen, let frame = motion.frame, motionPositions != nil { return frame }
+        if motionOpen, let frame = motion.frame, motionPositions != nil { return frame.filter { motionShows($0.id) } }
         if let step = shownMotionStep { return motionShownMeshes(step) }  // Test ▸ Motion: the part as it stands at the step shown
         #endif
         return meshes.filter { !document.hidden.contains($0.id) }
@@ -1209,9 +1206,9 @@ final class DocumentModel {
 
     // MARK: appearance
 
-    /// Bodies the Appearance panel colours: those selected whole, or owning a selected face or edge.
+    /// Bodies the Appearance panel colours: those selected whole. (A side picked by itself is one of `appearanceFaces`.)
     var appearanceTargets: [FeatureID] {
-        let ids = Set(selection.compactMap { $0.isFace || $0.isEdge ? meshes[safe: $0.body]?.id : nil })
+        let ids = Set(selection.compactMap { $0.isWholeBody ? meshes[safe: $0.body]?.id : nil })
         return bodies.map(\.id).filter(ids.contains)
     }
 
@@ -1232,6 +1229,17 @@ final class DocumentModel {
         let noun = ids.count == 1 ? "Colour" : "Colours"
         mutate(color == nil ? "Reset \(noun)" : "Change \(noun)") { doc in
             for id in ids { doc.bodyColors[id] = color }
+            Self.changeSides(of: ids, in: &doc) { $0.color = nil }
+        }
+    }
+
+    /// Takes something the sides of whole bodies have of their own away, when the whole body is given it: all that was lit up changes.
+    private static func changeSides(of ids: [FeatureID], in doc: inout CADDocument, _ change: (inout FaceAppearance) -> Void) {
+        for id in ids {
+            guard var sides = doc.faceAppearance[id] else { continue }
+            for name in sides.keys { change(&sides[name]!) }
+            sides = sides.filter { !$0.value.isEmpty }
+            doc.faceAppearance[id] = sides.isEmpty ? nil : sides
         }
     }
 
@@ -1261,6 +1269,7 @@ final class DocumentModel {
         guard !ids.isEmpty else { return }
         mutate(roughness == nil ? "Reset Roughness" : "Change Roughness") { doc in
             for id in ids { doc.bodyRoughness[id] = roughness }
+            Self.changeSides(of: ids, in: &doc) { $0.roughness = nil }
         }
     }
 
@@ -1308,6 +1317,7 @@ final class DocumentModel {
                 doc.bodyRoughness[id] = nil
                 if let fallback, doc.bodyColors[id] == nil, doc.bodyColors[Regenerator.rootBody(id)] == nil { doc.bodyColors[id] = fallback }
             }
+            Self.changeSides(of: ids, in: &doc) { $0.material = nil; $0.plain = nil; $0.roughness = nil }
         }
     }
 
@@ -1348,12 +1358,13 @@ final class DocumentModel {
                 doc.bodyFilaments[id] = line
                 doc.bodyRoughness[id] = roughness
             }
+            Self.changeSides(of: ids, in: &doc) { $0 = FaceAppearance() }
         }
     }
 
     // MARK: appearance of single faces
 
-    /// The faces the Appearance panel changes in its Faces mode: those selected one by one, not whole bodies.
+    /// The faces the Appearance panel changes: those selected one by one, not whole bodies.
     var appearanceFaces: [FaceRef] {
         var seen = Set<FaceRef>(), out: [FaceRef] = []
         for pick in selection where pick.isFace && !pick.isWholeBody {
@@ -1368,6 +1379,7 @@ final class DocumentModel {
     /// The colour a face is drawn in: the one being picked, else its own, else its body's.
     func displayColor(of face: FaceRef) -> BodyColor? {
         if let p = faceColorPreview, p.faces.contains(face) { return p.color }
+        if let p = colorPreview, p.bodies.contains(face.body) { return p.color }  // the whole part is being coloured, this side with it
         return ownLook(of: face)?.color ?? displayColor(of: face.body)
     }
 
@@ -1382,6 +1394,7 @@ final class DocumentModel {
     func displayRoughness(of face: FaceRef) -> Double? {
         guard let material = displayMaterial(of: face), material.hasRoughness else { return nil }
         if let p = faceRoughnessPreview, p.faces.contains(face) { return p.roughness }
+        if let p = roughnessPreview, p.bodies.contains(face.body) { return p.roughness }
         if let r = ownLook(of: face)?.roughness { return r }
         // Another material than the body's has its own start, not the body's roughness.
         if ownLook(of: face)?.material != nil { return material.defaultRoughness }
@@ -2140,9 +2153,17 @@ final class DocumentModel {
 
     func hover(_ pick: PickID?) { hovered = pick.flatMap { isLockedPick($0) ? nil : $0 } }
 
+    /// What lights up is what changes, in every workspace: a click picks the side (or edge) under the pointer, and
+    /// `whole` (⇧-click) all of the part. `additive` (⌘-click) adds it to what is picked, or takes it out again.
+    /// Where there is no part to take whole (a tool waits, or it is a sketch's area), ⇧ adds, as ⌘ does.
     /// `single` (⌥-click) picks one letter of a text instead of the whole text.
-    func click(_ pick: PickID?, additive: Bool, single: Bool = false) {
+    func click(_ pick: PickID?, additive: Bool, single: Bool = false, whole: Bool = false) {
         let pick = pick.flatMap { isLockedPick($0) ? nil : $0 }  // a locked body or sketch is not there to click
+        if whole, shiftPicksWholePart, let pick, pick.isFace || pick.isEdge {
+            pickWholePart(pick.body, additive: additive)
+            return
+        }
+        let additive = additive || whole
         if isPickingSketchPlane {
             // Only a plane or a face answers the question; anything else keeps asking.
             guard let pick else { return }
@@ -2184,13 +2205,26 @@ final class DocumentModel {
         if additive, addToSelectedEdgeFeature(pick) { return }
         let picks = single ? [pick] : profileGroup(of: pick)
         if additive {
+            if pick.isFace || pick.isEdge { selection.removeAll { $0 == PickID(wholeBody: pick.body) } }  // one side of it instead of all of it
             toggle(picks)
         } else {
             selection = Set(selection) == Set(picks) ? [] : picks
         }
     }
 
-    /// ⇧-click on an edge (or face) while a Fillet or Chamfer is selected in the timeline: it is added to that feature at
+    /// Picks all of a part; its sides that were picked are in it now.
+    private func pickWholePart(_ body: Int, additive: Bool) {
+        let whole = PickID(wholeBody: body)
+        selectedFeature = nil
+        if additive {
+            selection.removeAll { ($0.isFace || $0.isEdge) && $0.body == body && $0 != whole }
+            toggle([whole])
+        } else {
+            selection = selection == [whole] ? [] : [whole]
+        }
+    }
+
+    /// ⌘-click on an edge (or face) while a Fillet or Chamfer is selected in the timeline: it is added to that feature at
     /// once, or taken out again when it is already one of its edges. False when the click is not for such a feature.
     private func addToSelectedEdgeFeature(_ pick: PickID) -> Bool {
         guard pendingTool == nil, let id = selectedFeature, pick.isEdge || pick.isFace,
@@ -2875,6 +2909,16 @@ final class DocumentModel {
         guard pendingTool?.picksBodies == true else { return false }
         // Pattern in Features mode lights up the face a feature made; choosing its axis, the round face.
         return !(pendingTool == .pattern && (patternSource == .features || patternChoosingAxis))
+    }
+
+    /// With ⇧ held a click picks the whole part, and hovering lights all of it up, unless something waits for a click of its own.
+    var shiftPicksWholePart: Bool {
+        guard sketchSession == nil, pendingTool == nil, !isPickingSketchPlane, makingMove == nil, !pickingRenderFocus else { return false }
+        #if os(macOS)
+        return !pickingSideDown && !pickingFitSpot && paintBrush == nil
+        #else
+        return !pickingSideDown
+        #endif
     }
 
     // MARK: drag handles

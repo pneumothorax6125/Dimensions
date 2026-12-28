@@ -109,7 +109,7 @@ import Testing
         let push = StressPush(faces: [FaceRef(body: "a", face: "f2")], amount: 2, unit: .kilograms, direction: .down)
         #expect(StrengthFaceBar.hint([face], test: StressSetup(body: "a", pushes: [push])).contains("Fixed here"))
         #expect(StrengthFaceBar.hint([face], test: StressSetup(body: "a", held: [FaceRef(body: "a", face: "f0")], pushes: [push]))
-            == "1 face · ⇧-click to add more")
+            == "1 face · ⌘-click to add more")
     }
 
     /// Two weights of 2 kg are 4 kg in all, and the panel says so.

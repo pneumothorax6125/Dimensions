@@ -225,7 +225,7 @@ private struct MotionForm: View {
             }
             .help("The next check also says how close these two come")
         } else if setup.pairs.isEmpty {
-            Text("To measure how close two bodies come, click one and ⇧-click the other.")
+            Text("To measure how close two bodies come, click one and ⌘-click the other.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

@@ -62,17 +62,17 @@ struct AppearancePanel: View {
     struct PendingColor: Equatable {
         var color: BodyColor
         var bodies: [FeatureID]
-        /// Set when the colour is for faces (the panel's Faces mode), and `bodies` is empty.
-        var faces: [FaceRef] = []
+        var faces: [FaceRef]
     }
 
     private var columns: [GridItem] { Array(repeating: GridItem(.flexible(), spacing: DS.Spacing.space2), count: 6) }
 
+    // What lights up in the view is what the panel changes: whole bodies, single faces, or some of each.
     private var targets: [FeatureID] { model.appearanceTargets }
     private var faceTargets: [FaceRef] { model.appearanceFaces }
-    /// The panel is changing single faces, not whole bodies.
-    private var isFaces: Bool { model.appearanceMode == .faces }
-    private var hasTargets: Bool { isFaces ? !faceTargets.isEmpty : !targets.isEmpty }
+    /// Only single faces are picked, no whole body.
+    private var isFaces: Bool { targets.isEmpty && !faceTargets.isEmpty }
+    private var hasTargets: Bool { !targets.isEmpty || !faceTargets.isEmpty }
 
     /// The viewport's own body colour, for the Default swatch.
     private var defaultColor: Color {
@@ -83,10 +83,6 @@ struct AppearancePanel: View {
     var body: some View {
         // A sidebar list, as the Parameters panel is, so that it opens and folds the same way: each part is a row.
         List {
-            SegmentedPicker(selection: Binding(get: { model.appearanceMode }, set: { switchMode(to: $0) }),
-                            options: [.bodies, .faces]) { $0 == .bodies ? "Bodies" : "Faces" }
-                .help("Colour and material for whole bodies, or for single faces of them")
-                .panelRow()
             Text(targetText)
                 .font(.callout)
                 .foregroundStyle(hasTargets ? .primary : .secondary)
@@ -108,7 +104,7 @@ struct AppearancePanel: View {
                     Spacer()
                     ColorPicker("Custom Colour", selection: customColor, supportsOpacity: false)
                         .labelsHidden()
-                        .help(isFaces ? "Pick any colour for the selected faces" : "Pick any colour for the selected bodies")
+                        .help("Pick any colour for what is selected")
                     if let c = sharedColor {
                         Text(c.hex).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                     }
@@ -116,18 +112,16 @@ struct AppearancePanel: View {
                 .panelRow()
                 if let line = filamentLine { filamentRows(line) }
                 materialRow.panelRow()
-                if isFaces {
-                    if faceTargets.contains(where: { model.ownLook(of: $0) != nil }) {
-                        Button("Same as Body") { model.resetFaces(faceTargets) }
-                            .help("Take the colour and material of the selected faces away: they look like their body again")
-                            .panelRow()
-                    }
-                } else {
-                    opacityRow.panelRow()
+                if faceTargets.contains(where: { model.ownLook(of: $0) != nil }) {
+                    Button("Same as Body") { model.resetFaces(faceTargets) }
+                        .help("Take the colour and material of the selected faces away: they look like their body again")
+                        .panelRow()
                 }
+                if faceTargets.isEmpty { opacityRow.panelRow() }  // only a whole body can be see-through
             }
             .disabled(!hasTargets)
-            if isFaces { faceSummary.panelRow() } else { bodyList.panelRow() }
+            if !model.facesWithOwnLook.isEmpty { faceSummary.panelRow() }
+            bodyList.panelRow()
         }
         .listStyle(.sidebar)
         .panelListTop()
@@ -158,8 +152,9 @@ struct AppearancePanel: View {
             ForEach(line.colors) { filament in
                 ColorSwatch(color: filament.color.color, name: "\(line.name) \(filament.name)", current: isCurrent(filament.color)) {
                     if let p = pending { commit(p) }
-                    if isFaces { model.setFaceColor(filament.color, of: faceTargets) }
-                    else { model.applyFilament(filament, line: line.name, finish: line.finish, to: targets) }
+                    let bodies = targets, faces = faceTargets
+                    model.applyFilament(filament, line: line.name, finish: line.finish, to: bodies)
+                    model.setFaceColor(filament.color, of: faces)
                 }
             }
         }
@@ -177,8 +172,8 @@ struct AppearancePanel: View {
                     MaterialTile(material: m, baseColor: sharedColor?.color ?? defaultColor, current: isCurrentMaterial(m)) { setMaterial(m) }
                 }
             }
-            if isFaces ? faceTargets.contains(where: { model.displayRoughness(of: $0) != nil })
-                       : targets.contains(where: { model.displayMaterial(of: $0)?.hasRoughness == true }) {
+            if faceTargets.contains(where: { model.displayRoughness(of: $0) != nil })
+                || targets.contains(where: { model.displayMaterial(of: $0)?.hasRoughness == true }) {
                 roughnessRow
             }
             Text("Materials show in the Render view.").font(.caption).foregroundStyle(.tertiary)
@@ -189,18 +184,16 @@ struct AppearancePanel: View {
     private var roughnessRow: some View {
         let rough = targets.filter { model.displayMaterial(of: $0)?.hasRoughness == true }
         let roughFaces = faceTargets.filter { model.displayRoughness(of: $0) != nil }
-        let shown = (isFaces ? roughFaces.first.flatMap { model.displayRoughness(of: $0) } : rough.first.flatMap { model.displayRoughness(of: $0) }) ?? 0.35
+        let shown = rough.first.flatMap { model.displayRoughness(of: $0) } ?? roughFaces.first.flatMap { model.displayRoughness(of: $0) } ?? 0.35
         return HStack(spacing: DS.Spacing.space4) {
             Text("Roughness").font(.callout)
             Slider(value: Binding(get: { shown }, set: { value in
-                if isFaces { model.previewFaceRoughness(value, of: roughFaces) } else { model.previewBodyRoughness(value, of: rough) }
+                model.previewFaceRoughness(value, of: roughFaces)
+                model.previewBodyRoughness(value, of: rough)
             }), in: 0...1) { editing in
                 guard !editing else { return }
-                if isFaces {
-                    if let p = model.faceRoughnessPreview { model.setFaceRoughness(p.roughness, of: roughFaces) }
-                } else if let p = model.roughnessPreview {
-                    model.setBodyRoughness(p.roughness, of: rough)
-                }
+                if let p = model.faceRoughnessPreview { model.setFaceRoughness(p.roughness, of: roughFaces) }
+                if let p = model.roughnessPreview { model.setBodyRoughness(p.roughness, of: rough) }
             }
             .tint(accent)
             .accessibilityAction(named: "Reset") { resetRoughness(rough, roughFaces) }
@@ -215,7 +208,8 @@ struct AppearancePanel: View {
 
     /// Back to the material's own roughness.
     private func resetRoughness(_ rough: [FeatureID], _ roughFaces: [FaceRef]) {
-        if isFaces { model.setFaceRoughness(nil, of: roughFaces) } else { model.setBodyRoughness(nil, of: rough) }
+        model.setFaceRoughness(nil, of: roughFaces)
+        model.setBodyRoughness(nil, of: rough)
     }
 
     /// How see-through the selected bodies are in the normal view, to look at what is inside or behind them. The view follows the
@@ -243,37 +237,27 @@ struct AppearancePanel: View {
         .contextMenu { Button("Reset to Default") { model.setBodyOpacity(nil, of: targets) } }
     }
 
-    /// Whether every selected body has this material (nil = plain).
+    /// Whether everything selected has this material (nil = plain).
     private func isCurrentMaterial(_ material: BodyMaterial?) -> Bool {
-        if isFaces { return !faceTargets.isEmpty && faceTargets.allSatisfy { model.displayMaterial(of: $0) == material } }
-        return !targets.isEmpty && targets.allSatisfy { model.displayMaterial(of: $0) == material }
+        hasTargets && targets.allSatisfy { model.displayMaterial(of: $0) == material } && faceTargets.allSatisfy { model.displayMaterial(of: $0) == material }
     }
 
     private func setMaterial(_ material: BodyMaterial?) {
-        if isFaces { model.setFaceMaterial(material, of: faceTargets) } else { model.setBodyMaterial(material, of: targets) }
+        let faces = faceTargets
+        model.setBodyMaterial(material, of: targets)
+        model.setFaceMaterial(material, of: faces)
     }
 
-    /// Changes between bodies and faces; a colour still being picked is kept for what it was picked for first.
-    private func switchMode(to mode: DocumentModel.AppearanceMode) {
-        if let p = pending { commit(p) }
-        model.appearanceMode = mode
-    }
-
-    /// Faces mode's list: what to do, and the faces that already have a look of their own.
+    /// The faces that already have a look of their own.
     private var faceSummary: some View {
         let painted = model.facesWithOwnLook
         return VStack(alignment: .leading, spacing: DS.Spacing.space2) {
             Text("Faces").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-            Text("Click a face in the view. ⇧- or ⌘-click adds more faces.").font(.callout).foregroundStyle(.tertiary)
-                .lineLimit(3)
-                .fixedSize(horizontal: false, vertical: true)
-            if !painted.isEmpty {
-                HStack {
-                    Text(painted.count == 1 ? "1 face has its own look" : "\(painted.count) faces have their own look").font(.callout)
-                    Spacer()
-                    Button("Reset All") { model.resetFaces(painted) }
-                        .help("Every face looks like its body again")
-                }
+            HStack {
+                Text(painted.count == 1 ? "1 face has its own look" : "\(painted.count) faces have their own look").font(.callout)
+                Spacer()
+                Button("Reset All") { model.resetFaces(painted) }
+                    .help("Every face looks like its body again")
             }
         }
     }
@@ -298,63 +282,51 @@ struct AppearancePanel: View {
     }
 
     private var targetText: String {
-        if isFaces {
-            guard !faceTargets.isEmpty else { return "Select faces in the view, then pick a colour or a material." }
-            let bodyNames = model.bodies.filter { b in faceTargets.contains { $0.body == b.id } }.map(\.name)
-            let count = faceTargets.count == 1 ? "1 face" : "\(faceTargets.count) faces"
-            return "Colour of " + count + " on " + ListFormatter.localizedString(byJoining: bodyNames)
+        guard hasTargets else { return "Click a side to colour it, or ⇧-click a part to colour all of it. ⌘-click adds more." }
+        var what = model.bodies.filter { targets.contains($0.id) }.map(\.name)
+        if !faceTargets.isEmpty {
+            let names = model.bodies.filter { b in faceTargets.contains { $0.body == b.id } }.map(\.name)
+            what.append((faceTargets.count == 1 ? "1 face" : "\(faceTargets.count) faces") + " on " + ListFormatter.localizedString(byJoining: names))
         }
-        guard !targets.isEmpty else { return "Select bodies in the view or in the list below, then pick a colour." }
-        let names = model.bodies.filter { targets.contains($0.id) }.map(\.name)
-        return "Colour of " + ListFormatter.localizedString(byJoining: names)
+        return "Colour of " + ListFormatter.localizedString(byJoining: what)
     }
 
-    /// The colour every selected body has (nil if they differ or have none).
+    /// The colour everything selected has (nil if they differ or have none).
     private var sharedColor: BodyColor? {
-        if isFaces {
-            guard let first = faceTargets.first.flatMap({ model.displayColor(of: $0) }) else { return nil }
-            return isCurrent(first) ? first : nil
-        }
-        guard let first = targets.first.flatMap({ model.displayColor(of: $0) }) else { return nil }
-        return isCurrent(first) ? first : nil
+        guard let first = targets.first.map({ model.displayColor(of: $0) }) ?? faceTargets.first.map({ model.displayColor(of: $0) }),
+              let color = first else { return nil }
+        return isCurrent(color) ? color : nil
     }
 
-    /// Whether every selected body has this colour (nil = the default).
+    /// Whether everything selected has this colour (nil = the default for a body, and for a face the colour of its body).
     private func isCurrent(_ color: BodyColor?) -> Bool {
-        if isFaces {
-            // The first swatch stands for "like the body": a face with no colour of its own.
-            if color == nil { return !faceTargets.isEmpty && faceTargets.allSatisfy { model.ownLook(of: $0)?.color == nil } }
-            return !faceTargets.isEmpty && faceTargets.allSatisfy { model.displayColor(of: $0) == color }
-        }
-        return !targets.isEmpty && targets.allSatisfy { model.displayColor(of: $0) == color }
+        hasTargets && targets.allSatisfy { model.displayColor(of: $0) == color }
+            && faceTargets.allSatisfy { color == nil ? model.ownLook(of: $0)?.color == nil : model.displayColor(of: $0) == color }
     }
 
     private var customColor: Binding<Color> {
         Binding(get: { sharedColor?.color ?? defaultColor },
                 set: { new in
-                    guard let c = BodyColor(new) else { return }
-                    if isFaces {
-                        let faces = faceTargets
-                        guard !faces.isEmpty else { return }
-                        model.previewFaceColor(c, of: faces)
-                        pending = PendingColor(color: c, bodies: [], faces: faces)
-                        return
-                    }
-                    let ids = targets
-                    guard !ids.isEmpty else { return }
-                    model.previewBodyColor(c, of: ids)
-                    pending = PendingColor(color: c, bodies: ids)
+                    guard let c = BodyColor(new), hasTargets else { return }
+                    model.previewBodyColor(c, of: targets)
+                    model.previewFaceColor(c, of: faceTargets)
+                    pending = PendingColor(color: c, bodies: targets, faces: faceTargets)
                 })
     }
 
     private func apply(_ color: BodyColor?) {
         if let p = pending { commit(p) }
-        if isFaces { model.setFaceColor(color, of: faceTargets) } else { model.setBodyColor(color, of: targets) }
+        set(color, bodies: targets, faces: faceTargets)
     }
 
     private func commit(_ p: PendingColor) {
         pending = nil
-        if p.faces.isEmpty { model.setBodyColor(p.color, of: p.bodies) } else { model.setFaceColor(p.color, of: p.faces) }
+        set(p.color, bodies: p.bodies, faces: p.faces)
+    }
+
+    private func set(_ color: BodyColor?, bodies: [FeatureID], faces: [FaceRef]) {
+        model.setBodyColor(color, of: bodies)
+        model.setFaceColor(color, of: faces)
     }
 }
 
@@ -494,8 +466,7 @@ struct MaterialTile: View {
     }
 }
 
-/// A body in the Appearance panel: its colour and name (a click selects it) and an eye that shows or hides it. The eye of a
-/// hidden body is always there; a shown body's appears while the pointer is over the row.
+/// A body in the Appearance panel: its colour and name (a click selects it) and an eye that shows or hides it, selected or not.
 struct AppearanceBodyRow: View {
     @Environment(\.accent) private var accent
     let name: String
@@ -523,7 +494,6 @@ struct AppearanceBodyRow: View {
             .buttonStyle(.plain)
             // VoiceOver can't hover: the row itself offers what the eye does.
             .accessibilityAction(named: hidden ? "Show" : "Hide", toggleHidden)
-            // Always there, so the row keeps its layout; a shown body's eye is see-through until the pointer is over the row.
             Button(action: toggleHidden) {
                 Image(systemName: hidden ? "eye.slash" : "eye")
                     .foregroundStyle(.secondary)
@@ -532,8 +502,8 @@ struct AppearanceBodyRow: View {
             }
             .buttonStyle(.plain)
             .help(hidden ? "Show this body" : "Hide this body")
+            .hoverFill(in: Circle(), diameter: PanelTouch.headerButton)
             .accessibilityLabel(hidden ? "Show" : "Hide")  // the eye symbol's own name is always "Show"
-            .opacity(hidden || hovering ? 1 : 0)
         }
         .padding(.leading, DS.Spacing.space3)
         .padding(.trailing, DS.Spacing.space2)

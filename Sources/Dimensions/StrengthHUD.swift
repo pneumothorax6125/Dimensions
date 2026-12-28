@@ -337,7 +337,7 @@ struct StrengthFaceBar: View {
     static func hint(_ faces: [FaceRef], test: StressSetup?) -> String {
         let count = faces.count == 1 ? "1 face" : "\(faces.count) faces"
         let bodies = Set(faces.map(\.body)).count
-        let line = bodies > 1 ? "\(count) on \(bodies) bodies · ⇧-click to add more" : "\(count) · ⇧-click to add more"
+        let line = bodies > 1 ? "\(count) on \(bodies) bodies · ⌘-click to add more" : "\(count) · ⌘-click to add more"
         let free = test.map { t in faces.allSatisfy { f in !t.held.contains(f) && !t.pushes.contains { $0.faces.contains(f) } } } ?? true
         guard free, test?.held.isEmpty ?? true else { return line }
         return line + "\nDoes the weight go here? Push. Is it stuck, taped or screwed here? Fixed here."

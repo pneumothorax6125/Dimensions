@@ -42,6 +42,7 @@ private struct PrinterMenu: View {
         }
         .ribbonMenuStyle()
         .fixedSize()
+        .hoverFill(in: Capsule(), ink: onTint ? toolsInk : .primary)
         .toolTip("The printer the pieces have to fit: its build volume less the margin")
     }
 }

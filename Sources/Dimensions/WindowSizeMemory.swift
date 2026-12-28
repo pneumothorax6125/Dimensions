@@ -134,6 +134,45 @@ struct WindowSizeMemory: NSViewRepresentable {
     }
 }
 
+/// Gives the whole document window, toolbar and panels, the dark look while `dark` is set (Render's backdrop is dark, and so is the
+/// glass over it); otherwise the window looks as the system does. What is in the window is told its look outright, both ways: left to
+/// read it from the window, SwiftUI now and then missed a change, and Design stayed dark after Render.
+struct WindowLook: ViewModifier {
+    var dark: Bool
+    @State private var system = Self.systemScheme
+
+    func body(content: Content) -> some View {
+        content
+            .background(WindowAppearance(dark: dark))
+            .environment(\.colorScheme, dark ? .dark : system)
+            .onReceive(NSApplication.shared.publisher(for: \.effectiveAppearance).receive(on: RunLoop.main)) { _ in system = Self.systemScheme }
+    }
+
+    @MainActor static var systemScheme: ColorScheme {
+        NSApplication.shared.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light
+    }
+}
+
+/// The window's own part of `WindowLook`: its frame, and the menus, popovers and sheets that open from it.
+private struct WindowAppearance: NSViewRepresentable {
+    var dark: Bool
+
+    func makeNSView(context: Context) -> Setter { Setter() }
+    func updateNSView(_ view: Setter, context: Context) { view.dark = dark }
+
+    final class Setter: NSView {
+        var dark = false { didSet { if dark != oldValue { apply() } } }
+        override func viewDidMoveToWindow() { apply() }
+        /// On the next turn of the run loop, not in the middle of SwiftUI's own update.
+        private func apply() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window else { return }
+                window.appearance = dark ? NSAppearance(named: .darkAqua) : nil
+            }
+        }
+    }
+}
+
 /// Put in a document window's content: while the toolbar is filled with `tint` (Sketch mode's colour),
 /// the titlebar (the document title and the toolbar buttons) draws in whichever appearance contrasts
 /// with it, white symbols on a deep tint and black on a pale one. The content below keeps the system

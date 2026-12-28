@@ -90,27 +90,26 @@ struct DocumentWindow: View {
     /// What each group adds to its tools' own width in the toolbar: its capsule's padding and the gap to the next.
     static let toolbarGroupRoom: CGFloat = 32
 
-    /// The tools in one layout, measured as the toolbar shows them, with each group's capsule added.
-    @ViewBuilder private func toolRow(_ layout: ToolbarLayout) -> some View {
-        let sections = sections(layout)
-        HStack(spacing: Self.toolbarGroupRoom) {
-            ForEach(sections) { SectionedToolbar.content($0, titled: titled) }
-        }
-        .padding(.horizontal, Self.toolbarGroupRoom / 2)
-    }
-
-    /// Measures every layout on a copy of the row, narrowing until each group is down to one tool.
+    /// Measures every layout on copies of the row's sections, as the toolbar shows them and with each one's capsule added, narrowing
+    /// until each group is down to one tool.
     private func measureToolRows() -> [ToolbarLayout: CGFloat] {
-        func width(_ layout: ToolbarLayout) -> CGFloat { NSHostingView(rootView: toolRow(layout)).fittingSize.width }
-        var widths: [ToolbarLayout: CGFloat] = [.single: width(.single)]
-        var previous = CGFloat.infinity
-        for trim in 0..<32 {
-            let w = width(.trimmed(trim))
-            if w >= previous - 0.5 { break }
-            widths[.trimmed(trim)] = w
-            previous = w
+        Self.measureToolRows(titled: titled, sections: sections)
+    }
+    static func measureToolRows(titled: Bool, sections: (ToolbarLayout) -> [ToolSection]) -> [ToolbarLayout: CGFloat] {
+        func row(_ layout: ToolbarLayout) -> [CGFloat] {
+            sections(layout).map { NSHostingView(rootView: SectionedToolbar.content($0, titled: titled)).fittingSize.width + toolbarGroupRoom }
         }
-        for trim in ToolbarLayout.namedTrims { widths[.named(trim)] = width(.named(trim)) }
+        func sum(_ row: [CGFloat]) -> CGFloat { row.reduce(0, +) }
+        let groups = sections(.full).map(\.isGroup)
+        var bare: [[CGFloat]] = []
+        for trim in 0..<32 {
+            let next = row(.trimmed(trim))
+            if let last = bare.last, sum(next) >= sum(last) - 0.5 { break }
+            bare.append(next)
+        }
+        var widths = ToolbarLayout.widths(bare, groups: groups) { .trimmed($0, back: $1) }
+        widths.merge(ToolbarLayout.widths(ToolbarLayout.namedTrims.map { row(.named($0)) }, groups: groups) { .named($0, back: $1) }) { $1 }
+        widths[.single] = sum(row(.single))
         return widths
     }
 
@@ -136,10 +135,11 @@ struct DocumentWindow: View {
         documentContent
         .toolbar {
             // The open parts, right of the window buttons, in place of the system's tab bar (see `WindowTabStrip`).
-            TabStripToolbarItem(chrome: chrome, layout: tabStrip, overStudioFloor: model.renderView)
-            SectionedToolbar(sections: nativeSections, titled: titled, overStudioFloor: model.renderView)
+            TabStripToolbarItem(chrome: chrome, layout: tabStrip)
+            SectionedToolbar(sections: nativeSections, titled: titled)
             if showsTools {
-                ToolbarItem(placement: .primaryAction) { UndoRedoButtons(model: model, ink: nil) }
+                ToolbarItem(placement: .primaryAction) { UndoRedoButtons(model: model, ink: nil).chromeGroup() }
+                    .withoutSharedBackground()  // the system's glass stays light on Render's black backdrop, under white arrows
             }
         }
         .toolbar(removing: .title)
@@ -148,6 +148,7 @@ struct DocumentWindow: View {
         .toolbar(model.uiHidden ? .hidden : .visible, for: .windowToolbar)
         .background(HideUIKeyMonitor { model.toggleUIHidden() })
         .background(WindowChromeAttach(chrome: chrome))
+        .modifier(WindowLook(dark: model.renderView && model.renderSettings.hasDarkBackdrop))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
         .task(id: toolRowSignature) { toolRowWidths = measureToolRows() }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
@@ -809,7 +810,8 @@ struct SidebarPanel<Accessory: View, Content: View>: View {
             .frame(height: Self.headerHeight)
             content()
                 .scrollContentBackground(.hidden)
-                .frame(maxHeight: .infinity)
+                // Folded, it may shrink to nothing: a button or a message in it keeps its height, and would hold the panel open, empty.
+                .frame(minHeight: open ? nil : 0, maxHeight: .infinity, alignment: .top)
                 .opacity(open ? 1 : 0)
                 .allowsHitTesting(open)
                 // Out of the Tab loop too, so the keyboard can't land in a folded panel.
@@ -1276,7 +1278,7 @@ struct BrowserList: View {
 
     @ViewBuilder private func rowContent(_ id: FeatureID) -> some View {
         if let b = model.bodies.first(where: { $0.id == id }) {
-            BrowserRow(name: b.name, hidden: model.isHidden(b.id),
+            BrowserRow(name: b.name, hidden: model.isHidden(b.id), selected: currentTags.contains(Self.bodyTag + b.id),
                        toggle: { model.setHidden([b.id], !model.isHidden(b.id)) },
                        locked: model.isLocked(b.id), toggleLock: { model.setLocked([b.id], !model.isLocked(b.id)) },
                        renaming: renamingBinding(b.id), rename: { model.renameBody(b.id, to: $0) }) {
@@ -1289,7 +1291,7 @@ struct BrowserList: View {
         } else if let f = model.document.features.first(where: { $0.id == id }) {
             switch f.kind {
             case .sketch:
-                BrowserRow(name: f.name, hidden: model.isHidden(f.id),
+                BrowserRow(name: f.name, hidden: model.isHidden(f.id), selected: currentTags.contains(f.id),
                            toggle: { model.setHidden([f.id], !model.isHidden(f.id)) },
                            locked: model.isLocked(f.id), toggleLock: { model.setLocked([f.id], !model.isLocked(f.id)) },
                            renaming: renamingBinding(f.id), rename: { model.renameFeature(f.id, to: $0) }) {
@@ -1302,7 +1304,7 @@ struct BrowserList: View {
                 .draggable(BrowserDrag(items: [f.id]))
                 .browserDropDestination { drops in reorder(drops, onto: f.id) }
             case .plane:
-                BrowserRow(name: f.name, hidden: model.isHidden(f.id),
+                BrowserRow(name: f.name, hidden: model.isHidden(f.id), selected: currentTags.contains(f.id),
                            toggle: { model.setHidden([f.id], !model.isHidden(f.id)) },
                            renaming: renamingBinding(f.id), rename: { model.renameFeature(f.id, to: $0) }) {
                     Icon("plane", size: 14)
@@ -1312,7 +1314,7 @@ struct BrowserList: View {
                 .draggable(BrowserDrag(items: [f.id]))
                 .browserDropDestination { drops in reorder(drops, onto: f.id) }
             case .image:
-                BrowserRow(name: f.name, hidden: model.isHidden(f.id),
+                BrowserRow(name: f.name, hidden: model.isHidden(f.id), selected: currentTags.contains(f.id),
                            toggle: { model.setHidden([f.id], !model.isHidden(f.id)) },
                            renaming: renamingBinding(f.id), rename: { model.renameFeature(f.id, to: $0) }) {
                     Icon("image", size: 14)
@@ -1553,7 +1555,7 @@ struct BrowserFolderNode<Row: View, RowMenu: View>: View {
                               hidden: allHidden, eyeEnabled: !inside.isEmpty,
                               toggleHidden: { model.setHidden(inside, !allHidden) })
             }
-            .foregroundStyle(allHidden ? .secondary : .primary)
+            .rowInk(hidden: allHidden, selected: selection.contains("folder:" + folder.id))
             .draggable(BrowserDrag(folder: folder.id))
             .browserDropDestination { drop($0, folder.id) }
             #if os(iOS)
@@ -1573,7 +1575,7 @@ struct PanelToggle: View {
     let ink: Color?
     let help: String
     let action: () -> Void
-    @State private var hovering = false
+    @State var hovering = false
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
@@ -1582,9 +1584,10 @@ struct PanelToggle: View {
             Image(systemName: systemImage)
                 .font(.system(size: 15, weight: .regular))
                 .foregroundStyle(colour)
-                .frame(width: 34, height: 34)
-                .background(colour.opacity(hovering && isEnabled ? 0.16 : 0), in: Circle())  // the group's pill is the fill
-                .contentShape(Circle())
+                .frame(width: DS.Chrome.item, height: DS.Chrome.item)
+                .background(colour.opacity(hovering && isEnabled ? (ink == nil ? DS.opacityHover : 0.14) : 0), in: Circle())  // the group's pill is the fill
+                .frame(width: 34)  // what can be clicked: a little wider than what lights up
+                .contentShape(Rectangle())
                 .opacity(isEnabled ? 1 : DS.opacityDisabled)
         }
         .buttonStyle(.plain)
@@ -1628,6 +1631,8 @@ struct HeaderIconButton: View {
 struct BrowserRow<Icon: View>: View {
     let name: String
     let hidden: Bool
+    /// On the accent colour (`SelectedRowBackground`).
+    var selected = false
     let toggle: () -> Void
     /// Whether it is locked, and the padlock's action; nil for what can't be locked (planes, canvases).
     var locked: Bool?
@@ -1647,7 +1652,15 @@ struct BrowserRow<Icon: View>: View {
             Spacer(minLength: DS.Spacing.labelGap)
             RowEndButtons(locked: locked, toggleLock: toggleLock, hidden: hidden, toggleHidden: toggle)
         }
-        .foregroundStyle(hidden ? .secondary : .primary)
+        .rowInk(hidden: hidden, selected: selected)
+    }
+}
+
+extension View {
+    /// The ink of a browser row: grey while what it lists is hidden, and white on the accent colour of a selected row, hidden or not
+    /// (the crossed-out eye still tells). Its padlock and eye, drawn in `.secondary`, follow.
+    @ViewBuilder func rowInk(hidden: Bool, selected: Bool) -> some View {
+        if selected { foregroundStyle(Color.white, Color.white.opacity(0.85)) } else { foregroundStyle(hidden ? .secondary : .primary) }
     }
 }
 
@@ -1964,6 +1977,7 @@ struct EyeButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
+        .hoverFill(in: Circle(), diameter: PanelTouch.headerButton)  // round the button: this style draws only its label's symbol
         .foregroundStyle(.secondary)
         .help(hidden ? "Show" : "Hide")
         .accessibilityLabel(hidden ? "Show" : "Hide")  // the eye symbol's own name is always "Show"
@@ -1982,6 +1996,7 @@ struct LockButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
+        .hoverFill(in: Circle(), diameter: PanelTouch.headerButton)
         .foregroundStyle(.secondary)
         .help(locked ? "Unlock" : "Lock")
         .accessibilityLabel(locked ? "Unlock" : "Lock")
@@ -2659,7 +2674,7 @@ struct SketchToolbar: View {
                     ToolsMenu(solo: selectTool, groups: groups)
                     finishButton
                 }
-            case .trimmed(let trim), .named(let trim):
+            case .trimmed(let trim, _), .named(let trim, _):
                 HStack(spacing: DS.Spacing.space3) {
                     SoloTool(tool: selectTool)
                     ForEach(groups) { group in
@@ -2687,7 +2702,7 @@ struct SketchToolbar: View {
                     ToolSection("finish", systemBackground: true) { finishButton }]
         case .trimmed, .named:
             return [ToolSection("select") { SoloTool(tool: selectTool) }]
-                + groups.map { $0.section(layout) }
+                + groups.sections(layout)
                 + [ToolSection("finish", systemBackground: true) { finishButton }]
         }
     }
@@ -2914,7 +2929,7 @@ struct DesignToolbar: View {
                     SoloTool(tool: solo)
                     ToolsMenu(groups: groups)
                 }
-            case .trimmed(let trim), .named(let trim):
+            case .trimmed(let trim, _), .named(let trim, _):
                 HStack(spacing: DS.Spacing.space3) {
                     SoloTool(tool: solo)
                     ForEach(groups) { group in
@@ -2971,7 +2986,7 @@ struct DesignToolbar: View {
                     ToolSection("all", systemBackground: true) { ToolsMenu(groups: groups) }]
         case .trimmed, .named:
             return [ToolSection("solo") { SoloTool(tool: solo) }]
-                + groups.map { $0.section(layout) }
+                + groups.sections(layout)
         }
     }
 }
@@ -2998,6 +3013,8 @@ struct ToolSection: Identifiable {
     var ownBackground = false
     /// A control the system dresses itself (a menu, a prominent button): it keeps the toolbar's own glass.
     var systemBackground = false
+    /// A group of pinned tools, which gives some up in a narrow window.
+    var isGroup = false
 }
 
 /// The window's native toolbar: each section of tools is its own item, so the system draws each as a group of its own (a glass
@@ -3006,8 +3023,6 @@ struct SectionedToolbar: ToolbarContent {
     let sections: [ToolSection]
     /// Whether Finish Sketch keeps its title (dropped on a narrow window).
     var titled = true
-    /// Over Render's floor, where the glass needs its dark backing to be read (as the panels there have).
-    var overStudioFloor = false
 
     var body: some ToolbarContent {
         // With no tools (Mold before a body is chosen) an empty middle keeps Undo at the right, where it always is.
@@ -3035,7 +3050,7 @@ struct SectionedToolbar: ToolbarContent {
 
     private func item(_ i: Int) -> some ToolbarContent {
         ToolbarItem(id: sections[i].id, placement: .principal) {
-            Self.content(sections[i], titled: titled).environment(\.overStudioFloor, overStudioFloor)
+            Self.content(sections[i], titled: titled)
         }
     }
 

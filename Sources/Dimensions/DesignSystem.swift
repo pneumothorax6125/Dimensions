@@ -106,7 +106,7 @@ extension EnvironmentValues {
     /// `AccentScope`.
     @Entry var accent: Color = DS.brand
     /// The panel lies over Render's floor, which can be white in dark mode too. The glass takes that on and turns mid-grey, where
-    /// blue and grey text can't be read, so it is darkened (see `PanelMaterialBackground`). `floatingMaterial` sets it
+    /// blue and grey text can't be read, so it gets a backing (see `DS.floatingBacking`). `floatingMaterial` sets it
     /// for what lies over the part itself.
     @Entry var overStudioFloor = false
 }
@@ -214,7 +214,7 @@ struct PanelMaterialBackground<S: Shape>: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if style == .glass, #available(macOS 26.0, iOS 26.0, *) {
             content
-                .background(shape.fill(.black.opacity(overStudioFloor && colorScheme == .dark ? 0.7 : 0)))
+                .background(shape.fill(overStudioFloor ? DS.floatingBacking(colorScheme) : .clear))
                 .glassEffect(thickness.glass, in: shape)
         } else {
             content
@@ -228,6 +228,29 @@ struct PanelMaterialBackground<S: Shape>: ViewModifier {
     }
 }
 
+extension DS {
+    /// What lies between the glass and the words on it where the part itself can be behind: glass takes on the part's colour, and an
+    /// accent-blue icon vanished over an accent-blue part.
+    /// Dark grey, not black, in dark mode: grey text on black glass was too dim to read.
+    static func floatingBacking(_ scheme: ColorScheme) -> Color { scheme == .dark ? Color(white: 0.14).opacity(0.88) : .white.opacity(0.75) }
+    static let opacityHover: Double = 0.07
+}
+
+struct HoverFill<S: Shape>: ViewModifier {
+    let shape: S
+    let diameter: CGFloat?
+    let ink: Color
+    let enabled: Bool
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        content
+            .background { shape.fill(ink.opacity(hovering && enabled && isEnabled ? DS.opacityHover : 0)).frame(width: diameter, height: diameter) }
+            .onHover { hovering = $0 }
+    }
+}
+
 extension View {
     /// The background of a floating panel: the system material the user chose (Settings > General), in `shape`.
     func panelMaterial<S: Shape>(in shape: S) -> some View {
@@ -235,7 +258,7 @@ extension View {
     }
 
     /// The background of a bar or card that floats over the part itself, which can be any colour: the panel's glass, darkened in dark
-    /// mode so that its white and grey text reads over a bright part too.
+    /// mode and whitened in light mode so that its text and blue icons read over any part.
     func floatingMaterial<S: Shape>(in shape: S) -> some View {
         panelMaterial(in: shape).environment(\.overStudioFloor, true)
     }
@@ -244,7 +267,13 @@ extension View {
     func chromeGroup() -> some View {
         frame(minHeight: DS.Chrome.item)
             .padding(DS.Chrome.inset)
-            .panelMaterial(in: Capsule())
+            .floatingMaterial(in: Capsule())
+    }
+
+    /// The highlight under the pointer for a control that draws none of its own: `shape`, or a circle of `diameter` behind a small
+    /// icon, which does not change the room the icon takes.
+    func hoverFill<S: Shape>(in shape: S, diameter: CGFloat? = nil, ink: Color = .primary, enabled: Bool = true) -> some View {
+        modifier(HoverFill(shape: shape, diameter: diameter, ink: ink, enabled: enabled))
     }
 
     /// Panels that sit side by side share one Liquid Glass container: glass can't sample other glass, so separate panels seam

@@ -167,7 +167,7 @@ extension DocumentModel {
         let from = o.fraction(of: last), to = o.fraction(of: next)
         let x = to > from ? min(max((fraction - from) / (to - from), 0), 1) : 1
         let before = Dictionary(motionShownMeshes(a).map { ($0.id, $0.mesh) }, uniquingKeysWith: { a, _ in a })
-        motion.frame = motionShownMeshes(b).map { shown in
+        motion.frame = motionMeshes(b).map { shown in
             guard let was = before[shown.id], let k0 = a.bodies.first(where: { $0.id == shown.id })?.body,
                   k0 !== b.bodies.first(where: { $0.id == shown.id })?.body else { return shown }  // stands still
             var shown = shown

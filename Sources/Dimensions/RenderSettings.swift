@@ -491,6 +491,8 @@ struct RenderSettings: Codable, Equatable {
     var floorColor: SIMD3<Float> { simd_clamp(shade(mainLight: true), SIMD3(repeating: 0), SIMD3(repeating: 1)) }
     var floorShadowColor: SIMD3<Float> { shadows ? simd_clamp(shade(mainLight: false), SIMD3(repeating: 0), SIMD3(repeating: 1)) : floorColor }
     var backdropColor: SIMD3<Float> { floorColor * 0.86 }
+    /// Whether white reads better than black on the backdrop: the window's bars and panels then take their dark look.
+    var hasDarkBackdrop: Bool { simd_dot(Self.decode(backdropColor), SIMD3(0.2126, 0.7152, 0.0722)) < 0.18 }
 
     /// How strongly the floor shows the part, as the opacity of the reflection at the foot of a body.
     var reflectionStrength: Float { Float(reflection) * 0.5 }

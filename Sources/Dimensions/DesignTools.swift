@@ -489,8 +489,8 @@ extension DocumentModel {
         switch tool {
         case .extrude:
             let n = selection.filter(\.isFace).count
-            return n > 1 ? "Shift-click more faces, or press Return to extrude \(n) faces"
-                : "Select a profile or a flat face to extrude · Shift-click for several faces"
+            return n > 1 ? "⌘-click more faces, or press Return to extrude \(n) faces"
+                : "Select a profile or a flat face to extrude · ⌘-click for several faces"
         case .revolve:
             return profiles == 0 ? "Select a profile to revolve" : "Select a line as the axis · Return uses the sketch's vertical axis"
         case .sweep: return profiles == 0 ? "Select the profile to sweep" : "Select the path to sweep along"
@@ -510,7 +510,7 @@ extension DocumentModel {
         case .thread:
             let n = selection.filter(\.isFace).count
             if toolMissed { return "That face isn't round · click the side of a shaft, the wall of a hole, or a face next to one" }
-            return n == 0 ? "Click the side of a shaft or the wall of a hole to thread · ⇧-click to pick several"
+            return n == 0 ? "Click the side of a shaft or the wall of a hole to thread · ⌘-click to pick several"
                 : "Click another round face to add it and thread, or press Return to thread \(n) picked"
         case .box, .cylinder, .sphere, .torus, .coil:
             return "Click a plane or flat face to place the \(tool.rawValue.lowercased())"

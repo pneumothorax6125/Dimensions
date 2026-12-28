@@ -168,14 +168,18 @@ struct TimelineBar: View {
     /// have start and end the wrong way round for a timeline.)
     private var playback: some View {
         let count = model.document.features.count, at = model.markerPosition
+        func button(_ symbol: String, to position: Int) -> some View {
+            Button { model.setMarker(position) } label: { Image(systemName: symbol) }
+                .hoverFill(in: Circle(), diameter: DS.ControlHeight.regular)
+        }
         return HStack(spacing: DS.Spacing.space3) {
-            Button { model.setMarker(0) } label: { Image(systemName: "backward.end.fill") }
+            button("backward.end.fill", to: 0)
                 .help("Roll back to the start").accessibilityLabel("Start").disabled(at == 0)
-            Button { model.setMarker(at - 1) } label: { Image(systemName: "backward.frame.fill") }
+            button("backward.frame.fill", to: at - 1)
                 .help("Go back one step").accessibilityLabel("Back one").disabled(at == 0)
-            Button { model.setMarker(at + 1) } label: { Image(systemName: "forward.frame.fill") }
+            button("forward.frame.fill", to: at + 1)
                 .help("Go forward one step").accessibilityLabel("Forward one").disabled(at >= count)
-            Button { model.setMarker(count) } label: { Image(systemName: "forward.end.fill") }
+            button("forward.end.fill", to: count)
                 .help("Roll forward to the end").accessibilityLabel("End").disabled(at >= count)
         }
         .buttonStyle(.borderless)
@@ -208,6 +212,7 @@ struct TimelineBar: View {
                         .offset(x: 2, y: 2)
                 }
             }
+            .hoverFill(in: RoundedRectangle(cornerRadius: DS.Radius.md, style: .continuous))
             .opacity(rolledBack ? 0.35 : f.suppressed ? 0.5 : 1)
             .contentShape(Rectangle())
             .offset(x: dx)

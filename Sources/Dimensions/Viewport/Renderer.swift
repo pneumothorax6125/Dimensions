@@ -289,6 +289,13 @@ struct ViewportPalette: Equatable {
     var backgroundTop: SIMD4<Float> { background.x < 0.5 ? SIMD4(0.215, 0.23, 0.265, 1) : SIMD4(0.80, 0.84, 0.895, 1) }
     var groundShadow: Float { background.x < 0.5 ? 0.5 : 0.26 }
 
+    /// The arrows and dots that are dragged to size a step: the app's accent, a shade deeper under the pointer.
+    @MainActor static func dragger(hovered: Bool = false) -> SIMD4<Float> {
+        guard let c = Preferences.nsAccent(sketching: false).usingColorSpace(.sRGB) else { return SIMD4(0.353, 0.502, 0.941, 1) }
+        let deeper: Float = hovered ? 0.75 : 1
+        return SIMD4(Float(c.redComponent) * deeper, Float(c.greenComponent) * deeper, Float(c.blueComponent) * deeper, 1)
+    }
+
     static func == (a: ViewportPalette, b: ViewportPalette) -> Bool {
         a.background == b.background && a.face == b.face && a.lineScale == b.lineScale && a.sketch == b.sketch
     }
@@ -429,8 +436,6 @@ enum DrawStyle {
     /// A line whose opacity runs from the start's to the end's along each segment: the segment's id holds both, as
     /// 16-bit fractions (start in the low half, end in the high half). Its ends are cut square so neighbours don't overlap.
     static let fade: UInt32 = 512
-    /// A line that fades in along each segment, from nothing at its start to full strength toward its end (an arrow's shaft).
-    static let fadeAlong: UInt32 = 1024
     /// Glass: only the faces turned away from the viewer (the far wall), or only those turned toward it.
     static let glassBack: UInt32 = 2048
     static let glassFront: UInt32 = 4096
@@ -3338,7 +3343,8 @@ final class Renderer {
                             thickness: 9 * scale, depthBias: 0.0014, pickable: 0))
         // The extrude handle is drawn on top of everything so it can always be grabbed.
         enc.setDepthStencilState(onTopDepthState)
-        let handleColor = overlay.handleInvalid ? p.invalid : p.handle
+        let handleColor = overlay.handleInvalid ? p.invalid : ViewportPalette.dragger()
+        let handleHover = overlay.handleInvalid ? p.invalid : ViewportPalette.dragger(hovered: true)
         segments(overlay.measure, overlay.measureCount,
                  DrawParams(color: p.handle, hoverColor: p.handle, selectColor: p.handle, thickness: 2 * scale, depthBias: 0, pickable: 0))
         segments(overlay.dialArc, overlay.dialArcCount,
@@ -3347,26 +3353,26 @@ final class Renderer {
                  pipeline: fadePipeline)
         segments(overlay.measurePoints, overlay.measurePointCount,
                  DrawParams(color: p.handle, hoverColor: p.handle, selectColor: p.handle, thickness: 9 * scale, depthBias: 0, pickable: 0))
-        // The arrows (a shaft and a rounded head) are drawn in three layers, so their outline is one shape:
-        // dark, then white, then the colour itself.
-        let outlineWhite = SIMD4<Float>(1, 1, 1, 1), outlineDark = SIMD4<Float>(0.05, 0.05, 0.06, 1)
-        let ring: Float = 1.25 * scale
-        let headWidth = 16 * scale
+        // The arrows (a solid shaft and a rounded head, in the accent colour) are drawn in two layers, so their thin white rim is
+        // one shape: it sets them off from a part in the accent's own blue.
+        let rim = SIMD4<Float>(1, 1, 1, 1)
+        let ring: Float = 1.5 * scale
+        let headWidth = 17 * scale
         // The slanted sides of the head look thinner than the shaft's at the same width; its back edge keeps the plain width.
-        let headOutlineBoost: Float = 1.8
-        // However short the arrow is (a fillet not yet dragged out), a little of its dashed shaft shows behind its head.
+        let headOutlineBoost: Float = 1.3
+        // However short the arrow is (a fillet not yet dragged out), a little of its shaft shows behind its head.
         let tailLength = 0.416 * headWidth + 14 * scale
-        for (layer, color) in [(2, outlineDark), (1, outlineWhite), (0, handleColor)] {
+        for (layer, color) in [(1, rim), (0, handleColor)] {
             let grow = Float(layer) * ring, solid = layer == 0
-            let hoverTint = solid ? (overlay.handleInvalid ? p.invalid : hover) : color
-            let selectTint = solid ? p.selection : color
+            let hoverTint = solid ? handleHover : color
+            let selectTint = solid ? handleHover : color
             if let handle = overlay.handle, overlay.handleCount > 0 {
-                // The shaft fades in from its start. Each arrow's first segment is drawn here (blended, so once only);
-                // its second is the same line again, kept for the head.
+                // Each arrow's first segment is drawn here (blended, so once only); its second is the same line again, kept for
+                // the head. One dash longer than any screen is a solid line with a rounded start.
                 var shaft = DrawParams(color: color, hoverColor: hoverTint, selectColor: selectTint,
-                                       thickness: 3 * scale + 2 * grow, depthBias: 0, pickable: solid ? 1 : 0,
-                                       style: DrawStyle.dashedRound | DrawStyle.fadeAlong, grow: grow, radius: 1.5 * scale,
-                                       minLength: tailLength, dashPitch: 9 * scale, dashLength: 5 * scale)
+                                       thickness: 3.5 * scale + 2 * grow, depthBias: 0, pickable: solid ? 1 : 0,
+                                       style: DrawStyle.dashedRound, grow: grow, radius: 1.75 * scale,
+                                       minLength: tailLength, dashPitch: 100_000, dashLength: 20_000)
                 enc.setRenderPipelineState(solid ? fadeShapePipeline : fadeShapeDecorationPipeline)
                 enc.setVertexBytes(&shaft, length: MemoryLayout<DrawParams>.stride, index: 3)
                 enc.setFragmentBytes(&shaft, length: MemoryLayout<DrawParams>.stride, index: 3)
@@ -3378,7 +3384,7 @@ final class Renderer {
             if let handle = overlay.handle, overlay.handleCount > 1 {
                 var tip = DrawParams(color: color, hoverColor: hoverTint, selectColor: selectTint,
                                      thickness: headWidth, depthBias: 0, pickable: solid ? 1 : 0,
-                                     style: DrawStyle.arrowHead, grow: grow, radius: 1.5 * scale, minLength: tailLength,
+                                     style: DrawStyle.arrowHead, grow: grow, radius: 2.5 * scale, minLength: tailLength,
                                      growSide: grow * headOutlineBoost)
                 enc.setRenderPipelineState(solid ? shapePipeline : shapeDecorationPipeline)
                 enc.setVertexBytes(&tip, length: MemoryLayout<DrawParams>.stride, index: 3)
@@ -3389,18 +3395,17 @@ final class Renderer {
                 }
             }
         }
-        // The taper dial's dot: round, outlined the same way as the arrows (dark, white, then the colour).
-        for (layer, color) in [(2, outlineDark), (1, outlineWhite), (0, handleColor)] {
-            let grow = Float(layer) * ring, solid = layer == 0
-            segments(overlay.dialDot, overlay.dialDotCount,
-                     DrawParams(color: color, hoverColor: solid ? (overlay.handleInvalid ? p.invalid : hover) : color,
-                                selectColor: solid ? p.selection : color, thickness: 12 * scale + 2 * grow, depthBias: 0,
-                                pickable: solid ? 1 : 0, style: DrawStyle.roundDot),
-                     pipeline: solid ? shapePipeline : shapeDecorationPipeline)
+        // The taper dial's dot and a hole's move dot: round, with the arrows' colour and rim.
+        for (dot, count) in [(overlay.dialDot, overlay.dialDotCount), (overlay.moveHandle, overlay.moveHandleCount)] {
+            for (layer, color) in [(1, rim), (0, handleColor)] {
+                let grow = Float(layer) * ring, solid = layer == 0
+                segments(dot, count,
+                         DrawParams(color: color, hoverColor: solid ? handleHover : color,
+                                    selectColor: solid ? handleHover : color, thickness: 12 * scale + 2 * grow, depthBias: 0,
+                                    pickable: solid ? 1 : 0, style: DrawStyle.roundDot),
+                         pipeline: solid ? shapePipeline : shapeDecorationPipeline)
+            }
         }
-        segments(overlay.moveHandle, overlay.moveHandleCount,
-                 DrawParams(color: handleColor, hoverColor: overlay.handleInvalid ? p.invalid : hover, selectColor: p.selection,
-                            thickness: 12 * scale, depthBias: 0, pickable: 1))
         enc.endEncoding()
 
         keptIDs = pass.colorAttachments[1].storeAction == .store ? (ObjectIdentifier(view), camera.pose, edgesPickable, curvePickWidth) : nil

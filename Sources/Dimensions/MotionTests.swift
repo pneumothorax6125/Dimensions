@@ -16,7 +16,8 @@ import simd
     /// The presses being played, and which of them it is at.
     var playing: MotionPlay?
     var press = 1
-    /// The bodies as the animation draws them now, between two steps.
+    /// The bodies as the animation draws them now, between two steps. It outlives the press, so the hidden ones are in it too and are
+    /// left out as it is drawn: one hidden or shown afterwards counts at once.
     @ObservationIgnored var frame: [BodyMesh]?
     @ObservationIgnored var player: Task<Void, Never>?
     /// Where in the range the part is drawn, 0 to 1, and whether the last click pressed it in.
@@ -134,13 +135,18 @@ extension DocumentModel {
     }
 
     /// The bodies at the shown step, numbered as the part's own are, so a click finds the same body.
-    func motionShownMeshes(_ step: MotionOutcome.Step) -> [BodyMesh] {
+    func motionShownMeshes(_ step: MotionOutcome.Step) -> [BodyMesh] { motionMeshes(step).filter { motionShows($0.id) } }
+
+    /// The same with the hidden ones among them.
+    func motionMeshes(_ step: MotionOutcome.Step) -> [BodyMesh] {
         step.meshes.compactMap { m in
-            // A hidden reference is checked too: drawn while its clash is looked at.
-            let looked = motion.focus.map { $0.a == m.id || $0.b == m.id } ?? false
-            guard looked || !document.hidden.contains(m.id), let index = meshes.firstIndex(where: { $0.id == m.id }) else { return nil }
-            return BodyMesh(index: index, id: m.id, name: m.name, mesh: m.mesh)
+            meshes.firstIndex { $0.id == m.id }.map { BodyMesh(index: $0, id: m.id, name: m.name, mesh: m.mesh) }
         }
+    }
+
+    /// Whether a body is drawn on the Motion side. A hidden reference is checked too: drawn while its clash is looked at.
+    func motionShows(_ id: FeatureID) -> Bool {
+        !document.hidden.contains(id) || motion.focus.map { $0.a == id || $0.b == id } ?? false
     }
 
     /// A clash clicked in the list or in the view: its two bodies are picked and the others drawn faint, and the view goes to

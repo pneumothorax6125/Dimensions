@@ -90,6 +90,50 @@ import Testing
         #expect(abs(eye - arrow) <= 1.5, "the Appearance eye is at \(eye) pt, the header's collapse arrow at \(arrow)")
     }
 
+    /// Under the pointer, Undo's round highlight is as big as the other toolbar buttons', so it keeps clear of the pill round it, which
+    /// is as high as the other groups'.
+    @Test func theUndoHighlightKeepsClearOfItsPill() throws {
+        let button = PanelToggle(title: "Undo", systemImage: "arrow.uturn.backward", ink: nil, help: "", action: {}, hovering: true)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 60, height: 60), styleMask: [.titled], backing: .buffered, defer: true)
+        #expect(NSHostingView(rootView: button).fittingSize == CGSize(width: 34, height: DS.Chrome.item))
+        #expect(NSHostingView(rootView: button.chromeGroup()).fittingSize.height == 34)
+        window.contentView = NSHostingView(rootView: button.frame(width: 60, height: 60).environment(\.colorScheme, .light))
+        let view = try #require(window.contentView)
+        view.layoutSubtreeIfNeeded()
+        let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: rep)
+        let scale = CGFloat(rep.pixelsWide) / view.bounds.width
+        let filled = (0..<rep.pixelsWide).filter { (rep.colorAt(x: $0, y: rep.pixelsHigh / 2)?.alphaComponent ?? 0) > 0.03 }
+        let width = CGFloat(try #require(filled.last) - filled[0] + 1) / scale
+        #expect(abs(width - DS.Chrome.item) <= 1, "\(width) pt wide")
+    }
+
+    /// A folded panel is its title and nothing more, also when what is in it cannot shrink (a Run button, a message).
+    @Test func aFoldedPanelIsOnlyItsTitle() throws {
+        @MainActor final class Seen { var height: CGFloat = -1 }
+        func height(open: Bool) -> CGFloat {
+            let seen = Seen()
+            let column = VStack(spacing: 0) {
+                SidebarPanel(title: "Test", open: .constant(open), accessory: { EmptyView() }) {
+                    VStack(spacing: 0) {
+                        ScrollView { Text("What is tested") }
+                        Color.red.frame(height: 80)
+                    }
+                }
+                .background(GeometryReader { geo in Color.clear.onAppear { seen.height = geo.size.height } })  // the glass, not the room it is given
+                .frame(maxHeight: open ? .infinity : PanelTouch.headerHeight, alignment: .top)
+            }
+            .frame(width: 290, height: 600, alignment: .top)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 290, height: 600), styleMask: [.titled], backing: .buffered, defer: true)
+            let host = NSHostingView(rootView: column)
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+            return seen.height
+        }
+        #expect(height(open: false) == PanelTouch.headerHeight)
+        #expect(height(open: true) == 600)
+    }
+
     /// Padlock and eye never come closer than a label gap, whichever symbols they show, and the eye does not move
     /// with the state of the padlock or of itself.
     @Test func padlockAndEyeKeepApartAndTheEyeStaysPut() async throws {

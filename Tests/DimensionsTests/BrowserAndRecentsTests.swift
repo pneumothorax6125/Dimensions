@@ -28,6 +28,27 @@ import Testing
         try await settle(model)
     }
 
+    /// What is hidden in one workspace is hidden in the others, and comes back in all of them.
+    @Test func hidingABodyCarriesOverToTheOtherWorkspaces() async throws {
+        let model = DocumentModel(document: .demo())
+        try await settle(model)
+        let places: [Workspace] = [.design, .test, .print, .render]
+        for hiddenIn in places {
+            for hidden in [true, false] {
+                model.setWorkspace(hiddenIn)
+                model.setHidden(["plate"], hidden)
+                try await settle(model)
+                for place in places {
+                    model.setWorkspace(place)
+                    #expect(model.isHidden("plate") == hidden)
+                    #expect(model.visibleMeshes.contains { $0.id == "plate" } == !hidden, "\(hidden ? "hidden" : "shown") in \(hiddenIn), seen in \(place)")
+                }
+            }
+        }
+        model.setWorkspace(.design)
+        try await settle(model)
+    }
+
     @Test func recentPartsKeepTheirOrderAndSkipMissingFiles() throws {
         let saved = UserDefaults.standard.stringArray(forKey: RecentParts.key)
         let savedRemoved = UserDefaults.standard.stringArray(forKey: RecentParts.removedKey)

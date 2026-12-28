@@ -591,7 +591,6 @@ import simd
         let top = try topFace(of: model, "a")
         for faces in [false, true] {
         if faces {
-            model.appearanceMode = .faces
             model.setFaceMaterial(.metal, of: [top.ref])
             model.selection = [PickID(body: model.meshes.firstIndex { $0.id == "a" }!, face: top.index)]
         }

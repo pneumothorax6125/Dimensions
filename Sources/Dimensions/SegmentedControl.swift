@@ -92,6 +92,7 @@ struct CapsuleSegmentedRow: View {
                             .matchedGeometryEffect(id: "pill", in: pill)
                     }
                 }
+                .hoverFill(in: Capsule(), enabled: !item.selected && item.action != nil)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)

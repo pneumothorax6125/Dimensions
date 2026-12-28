@@ -238,14 +238,22 @@ struct ToolGroupSpec: Identifiable {
     /// How many tools every other group gives up in a narrower window before this one gives up its first.
     var holdsOut = 0
 
-    /// The group as one section of the window's toolbar.
-    @MainActor func section(_ layout: ToolbarLayout) -> ToolSection {
-        ToolSection(id) {
+    /// The group as one section of the window's toolbar. `fromEnd`: how many groups are to the right of it.
+    @MainActor func section(_ layout: ToolbarLayout, fromEnd: Int = 0) -> ToolSection {
+        var section = ToolSection(id) {
             ToolGroup(self)
-                .environment(\.toolTrim, layout.trim)
+                .environment(\.toolTrim, layout.trim(fromEnd: fromEnd))
                 .environment(\.toolGroupNames, layout.showsNames)
                 .fixedSize()
         }
+        section.isGroup = true
+        return section
+    }
+}
+
+extension [ToolGroupSpec] {
+    @MainActor func sections(_ layout: ToolbarLayout) -> [ToolSection] {
+        enumerated().map { $1.section(layout, fromEnd: count - 1 - $0) }
     }
 }
 
@@ -253,19 +261,22 @@ struct ToolGroupSpec: Identifiable {
 /// tool or two in each group to keep the names; then without the names, with one pinned tool fewer in each group at
 /// a time (down to one in each); and last of all one menu holding the groups, with Sketch
 /// or Finish Sketch still beside it.
+///
+/// Every group giving up a tool at once can leave a wide gap, so as many tools as fit in it come `back`: the last group's
+/// first (Inspect), then those of the group before it.
 enum ToolbarLayout: Hashable {
-    case named(Int)
-    case trimmed(Int)
+    case named(Int, back: Int = 0)
+    case trimmed(Int, back: Int = 0)
     case single
 
     static let full = ToolbarLayout.trimmed(0)
     /// How many tools a group gives up before its name does.
     static let namedTrims = 0...2
 
-    /// How many pinned tools each group leaves out.
-    var trim: Int {
+    /// How many pinned tools a group leaves out, by its place from the end of the row.
+    func trim(fromEnd place: Int) -> Int {
         switch self {
-        case .named(let n), .trimmed(let n): n
+        case .named(let n, let back), .trimmed(let n, let back): n - min(max(back - place * n, 0), n)
         case .single: 0
         }
     }
@@ -274,15 +285,40 @@ enum ToolbarLayout: Hashable {
 
     /// The first layout, widest first, that the measured widths say fits.
     static func fitting(_ room: CGFloat, widths: [ToolbarLayout: CGFloat]) -> ToolbarLayout {
+        /// With every tool back that there is room for.
+        func filled(_ layout: (Int) -> ToolbarLayout) -> ToolbarLayout {
+            var back = 0
+            while let width = widths[layout(back + 1)], room >= width { back += 1 }
+            return layout(back)
+        }
         for n in namedTrims {
-            if let width = widths[.named(n)], room >= width { return .named(n) }
+            if let width = widths[.named(n)], room >= width { return filled { .named(n, back: $0) } }
         }
         var n = 0
         while let width = widths[.trimmed(n)] {
-            if room >= width { return .trimmed(n) }
+            if room >= width { return filled { .trimmed(n, back: $0) } }
             n += 1
         }
         return .single
+    }
+
+    /// The width of every layout with `layout` (trim, back), from its sections' own widths: `rows[n]` holds them with every group
+    /// `n` tools short. `groups`: which of the sections are groups of tools.
+    static func widths(_ rows: [[CGFloat]], groups: [Bool], layout: (Int, Int) -> ToolbarLayout) -> [ToolbarLayout: CGFloat] {
+        var widths: [ToolbarLayout: CGFloat] = [:]
+        let count = groups.filter { $0 }.count
+        for n in rows.indices {
+            for back in 0...(n * count) {
+                let made = layout(n, back)
+                var place = count, total: CGFloat = 0
+                for (i, isGroup) in groups.enumerated() {
+                    if isGroup { place -= 1 }
+                    total += rows[isGroup ? made.trim(fromEnd: place) : n][i]
+                }
+                widths[made] = total
+            }
+        }
+        return widths
     }
 }
 

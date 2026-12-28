@@ -125,11 +125,13 @@ private struct FabPill: View {
     let namespace: Namespace.ID
     let action: () -> Void
     @Environment(\.accent) private var accent
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Button(action: action) {
             FabPillLabel(icon: icon, title: title, size: size, highlighted: highlighted)
                 .contentShape(Capsule())
+                .background(Capsule().fill(highlighted ? .clear : DS.floatingBacking(colorScheme)))
                 .fabGlass(highlighted: highlighted, accent: accent, id: glassID, in: namespace)
         }
         .buttonStyle(.plain)
@@ -152,8 +154,11 @@ struct FabPillLabel: View {
                 .padding(.leading, size * 0.35)
             Icon(icon, size: size * 0.42, renderedStroke: Icon.toolStroke)
                 .frame(width: size, height: size)
+                // The toolbar icons' ink. In plain `primary` the glass washes a glyph's solid shapes out to a faint grey, hard to see on black.
+                .foregroundStyle(highlighted ? Color.white : Color.primary.opacity(0.8))
         }
         .foregroundStyle(highlighted ? Color.white : Color.primary)
+        .hoverFill(in: Capsule().inset(by: DS.Chrome.inset), ink: highlighted ? .white : .primary)
         // The glyph's accent parts would vanish on the accent-filled pill: they take its ink, faded, as on Sketch's toolbar.
         .environment(\.toolsOnTint, highlighted)
         .environment(\.toolsInk, .white)

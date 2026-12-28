@@ -60,6 +60,24 @@ import Testing
         #expect(ToolbarLayout.fitting(300, widths: widths) == .single)
     }
 
+    /// Every group gave up as many tools at once, so Inspect hid Exploded View and Compare Size beside a gap wide enough for both.
+    @Test func pinnedToolsComeBackWhereThereIsRoomForThem() {
+        let model = DocumentModel(document: CADDocument())
+        let widths = DocumentWindow.measureToolRows(titled: true) { DesignToolbar(model: model, layout: $0).sections }
+        let all = widths[.named(0)] ?? 0, narrowest = widths[.named(2)] ?? 0
+        #expect(narrowest > 0 && all > narrowest + 200)
+        var gaps: [CGFloat] = []
+        for room in stride(from: narrowest, to: all, by: 10) {
+            let layout = ToolbarLayout.fitting(room, widths: widths), width = widths[layout] ?? .infinity
+            #expect(width <= room && layout.showsNames)
+            gaps.append(room - width)
+        }
+        #expect(gaps.max()! < 60, "never room left for another tool: \(gaps.max()!)")
+        // Room for two more tools than the narrowest row with names has: they are Inspect's.
+        let two = ToolbarLayout.fitting(narrowest + 110, widths: widths)
+        #expect(two.trim(fromEnd: 0) == 0 && two.trim(fromEnd: 5) == 2, "\(two)")
+    }
+
     /// With two parts open in the smallest window the tools fold into one menu, and Sketch and Finish Sketch went in with them.
     @Test func sketchAndFinishSketchStayOutOfTheFoldedMenu() throws {
         let model = DocumentModel(document: CADDocument())

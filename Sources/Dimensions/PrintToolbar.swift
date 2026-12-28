@@ -171,6 +171,7 @@ private struct AppPrinterMenu: View {
         }
         .ribbonMenuStyle()
         .fixedSize()
+        .hoverFill(in: Capsule())
         .toolTip("The printer the part has to fit, the same as in Settings ▸ Printing")
     }
 }

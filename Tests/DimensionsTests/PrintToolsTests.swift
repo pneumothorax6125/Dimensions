@@ -57,6 +57,10 @@ import simd
     @Test func aSelectedFaceIsTheSideThatGoesDown() async throws {
         let model = try await box()
         model.setWorkspace(.print)
+        model.click(try face(model, SIMD3(1, 0, 0)), additive: false, whole: true)
+        model.toggleSideDownPick()
+        #expect(model.pickingSideDown && model.sideDownNote == nil, "with the whole part picked the side is still asked for, with no complaint")
+        model.endSideDownPick()
         model.click(try face(model, SIMD3(1, 0, 0)), additive: false)
         model.toggleSideDownPick()
         #expect(!model.pickingSideDown && model.selection.isEmpty)

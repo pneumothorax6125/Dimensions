@@ -55,7 +55,8 @@ extension DocumentModel {
         endFitSpotPick()
         let chosen = selection.count == 1 ? selection.first : nil
         beginSidePick()
-        if let chosen, chosen.isFace { pickSideDown(chosen) }  // the face was selected first: nothing left to ask
+        // The face was selected first (a double-click): nothing left to ask. A whole part still has to say which side.
+        if let chosen, chosen.isFace, !chosen.isWholeBody { pickSideDown(chosen) }
     }
 
     private func beginSidePick() {

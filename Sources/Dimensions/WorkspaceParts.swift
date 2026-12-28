@@ -258,6 +258,7 @@ private struct WorkspaceBodies: View {
 /// Render's right column: its options, with Colour & Filament over them while that is open. Each can be there without the other.
 struct RenderColumn: View {
     @Bindable var model: DocumentModel
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(spacing: Panel.inset) {
@@ -278,6 +279,8 @@ struct RenderColumn: View {
         .frame(width: Panel.inspectorWidth)
         .frame(maxHeight: .infinity, alignment: .top)
         .environment(\.overStudioFloor, true)
+        // On dark glass the system's grey comes out too dim for the small labels: a brighter one stands in for `.secondary`.
+        .foregroundStyle(Color.primary, colorScheme == .dark ? AnyShapeStyle(Color.primary.opacity(0.65)) : AnyShapeStyle(.secondary))
     }
 }
 

@@ -106,6 +106,45 @@ import Testing
         window.orderOut(nil)
     }
 
+    /// The eye of a browser row hides and shows its body in one click, with the row not selected, and leaves the selection as it was.
+    @Test func theEyeOfARowThatIsNotSelectedWorksInOneClick() async throws {
+        let model = DocumentModel(document: .demo())
+        for _ in 0..<1000 where model.isRegenerating || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 260, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: BrowserList(model: model).frame(width: 260, height: 400))
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        keepTheMainRunLoopGoing()
+        try await Task.sleep(for: .milliseconds(400))
+        let table = try #require(allSubviews(of: host).compactMap { $0 as? NSTableView }.first)
+        let row = table.rect(ofRow: 1)  // under the "Bodies" row
+        func click(_ x: CGFloat) async throws {
+            let at = table.convert(NSPoint(x: x, y: row.midY), to: nil)
+            func event(_ type: NSEvent.EventType) -> NSEvent {
+                NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                   windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            }
+            NSApplication.shared.postEvent(event(.leftMouseUp), atStart: false)
+            window.sendEvent(event(.leftMouseDown))
+            window.sendEvent(event(.leftMouseUp))  // a button drawn by SwiftUI doesn't follow the press itself: it is sent the release
+            try await Task.sleep(for: .milliseconds(150))
+        }
+        // The eye is the last thing in the row: found from its end inwards.
+        var eye: CGFloat?
+        for x in stride(from: row.maxX - 4, to: row.maxX - 60, by: -6) where eye == nil {
+            model.clearSelection()
+            try await click(x)
+            if model.isHidden("plate") { eye = x }
+        }
+        let x = try #require(eye, "no click at the end of the row hid the body")
+        #expect(model.selection.isEmpty && model.selectedFeature == nil, "the row isn't picked by it")
+        try await click(x)
+        #expect(!model.isHidden("plate"), "and the next click shows it again")
+        #expect(model.selection.isEmpty && model.selectedFeature == nil)
+    }
+
     /// A field following a press makes AppKit listen for the window server's events, and from then on each real one (the mouse moving, say)
     /// stops the main run loop, long after the test. An app starts its loop again; the tests' process ends when its loop stops, as if all
     /// were well, and the tests still to come are left out. So the rest of the run goes on in a loop that is started again. The process
