@@ -145,13 +145,18 @@ extension StressSolver {
         // Parts that rest on each other or turn on a pin settle in the same rounds as the feet.
         var model = model
         let jointed = model.ties.contains { $0.contact != nil }
+        let matrix = try ElementMatrix(model) {
+            progress?(0.5 * $0)
+            try Task.checkCancellation()
+            if stop?() == true { throw CancellationError() }
+        }
         rounds: for round in 0..<(jointed ? mostContactRounds + mostJointRounds : mostContactRounds) {
             var standing = model
             standing.desk = nil
             standing.holds = pressing.map { Hold(nodes: .nodes($0.sorted()), axes: grips ? .all : axis[vertical]) } + (grips ? [] : keep)
             var result: StressResult
             do {
-                result = try solveOnce(standing, progress: round == 0 ? progress : nil, stop: stop)
+                result = try solveOnce(standing, matrix, progress: round == 0 ? progress : nil, stop: stop)
             } catch StressError.unstable {
                 if best != nil { break rounds }  // let go of too much: the best answer so far, if it is good enough
                 guard !grips else { throw StressError.unstable }
@@ -180,6 +185,6 @@ extension StressSolver {
         }
         guard let best else { throw StressError.unstable }
         guard best.deskShare <= mostPull else { throw StressError.barelyStands }
-        return best.result
+        return withStress(model, best.result)
     }
 }

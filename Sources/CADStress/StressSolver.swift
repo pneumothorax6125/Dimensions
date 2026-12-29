@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Accelerate
 import CADCore
+import Dispatch
 import simd
 
 public enum StressSolver {
@@ -23,11 +24,54 @@ public enum StressSolver {
             result.holdReactions = []; result.holdMoments = []
             return result
         }
-        return try solveContacts(model, progress: progress) { try solveOnce($0, progress: $1, stop: stop) }
+        let matrix = try ElementMatrix(model) { progress?(0.5 * $0); try checkCancellation() }
+        return withStress(model, try solveContacts(model, progress: progress) { try solveOnce($0, matrix, progress: $1, stop: stop) })
     }
 
-    /// The model solved as it stands: every contact pressing but where it has let go.
-    static func solveOnce(_ model: StressModel, progress: ((Double) -> Void)? = nil, stop: (() -> Bool)? = nil) throws -> StressResult {
+    /// `work` for 0 ..< `count` on all cores, the answers in order.
+    static func onAllCores<T: Sendable>(_ count: Int, _ work: @Sendable (Int) -> T) -> [T] {
+        var out = [T?](repeating: nil, count: count)
+        out.withUnsafeMutableBufferPointer { buffer in
+            nonisolated(unsafe) let made = buffer
+            DispatchQueue.concurrentPerform(iterations: count) { made[$0] = work($0) }
+        }
+        return out.map { $0! }
+    }
+
+    /// `result` with the stress its displacements make.
+    static func withStress(_ model: StressModel, _ result: StressResult) -> StressResult {
+        let mesh = model.mesh, u = result.displacement
+        var stressSum = [StressTensor](repeating: .zero, count: mesh.nodes.count)
+        var shared = [Double](repeating: 0, count: mesh.nodes.count)
+        var gauss: [Double] = []
+        gauss.reserveCapacity(mesh.elements.count * 4)
+        let chunk = 256
+        let made = onAllCores((mesh.elements.count + chunk - 1) / chunk) { block in
+            (block * chunk..<min((block + 1) * chunk, mesh.elements.count)).map { e -> (nodes: [StressTensor], gauss: [Double]) in
+                let element = mesh.elements[e], material = model.material(of: e)
+                let x = element.n.map { mesh.nodes[Int($0)] }, ue = element.n.map { u[Int($0)] }
+                return (Tet10Element.nodeCoordinates.map { Tet10Element.stress(x, ue, at: $0, material) },
+                        Tet10Element.gaussPoints.map { Tet10Element.stress(x, ue, at: $0, material).vonMises })
+            }
+        }
+        for (element, own) in zip(mesh.elements, made.joined()) {
+            for (a, s) in own.nodes.enumerated() {
+                stressSum[Int(element.n[a])] = stressSum[Int(element.n[a])] + s
+                shared[Int(element.n[a])] += 1
+            }
+            gauss += own.gauss
+        }
+        var out = result
+        out.nodeStress = zip(stressSum, shared).map { $1 > 0 ? $0 * (1 / $1) : $0 }
+        out.gaussVonMises = gauss
+        out.maxVonMises = out.nodeStress.map(\.vonMises).max() ?? 0
+        return out
+    }
+
+    /// The model solved as it stands: every contact pressing but where it has let go. Without the stress, which only the last answer needs
+    /// (see `withStress`). `matrix`: the elements' stiffness, the same however the contacts and holds are.
+    static func solveOnce(_ model: StressModel, _ matrix: ElementMatrix, progress: ((Double) -> Void)? = nil, stop: (() -> Bool)? = nil) throws
+        -> StressResult {
         func checkCancellation() throws {
             try Task.checkCancellation()
             if stop?() == true { throw CancellationError() }
@@ -54,23 +98,9 @@ public enum StressSolver {
         let m = Int(count)
         guard m > 0 else { throw StressError.notHeld }
 
-        // The lower triangle of the free part of the stiffness, as (row, column) keys to be summed.
+        // What the links add to the lower triangle, as (row, column) keys to be summed.
         var entries: [(key: UInt64, value: Double)] = []
-        entries.reserveCapacity(mesh.elements.count * 465 + links.reduce(0) { $0 + $1.count * $1.count })
-        for (e, element) in mesh.elements.enumerated() {
-            if e % 2000 == 0 { progress?(0.5 * Double(e) / Double(mesh.elements.count)); try checkCancellation() }
-            let x = element.n.map { mesh.nodes[Int($0)] }
-            let k = model.stiffness(of: e, x)
-            for r in 0..<30 {
-                let gr = free[Int(element.n[r / 3]) * 3 + r % 3]
-                if gr < 0 { continue }
-                for c in 0..<30 {
-                    let gc = free[Int(element.n[c / 3]) * 3 + c % 3]
-                    if gc < 0 || gc > gr { continue }
-                    entries.append((UInt64(gr) << 32 | UInt64(gc), k[r * 30 + c]))
-                }
-            }
-        }
+        entries.reserveCapacity(links.reduce(0) { $0 + $1.count * $1.count })
         // Each link Σ c·u = 0 adds the stiff spring penalty · c cᵀ, which keeps the matrix symmetric positive definite.
         for link in links {
             for (i, ci) in link {
@@ -84,15 +114,27 @@ public enum StressSolver {
             }
         }
         entries.sort { $0.key < $1.key }
+        // The elements' free part with the links' put in between. Leaving out the held degrees of freedom keeps the rest in order.
         var rows: [Int32] = [], cols: [Int32] = [], values: [Double] = []
-        rows.reserveCapacity(entries.count / 2); cols.reserveCapacity(entries.count / 2); values.reserveCapacity(entries.count / 2)
-        for entry in entries {
-            if let last = rows.indices.last, UInt64(rows[last]) << 32 | UInt64(cols[last]) == entry.key {
-                values[last] += entry.value
-            } else {
-                rows.append(Int32(entry.key >> 32)); cols.append(Int32(entry.key & 0xFFFF_FFFF)); values.append(entry.value)
+        let size = matrix.values.count + entries.count / 2
+        rows.reserveCapacity(size); cols.reserveCapacity(size); values.reserveCapacity(size)
+        var lastKey = UInt64.max
+        func add(_ key: UInt64, _ value: Double) {
+            if key == lastKey { values[values.count - 1] += value; return }
+            rows.append(Int32(key >> 32)); cols.append(Int32(key & 0xFFFF_FFFF)); values.append(value)
+            lastKey = key
+        }
+        var next = 0
+        for i in 0..<n where free[i] >= 0 {
+            for k in matrix.start[i]..<matrix.start[i + 1] {
+                let column = free[Int(matrix.columns[k])]
+                if column < 0 { continue }
+                let key = UInt64(free[i]) << 32 | UInt64(column)
+                while next < entries.count, entries[next].key < key { add(entries[next].key, entries[next].value); next += 1 }
+                add(key, matrix.values[k])
             }
         }
+        for entry in entries[next...] { add(entry.key, entry.value) }
         entries = []
         try checkCancellation()
         progress?(0.6)
@@ -110,28 +152,15 @@ public enum StressSolver {
         // Reactions: what the holds push with, the force the stiffness (and any link through a held node) needs at a held
         // degree of freedom beyond the load there. In balance they cancel the loads.
         var inner = [Double](repeating: 0, count: n)
-        var stressSum = [StressTensor](repeating: .zero, count: mesh.nodes.count)
-        var shared = [Double](repeating: 0, count: mesh.nodes.count)
-        var gauss: [Double] = []
-        gauss.reserveCapacity(mesh.elements.count * 4)
-        for (e, element) in mesh.elements.enumerated() {
-            let material = model.material(of: e)
-            let x = element.n.map { mesh.nodes[Int($0)] }
-            let ue = element.n.map { u[Int($0)] }
-            if element.n.contains(where: { held[Int($0) * 3] || held[Int($0) * 3 + 1] || held[Int($0) * 3 + 2] }) {
-                let k = model.stiffness(of: e, x)
-                let flat = ue.flatMap { [$0.x, $0.y, $0.z] }
-                for r in 0..<30 {
-                    var s = 0.0
-                    for c in 0..<30 { s += k[r * 30 + c] * flat[c] }
-                    inner[Int(element.n[r / 3]) * 3 + r % 3] += s
-                }
+        for (e, element) in mesh.elements.enumerated()
+        where element.n.contains(where: { held[Int($0) * 3] || held[Int($0) * 3 + 1] || held[Int($0) * 3 + 2] }) {
+            let k = model.stiffness(of: e, element.n.map { mesh.nodes[Int($0)] })
+            let flat = element.n.flatMap { [u[Int($0)].x, u[Int($0)].y, u[Int($0)].z] }
+            for r in 0..<30 {
+                var s = 0.0
+                for c in 0..<30 { s += k[r * 30 + c] * flat[c] }
+                inner[Int(element.n[r / 3]) * 3 + r % 3] += s
             }
-            for (a, xi) in Tet10Element.nodeCoordinates.enumerated() {
-                stressSum[Int(element.n[a])] = stressSum[Int(element.n[a])] + Tet10Element.stress(x, ue, at: xi, material)
-                shared[Int(element.n[a])] += 1
-            }
-            for xi in Tet10Element.gaussPoints { gauss.append(Tet10Element.stress(x, ue, at: xi, material).vonMises) }
         }
         for link in links where link.contains(where: { $0.dof < n && held[$0.dof] }) {
             let stretch = link.reduce(0) { $0 + $1.c * all[$1.dof] }
@@ -169,12 +198,10 @@ public enum StressSolver {
             }
             return forces
         }
-        let nodeStress = zip(stressSum, shared).map { $1 > 0 ? $0 * (1 / $1) : $0 }
         progress?(1)
-        var result = StressResult(displacement: u, nodeStress: nodeStress, gaussVonMises: gauss, reaction: reaction,
+        var result = StressResult(displacement: u, nodeStress: [], gaussVonMises: [], reaction: reaction,
                                   holdReactions: holdReactions, holdMoments: holdMoments, applied: applied,
-                                  maxDisplacement: u.map(simd_length).max() ?? 0,
-                                  maxVonMises: nodeStress.map(\.vonMises).max() ?? 0)
+                                  maxDisplacement: u.map(simd_length).max() ?? 0, maxVonMises: 0)
         result.nodeReactions = nodeReactions
         result.tieForces = tieForces
         result.work = zip(f, all).reduce(0) { $0 + $1.0 * $1.1 }
@@ -210,9 +237,9 @@ public enum StressSolver {
             plate += 6
         }
         var ranges: [Range<Int>] = []
-        for tie in model.ties {
+        for made in onAllCores(model.ties.count, { tieLinks(mesh, model.ties[$0]) }) {
             let from = links.count
-            links += tieLinks(mesh, tie)
+            links += made
             ranges.append(from..<links.count)
         }
         return (links, plate - mesh.nodes.count * 3, ranges)

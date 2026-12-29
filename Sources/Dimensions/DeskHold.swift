@@ -76,6 +76,7 @@ extension PrintFill {
                   top: process?.topShell ?? 1, bottom: process?.bottomShell ?? 0.6, infill: process?.infill ?? FilamentEstimate.infill)
         // Bambu Studio's own profiles print a grid. A pattern not known to stand upright gets the careful value every way.
         uprightInfill = process.map { Self.uprightPatterns.contains($0.infillPattern ?? "") } ?? true
+        gyroid = process?.infillPattern == "gyroid"
         switch process?.infillPattern ?? "grid" {
         case "grid": infillLines = [45, 135]
         case "triangles", "tri-hexagon": infillLines = [45, 105, 165]

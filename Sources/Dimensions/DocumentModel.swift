@@ -399,6 +399,8 @@ final class DocumentModel {
     @ObservationIgnored var stressTurnCache: [String: (revision: Int, before: [StressSetup.FaceDirection], turn: simd_quatd?)] = [:]
     /// The weight the Push bar starts with, and how it is spread (nil: by the faces, see pushOnSelectedFaces).
     var stressPushSpread: StressPush.Spread?
+    /// Fixed faces in groups that touch each other (see `faceGroups`), as of a scene revision.
+    @ObservationIgnored var strengthGroupCache: [[FaceRef]: (revision: Int, groups: [[FaceRef]])] = [:]
     /// Where the faces of a mark or the Strength bar sit, as of a scene revision.
     @ObservationIgnored var strengthAnchorCache: [[FaceRef]: (revision: Int, anchor: (point: SIMD3<Double>, normal: SIMD3<Double>))] = [:]
     /// The faces the last asked test's part stands on (see deskFaces), as of a scene revision.

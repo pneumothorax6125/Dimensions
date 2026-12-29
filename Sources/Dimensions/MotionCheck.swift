@@ -179,12 +179,25 @@ enum MotionCheck {
                 }.map { (bodies[i], $0) }
             }
         }
+        // A step of the part that comes after the one that moves is built anew at every position, though the housing it makes stands
+        // still: the body from before is used for it, so that it is not drawn and measured against everything again.
+        var still: [FeatureID: (body: KBody, mesh: Mesh)] = [:], reused: Set<FeatureID> = []
         /// The part with the parameter at `v`. `only`: look at just these pairs.
         func look(_ v: Double, only: Set<MotionSetup.Pair>? = nil) throws -> Look {
             if stop() { throw CancellationError() }
             var copy = document
             copy.parameters[index].expression = expression(v, unit)
-            let r = Regenerator.regenerate(copy, cache: cache)
+            var r = Regenerator.regenerate(copy, cache: cache)
+            let drawn = meshes.meshes(for: r.bodies)
+            for m in drawn {
+                guard let i = r.bodies.firstIndex(where: { $0.id == m.id }) else { continue }
+                if let was = still[m.id], was.body !== r.bodies[i].body, was.mesh.isSame(as: m.mesh), was.body.volume == r.bodies[i].body.volume {
+                    r.bodies[i].body = was.body
+                    reused.insert(m.id)
+                } else {
+                    still[m.id] = (r.bodies[i].body, m.mesh)
+                }
+            }
             built = r
             // A hidden body is left out (and said), unless it is there to be bumped into.
             // What stands beside the part to compare sizes with is not in its way.
@@ -219,7 +232,6 @@ enum MotionCheck {
                 return .init(pair: pair, distance: clash ? 0 : d.distance, a: d.a, b: d.b)
             }
             let problems = document.activeFeatures.compactMap { f in r.errors[f.id].map { _ in f.name } }
-            let drawn = meshes.meshes(for: r.bodies)
             return Look(step: .init(value: v, clashes: clashes.sorted { $0.depth > $1.depth }, gaps: gaps, problems: problems,
                                     unchecked: unchecked, unmeasured: unmeasured, bodies: r.bodies, meshes: keepMeshes ? drawn : []),
                         bodies: bodies, drawn: Dictionary(drawn.map { ($0.id, $0.mesh) }, uniquingKeysWith: { a, _ in a }))
@@ -371,7 +383,9 @@ enum MotionCheck {
         }
         guard out.contains(where: { $0.bodies.count > 1 }) else { throw Failure.tooFewBodies }
         // Something rebuilt at every position that looks the same at all of them may go a whole turn from one to the next.
-        if let first, let last, first.bodies.contains(where: { b in !moved.contains(b.id) && last.bodies.first { $0.id == b.id }?.body !== b.body }) {
+        if let first, let last, first.bodies.contains(where: { b in
+            !moved.contains(b.id) && (reused.contains(b.id) || last.bodies.first { $0.id == b.id }?.body !== b.body)
+        }) {
             let part = try look(start + (end - start) * 0.37 / Double(count), only: [])
             for b in part.bodies where !moved.contains(b.id) {
                 if let m0 = first.drawn[b.id], let m1 = part.drawn[b.id], Shift(m0, m1).most > 1e-3 { moved.insert(b.id) }
@@ -385,6 +399,17 @@ enum MotionCheck {
         return made
     }
 
+}
+
+extension Mesh {
+    /// Drawn exactly alike, to the last digit.
+    func isSame(as other: Mesh) -> Bool {
+        positions == other.positions && indices == other.indices && triangleFace == other.triangleFace && normals == other.normals
+            && segments == other.segments && faceNames == other.faceNames && edgeNames == other.edgeNames
+    }
+}
+
+extension MotionCheck {
     /// How a body went from one position to the next, by its corners as drawn.
     struct Shift {
         /// The furthest any corner went, mm.

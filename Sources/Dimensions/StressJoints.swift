@@ -198,7 +198,75 @@ final class StressJointFinder {
             }
         }
         let free = turning(made)
-        return (bodies, made.map { clamped($0, made) ?? (free.isDisjoint(with: [$0.body, $0.onto]) ? $0 : pressing($0)) })
+        let squeezes = bodies.compactMap { squeeze(of: $0, made) }
+        return (bodies, made.map { joint in
+            var j = clamped(joint, made) ?? (free.isDisjoint(with: [joint.body, joint.onto]) ? joint : pressing(joint))
+            if j.resting, squeezes.contains(where: { holds($0, joint, made) }) { j.resting = false }
+            return j
+        })
+    }
+
+    /// What a screw done up tight squeezes: all that lies between its two ends.
+    private struct Squeeze {
+        /// The screw, and the nuts and washers on it.
+        var members: Set<FeatureID>
+        var axis: SIMD3<Double>
+        /// Where along the axis its ends press, or bite.
+        var ends: ClosedRange<Double>
+    }
+
+    /// The squeeze of the bought screw `id`: it needs a hold at both ends, its head on one side and a nut, or a thread that bites, on the
+    /// other. With one end alone nothing keeps it down, and what it touches may well come off.
+    private func squeeze(of id: FeatureID, _ made: [StressJoint]) -> Squeeze? {
+        guard entries[id]?.bought == true else { return nil }
+        let screwed = made.filter { $0.contact == nil && !$0.resting && $0.other(than: id) != nil }
+        let rounds = cylinders(id)
+        guard let first = screwed.first, let axis = (rounds.first { $0.face == (first.body == id ? first.face : first.ontoFace) }
+                                                      ?? rounds.max { $0.cylinder.length < $1.cylinder.length })?.cylinder.direction else { return nil }
+        var out = Squeeze(members: [id], axis: axis, ends: 0...0)
+        for j in screwed { if let b = j.other(than: id), entries[b]?.bought == true { out.members.insert(b) } }
+        var ends: [Double] = []
+        for j in made where j.contact == nil && out.members.contains(j.body) != out.members.contains(j.onto) {
+            let (part, face) = out.members.contains(j.body) ? (j.onto, j.ontoFace) : (j.body, j.face)
+            guard let e = entries[part], !e.bought else { continue }
+            // A head or nut presses with a flat face square to the screw, or a cone; the wall round its shank and the sides of a nut's
+            // pocket don't.
+            if j.resting {
+                if cylinders(part).contains(where: { $0.face == face }) { continue }
+                if let n = flatNormal(e, face), abs(simd_dot(n, axis)) < 0.999 { continue }
+            }
+            if let h = height(e, face, along: axis) { ends.append(h) }
+        }
+        guard let lo = ends.min(), let hi = ends.max(), hi - lo > 0.1 else { return nil }
+        out.ends = lo...hi
+        return out
+    }
+
+    /// Whether a tight screw holds the two faces of `joint` together: its own on the parts, or those of two parts it goes through, between
+    /// its ends.
+    private func holds(_ s: Squeeze, _ joint: StressJoint, _ made: [StressJoint]) -> Bool {
+        let own = [joint.body, joint.onto].filter(s.members.contains)
+        if own.isEmpty {
+            func isOn(_ id: FeatureID) -> Bool { made.contains { j in j.other(than: id).map(s.members.contains) ?? false } }
+            guard isOn(joint.body), isOn(joint.onto), let e = entries[joint.onto], let n = flatNormal(e, joint.ontoFace),
+                  abs(simd_dot(n, s.axis)) > 0.999 else { return false }
+        } else if own.count == 2 { return true }
+        let (part, face) = s.members.contains(joint.onto) ? (joint.body, joint.face) : (joint.onto, joint.ontoFace)
+        guard let e = entries[part], let h = height(e, face, along: s.axis) else { return false }
+        return h > s.ends.lowerBound - 0.05 && h < s.ends.upperBound + 0.05
+    }
+
+    /// How far along `axis` the middle of a face lies.
+    private func height(_ e: Entry, _ face: UInt32, along axis: SIMD3<Double>) -> Double? {
+        let s = e.surface.surface
+        var sum = 0.0, area = 0.0
+        for (i, t) in s.triangles.enumerated() where s.triangleFace[i] == face {
+            let (a, b, c) = (s.positions[Int(t.x)], s.positions[Int(t.y)], s.positions[Int(t.z)])
+            let size = simd_length(simd_cross(b - a, c - a))
+            sum += size * simd_dot((a + b + c) / 3, axis)
+            area += size
+        }
+        return area > 0 ? sum / area : nil
     }
 
     /// A bolt with its head or nut against something: done up tight.

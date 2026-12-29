@@ -57,6 +57,27 @@ import simd
         #expect(StressPanel.advice(1, layersFirst: false, inCorner: true).contains("fillet"))
         #expect(!StressPanel.advice(1, layersFirst: false, inCorner: false).contains("fillet"))
         #expect(!StressPanel.nothingHelpsLine(inCorner: false).contains("corner"))
+        #expect(StressPanel.advice(1, layersFirst: false, inCorner: false, inInfill: true).contains("infill"))
+    }
+
+    /// The middle of a printed block is infill; its walls, a solid spot in it and a block printed solid are not.
+    @Test func theInfillIsToldFromTheWalls() throws {
+        let block = try Help.block("a", SIMD3(30, 30, 30), at: .zero)
+        let setup = StressSetup(body: "a", held: [try Help.face(block) { $0.z < 1e-4 }],
+                                pushes: [StressPush(faces: [try Help.face(block) { $0.z > 30 - 1e-4 }], amount: 10, unit: .newtons, direction: .down)], size: .coarse)
+        let p = try StressRun.prepare(setup, bodies: [(block, nil)]), up = SIMD3<Double>(0, 0, 1)
+        func inside(_ fill: PrintFill, _ at: SIMD3<Double>) -> Bool {
+            var mesh = p.model.mesh
+            mesh.nodes.append(at)
+            return !fill.infillNodes(mesh, nodes: mesh.nodes.count - 1..<mesh.nodes.count, faces: p.parts[0].faces, up: up, body: "a").isEmpty
+        }
+        var fill = PrintFill(wallLoops: 2, lineWidth: 0.42, top: 1, bottom: 0.6, infill: 0.15)
+        #expect(inside(fill, SIMD3(0, 0, 15)))
+        #expect(!inside(fill, SIMD3(14.5, 0, 15)), "in the walls")
+        #expect(!inside(fill, SIMD3(0, 0, 29.5)), "under the top")
+        fill.solidSpots = [SolidSpot(body: "a", at: SIMD3(0, 0, 15), radius: 5, walls: 2)]
+        #expect(!inside(fill, SIMD3(0, 0, 15)))
+        #expect(!inside(PrintFill(wallLoops: 2, lineWidth: 0.42, top: 1, bottom: 0.6, infill: 1), SIMD3(0, 0, 15)))
     }
 
     /// A 5 mm hole in a 120 mm plate is drawn with twelve sides or so, not six.

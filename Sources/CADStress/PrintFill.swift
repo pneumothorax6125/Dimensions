@@ -9,6 +9,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
 import Dispatch
+import Foundation
 import simd
 
 /// The skin and inside of a print.
@@ -38,11 +39,22 @@ public struct PrintFill: Sendable, Equatable {
     ///
     /// A DESIGN VALUE, NOT MEASURED. Gibson and Ashby's cellular solids lie between density² (a foam whose cell walls bend)
     /// and about a third of the density (a truss whose bars only stretch); printed infill sits in between, by pattern and
-    /// direction. The square is on the careful side for stiffness: it leaves the walls to carry the load. Strength is cut by
-    /// the same share, so a spot of infill gives way at the same strain as the walls, and the stress the solver reports is
-    /// everywhere the plastic's own, to set against the filament's strength. Not modelled: a wall buckling between the
-    /// infill's lines, and a point load pressing a thin top through.
-    public var core: Double { isSolid ? 1 : max(infill * infill, 1e-4) }
+    /// direction. The square is on the careful side for stiffness: it leaves the walls to carry the load. Pulled, strength is cut by
+    /// the same share, so a spot of infill gives way at the same strain as the walls: from 10 to 90 % infill printed PLA bars'
+    /// strength fell with their stiffness, to within a sixth (Ahmed and Susmel 2019, doi:10.1111/ffe.12958). Sheared, it holds less
+    /// (see `infillStress`). Not modelled: a wall
+    /// buckling between the infill's lines, and a point load pressing a thin top through.
+    ///
+    /// A gyroid has been measured: the curve of Bean, Lopez-Anido and Vel (2022, doi:10.3390/app12042180), from working out its shape and
+    /// checked by them on bare printed blocks. Bare 15 % gyroid pulled by Sherrill and Bishay (2026, doi:10.3390/polym18233004) was
+    /// stiffer still, 5.5 % of solid against the 3.7 % here.
+    public var core: Double {
+        if isSolid { return 1 }
+        return max(gyroid ? infill - (1 - infill) / 0.77 * pow(infill, 1.2) : infill * infill, 1e-4)
+    }
+
+    /// The infill is a gyroid, whose stiffness is known better than the square of the density.
+    public var gyroid = false
 
     /// The infill's lines lie over each other in every layer (a grid, triangles, a honeycomb) and grow into upright walls. Pulled the
     /// way the print is built up those walls only stretch, so they carry with all of the density, not its square, and slid along that
@@ -67,12 +79,10 @@ public struct PrintFill: Sendable, Equatable {
         var core: Double
     }
 
-    /// `up`: the way the print is built up. The part lies on the bed as the shortest turn brings it there, which is how Print lays it.
+    /// `up`: the way the print is built up.
     public func ribs(up: SIMD3<Double>) -> Ribs? {
         guard uprightInfill, !isSolid, infill > core else { return nil }
-        let up = simd_normalize(up), z = SIMD3<Double>(0, 0, 1)
-        let back = up.z < -0.999_999 ? simd_quatd(angle: .pi, axis: SIMD3(1, 0, 0)) : simd_quatd(from: z, to: up)
-        let lines = infillLines.map { back.act(SIMD3(cos($0 * .pi / 180), sin($0 * .pi / 180), 0)) }
+        let up = simd_normalize(up), lines = infillLines.isEmpty ? [] : wallWays(up: up)
         return Ribs(up: up, pull: infill - core, slide: max(infill / 2 - core, 0), lines: lines,
                     along: max(infill / Double(max(lines.count, 1)) - core, 0), core: core)
     }
@@ -102,27 +112,8 @@ public struct PrintFill: Sendable, Equatable {
     public func moments(_ mesh: TetMesh, up: SIMD3<Double>) -> [Int: simd_double4x4] {
         guard !isSolid, !mesh.elements.isEmpty else { return [:] }
         let up = simd_normalize(up)
-        struct Skin { var a, b, c, lo, hi: SIMD3<Double>; var depth: Double }
-        let deepest = max(walls, top, bottom)
-        var edges = 0.0
-        let skins = mesh.boundary.compactMap { t -> Skin? in
-            let (a, b, c) = (mesh.nodes[Int(t.n[0])], mesh.nodes[Int(t.n[1])], mesh.nodes[Int(t.n[2])])
-            let n = simd_cross(b - a, c - a)
-            edges += simd_distance(a, b)
-            guard simd_length(n) > 0 else { return nil }
-            let depth = skin(simd_normalize(n), up: up)
-            return Skin(a: a, b: b, c: c, lo: simd_min(a, simd_min(b, c)) - depth, hi: simd_max(a, simd_max(b, c)) + depth, depth: depth)
-        }
-        // The skin's triangles in a grid of cells, to look only at those near an element.
-        let cell = max(2 * deepest, edges / Double(max(mesh.boundary.count, 1)), 1e-3)
-        @Sendable func key(_ p: SIMD3<Double>) -> SIMD3<Int32> { SIMD3<Int32>((p / cell).rounded(.down)) }
-        var grid: [SIMD3<Int32>: [Int32]] = [:]
-        for (i, s) in skins.enumerated() {
-            let lo = key(s.lo), hi = key(s.hi)
-            for x in lo.x...hi.x { for y in lo.y...hi.y { for z in lo.z...hi.z { grid[SIMD3(x, y, z), default: []].append(Int32(i)) } } }
-        }
-        let near = grid
-        let core = self.core, thinnest = max([walls, top, bottom].filter { $0 > 0 }.min() ?? deepest, 1e-3)
+        let grid = SkinGrid(mesh, self, up: up)
+        let core = self.core, thinnest = max([walls, top, bottom].filter { $0 > 0 }.min() ?? 0, 1e-3)
 
         var out = [simd_double4x4?](repeating: nil, count: mesh.elements.count)
         out.withUnsafeMutableBufferPointer { buffer in
@@ -132,24 +123,17 @@ public struct PrintFill: Sendable, Equatable {
                 for e in block * chunk..<min((block + 1) * chunk, mesh.elements.count) {
                     let p = (0..<4).map { mesh.nodes[Int(mesh.elements[e].n[$0])] }
                     let lo = simd_min(simd_min(p[0], p[1]), simd_min(p[2], p[3])), hi = simd_max(simd_max(p[0], p[1]), simd_max(p[2], p[3]))
-                    var close: [Skin] = [], seen = Set<Int32>()
-                    let from = key(lo), to = key(hi)
-                    for x in from.x...to.x { for y in from.y...to.y { for z in from.z...to.z {
-                        for i in near[SIMD3(x, y, z)] ?? [] where seen.insert(i).inserted {
-                            let s = skins[Int(i)]
-                            if simd_reduce_min(simd_min(s.hi, hi) - simd_max(s.lo, lo)) >= 0 { close.append(s) }
-                        }
-                    } } }
+                    let close = grid.near(lo, hi)
                     if close.isEmpty { made[e] = Self.solidMoments * core; continue }
                     var skinPart = simd_double4x4(), inside = 0.0
                     let place = simd_double4x3(p[0], p[1], p[2], p[3])
                     /// Adds the skin in a piece of the element (its corners in volume coordinates, `share` of the volume): whole
                     /// where it is all skin, not at all where it is all inside, else cut in eight, and at the smallest by
                     /// how much of it is skin. So the work goes where the edge runs, however big the element is.
-                    func add(_ l: simd_double4x4, _ skins: [Skin], _ share: Double, _ level: Int) {
+                    func add(_ l: simd_double4x4, _ skins: [SkinGrid.Skin], _ share: Double, _ level: Int) {
                         let sum = l[0] + l[1] + l[2] + l[3], q = place * (sum / 4), at = place * l
                         let reach = max(simd_distance(at[0], q), simd_distance(at[1], q), simd_distance(at[2], q), simd_distance(at[3], q))
-                        var depth = Double.infinity, here: [Skin] = []  // how far outside the skin the middle is
+                        var depth = Double.infinity, here: [SkinGrid.Skin] = []  // how far outside the skin the middle is
                         for s in skins {
                             let d = FaceFinder.distance(q, s.a, s.b, s.c) - s.depth
                             depth = min(depth, d)

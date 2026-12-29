@@ -59,16 +59,46 @@ extension DocumentModel {
         return anchor
     }
 
-    /// The active test's marks: a lock on each body's fixed faces (or "On the desk" where it stands when none are), an arrow
+    /// One body's faces in groups that touch, as drawn: the two halves of a hole are one, two holes apart are two. Faces the body no longer
+    /// has are left out.
+    func faceGroups(_ faces: [FaceRef]) -> [[FaceRef]] {
+        if let hit = strengthGroupCache[faces], hit.revision == sceneRevision { return hit.groups }
+        var groups: [(faces: [FaceRef], corners: Set<SIMD3<Int>>)] = []
+        for face in faces {
+            guard let m = meshes.first(where: { $0.id == face.body })?.mesh, let k = m.faceNames.firstIndex(of: face.face) else { continue }
+            var corners = Set<SIMD3<Int>>()
+            for t in m.triangleFace.indices where m.triangleFace[t] == UInt32(k) {
+                for c in 0..<3 {
+                    let i = Int(m.indices[3 * t + c]) * 3
+                    corners.insert(SIMD3((0..<3).map { Int((Double(m.positions[i + $0]) * 1000).rounded()) }))
+                }
+            }
+            guard !corners.isEmpty else { continue }
+            var group = (faces: [face], corners: corners)
+            for other in groups where !other.corners.isDisjoint(with: corners) {
+                group.faces = other.faces + group.faces
+                group.corners.formUnion(other.corners)
+            }
+            groups.removeAll { !$0.corners.isDisjoint(with: corners) }
+            groups.append(group)
+        }
+        let out = groups.map(\.faces)
+        strengthGroupCache[faces] = (sceneRevision, out)
+        return out
+    }
+
+    /// The active test's marks: a lock on each place a body is fixed (or "On the desk" where it stands when none are), an arrow
     /// and its weight on each push. On the Motion side, the clashes. None outside Test.
     var strengthMarks: [StrengthMark] {
         if motionOpen { return motionMarks }
         guard strengthOpen, let test = activeStressTest else { return [] }
         var marks: [StrengthMark] = []
         for body in test.bodies {
-            let faces = test.held.filter { $0.body == body }
-            guard !faces.isEmpty, let a = faceAnchor(faces) else { continue }
-            marks.append(StrengthMark(id: "held-\(body)", kind: .held, faces: faces, point: a.point, normal: a.normal))
+            // One lock for two holes would sit between them, on nothing.
+            for (k, faces) in faceGroups(test.held.filter { $0.body == body }).enumerated() {
+                guard let a = faceAnchor(faces) else { continue }
+                marks.append(StrengthMark(id: "held-\(body)-\(k)", kind: .held, faces: faces, point: a.point, normal: a.normal))
+            }
         }
         let desk = deskFaces(for: test)
         if !desk.isEmpty, let a = faceAnchor(desk) {

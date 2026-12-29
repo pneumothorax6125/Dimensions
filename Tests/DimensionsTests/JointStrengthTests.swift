@@ -137,6 +137,26 @@ import simd
         #expect(throws: StressError.self) { try StressRun.run(setup, bodies: [bodies[0], bodies[1], pin].map { ($0, nil) }, bought: ["bolt"]) }
     }
 
+    /// Two plates bolted together and the upper one pulled up: the bolt and its nut squeeze them, so nothing comes apart. Without the nut
+    /// the upper plate comes off with the bolt in it, and that is still said.
+    @Test(arguments: [true, false]) func whatATightBoltSqueezesIsNotPulledApart(nutted: Bool) throws {
+        let up = SIMD3<Double>(0, 0, 1)
+        let hole = try Self.rod("hole", 5.4, from: SIMD3(0, 0, -5), along: up, 30)
+        let lower = BodyResult(id: "lower", name: "Lower", body: try Help.block("lower", SIMD3(60, 20, 5), at: .zero).body.boolean(hole, SK_CUT))
+        let upper = BodyResult(id: "upper", name: "Upper", body: try Help.block("upper", SIMD3(20, 20, 5), at: SIMD3(0, 0, 5)).body.boolean(hole, SK_CUT))
+        let bolt = BodyResult(id: "bolt", name: "Bolt", body: try Self.rod("bolt", 5, from: SIMD3(0, 0, -4), along: up, 14)
+            .boolean(Self.rod("head", 9, from: SIMD3(0, 0, 10), along: up, 4), SK_FUSE))
+        let nut = BodyResult(id: "nut", name: "Nut", body: try Self.rod("nut", 9, from: SIMD3(0, 0, -4), along: up, 4)
+            .boolean(Self.rod("bore", 5.1, from: SIMD3(0, 0, -6), along: up, 8), SK_CUT))
+        var setup = StressSetup(body: "lower", held: [try Help.face(lower) { $0.x < -30 + 1e-4 }, try Help.face(lower) { $0.x > 30 - 1e-4 }],
+                                pushes: [StressPush(faces: [try Help.face(upper) { $0.x > 10 - 1e-4 }], amount: 50, unit: .newtons, direction: .up)])
+        setup.size = .coarse
+        let bodies = nutted ? [lower, upper, bolt, nut] : [lower, upper, bolt]
+        let o = try StressRun.run(setup, bodies: bodies.map { ($0, nil) }, bought: ["bolt", "nut"])
+        print("VERIFY bolted plates, nut \(nutted): \(o.pulledApart.map { "\($0.a)–\($0.b) \($0.newtons) N" })")
+        #expect(o.pulledApart.isEmpty == nutted)
+    }
+
     /// A loose ring on a beam carries nothing and never quite settles against it while the beam bends: the vise that carried its jaw and
     /// screw like this was refused, though all of its load went straight to the hold.
     @Test(arguments: [35.0, 50, 60, 70, 80]) func aLooseRiderDoesNotStopTheTest(at x: Double) throws {

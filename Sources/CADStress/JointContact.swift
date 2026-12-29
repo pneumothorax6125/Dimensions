@@ -32,6 +32,7 @@ extension StressSolver {
             }
         }
         let still = 1e-6 * state.press
+        let moved = onAllCores(ties.count) { ties[$0].contact == nil || ties[$0].apart.isEmpty ? [:] : openings(model, ties[$0], result) }
         for (k, tie) in ties.enumerated() {
             guard let contact = tie.contact, k < result.tieForces.count else { state.apart.append([]); continue }
             var apart = tie.apart
@@ -41,7 +42,7 @@ extension StressSolver {
             }
             // One that had let go and has since gone into the other part presses again.
             if !tie.apart.isEmpty {
-                let gaps = openings(model, tie, result)
+                let gaps = moved[k]
                 let deep = 1e-3 * result.maxDisplacement
                 for node in tie.apart where (gaps[node] ?? 0) < -deep { apart.remove(node); state.settled = false }
             }

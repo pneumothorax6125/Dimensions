@@ -438,10 +438,11 @@ import simd
     }
 
     /// The picture of a workspace, and where the plate's upright corner nearest the viewer (its middle) is in it.
-    private func shown(_ model: DocumentModel, studio: Bool) async throws -> (picture: Picture, corner: SIMD2<Int>) {
+    private func shown(_ model: DocumentModel, studio: Bool, dark: Bool = false) async throws -> (picture: Picture, corner: SIMD2<Int>) {
         let host = NSHostingView(rootView: Shown(model: model, studio: studio)), size = CGSize(width: 900, height: 620)
         host.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)  // not the Mac's own, which may turn dark in the evening
         window.contentView = host
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(200))
@@ -475,7 +476,8 @@ import simd
     }
 
     /// Where parts are worked on, whichever the workspace, its corners fade softly to light and have no sharp line.
-    @Test(arguments: ["design", "strength", "motion", "print", "split", "mold"]) func cornersAreSoftInEveryWorkspace(_ name: String) async throws {
+    @Test(arguments: ["design", "strength", "motion", "print", "split", "mold"], [false, true])
+    func cornersAreSoftInEveryWorkspace(_ name: String, dark: Bool) async throws {
         let model = try await part()
         switch name {
         case "strength": model.openTest(.strength)
@@ -485,8 +487,8 @@ import simd
         case "mold": model.setWorkspace(.mold)
         default: model.setWorkspace(.design)
         }
-        let (p, c) = try await shown(model, studio: true), plain = try await shown(model, studio: false)
-        try save(p, "workspace-\(name)")
+        let (p, c) = try await shown(model, studio: true, dark: dark), plain = try await shown(model, studio: false, dark: dark)
+        try save(p, "workspace-\(name)\(dark ? "-dark" : "")")
         #expect(p.bytes != plain.picture.bytes)
         for side in [-1, 1] {
             let toward = stride(from: 16, through: 3, by: -1).map { luma(p.rgb(c.x + side * $0, c.y)) }
@@ -495,8 +497,10 @@ import simd
             #expect(without < 0.01, "\(name): \(without)")  // it is the studio light that does it
             #expect(zip(toward, toward.dropFirst()).allSatisfy { abs($0 - $1) < 0.02 }, "\(name): \(toward)")
         }
-        let line = (c.x - 4...c.x + 4).map { luma(p.rgb($0, c.y)) }.max()!
-        #expect(line < max(luma(p.rgb(c.x - 10, c.y)), luma(p.rgb(c.x + 10, c.y))) + 0.045, "\(name): \(line)")
+        // A line is a jump from one pixel to the next, right on the corner; the light itself may be brighter in the dark look than in the light one.
+        let over = (c.x - 10...c.x + 10).map { luma(p.rgb($0, c.y)) }
+        #expect(zip(over, over.dropFirst()).allSatisfy { abs($0 - $1) < 0.015 }, "\(name): \(over)")
+        #expect(over.max()! < max(over.first!, over.last!) + 0.06, "\(name): \(over)")
     }
 
     /// Render and Print's Layers have a light of their own: the switch changes not a pixel there.

@@ -9,12 +9,38 @@ import simd
 
 /// At a perfectly sharp inner corner the worked-out stress has no limit: the finer the mesh, the higher it reads, and it says nothing about
 /// the part. A printed corner is as round as the plastic line it is made of, and what counts is the stress a little way in. So a corner is
-/// meshed finely, judged from `reach` off it, and its own reading is told apart.
+/// meshed finely, judged from a little way off it, and its own reading is told apart.
 enum StressCorners {
-    typealias Edge = (a: SIMD3<Double>, b: SIMD3<Double>)
+    /// A piece of a sharp corner, and how far off it the plastic is judged, mm.
+    struct Edge {
+        var a: SIMD3<Double>, b: SIMD3<Double>
+        var reach = StressCorners.reach
+    }
 
-    /// mm from a sharp corner to where it is judged: about a line and a half of a 0.4 mm nozzle.
+    /// mm from a sharp corner to where it is judged at the least, and always for the bond between the layers; also how finely it is meshed.
     static let reach = 0.7
+
+    /// A corner is judged no further off than this share of the part's thickness there. Up to it an arm out of a plate still reads
+    /// what the beam formula gives for its root, to within a tenth; the bars that were broken were 15 mm thick at the notch, and judged closer in than this.
+    static let shareOfThickness = 0.25
+
+    /// The corners of a part, each with its reach: the plastic's own (`PrintMaterial.cornerReach`), or less where the part is thin.
+    static func edges(_ surface: SurfaceMesh, _ material: PrintMaterial) -> [Edge] {
+        let sharp = surface.sharpInnerEdges()
+        guard material.cornerReach > reach else { return sharp.map { Edge(a: $0.a, b: $0.b) } }
+        var reaches = [Double](repeating: reach, count: sharp.count)
+        reaches.withUnsafeMutableBufferPointer { buffer in
+            nonisolated(unsafe) let made = buffer
+            DispatchQueue.concurrentPerform(iterations: sharp.count) { i in
+                let e = sharp[i], middle = (e.a + e.b) / 2, off = 0.05
+                // Through what stands on either face (just beside the corner, not along the other face), and straight in from the corner.
+                let thick = min(surface.depth(from: middle + off * (e.m - e.n), along: -e.n), surface.depth(from: middle + off * (e.n - e.m), along: -e.m),
+                                surface.depth(from: middle - off * simd_normalize(e.n + e.m), along: -simd_normalize(e.n + e.m)))
+                made[i] = min(max(shareOfThickness * thick, reach), material.cornerReach)
+            }
+        }
+        return zip(sharp, reaches).map { Edge(a: $0.a, b: $0.b, reach: $1) }
+    }
 
     static func distance(_ p: SIMD3<Double>, _ e: Edge) -> Double {
         let d = e.b - e.a, t = min(max(simd_dot(p - e.a, d) / max(simd_length_squared(d), 1e-18), 0), 1)
@@ -38,7 +64,7 @@ enum StressCorners {
         return out
     }
 
-    /// The nodes nearer a sharp corner than `reach`, where the mesh is fine enough there to have others just beyond them. On a coarse mesh
+    /// The nodes nearer a sharp corner than its reach, where the mesh is fine enough there to have others just beyond them. On a coarse mesh
     /// there are none, and the corner's own reading has to do.
     static func zone(_ mesh: TetMesh, nodes: Range<Int>, elements: Range<Int>, edges: [Edge]) -> Set<Int> {
         guard !edges.isEmpty else { return [] }
@@ -47,24 +73,24 @@ enum StressCorners {
         func key(_ p: SIMD3<Double>) -> SIMD3<Int> { SIMD3(Int((p.x / cell).rounded(.down)), Int((p.y / cell).rounded(.down)), Int((p.z / cell).rounded(.down))) }
         var grid: [SIMD3<Int>: [Int]] = [:]
         for (i, e) in edges.enumerated() {
-            let lo = key(simd_min(e.a, e.b) - reach), hi = key(simd_max(e.a, e.b) + reach)
+            let lo = key(simd_min(e.a, e.b) - e.reach), hi = key(simd_max(e.a, e.b) + e.reach)
             for x in lo.x...hi.x { for y in lo.y...hi.y { for z in lo.z...hi.z { grid[SIMD3(x, y, z), default: []].append(i) } } }
         }
-        var near = Set<Int>()
+        var near: [Int: Double] = [:]  // with the widest reach it is within
         for k in nodes {
             let p = mesh.nodes[k]
-            if (grid[key(p)] ?? []).contains(where: { distance(p, edges[$0]) < reach }) { near.insert(k) }
+            if let r = (grid[key(p)] ?? []).lazy.filter({ distance(p, edges[$0]) < edges[$0].reach }).map({ edges[$0].reach }).max() { near[k] = r }
         }
         guard !near.isEmpty else { return [] }
         var rough = Set<Int>()
         for e in mesh.elements[elements] {
-            let mine = e.n.map(Int.init).filter(near.contains)
+            let mine = e.n.map(Int.init).filter { near[$0] != nil }
             guard !mine.isEmpty else { continue }
             let c = e.n.prefix(4).map { mesh.nodes[Int($0)] }
             let longest = (0..<4).flatMap { i in (0..<i).map { simd_distance(c[i], c[$0]) } }.max() ?? 0
-            if longest > 3 * reach { rough.formUnion(mine) }
+            rough.formUnion(mine.filter { longest > 3 * near[$0]! })
         }
-        return near.subtracting(rough)
+        return Set(near.keys).subtracting(rough)
     }
 
     /// Points on the small full rounds of a part (holes, pegs), and how finely to mesh there so that they are round and not six-sided.

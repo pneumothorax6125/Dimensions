@@ -31,10 +31,17 @@ public struct PrintMaterial: Sendable, Equatable {
     /// Rubbery: it bends out of shape long before it breaks, so `strength` is the stress up to which the test can be trusted, not
     /// where it breaks, and the result talks about bending.
     public var soft = false
+    /// mm from a sharp inner corner to where the stress in the plastic is judged, in a part thick enough for it (see `StressCorners`).
+    /// 0.7, about a line and a half of a 0.4 mm nozzle, is A DESIGN VALUE.
+    ///
+    /// PLA's 2.3 is measured: half the critical distance of 4.6 mm that Ahmed and Susmel fitted to about a hundred notched and cracked bars of
+    /// printed PLA, pulled and bent (2018, doi:10.1111/ffe.12746). Their pulled bars broke at nearly the stress of plain ones, however sharp the notch.
+    /// All were printed flat, so it says nothing about a corner pulled across the layers.
+    public var cornerReach = 0.7
 
     public init(name: String, youngsModulus: Double, poisson: Double, strength: Double, layerFactor: Double,
-                heldFraction: Double = 0.3, compressionFactor: Double = 1, soft: Bool = false) {
-        self.soft = soft
+                heldFraction: Double = 0.3, compressionFactor: Double = 1, soft: Bool = false, cornerReach: Double = 0.7) {
+        self.soft = soft; self.cornerReach = cornerReach
         self.name = name; self.youngsModulus = youngsModulus; self.poisson = poisson
         self.strength = strength; self.layerFactor = layerFactor; self.heldFraction = heldFraction
         self.compressionFactor = compressionFactor
@@ -44,7 +51,7 @@ public struct PrintMaterial: Sendable, Equatable {
     // noted beside each. The sheets give no Poisson's ratio; those are typical values for the plastic. The sheets test solid
     // bars (PLA's also annealed and dried), so the across-the-layers figure is a best case for a real part.
     static let pla = PrintMaterial(name: "PLA", youngsModulus: 2580, poisson: 0.36, strength: 35, layerFactor: 31.0 / 35,
-                                   compressionFactor: 1.5)  // PLA Basic V3.0
+                                   compressionFactor: 1.5, cornerReach: 2.3)  // PLA Basic V3.0
     static let petg = PrintMaterial(name: "PETG", youngsModulus: 2780, poisson: 0.38, strength: 51, layerFactor: 35.0 / 51) // PETG Basic V3.0 (reformulated)
     static let petgHF = PrintMaterial(name: "PETG HF", youngsModulus: 1810, poisson: 0.38, strength: 34, layerFactor: 23.0 / 34) // PETG HF V1.0
     static let abs = PrintMaterial(name: "ABS", youngsModulus: 2200, poisson: 0.35, strength: 41, layerFactor: 32.0 / 41)  // ABS V2.0

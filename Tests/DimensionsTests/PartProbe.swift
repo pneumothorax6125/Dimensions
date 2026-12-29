@@ -24,6 +24,18 @@ import Testing
             doc.features = steps.compactMap { id in doc.features.first { $0.id == id } }
         }
         let cache = RegenCache()
+        // PART_CHECK=1: only how long building it takes, and looking for faulty solids after that (on bodies nothing has looked at yet).
+        if Self.environment["PART_CHECK"] != nil {
+            let clock = ContinuousClock()
+            var r = RegenResult()
+            print("PROBE built in \(clock.measure { r = Regenerator.regenerate(doc) })")
+            for b in r.bodies {
+                var sound = false
+                let took = clock.measure { sound = b.body.isValid }
+                print("PROBE \(b.name), \(b.body.faceNames.count) faces: \(sound ? "sound" : "FAULTY"), looked at in \(took)")
+            }
+            return
+        }
         for n in 1...doc.features.count {
             doc.rollback = n
             let r = Regenerator.regenerate(doc, cache: cache), f = doc.features[n - 1]

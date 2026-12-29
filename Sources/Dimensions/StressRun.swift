@@ -84,7 +84,9 @@ struct StressOutcome: @unchecked Sendable {
     var weakestNode: Int?
     /// That spot is at a sharp inner corner, which a round would ease.
     var weakestInCorner = false
-    /// The mesh nodes left out of the margins: where it is held fast, and right in a sharp inner corner.
+    /// That spot is in the sparse infill, not in the walls: thicker plastic elsewhere does less for it than more infill.
+    var weakestInInfill = false
+    /// The mesh nodes left out of the layers' margin: where it is held fast, and right in a sharp inner corner.
     var heldNodes: Set<Int> = []
     /// The layer directions the user chose in Print (This Side Down), as the run was given them.
     var pickedUps: [FeatureID: SIMD3<Double>] = [:]
@@ -126,7 +128,7 @@ enum StressRun {
         var needed: Double?
         /// Solved, checked for a part that is free to swing, and with a push by a distance brought to that distance.
         func solved(_ prepared: Prepared, pass: Double) throws -> StressResult {
-            let result: StressResult
+            var result: StressResult
             do {
                 result = try StressSolver.solve(prepared.model, progress: { step(pass)(0.2 + 0.8 * $0) }, stop: { ticket?.isCancelled == true })
             } catch StressError.unstable where prepared.jointed {
@@ -137,6 +139,7 @@ enum StressRun {
                 func moves(_ p: StressOutcome.Part) -> Double { p.nodes.reduce(0) { max($0, simd_length(result.displacement[$1])) } }
                 throw StressError.swings(prepared.parts.max { moves($0) < moves($1) }?.name ?? "")
             }
+            result = infillJudged(result, prepared, fill, up: up)
             guard let push = setup.pushes.first, push.byDistance else { return result }
             let (moved, way) = prepared.moved(by: result)
             guard moved > 1e-9, simd_length(way) > 0 else { throw StressError.distanceMeetsNothing }
@@ -165,14 +168,14 @@ enum StressRun {
         var parts = prepared.parts
         // Where a face is held fast the stress at its edges grows without limit as the mesh gets finer: the margins go by
         // the rest of the part, and that spot's stress is kept apart.
-        let held = model.heldZone(), zone = held.union(prepared.cornerNodes)
+        let held = model.heldZone(), zone = held.union(prepared.cornerNodes), layerZone = held.union(prepared.layerCornerNodes)
         for (k, part) in parts.enumerated() {
             let up = ups[k]
             parts[k].layersUp = up
             parts[k].cornerStress = part.nodes.lazy.filter { prepared.cornerNodes.contains($0) && !held.contains($0) }
                 .map { part.material.equivalent(result.nodeStress[$0]) }.max() ?? 0
             let worst = result.peak({ part.material.equivalent($0) }, nodes: part.nodes, outside: zone)
-            let demand = result.peak({ layerDemand($0, up: up) }, nodes: part.nodes, outside: zone).away
+            let demand = result.peak({ layerDemand($0, up: up) }, nodes: part.nodes, outside: layerZone).away
             parts[k].margin = part.material.strength / max(worst.away, 1e-12)
             parts[k].heldStress = part.nodes.lazy.filter(held.contains).map { part.material.equivalent(result.nodeStress[$0]) }.max() ?? 0
             parts[k].layerMargin = demand > 1e-12 ? part.material.strength * part.material.layerFactor / demand : .infinity
@@ -185,11 +188,13 @@ enum StressRun {
                                                triangles: tris)
             }
         }
-        // The one spot the result is about, as the colours show it.
+        // The one spot the result is about: where the smaller of its two margins comes from.
         let weakestNode = parts.min { $0.leastMargin < $1.leastMargin }.flatMap { part -> Int? in
-            let away = part.nodes.filter { !zone.contains($0) }
-            return (away.isEmpty ? Array(part.nodes) : away).map { ($0, StressView.work(result.nodeStress[$0], part.material, up: part.layersUp)) }
-                .max { $0.1 < $1.1 }?.0
+            let byLayers = part.layerMargin < part.margin, out = byLayers ? layerZone : zone
+            let away = part.nodes.filter { !out.contains($0) }
+            return (away.isEmpty ? Array(part.nodes) : away).map {
+                ($0, byLayers ? layerDemand(result.nodeStress[$0], up: part.layersUp) : part.material.equivalent(result.nodeStress[$0]))
+            }.max { $0.1 < $1.1 }?.0
         }
         var deskRoom: Double?
         if model.desk != nil, let f = try model.footings(down: setup.down.vector).min(by: { $0.room / $0.width < $1.room / $1.width }),
@@ -202,10 +207,13 @@ enum StressRun {
                              held: Set(setup.held), pushed: Set(setup.pushes.flatMap(\.faces)), deskRoom: deskRoom)
         outcome.weakestNode = weakestNode
         if let k = weakestNode, let part = parts.firstIndex(where: { $0.nodes.contains(k) }) {
-            let near = max(2 * StressCorners.reach, prepared.cornerNodes.isEmpty ? prepared.diagonal / 60 : 0)
-            outcome.weakestInCorner = prepared.corners[part].contains { StressCorners.distance(model.mesh.nodes[k], $0) < near }
+            let near = prepared.cornerNodes.isEmpty ? prepared.diagonal / 60 : 0
+            outcome.weakestInCorner = prepared.corners[part].contains { StressCorners.distance(model.mesh.nodes[k], $0) < max($0.reach + StressCorners.reach, near) }
+            let p = parts[part]
+            outcome.weakestInInfill = !bought.contains(p.id)
+                && fill?.infillNodes(model.mesh, nodes: k..<k + 1, faces: p.faces, up: p.layersUp, body: p.id).isEmpty == false
         }
-        outcome.heldNodes = zone
+        outcome.heldNodes = layerZone
         outcome.jointed = prepared.jointed
         outcome.balanced = model.balanced
         outcome.neededForce = needed
@@ -231,6 +239,20 @@ enum StressRun {
                               fill: fill, onDesk: onDesk, ticket: ticket, progress: progress)
         outcome.pickedUps = layersUp
         return outcome
+    }
+
+    /// `result` with the stress in the infill as the infill feels it (see `PrintFill.infillStress`).
+    static func infillJudged(_ result: StressResult, _ prepared: Prepared, _ fill: PrintFill?, up: (FeatureID) -> SIMD3<Double>) -> StressResult {
+        guard let fill, !fill.isSolid else { return result }
+        var out = result
+        for part in prepared.parts where part.material != .steel {
+            let up = up(part.id)
+            for k in fill.infillNodes(prepared.model.mesh, nodes: part.nodes, faces: part.faces, up: up, body: part.id) {
+                out.nodeStress[k] = fill.infillStress(result.nodeStress[k], part.material, up: up)
+            }
+        }
+        out.maxVonMises = out.nodeStress.map(\.vonMises).max() ?? 0
+        return out
     }
 
     /// MPa, how hard the print layers (normal `up`) are worked: the pull across them and the slide along them together,
@@ -454,6 +476,8 @@ enum StressRun {
         /// Each body's sharp inner corners, and the nodes too near one to be judged by (see `StressCorners`).
         var corners: [[StressCorners.Edge]] = []
         var cornerNodes: Set<Int> = []
+        /// The same for the bond between the layers, which is judged closer in: the broken bars say nothing about it.
+        var layerCornerNodes: Set<Int> = []
 
         /// How far the first weight's faces go its way, on average, and that way.
         func moved(by result: StressResult) -> (Double, SIMD3<Double>) {
@@ -586,7 +610,7 @@ enum StressRun {
                 j.body == id ? coarse.names[Int(j.face)] : j.onto == id ? coarse.names[Int(j.ontoFace)] : nil
             }
             let gluedHere = gluedNames.compactMap { fine.names.firstIndex(of: $0).map(UInt32.init) }
-            let sharp = bought.contains(id) ? [] : fine.surface.sharpInnerEdges()
+            let sharp = bought.contains(id) ? [] : StressCorners.edges(fine.surface, material)
             // Finer near the faces that matter: a point on every few of their triangles.
             let touched = Set(held + pushed.flatMap { $0 } + gluedHere)
             let tris = fine.surface.triangles, pos = fine.surface.positions
@@ -765,13 +789,14 @@ enum StressRun {
                 model.ribs[k] = fill.ribs(up: up(id))
             }
         }
-        var zone = Set<Int>()
+        var zone = Set<Int>(), layerZone = Set<Int>()
         for k in included.indices {
-            let end = k + 1 < included.count ? joined.elementStart[k + 1] : mesh.elements.count
-            zone.formUnion(StressCorners.zone(mesh, nodes: parts[k].nodes, elements: joined.elementStart[k]..<end, edges: corners[k]))
+            let elements = joined.elementStart[k]..<(k + 1 < included.count ? joined.elementStart[k + 1] : mesh.elements.count)
+            zone.formUnion(StressCorners.zone(mesh, nodes: parts[k].nodes, elements: elements, edges: corners[k]))
+            layerZone.formUnion(StressCorners.zone(mesh, nodes: parts[k].nodes, elements: elements, edges: corners[k].map { .init(a: $0.a, b: $0.b) }))
         }
         return Prepared(model: model, parts: parts, holdOf: holdOf, missing: missing, diagonal: simd_length(hi - lo),
-                        resting: resting, pushed: (firstFaces, firstWay), corners: corners, cornerNodes: zone)
+                        resting: resting, pushed: (firstFaces, firstWay), corners: corners, cornerNodes: zone, layerCornerNodes: layerZone)
     }
 
     /// The height of the lowest point of these surfaces, up being against `down`.

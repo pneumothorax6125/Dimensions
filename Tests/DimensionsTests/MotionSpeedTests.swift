@@ -55,6 +55,22 @@ import simd
         #expect(measured.count >= 5, "\(measured.count)")  // the rod in the nut at each position, and the nut and the post once
     }
 
+    /// A gearbox's housing comes after the gears that turn, so it was built anew at every position, and measured anew against everything.
+    @Test func whatStandsStillIsMeasuredOnceThoughBuiltAnew() throws {
+        func post(_ id: String, at u: String) -> Feature {
+            Feature(id: id, name: id, .primitive(PrimitiveFeature(kind: .cylinder, plane: .xy, u: u, height: "20 mm", diameter: "5 mm", operation: .newBody)))
+        }
+        var d = try screw(room: "0.6")
+        d.features += [post("one", at: "40 mm"), post("two", at: "46 mm")]
+        var posts = 0
+        let o = try MotionCheck.run(d, parameter: "Turn", from: "0", to: "90", steps: 3, pairs: [.init("one", "two")], apart: { a, b in
+            if [a, b].allSatisfy({ ($0.volume - 392.7).magnitude < 1 }) { posts += 1 }
+            return try a.distance(.body, to: b, .body)
+        })
+        #expect(posts == 1, "\(posts) times")
+        #expect(o.steps.allSatisfy { abs(($0.gaps.first?.distance ?? 0) - 1) < 1e-6 } && o.moved == ["rod"], "\(o.moved)")
+    }
+
     /// Check Design asked of every sliver of a thread which end has air beyond it, which it has no use for: half a minute on a vise.
     @Test func checkingAThreadedPartAsksOnlyForWhatItNeeds() throws {
         let nut = try #require(Regenerator.regenerate(try screw(room: "0.6")).body("nut"))

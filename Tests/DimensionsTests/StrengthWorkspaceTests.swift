@@ -139,6 +139,19 @@ import simd
         #expect(model.strengthMarks.isEmpty)
     }
 
+    /// Fixed at both its ends a post has a lock on each, not one halfway up; faces that meet share one.
+    @Test func eachFixedPlaceHasItsOwnLock() async throws {
+        let (model, face) = try await posts()
+        model.click(face(0, 0), additive: false)
+        model.click(face(0, 50), additive: true)
+        model.holdSelectedFaces()
+        let locks = model.strengthMarks.filter { $0.kind == .held }
+        #expect(locks.map(\.point.z).sorted() == [0, 50], "\(locks.map(\.point))")
+        #expect(Set(locks.map(\.id)).count == 2)
+        let all = model.meshes[0].mesh.faceNames.map { FaceRef(body: "a", face: $0) }
+        #expect(model.faceGroups(all).count == 1, "a block's faces all meet")
+    }
+
     /// Two posts under one stiff weight, run in the app: both are tested and colour together, each with its share.
     @Test func aTestOfTwoBodiesRunsAndShowsBoth() async throws {
         let (model, face) = try await posts()

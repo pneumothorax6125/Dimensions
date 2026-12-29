@@ -67,6 +67,37 @@ import simd
         #expect(across > 1.05 * along, "pulled between its lines a grid folds")
     }
 
+    /// Test bars printed in PLA Basic on a Bambu Lab P1S with a grid and the usual walls and layers, pulled by Sherrill and Bishay (2026,
+    /// doi:10.3390/polym18233004, their data sheet): share of the full bar's weight, stiffness in GPa and the stress each broke at in MPa,
+    /// over the whole 13 × 3.2 mm. The weight shows that walls and layers are counted right; the strength follows from them and the infill's
+    /// share, all breaking at the same stretch.
+    @Test func gridBarsBreakWhereMeasured() {
+        for (infill, weight, stiff, strong) in [(0.1, 6.09 / 9.96, 1.355, 18.5), (0.2, 6.51 / 9.96, 1.435, 20.6), (0.3, 7.01 / 9.96, 1.52, 22.2)] {
+            let fill = PrintFill(wallLoops: 2, lineWidth: 0.42, top: 1, bottom: 0.6, infill: infill)
+            let inside = (13 - 2 * fill.walls) * (3.2 - fill.top - fill.bottom) / (13 * 3.2)
+            let share = 1 - inside + fill.core * inside, heavy = 1 - inside + infill * inside
+            print("GRID BAR \(infill): weight \(heavy) (\(weight)), stiffness \(2.58 * share) (\(stiff)), strength \(35 * share) (\(strong))")
+            #expect(abs(heavy / weight - 1) < 0.05)
+            #expect(abs(2.58 * share / stiff - 1) < 0.1)
+            #expect(abs(35 * share / strong - 1) < 0.1)
+        }
+    }
+
+    /// Bare blocks of gyroid, pressed: Bean, Lopez-Anido and Vel 2022 (doi:10.3390/app12042180, table 1), by their weighed density, against
+    /// their solid block brought up to full density. And pulled at 15 %: Sherrill and Bishay 2026 (doi:10.3390/polym18233004), 0.143 of 2.58 GPa.
+    @Test func aGyroidIsAsStiffAsMeasured() {
+        let solid = 2300 / 0.94
+        let measured = [(0.15, 143.0 / 2580), (0.22, 145 / solid), (0.25, 191 / solid), (0.47, 490 / solid), (0.51, 520 / solid)]
+        for (density, share) in measured {
+            var fill = PrintFill(wallLoops: 2, lineWidth: 0.42, top: 1, bottom: 0.6, infill: density)
+            let square = fill.core
+            fill.gyroid = true
+            print("GYROID \(density): measured \(share), counted \(fill.core), by the square \(square)")
+            #expect(fill.core < 1.07 * share, "not stiffer than measured, but for the blocks' own scatter")
+            #expect(abs(fill.core - share) < abs(square - share), "nearer than the square")
+        }
+    }
+
     /// Less infill bends more, and any print bends more than the solid part.
     @Test func lessInfillBendsMore() throws {
         let size = SIMD3<Double>(80, 20, 16)

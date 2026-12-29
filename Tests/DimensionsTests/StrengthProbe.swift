@@ -36,11 +36,19 @@ import Testing
                 for b in built.bodies.dropFirst(i + 1) { print("APART \(a.id) \(b.id) \(try a.body.distance(.body, to: b.body, .body))") }
             }
         }
-        for test in doc.stressTests {
+        // STRENGTH_TEST="Test 1": only that one.
+        for test in doc.stressTests where ProcessInfo.processInfo.environment["STRENGTH_TEST"].map({ $0 == test.name }) ?? true {
             // The infill's share is its square; `stiff` gives it the whole 15 %, the most it can be (straight along its walls).
             var stiff = PrintFill(nil)
             stiff.infill = stiff.infill.squareRoot()
-            for (name, fill) in [("solid", nil), ("2 walls, 15 %", PrintFill(nil)), ("infill at its stiffest", stiff)] as [(String, PrintFill?)] {
+            var gyroid = PrintFill(nil)
+            (gyroid.uprightInfill, gyroid.infillLines, gyroid.gyroid) = (false, [], true)
+            for (name, fill) in [("solid", nil), ("2 walls, 15 %", PrintFill(nil)), ("infill at its stiffest", stiff), ("gyroid", gyroid),
+                                 ("Bambu Studio's settings", PrintFill(BambuStudioProcess.read()))] as [(String, PrintFill?)]
+            // STRENGTH_FILL=solid: only that one.
+            where ProcessInfo.processInfo.environment["STRENGTH_FILL"].map({ name.contains($0) }) ?? true {
+                let clock = ContinuousClock(), began = clock.now
+                defer { print("PROBE   took \(clock.now - began)") }
                 // STRENGTH_UP=0,1,0: every body printed with that way up.
                 let way = (ProcessInfo.processInfo.environment["STRENGTH_UP"] ?? "").split(separator: ",").compactMap { Double($0) }
                 let ups = way.count == 3 ? Dictionary(uniqueKeysWithValues: bodies.map { ($0.body.id, SIMD3(way[0], way[1], way[2])) }) : [:]

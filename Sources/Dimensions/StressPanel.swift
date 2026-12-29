@@ -35,7 +35,7 @@ enum StressPanel {
         }
         var answer = o.material.soft ? softAnswer(worst, maxBend: o.result.maxDisplacement, bendsTooFar: o.bendsTooFar, longTerm: longTerm)
             : Answer(verdict: verdict(worst), value: "\(times(worst))×", tone: tone(worst), line: plainLine(worst, longTerm: longTerm),
-                     advice: advice(worst, layersFirst: o.layerMargin < o.margin, inCorner: o.weakestInCorner))
+                     advice: advice(worst, layersFirst: o.layerMargin < o.margin, inCorner: o.weakestInCorner, inInfill: o.weakestInInfill))
         if tape, tapeUnchecked(o), answer.tone == .good {
             answer.tone = .caution
             answer.verdict = "Tape not checked"
@@ -86,9 +86,13 @@ enum StressPanel {
     }
 
     /// What to do about it. The view shows where: red is at its limit. `inCorner`: the spot is at a sharp inner corner; anywhere else there
-    /// is none to round.
-    static func advice(_ worst: Double, layersFirst: Bool, inCorner: Bool) -> String {
+    /// is none to round. `inInfill`: it is in the sparse inside, which the print settings change and the design hardly does.
+    static func advice(_ worst: Double, layersFirst: Bool, inCorner: Bool, inInfill: Bool = false) -> String {
         if worst >= comfortable { return "Strong enough for this weight. Now see how it prints." }
+        if inInfill, !inCorner {
+            return "The light infill inside gives way first, not the walls. Print it with more infill or more walls. "
+                + "The number follows infill that was printed and broken in published tests; your own print may differ a little."
+        }
         let layers = layersFirst ? "It would split between its printed layers first. " : ""
         return layers + (inCorner ? "Round the sharp inner corner at its weakest spot with a fillet, or make it thicker there."
                          : "Make it thicker at its weakest spot. The view marks it.")
@@ -98,7 +102,7 @@ enum StressPanel {
     static func cornerLine(cornerStress: Double, awayStress: Double) -> String? {
         guard cornerStress > 1.15 * awayStress else { return nil }
         return "Right in the sharp inner corner the stress reads higher, about \(StrengthWeight.number(cornerStress, digits: 0...0)) MPa. "
-            + "No printed corner is that sharp, so the margin goes by the stress \(StrengthWeight.number(StressCorners.reach, digits: 1...1)) mm off it. A fillet there still helps."
+            + "No printed corner is that sharp, so the margin goes by the stress a little way off it. A fillet there still helps."
     }
 
     /// Under every result: what kind of answer it is, and what it took for granted.
