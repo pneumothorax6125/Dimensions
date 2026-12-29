@@ -72,6 +72,37 @@ import Testing
                 == "This shape couldn't be made at this size. Try a slightly smaller or larger value.")
     }
 
+    /// Rounding a line that has no corner said "try a slightly smaller or larger value", after trying five of them itself.
+    @Test func roundingASmoothSeamSaysThereIsNoCorner() async throws {
+        let model = DocumentModel(document: .demo())
+        try await settle(model)
+        let seam = try #require(model.smoothEdgePicks().first)
+        let steps = model.document.features.count
+        for fillet in [true, false] {
+            model.alert = nil
+            model.selection = [PickID(raw: seam)]
+            #expect(model.addEdgeFeature(fillet: fillet))
+            try await settle(model)
+            #expect(model.alert?.message.hasPrefix("There is no corner here") == true, "\(model.alert?.message ?? "nothing said")")
+            #expect(model.document.features.count == steps)
+        }
+    }
+
+    /// An edge that can't be rounded at any size is not answered with "try a smaller one".
+    @Test func anEdgeNoSizeFitsIsNotToldToTryASmallerOne() async throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("docs/examples/headphone-stand.dimensions")
+        let model = DocumentModel(document: try CADDocument.decode(Data(contentsOf: file)))
+        try await settle(model)
+        let body = try #require(model.meshes.first { $0.id == "saddle" })
+        let edge = try #require(body.mesh.edgeNames.firstIndex(of: "saddle.end|waist.side.front"))
+        model.selection = [PickID(body: body.index, edge: edge)]
+        #expect(model.addEdgeFeature(fillet: true))
+        for _ in 0..<8 { try await settle(model) }
+        let said = try #require(model.alert?.message)
+        #expect(said.hasPrefix("Even 0.0625 mm doesn't work on this edge"), Comment(rawValue: said))
+    }
+
     @Test func thePrintCheckNamesABrokenStepPlainlyAndAClickOpensIt() async throws {
         #expect(PrintCheckPanel.advice["FEATURE_ERROR"] == "Open that step and fix it, or delete it.")
         let model = try await lostEdge()

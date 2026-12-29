@@ -82,6 +82,21 @@ public enum BambuStudioSlicer {
         return Presets(machine: machine, process: process, filaments: filaments)
     }
 
+    /// Bambu Studio's preset of a filament line ("PETG HF") for the picked printer, named as the preset of the picked filament is. Nil when
+    /// it has none.
+    public static func filamentPreset(line: String, in presets: Presets, folder: URL = BambuStudioPrinter.defaultFolder) -> String? {
+        guard let picked = presets.filaments.first, let at = picked.range(of: " @") else { return nil }
+        let printer = String(picked[at.lowerBound...])  // " @BBL P2S 0.4 nozzle"
+        let bare = printer.replacing(#/ [0-9.]+ nozzle$/#, with: "")
+        // Which nozzle is only in the name where a line has a preset for each; the machine's name always has it.
+        let nozzle = presets.machine.firstMatch(of: #/ [0-9.]+ nozzle$/#).map { String($0.output) } ?? " 0.4 nozzle"
+        let library = ProfileLibrary(folder: folder, kind: .filament)
+        return [bare + nozzle, bare].map { "Bambu \(line)\($0)" }.first { name in
+            guard let own = library.ownFile(name) else { return false }
+            return (own["compatible_printers"] as? [String])?.contains(presets.machine) ?? true
+        }
+    }
+
     /// A preset with everything it inherits filled in: its parents' settings first, then the templates it includes, then its
     /// own, which win. The result has no "inherits" or "include" left, so Bambu Studio's command line reads it whole.
     public static func resolvedProfile(_ kind: Kind, named name: String, in folder: URL = BambuStudioPrinter.defaultFolder) throws
@@ -261,6 +276,11 @@ public enum BambuStudioSlicer {
                 return ((try? fm.contentsOfDirectory(atPath: base.path)) ?? []).sorted()
                     .map { base.appendingPathComponent($0).appendingPathComponent(kind.rawValue) }
             }
+        }
+
+        /// The profile in the file of that name, without reading any other.
+        func ownFile(_ name: String) -> [String: Any]? {
+            kindFolders.lazy.compactMap { Self.json($0.appendingPathComponent("\(name).json")) }.first
         }
 
         private static func json(_ url: URL) -> [String: Any]? {

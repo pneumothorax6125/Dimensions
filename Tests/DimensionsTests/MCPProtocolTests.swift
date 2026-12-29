@@ -174,6 +174,22 @@ import Testing
         #expect(status(Data(repeating: 65, count: HTTPRequestParser.maxHeaderBytes + 10)) == 431)
     }
 
+    /// A connection that is kept open carries one request after another. Once they came to more than 16 KB together, the next one was turned
+    /// away with "The headers are too long", and what it asked for (an undo, a size change) was lost.
+    @Test func aLongConversationIsNotTakenForLongHeaders() {
+        let one = Data("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:1\r\nContent-Length: 3000\r\n\r\n".utf8) + Data(repeating: 32, count: 3000)
+        var buffer = Data()
+        for n in 1...12 {
+            buffer.append(one)
+            guard case .request(let request, let consumed) = HTTPRequestParser.parse(buffer) else {
+                Issue.record("request \(n) was turned away: \(HTTPRequestParser.parse(buffer))")
+                return
+            }
+            #expect(request.body.count == 3000 && consumed == one.count)
+            buffer.removeFirst(consumed)
+        }
+    }
+
     @Test func aResponseSerializesWithItsLengthAndConnection() {
         let text = String(data: HTTPResponse.json(Data("{}".utf8)).serialized(), encoding: .utf8) ?? ""
         #expect(text.hasPrefix("HTTP/1.1 200 OK\r\n") && text.contains("Content-Length: 2\r\n") && text.contains("Connection: keep-alive\r\n"))

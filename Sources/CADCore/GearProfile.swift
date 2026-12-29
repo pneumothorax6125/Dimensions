@@ -5,7 +5,8 @@
 // overshoot, and `flankTolerance` bounds how far the fitted flank strays from the true involute.
 // Tips and roots are arcs about the gear's centre. Where the root circle lies
 // inside the base circle (below about 41 teeth at 20°): the flank then starts with a short radial line down
-// to the root. There is no undercut or root fillet.
+// to the root. There is no undercut. Where a tooth meets the root it is rounded, 0.38 modules as in the standard gear rack: a sharp
+// corner there is where a tooth breaks off. The round stays below where the other gear's tips reach.
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
@@ -20,10 +21,12 @@ public struct GearSpec: Equatable, Sendable {
     public var backlash: Double
     /// Diameter of the hole through the centre, in mm; 0 for none.
     public var boreDiameter: Double
+    /// The teeth are rounded where they meet the root.
+    public var roundRoot: Bool
 
-    public init(teeth: Int, module: Double, pressureAngle: Double = 20 * .pi / 180, backlash: Double = 0, boreDiameter: Double = 0) {
+    public init(teeth: Int, module: Double, pressureAngle: Double = 20 * .pi / 180, backlash: Double = 0, boreDiameter: Double = 0, roundRoot: Bool = true) {
         self.teeth = teeth; self.module = module; self.pressureAngle = pressureAngle
-        self.backlash = backlash; self.boreDiameter = boreDiameter
+        self.backlash = backlash; self.boreDiameter = boreDiameter; self.roundRoot = roundRoot
     }
 
     public static let minTeeth = 6, maxTeeth = 200
@@ -104,9 +107,41 @@ public enum GearProfile {
         // The right flank (the one at the smaller angle) from root to tip, as Béziers.
         func involute(_ t: Double) -> SIMD2<Double> { rotate(SIMD2(rb * (cos(t) + t * sin(t)), rb * (sin(t) - t * cos(t))), -halfBase) }
         func velocity(_ t: Double) -> SIMD2<Double> { rotate(SIMD2(rb * t * cos(t), rb * t * sin(t)), -halfBase) }
+
+        // The round at the foot of the right flank: a circle that touches the root circle from outside and the flank, or the radial line
+        // under it. `foot`: where it meets the root; `from`: where on the involute the flank starts then; `onLine`: where on the line.
+        struct Round { var foot: SIMD2<Double>, handles: [SIMD2<Double>], end: SIMD2<Double>, from: Double?, middle: Double }
+        func round(_ rho: Double) -> Round? {
+            func made(_ c: SIMD2<Double>, _ end: SIMD2<Double>, _ along: SIMD2<Double>, _ from: Double?) -> Round {
+                let foot = c * (rf / vlen(c)), u = foot - c, v = end - c
+                let sweep = acos(max(-1, min(1, (u.x * v.x + u.y * v.y) / (rho * rho)))), k = 4 / 3 * tan(sweep / 4) * rho
+                return Round(foot: foot, handles: [foot + SIMD2(-foot.y, foot.x) * (k / rf), end - along * k], end: end, from: from, middle: atan2(c.y, c.x))
+            }
+            func way(_ t: Double) -> SIMD2<Double> { rotate(SIMD2(cos(t), sin(t)), -halfBase) }
+            let along = (rf * rf + 2 * rf * rho).squareRoot()  // how far out it touches a radial line
+            if undercut, along < rb - 0.01 * spec.module {
+                let d = way(0)
+                return made(d * along + SIMD2(d.y, -d.x) * rho, d * along, d, nil)
+            }
+            func centre(_ t: Double) -> SIMD2<Double> { let d = way(t); return involute(t) + SIMD2(d.y, -d.x) * rho }
+            var lo = t0, hi = t1
+            guard vlen(centre(lo)) <= rf + rho, vlen(centre(hi)) > rf + rho else { return nil }
+            for _ in 0..<60 { let m = (lo + hi) / 2; if vlen(centre(m)) < rf + rho { lo = m } else { hi = m } }
+            return made(centre(hi), involute(hi), way(hi), hi)
+        }
+        var foot: Round?
+        if spec.roundRoot {
+            // Less where the room between two teeth is too narrow for it.
+            var rho = 0.38 * spec.module
+            while foot == nil, rho > 0.1 * spec.module {
+                if let r = round(rho), r.middle > -.pi / Double(z) + 0.001 { foot = r }
+                rho *= 0.85
+            }
+        }
+        let start = foot?.from ?? t0
         func segments(_ n: Int) -> [[SIMD2<Double>]] {
             (0..<n).map { i in
-                let a = t0 + (t1 - t0) * Double(i) / Double(n), b = t0 + (t1 - t0) * Double(i + 1) / Double(n)
+                let a = start + (t1 - start) * Double(i) / Double(n), b = start + (t1 - start) * Double(i + 1) / Double(n)
                 let h = (b - a) / 3
                 return [involute(a), involute(a) + velocity(a) * h, involute(b) - velocity(b) * h, involute(b)]
             }
@@ -133,15 +168,18 @@ public enum GearProfile {
 
         // One tooth, then the root arc to the next one.
         let rootAngle = undercut ? -halfBase : -halfRoot
-        let rootRight = polar(rf, rootAngle)
+        let rootRight = foot?.foot ?? polar(rf, rootAngle)
+        let lineFrom = undercut && foot?.from == nil ? foot?.end ?? rootRight : nil  // the radial line, where there is one
         let mirror = { (p: SIMD2<Double>) in SIMD2(p.x, -p.y) }
         var tooth: [Piece] = []
-        if undercut { tooth.append(.line(rootRight, flank[0][0])) }
+        if let foot { tooth.append(.bezier(rootRight, foot.handles[0], foot.handles[1], foot.end)) }
+        if let lineFrom { tooth.append(.line(lineFrom, flank[0][0])) }
         for s in flank { tooth.append(.bezier(s[0], s[1], s[2], s[3])) }
         let tipRight = flank[flank.count - 1][3]
         tooth.append(.arc(from: tipRight, to: mirror(tipRight)))
         for s in flank.reversed() { tooth.append(.bezier(mirror(s[3]), mirror(s[2]), mirror(s[1]), mirror(s[0]))) }
-        if undercut { tooth.append(.line(mirror(flank[0][0]), mirror(rootRight))) }
+        if let lineFrom { tooth.append(.line(mirror(flank[0][0]), mirror(lineFrom))) }
+        if let foot { tooth.append(.bezier(mirror(foot.end), mirror(foot.handles[1]), mirror(foot.handles[0]), mirror(rootRight))) }
 
         let step = 2 * Double.pi / Double(z)
         var out: [Piece] = []
@@ -169,6 +207,7 @@ public enum GearProfile {
         var worst = 0.0
         for piece in try outline(spec) {
             guard case .bezier(let a, let b, let c, let d) = piece else { continue }
+            if spec.roundRoot, min(vlen(a), vlen(d)) < spec.rootRadius + 1e-6 { continue }  // the round at the root is no flank
             for k in 0...32 {
                 let q = Bezier.point([a, b, c, d], Double(k) / 32)
                 let rho = vlen(q)
@@ -197,6 +236,13 @@ public struct SketchGearDef: Codable, Hashable, Sendable, Identifiable {
     /// Whether the Gear tool made the centre point (so deleting the gear takes it too).
     public var ownsCenter: Bool
     public var teeth: String, module: String, pressureAngle: String, backlash: String, bore: String
+    /// The teeth are rounded at the root. Nil in a gear drawn before they were: it keeps the shape it had.
+    public var roundRoot: Bool? = true
+
+    /// Every size it goes by, each replaced by `change(size)`.
+    mutating func mapExpressions(_ change: (String) -> String) {
+        teeth = change(teeth); module = change(module); pressureAngle = change(pressureAngle); backlash = change(backlash); bore = change(bore)
+    }
 
     public init(id: EntityID = IDs.make(), center: EntityID = "origin", ownsCenter: Bool = false, teeth: String = "20", module: String = "1.5 mm",
                 pressureAngle: String = "20 deg", backlash: String = "0 mm", bore: String = "0 mm") {
@@ -214,7 +260,7 @@ public struct SketchGearDef: Codable, Hashable, Sendable, Identifiable {
         guard bore >= 0 else { throw GearError("the bore can't be negative") }
         return GearSpec(teeth: Int(z.rounded()), module: try p.value(of: module, kind: .length),
                         pressureAngle: try p.value(of: pressureAngle, kind: .angle), backlash: try p.value(of: backlash, kind: .length),
-                        boreDiameter: bore)
+                        boreDiameter: bore, roundRoot: roundRoot ?? false)
     }
 }
 

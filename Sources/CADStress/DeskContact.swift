@@ -141,14 +141,17 @@ extension StressSolver {
         let across = abs(line[flat[0]]) > abs(line[flat[1]]) ? flat[1] : flat[0]
         let keep = [Hold(nodes: .nodes([one]), axes: [axis[flat[0]], axis[flat[1]]]), Hold(nodes: .nodes([two]), axes: axis[across])]
 
-        var best: (result: StressResult, share: Double, settled: Bool)?
-        rounds: for round in 0..<mostContactRounds {
+        var best: (result: StressResult, share: Double, settled: Bool, deskShare: Double)?
+        // Parts that rest on each other or turn on a pin settle in the same rounds as the feet.
+        var model = model
+        let jointed = model.ties.contains { $0.contact != nil }
+        rounds: for round in 0..<(jointed ? mostContactRounds + mostJointRounds : mostContactRounds) {
             var standing = model
             standing.desk = nil
             standing.holds = pressing.map { Hold(nodes: .nodes($0.sorted()), axes: grips ? .all : axis[vertical]) } + (grips ? [] : keep)
             var result: StressResult
             do {
-                result = try solve(standing, progress: round == 0 ? progress : nil, stop: stop)
+                result = try solveOnce(standing, progress: round == 0 ? progress : nil, stop: stop)
             } catch StressError.unstable {
                 if best != nil { break rounds }  // let go of too much: the best answer so far, if it is good enough
                 guard !grips else { throw StressError.unstable }
@@ -164,17 +167,19 @@ extension StressSolver {
             let sunk = zip(feet, pressing).map { nodes, down in
                 nodes.subtracting(down).filter { simd_dot(result.displacement[Int($0)], up) < -deep }
             }
-            let settled = sunk.allSatisfy(\.isEmpty)
+            let joints = jointed ? contactState(model, result) : ContactState()
+            let settled = sunk.allSatisfy(\.isEmpty) && joints.settled
             // The least pull, and one whose feet stay out of the desk before one whose feet don't.
-            let share = pull / max(press, 1e-12)
-            if best == nil || (settled && !best!.settled) || (settled == best!.settled && share < best!.share) { best = (result, share, settled) }
+            let deskShare = pull / max(press, 1e-12), share = max(deskShare, joints.share)
+            if best == nil || (settled && !best!.settled) || (settled == best!.settled && share < best!.share) { best = (result, share, settled, deskShare) }
             if share <= contactPull, settled { break }
+            if jointed { for k in model.ties.indices { model.ties[k].apart = joints.apart[k] } }
             for h in feet.indices {
                 pressing[h] = pressing[h].filter { simd_dot(result.nodeReactions[$0] ?? .zero, up) > -1e-6 * press }.union(sunk[h])
             }
         }
         guard let best else { throw StressError.unstable }
-        guard best.share <= mostPull else { throw StressError.barelyStands }
+        guard best.deskShare <= mostPull else { throw StressError.barelyStands }
         return best.result
     }
 }

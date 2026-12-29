@@ -29,6 +29,16 @@ public struct FaceRef: Codable, Hashable, Sendable {
     public init(body: FeatureID, face: String) { self.body = body; self.face = face }
 }
 
+/// A step at a point (u, v) of a flat face.
+public protocol PlacedOnFace {
+    var face: FaceRef { get }
+    var u: String { get set }
+    var v: String { get set }
+    /// u and v are measured from the part's own zero point, straight onto the face. Nil: from the face's zero point, which can be a
+    /// corner of the face and then moves when the part gets wider.
+    var fromPart: Bool? { get set }
+}
+
 /// An edge of a body, by persistent name ("plate.end|plate.side.L3").
 public struct EdgeRef: Codable, Hashable, Sendable {
     public var body: FeatureID
@@ -42,8 +52,11 @@ public struct ProfileRef: Codable, Hashable, Sendable {
     public var curves: [EntityID]
     public var hintU: Double
     public var hintV: Double
-    public init(curves: [EntityID], hintU: Double = 0, hintV: Double = 0) {
-        self.curves = curves.sorted(); self.hintU = hintU; self.hintV = hintV
+    /// Which side of each of its curves the region is on: true for the left of a line and the inside of a circle or arc. The
+    /// hint is a fixed point, which means nothing once the sketch has moved; the sides move along. Nil in older files.
+    public var sides: [EntityID: Bool]?
+    public init(curves: [EntityID], hintU: Double = 0, hintV: Double = 0, sides: [EntityID: Bool]? = nil) {
+        self.curves = curves.sorted(); self.hintU = hintU; self.hintV = hintV; self.sides = sides
     }
     public var tagString: String { curves.joined(separator: ",") }
 }
@@ -367,10 +380,11 @@ public enum HoleKind: String, Codable, Hashable, Sendable, CaseIterable {
 }
 
 /// A drilled hole on a flat face, at (u, v) in the face's plane frame.
-public struct HoleFeature: Codable, Hashable, Sendable {
+public struct HoleFeature: Codable, Hashable, Sendable, PlacedOnFace {
     public var face: FaceRef
     public var u: String
     public var v: String
+    public var fromPart: Bool?
     public var kind: HoleKind
     public var diameter: String
     /// Depth of the full diameter; nil = through all.

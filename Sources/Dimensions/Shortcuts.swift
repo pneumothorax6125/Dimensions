@@ -208,6 +208,9 @@ enum ShortcutCommand: Hashable, Identifiable, Sendable {
             case .front: return KeyChord("2", [.command, .option])
             case .right: return KeyChord("3", [.command, .option])
             case .home: return KeyChord("4", [.command, .option])
+            case .back: return KeyChord("5", [.command, .option])
+            case .left: return KeyChord("6", [.command, .option])
+            case .bottom: return KeyChord("7", [.command, .option])
             }
         // Down the workspace button's column: ⌘1 Design, ⌘2 Sketch (`newSketch`), ⌘3 Test, ⌘4 Print, ⌘5 Render, ⌘6 Mold.
         // Split is entered from Print and has no key of its own (one can be given in Settings).

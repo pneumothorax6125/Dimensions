@@ -59,15 +59,21 @@ extension CADService {
 
         let before = model.result?.errors ?? [:]
         var doc = model.document
-        var built = model.result ?? Regenerator.regenerate(doc)
+        // Each step builds only from what it changes on. Its own cache, so a list that fails leaves the part's alone.
+        let cache = RegenCache(startingFrom: model.regenCache)
+        var built = model.result ?? Regenerator.regenerate(doc, cache: cache)
         var outcomes: [OperationOutcome] = []
         for (index, operation) in operations.enumerated() {
             do {
                 let context = OperationContext(values: ParameterEvaluator.evaluate(doc.parameters), built: built)
+                let known = Set(doc.features.map(\.id))
                 outcomes.append(try operation.apply(to: &doc, context: context))
+                // A helper plane that is used from now on has done its job, like a sketch that was extruded.
+                let planes = Set(doc.features.filter { if case .plane = $0.kind { true } else { false } }.map(\.id))
+                for made in doc.features where !known.contains(made.id) { doc.hidden.formUnion(planes.intersection(made.references)) }
                 // Build what it made on the side: the next step looks at it, and a failure stops everything here.
                 let snapshot = doc
-                built = await Task.detached(priority: .userInitiated) { Regenerator.regenerate(snapshot) }.value
+                built = await Task.detached(priority: .userInitiated) { Regenerator.regenerate(snapshot, cache: cache) }.value
                 if let failure = Self.newFailure(in: built, comparedTo: before, document: doc) { throw failure }
             } catch var error as AIError {
                 if operations.count > 1 {
@@ -87,6 +93,7 @@ extension CADService {
             throw AIError(.staleRevision, "The part was changed by the user while this change was being checked, so it was not applied.",
                           reason: "Read the part again with get_document and repeat the change if it still makes sense.")
         }
+        model.regenCache.take(from: cache)  // built already: the part only has to be drawn
         model.mutate("AI: \(label ?? operations[0].label)") { $0 = doc }
         await model.rebuilt()
         return (id, model, outcomes)
@@ -139,7 +146,7 @@ extension CADService {
         let feature = outcome.featureID.flatMap { model.document.index(of: $0) }.map { featureInfo(at: $0, in: model, describer: describer) }
         let parameter = outcome.parameter.flatMap { name in parameters(of: model).first { $0.name == name } }
         let sketch = outcome.featureID.flatMap { sketchInfo($0, in: model, describer: describer) }
-        return ChangeResult(documentId: id, revision: model.documentRevision, message: outcome.message, feature: feature,
+        return ChangeResult(documentId: id, revision: model.documentRevision, message: outcome.message + flawWarning(model), feature: feature,
                             parameter: parameter, changes: outcome.changes, created: outcome.created, sketch: sketch, bodies: bodies(of: model))
     }
 
@@ -154,6 +161,15 @@ extension CADService {
                       sketch: pair.1.featureID.flatMap { sketchInfo($0, in: model, describer: describer) })
         }
         return BatchResult(documentId: id, revision: model.documentRevision,
-                           message: "Made \(operations.count) changes as one undo step.", steps: steps, bodies: bodies(of: model))
+                           message: "Made \(operations.count) changes as one undo step." + flawWarning(model), steps: steps, bodies: bodies(of: model))
+    }
+
+    /// Said with a change that leaves a body with a flaw in its shape: every step built, so nothing else would.
+    private func flawWarning(_ model: DocumentModel) -> String {
+        guard let r = model.result else { return "" }
+        let flaws = Regenerator.flaws(in: model.document, built: r)
+        return flaws.sorted { $0.key < $1.key }.map { body, step in
+            " WARNING: \(model.bodyName(body)) (\(body)) now has a flaw in its shape, from the step \(model.featureName(step)) (\(step)). It may not print or export: change that step's size a little, or undo."
+        }.joined()
     }
 }

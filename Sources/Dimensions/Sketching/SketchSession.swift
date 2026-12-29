@@ -501,6 +501,10 @@ final class SketchSession {
     var roundedRadiusValue: Double { (try? parameters.value(of: roundedRadius, kind: .length)) ?? 5 }
     /// What the next gear will be (kept from one gear to the next); its id and centre are not used.
     private(set) var gearDefaults = SketchGearDef()
+    /// The next gear starts with the sizes of one drawn before.
+    func startGears(like gear: SketchGearDef) {
+        gearDefaults = SketchGearDef(teeth: gear.teeth, module: gear.module, pressureAngle: gear.pressureAngle, backlash: gear.backlash, bore: gear.bore)
+    }
     /// The gear the Gear tool's fields are changing: the one just placed, or one clicked in Select.
     private(set) var gearActive: EntityID?
     /// The sketch as it was before the fields changed the active gear, to go back to (Esc).

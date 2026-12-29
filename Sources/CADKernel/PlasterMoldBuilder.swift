@@ -60,7 +60,7 @@ extension MoldBuilder {
         guard part.isValid else {
             throw MoldError(message: "The body is not a valid solid (an imported mesh with gaps, for one). Repair it in Design first.")
         }
-        guard let bounds = part.bounds, part.volume > 1e-6 else { throw MoldError(message: "The body is empty.") }
+        guard let bounds = part.exactBounds, part.volume > 1e-6 else { throw MoldError(message: "The body is empty.") }
         let centre = (bounds.min + bounds.max) / 2
         out.bodyVolume = part.volume
 
@@ -109,7 +109,7 @@ extension MoldBuilder {
         // Bigger by the shrinkage, about a point on the parting plane, so the plane stays where it cuts the body.
         let scale = 1 / (1 - shrinkage / 100)
         let body = scale > 1 + 1e-9 ? try part.scaled(by: scale, about: origin) : part
-        guard let big = body.bounds else { throw MoldError(message: "The body could not be scaled.") }
+        guard let big = body.exactBounds else { throw MoldError(message: "The body could not be scaled.") }
         let ext = big.max - big.min
         let mesh = try? body.tessellate(linearDeflection: max(0.05, diagonal * scale * 0.002))
 

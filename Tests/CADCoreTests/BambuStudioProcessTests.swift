@@ -46,6 +46,9 @@ import Testing
         profiles["fdm_process_common"]?["sparse_infill_density"] = "20%"
         let p = try #require(BambuStudioProcess.read(from: try folder(process: "0.20mm Standard @BBL A1M", profiles: profiles)))
         #expect(p.infill == 0.2)
+        #expect(p.infillPattern == nil)
+        profiles["fdm_process_common"]?["sparse_infill_pattern"] = "gyroid"
+        #expect(BambuStudioProcess.read(from: try folder(process: "0.20mm Standard @BBL A1M", profiles: profiles))?.infillPattern == "gyroid")
     }
 
     /// The top and bottom layers' depth, for the strength test: the layers, or the least thickness where that is more.

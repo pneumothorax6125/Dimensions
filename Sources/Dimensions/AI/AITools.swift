@@ -102,7 +102,7 @@ enum AITools {
                 Arguments: document_id (required). To make one: body_id (from get_document's bodies) and optionally name. To change or delete one: \
                 mold_id (from get_mold) and the settings to change (everything else stays), or delete: true. Settings: parting ("x", "y", "z": across \
                 that axis through the middle of the body; or "xy", "xz", "yz" or a construction plane's id: that plane; it has to be square to an \
-                axis; default: across the body's shortest side); parting_offset (mm, moves the plane along its normal); pour ("+z" default, or \
+                axis; default: where the least of the body catches, moved from the middle when that helps); parting_offset (mm, moves the plane along its normal); pour ("+z" default, or \
                 "-z", "+x", "-x", "+y", "-y": the way up while pouring; the gate goes in at the body's highest point that way); wall (mm, default \
                 10: the mold's thickness all round; keys need about 9 or more); gate_diameter (default 8); gate_point [x, y, z] (a hand-placed \
                 gate) or reset_gate: true; vents: [[x, y, z], …] replaces the air vents (each runs straight up from its point), vent_diameter \
@@ -360,7 +360,8 @@ enum AITools {
                 Read-only. Returns {parameters: [{name, expression, unit, value, comment, error, used_by}]}. expression is \
                 what the user typed (it may use other parameters, "depth / 4"); value is what it comes to, in mm or degrees \
                 (unit says which; "" for a plain number); error says why a parameter has no value; used_by lists the features \
-                that use it, in timeline order.
+                that use it, in timeline order; used_by_parameters names the other parameters worked out from it (left out when \
+                there are none). Only a parameter with neither is unused.
 
                 Fails with NO_ACTIVE_DOCUMENT or DOCUMENT_NOT_FOUND.
                 """,
@@ -533,6 +534,9 @@ enum AITools {
                 - text: text, at, height (cap height, default 5 mm), optional font (PostScript name, default Helvetica-Bold), angle, and \
                   anchor: "start" (default: at is where the baseline begins) or "center" (at is the middle of the letters, which is how to \
                   centre a name on a plate). Dimensions: <id>.x, <id>.y (where it starts), <id>.height (its size, via modify_feature).
+                - gear: a real involute gear to extrude: teeth, module (the size of the teeth; gears that mesh share it), optional center, \
+                  bore (shaft hole diameter), backlash (play, about 0.1–0.2 for printed gears), pressure_angle (default 20). Two gears mesh \
+                  with their middles module × (teeth1 + teeth2) / 2 apart. Change it later as <id>.teeth, <id>.module…
 
                 Closed shapes make profiles: the regions you can extrude. Where shapes overlap or sit inside each other the regions are split, \
                 so a circle inside a plate makes the plate a profile with a hole and the circle's disc a profile of its own. Letters are \
@@ -551,8 +555,11 @@ enum AITools {
                     "add": ["type": "array", "description": "Shapes to draw.", "items": [
                         "type": "object",
                         "properties": [
-                            "type": ["type": "string", "enum": ["rectangle", "circle", "polygon", "line", "polyline", "spline", "arc", "text"]],
+                            "type": ["type": "string", "enum": ["rectangle", "circle", "polygon", "line", "polyline", "spline", "arc", "text", "gear"]],
                             "id": ["type": "string"],
+                            "teeth": ["type": ["integer", "string"], "description": "A gear's number of teeth (or an expression)."],
+                            "module": quantity("A gear's module."), "bore": quantity("A gear's shaft hole."), "backlash": quantity("A gear's play."),
+                            "pressure_angle": ["type": ["number", "string"], "description": "A gear's pressure angle, degrees (default 20)."],
                             "center": position("Where the middle is."), "corner": position("A rectangle's lower left corner."),
                             "width": quantity("A rectangle's width."), "height": quantity("A rectangle's height, or a text's cap height."),
                             "corner_radius": quantity("A rectangle's corner radius; half the shorter side makes a slot."),
@@ -681,8 +688,10 @@ enum AITools {
 
                 Arguments: document_id, face (required: a flat face id "face:<body>/<name>" from get_body; the hole goes into the body from \
                 that face); diameter (required); depth (how far the full diameter goes, mm) OR through_all: true (one of them is required); \
-                where: at = [x, y, z] a point in the part's coordinates (it is projected onto the face; the easy way), or u and v in the \
-                face's own frame; with neither, the hole is in the middle of the face. kind: "simple" (default), "counterbore" (needs \
+                where: at = [x, y, z] a point in the part's coordinates (it is projected onto the face; the easy way), each a number or an \
+                expression (["width / 2", 0, 0] keeps the hole there when width changes), or u and v in the face's own frame (measured from \
+                the face's origin along u_axis and v_axis, which get_body gives, NOT from its middle; expressions work too); with neither, \
+                the hole is in the middle of the face as it is now. kind: "simple" (default), "counterbore" (needs \
                 head_diameter and head_depth) or "countersink" (needs head_diameter, head_angle defaults to 90). tip_angle (blind holes: the \
                 drill point, default 118; 0 gives a flat bottom). name, id, expected_revision. For several holes make one create_hole each, \
                 or one hole and create_pattern. preset fills in kind, diameter, depth and head for common hardware, and then diameter and \
@@ -700,9 +709,7 @@ enum AITools {
                     "diameter": quantity("The hole diameter."),
                     "depth": quantity("How deep the full diameter goes (omit with through_all)."),
                     "through_all": ["type": "boolean", "description": "Drill through the whole body instead of a depth."],
-                    "at": ["type": "array", "items": ["type": "number"], "minItems": 3, "maxItems": 3, "description": "[x, y, z] in mm, projected onto the face."],
-                    "u": quantity("Position along the face's own x axis (alternative to at)."),
-                    "v": quantity("Position along the face's own y axis (alternative to at)."),
+                    "at": pointOnFace, "u": faceU, "v": faceV,
                     "kind": ["type": "string", "enum": ["simple", "counterbore", "countersink"], "description": "Default simple."],
                     "preset": ["type": "string", "enum": .array(HolePreset.all.map { .string($0.id) }), "description": "Common hardware: fills in kind and sizes."],
                     "head_diameter": quantity("Diameter of the counterbore or countersink."),
@@ -715,6 +722,199 @@ enum AITools {
                 ], ["document_id", "face"]),
                 readOnly: false, destructive: false, idempotent: false,
                 handler: { args in try await changeTool("create_hole", service: service, args) }),
+
+            MCPTool(
+                name: "create_bolt", title: "Put in a bolt, with its hole and nut",
+                description: """
+                Puts a standard metric bolt in the design, like Add Bolt, with everything it needs: the clearance hole through the parts it \
+                passes, the seat for its head and, if asked, a nut with its pocket. Use it instead of create_hole wherever real screws hold \
+                parts together: the length is chosen to suit, and the bolt, nut and washer are shown but never printed or exported.
+
+                Arguments: document_id; face (required): a flat face (the bolt goes in there; where: at [x, y, z], or u and v, or neither for \
+                the middle) or the round wall of a hole that is there already (the size is chosen from the hole, and a lid lying over a screw \
+                post gets its hole too); size (default M3 on a face: \(BoltSize.all.map(\.name).joined(separator: ", "))); head: "socket" \
+                (default), "button", "flat" (sinks level), "hex"; sunk (true: the head sits in a counterbore); length (mm, one that is sold; \
+                default automatic); washer (true/false); nut: "surface", "hex_pocket" or "square_slot" (default none); hold, without a nut: \
+                "passes", "plastic" (cuts its thread in the plastic) or "insert" (a heat-set insert); fit "tight" (default) or "slip"; flipped \
+                (in a hole: come from the other side); name, id, expected_revision.
+
+                Changes the document (one undo step). Returns {success, document_id, revision, message, feature, changes, bodies}. Fails with \
+                INVALID_ARGUMENTS (no such size, or no bolt fits the hole), FEATURE_NOT_FOUND, REBUILD_FAILED (nothing for it to hold, or \
+                something in its way; the part is unchanged), USER_BUSY or STALE_REVISION.
+                """,
+                inputSchema: object([
+                    "document_id": ["type": "string", "description": "The part to change, from list_documents."],
+                    "face": ["type": "string", "description": "A flat face, or the round wall of a hole, from get_body."],
+                    "at": pointOnFace, "u": faceU, "v": faceV,
+                    "size": ["type": "string", "enum": .array(BoltSize.all.map { .string($0.name) }), "description": "The bolt size."],
+                    "head": ["type": "string", "enum": ["socket", "button", "flat", "hex"], "description": "Default socket."],
+                    "sunk": ["type": "boolean", "description": "Sink the head into the part."],
+                    "length": quantity("The bolt's length; leave out to have it chosen."),
+                    "washer": ["type": "boolean", "description": "Put a washer under the head (and the nut)."],
+                    "nut": ["type": "string", "enum": ["surface", "hex_pocket", "square_slot"], "description": "Add a nut on the far side, in a pocket or in a slot from the side."],
+                    "hold": ["type": "string", "enum": ["passes", "plastic", "insert"], "description": "What the bolt holds in without a nut."],
+                    "fit": ["type": "string", "enum": ["tight", "slip"], "description": "How the nut sits in its pocket (default tight)."],
+                    "flipped": ["type": "boolean", "description": "In a hole: put the head at the other end."],
+                    "name": ["type": "string", "description": "A name for the feature (default Bolt1…)."],
+                    "id": ["type": "string", "description": "Your own id for the feature: 1–40 letters, digits, _ or -."],
+                    "expected_revision": expectedRevision,
+                ], ["document_id", "face"]),
+                readOnly: false, destructive: false, idempotent: false,
+                handler: { args in try await changeTool("create_bolt", service: service, args) }),
+
+            MCPTool(
+                name: "create_screw_post", title: "Stand a screw post in a box",
+                description: """
+                Makes a round post with a hole a screw cuts its own thread in, like the Screw Post tool: what a lid or a circuit board is \
+                screwed to. In an open box the post reaches to just under the rim and follows the box when its height changes. Put the screw in \
+                afterwards with create_bolt on the post's hole: it goes through the lid too.
+
+                Arguments: document_id; face (required: the flat face it stands on, usually the inside floor); where: at [x, y, z], or u and v in \
+                the face's frame, or neither for the middle; screw (default M3); height (mm) OR below_rim (how far under the rim it stops); \
+                diameter, hole_diameter, hole_depth (all chosen for the screw when left out, as named parameters); name, id, expected_revision.
+
+                Changes the document (one undo step). Returns {success, document_id, revision, message, feature, changes, bodies}. Fails with \
+                INVALID_ARGUMENTS, FEATURE_NOT_FOUND, INVALID_VALUE, REBUILD_FAILED (the post does not fit there; the part is unchanged), \
+                USER_BUSY or STALE_REVISION.
+                """,
+                inputSchema: object([
+                    "document_id": ["type": "string", "description": "The part to change, from list_documents."],
+                    "face": ["type": "string", "description": "The flat face the post stands on, from get_body."],
+                    "at": pointOnFace, "u": faceU, "v": faceV,
+                    "screw": ["type": "string", "enum": .array(BoltSize.all.map { .string($0.name) }), "description": "The screw (default M3)."],
+                    "height": quantity("The post's height."), "below_rim": quantity("How far under the rim of the box it stops."),
+                    "diameter": quantity("How thick the post is."), "hole_diameter": quantity("The screw's hole."), "hole_depth": quantity("How deep the hole is."),
+                    "name": ["type": "string", "description": "A name for the feature."],
+                    "id": ["type": "string", "description": "Your own id for the feature: 1–40 letters, digits, _ or -."],
+                    "expected_revision": expectedRevision,
+                ], ["document_id", "face"]),
+                readOnly: false, destructive: false, idempotent: false,
+                handler: { args in try await changeTool("create_screw_post", service: service, args) }),
+
+            MCPTool(
+                name: "create_snap_lid", title: "Make a lid that clicks onto a box",
+                description: """
+                Makes a lid for an open box of any outline, like the Snap Lid tool: a plate with a ring that reaches into the box and a ridge \
+                that clicks into a groove cut in the box's wall. The lid is a new body, drawn closed, and follows the box when it changes. \
+                Use it instead of modelling a lid by hand. The box has to be hollow already (create_shell), with a wall of about 1.6 mm or more.
+
+                Arguments: document_id; body (the box, its rim is found) or rim (the flat face round the opening); clearance (the gap on each \
+                side, default the filament's fit), thickness (3), depth (how far the ring reaches in, 6), wall (the ring's, 1.6), snap (how far \
+                the ridge clicks in, 0.3; 0 is a lid that only slides in), each made a named parameter when left out; name, id, expected_revision.
+
+                Changes the document (one undo step). Returns {success, document_id, revision, message, feature, changes, bodies}: the lid's body \
+                id is the feature's id. Fails with INVALID_ARGUMENTS (the body is not open), FEATURE_NOT_FOUND, INVALID_VALUE, REBUILD_FAILED \
+                (the wall is too thin for the groove, or a size is out of range; the part is unchanged), USER_BUSY or STALE_REVISION.
+                """,
+                inputSchema: object([
+                    "document_id": ["type": "string", "description": "The part to change, from list_documents."],
+                    "body": ["type": "string", "description": "The open box, from get_document."],
+                    "rim": ["type": "string", "description": "The flat face round the opening, instead of body."],
+                    "clearance": quantity("The gap on each side."), "thickness": quantity("The lid's top."), "depth": quantity("How far the ring reaches in."),
+                    "wall": quantity("How thick the ring is."), "snap": quantity("How far the ridge clicks in."),
+                    "name": ["type": "string", "description": "A name for the feature."],
+                    "id": ["type": "string", "description": "Your own id for the feature (and the lid's body): 1–40 letters, digits, _ or -."],
+                    "expected_revision": expectedRevision,
+                ], ["document_id"]),
+                readOnly: false, destructive: false, idempotent: false,
+                handler: { args in try await changeTool("create_snap_lid", service: service, args) }),
+
+            MCPTool(
+                name: "create_hinge", title: "Join two parts with a printed hinge",
+                description: """
+                Joins two bodies with a hinge that prints already assembled, like the Hinge tool: three round pieces with a pin through them. \
+                The two parts stand side by side on the same level, open flat, with straight upright sides facing each other about 9 mm apart, \
+                and fold shut top against top. Motion and the strength test know the hinge.
+
+                Arguments: document_id; face (required: a side of the part that gets the pin; the nearest part across from it is taken) and \
+                other_face (optional: exactly which side of the other part); position (mm along the sides from the middle of the stretch they \
+                share, default 0); clearance (the gap inside), diameter (how thick, 8), pin_diameter (3), knuckle_length (each of the three \
+                pieces, 10): chosen to fit the room when left out, as named parameters; name, id, expected_revision. A wide lid wants two hinges \
+                at positions such as 30 and -30.
+
+                Changes the document (one undo step). Returns {success, document_id, revision, message, feature, changes, bodies}. Fails with \
+                INVALID_ARGUMENTS (no other part beside it), FEATURE_NOT_FOUND, INVALID_VALUE, REBUILD_FAILED (too little room, or something in \
+                the way; the message says what), USER_BUSY or STALE_REVISION.
+                """,
+                inputSchema: object([
+                    "document_id": ["type": "string", "description": "The part to change, from list_documents."],
+                    "face": ["type": "string", "description": "A side of the part that gets the pin, from get_body."],
+                    "other_face": ["type": "string", "description": "The side of the other part across from it (default: the nearest)."],
+                    "position": quantity("Along the sides, from the middle."), "clearance": quantity("The gap inside the hinge."),
+                    "diameter": quantity("How thick the hinge is."), "pin_diameter": quantity("How thick the pin is."),
+                    "knuckle_length": quantity("How long each of the three pieces is."),
+                    "name": ["type": "string", "description": "A name for the feature."],
+                    "id": ["type": "string", "description": "Your own id for the feature: 1–40 letters, digits, _ or -."],
+                    "expected_revision": expectedRevision,
+                ], ["document_id", "face"]),
+                readOnly: false, destructive: false, idempotent: false,
+                handler: { args in try await changeTool("create_hinge", service: service, args) }),
+
+            MCPTool(
+                name: "create_print_shape", title: "Add a ready shape for printing, or a mount",
+                description: """
+                Adds one of the app's ready shapes to a face, like the Print Shapes and Mounts tools: joints, clips, patterns of holes, and \
+                mounts with the right sizes for bought things. Use it instead of drawing them.
+
+                Shapes, with the sizes each has: \(CreatePrintShapeOperation.list).
+
+                Arguments: document_id; shape (required); face (required: for "teardrop" and "nut_pocket" the round wall of a hole; for "bridge" \
+                the ledge in a counterbore; "grip" takes a round or a flat face; everything else a flat face); where, for a shape that sits at \
+                one spot: at [x, y, z], or u and v in the face's frame, or neither for the middle; size, depth, gap, margin (see the list; each is \
+                made a named parameter with the usual value when left out); kind (one of the ready sizes in the list); up (which way is up when it \
+                prints: "+z" by default); turned (a quarter turn on the face); name, id, expected_revision. The two halves of a joint ("ball" and \
+                "socket", "dovetail_rail" and "dovetail_slot") share their sizes by themselves.
+
+                Changes the document (one undo step). Returns {success, document_id, revision, message, feature, changes, bodies}. Fails with \
+                INVALID_ARGUMENTS (the wrong sort of face, a size it does not have), FEATURE_NOT_FOUND, INVALID_VALUE, REBUILD_FAILED (it does not \
+                fit there; the part is unchanged), USER_BUSY or STALE_REVISION.
+                """,
+                inputSchema: object([
+                    "document_id": ["type": "string", "description": "The part to change, from list_documents."],
+                    "shape": ["type": "string", "enum": .array(PrintShapeFeature.Style.allCases.map { .string(FeatureDescriber.snake($0.rawValue)) }), "description": "Which shape."],
+                    "face": ["type": "string", "description": "The face it goes on, from get_body."],
+                    "at": pointOnFace, "u": faceU, "v": faceV,
+                    "size": quantity("See the list of shapes."), "depth": quantity("See the list of shapes."),
+                    "gap": quantity("See the list of shapes."), "margin": quantity("See the list of shapes."),
+                    "kind": ["type": "string", "description": "A ready size, such as \"60 mm\" for a fan."],
+                    "up": ["type": "string", "enum": ["+x", "-x", "+y", "-y", "+z", "-z"], "description": "Which way is up when it prints (default +z)."],
+                    "turned": ["type": "boolean", "description": "Turned a quarter on the face."],
+                    "name": ["type": "string", "description": "A name for the feature."],
+                    "id": ["type": "string", "description": "Your own id for the feature: 1–40 letters, digits, _ or -."],
+                    "expected_revision": expectedRevision,
+                ], ["document_id", "shape", "face"]),
+                readOnly: false, destructive: false, idempotent: false,
+                handler: { args in try await changeTool("create_print_shape", service: service, args) }),
+
+            MCPTool(
+                name: "create_coil", title: "Wind a coil or spring",
+                description: """
+                Makes a coil: a round wire wound into a helix, like the Coil shape. Use it for a spring, a spiral rib or a coiled handle; for a \
+                screw thread use create_thread.
+
+                Arguments: document_id; diameter (required: across the coil, to the middle of the wire), tube (required: how thick the wire is), \
+                pitch (required: how far it rises each turn, more than tube), turns (required: how many, such as 5.5); plane (default "xy") and \
+                u, v (where its axis stands on it, default 0); operation ("new_body" by default, "join", "cut", "intersect") and target (the body, \
+                default the newest); name, id, expected_revision.
+
+                Changes the document (one undo step). Returns {success, document_id, revision, message, feature, changes, bodies}. Every size can \
+                be changed later with modify_feature. Fails with INVALID_ARGUMENTS, INVALID_VALUE (turns that would run into each other), \
+                REBUILD_FAILED, USER_BUSY or STALE_REVISION.
+                """,
+                inputSchema: object([
+                    "document_id": ["type": "string", "description": "The part to change, from list_documents."],
+                    "diameter": quantity("Across the coil."), "tube": quantity("How thick the wire is."), "pitch": quantity("The rise of one turn."),
+                    "turns": ["type": ["number", "string"], "description": "How many turns."],
+                    "plane": ["type": "string", "description": "\"xy\" (default), \"xz\", \"yz\", \"plane:<id>\" or a flat face id."],
+                    "u": quantity("Where its axis is along the plane's x axis (default 0)."), "v": quantity("Where its axis is along the plane's y axis (default 0)."),
+                    "operation": ["type": "string", "enum": ["new_body", "join", "cut", "intersect"], "description": "Default new_body."],
+                    "target": ["type": "string", "description": "The body to join, cut or intersect."],
+                    "name": ["type": "string", "description": "A name for the feature."],
+                    "id": ["type": "string", "description": "Your own id for the feature: 1–40 letters, digits, _ or -."],
+                    "expected_revision": expectedRevision,
+                ], ["document_id", "diameter", "tube", "pitch", "turns"]),
+                readOnly: false, destructive: false, idempotent: false,
+                handler: { args in try await changeTool("create_coil", service: service, args) }),
 
             MCPTool(
                 name: "create_shell", title: "Hollow out a body (shell)",
@@ -1063,8 +1263,11 @@ enum AITools {
                 bottle necks and screw-on lids. Threads are slow to build; add them last.
 
                 Arguments: document_id; faces (required: face ids of cylindrical faces from get_body, shape "cylinder"; several faces get \
-                the same thread); size (required: a size name from the standard: "M6x1", "M8x1.25"… (metric), "M8x1" (metric_fine), "1/4-20" (unc), \
+                the same thread); size (a size name from the standard: "M6x1", "M8x1.25"… (metric), "M8x1" (metric_fine), "1/4-20" (unc), \
                 "1/4-28" (unf); a wrong name answers with the list); standard (optional: "metric" (default), "metric_fine", "unc", "unf"); \
+                or, instead of size, diameter and pitch for a thread of its own size, such as a jar lid's (both follow parameters; both parts \
+                of a pair get the same diameter and pitch, the tolerance makes the room). Threads of one pitch on the same axis line up by \
+                themselves, so a screw drawn in its nut fits it. Also \
                 length (optional: how far along the face; default all of it); flipped (start from the other end); left_handed; \
                 tolerance (optional, for 3D printing: how much larger the thread is modelled than nominal; a share of the diameter, or mm \
                 with tolerance_unit "mm"; negative makes it smaller; a nut thread wants a positive offset around 2–4 %); name, id, \
@@ -1078,7 +1281,9 @@ enum AITools {
                     "document_id": ["type": "string", "description": "The part to change, from list_documents."],
                     "faces": ["type": "array", "items": ["type": "string"], "description": "Cylindrical face ids from get_body."],
                     "size": ["type": "string", "description": "Thread size such as M6x1 or 1/4-20."],
-                    "standard": ["type": "string", "enum": ["metric", "metric_fine", "unc", "unf"], "description": "Default metric."],
+                    "standard": ["type": "string", "enum": ["metric", "metric_fine", "unc", "unf", "custom"], "description": "Default metric."],
+                    "diameter": quantity("A thread of its own size: the major diameter, instead of size."),
+                    "pitch": quantity("A thread of its own size: how far one turn moves it."),
                     "length": quantity("How far along the face the thread runs (default all)."),
                     "flipped": ["type": "boolean", "description": "Start from the other end of the face."],
                     "left_handed": ["type": "boolean", "description": "Left-hand thread."],
@@ -1087,7 +1292,7 @@ enum AITools {
                     "name": ["type": "string", "description": "A name for the feature (default Thread1…)."],
                     "id": ["type": "string", "description": "Your own id for the feature: 1–40 letters, digits, _ or -."],
                     "expected_revision": expectedRevision,
-                ], ["document_id", "faces", "size"]),
+                ], ["document_id", "faces"]),
                 readOnly: false, destructive: false, idempotent: false,
                 handler: { args in try await changeTool("create_thread", service: service, args) }),
 
@@ -1397,7 +1602,7 @@ enum AITools {
                 name: "set_visibility", title: "Show or hide planes, sketches and bodies",
                 description: """
                 Shows or hides features in the user's view, like the eye in the browser: helper planes, the sketches a body was made from, \
-                reference pictures, or bodies. Hide helper planes and used sketches when a part is done, so the user sees the part. Changes \
+                reference pictures, or bodies. A plane or sketch that a later step uses is hidden by itself. Hide helper planes and used sketches when a part is done, so the user sees the part. Changes \
                 nothing about the shape and does not rebuild.
 
                 Arguments: document_id; items (required: feature ids, such as plane, sketch or body ids from get_document); visible \
@@ -1562,8 +1767,8 @@ enum AITools {
                 write those names as the sizes in the later steps: later steps see the parameters earlier ones made, and the user can \
                 then resize the whole part by changing one number.
 
-                Arguments: document_id (required); operations (required): a list of {tool, arguments}, where tool is one of create_box, \
-                create_sketch, edit_sketch, create_extrude, create_revolve, create_fillet, create_chamfer, create_hole, create_shell, create_mirror, create_pattern, create_combine, create_sweep, create_twist_sweep, create_loft, create_sections, create_thread, create_draft, create_plane, create_move, create_scale, create_rib, create_pipe, create_split, create_lay_on_floor, create_project, create_image, set_body, import_file, modify_feature, set_parameter, delete_feature and arguments are that tool's arguments WITHOUT \
+                Arguments: document_id (required); operations (required): a list of {tool, arguments}, where tool is one of \
+                \(AIOperationParser.changeTools.joined(separator: ", ")) and arguments are that tool's arguments WITHOUT \
                 document_id; label (optional: the name of the undo step); expected_revision (optional). Give your own ids to what you create \
                 (id: "outline") so later steps can name it; ids made for you cannot be known in advance.
 
@@ -1627,7 +1832,8 @@ enum AITools {
                 Read-only. Returns {document_id, revision, body, faces, edges, truncated}. Each face has id ("face:<body>/<name>"), shape \
                 ("plane", "cylinder", "cone", "sphere", "torus"), area, facing (for a flat face square to an axis: "+z" is a top face, "-z" a \
                 bottom face, "+x", "-y"…), direction (a flat face's normal out of the material, a round face's axis), center, radius (round \
-                faces) and bounds. Each edge has id, shape ("line", "circle", "arc"), length, start, end, center and radius (circles), and the \
+                faces) and bounds; a flat face also has origin, u_axis and v_axis: its own frame, in which the u and v of a hole, bolt or \
+                screw post are measured (the point origin + u × u_axis + v × v_axis). Each edge has id, shape ("line", "circle", "arc"), length, start, end, center and radius (circles), and the \
                 two faces it lies between. Coordinates are model coordinates in mm. Face and edge names can change when the part is edited: \
                 read them again after any change. truncated is true when there were more than 300 faces or 600 edges.
 
@@ -2037,6 +2243,12 @@ enum AITools {
         ["type": "array", "items": ["type": ["number", "string"]], "minItems": 2, "maxItems": 2,
          "description": .string(description + " [x, y] in mm (numbers or expressions).")]
     }
+
+    /// Where on a face: a point of the part, or a place in the face's own frame.
+    private static let pointOnFace: JSONValue = ["type": "array", "items": ["type": ["number", "string"]], "minItems": 3, "maxItems": 3,
+                                                 "description": "[x, y, z] in the part's coordinates, mm (numbers or expressions), projected onto the face."]
+    private static let faceU = quantity("Position along the face's u_axis from its origin (get_body gives both; alternative to at).")
+    private static let faceV = quantity("Position along the face's v_axis from its origin (alternative to at).")
 
     /// A size: a number (mm) or an expression text.
     private static func quantity(_ description: String) -> JSONValue {

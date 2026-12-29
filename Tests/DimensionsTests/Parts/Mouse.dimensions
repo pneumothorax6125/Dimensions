@@ -1,0 +1,4250 @@
+{
+  "bodyNames" : {
+    "mouse" : "Bottom",
+    "mouse~halves~1" : "Top"
+  },
+  "features" : [
+    {
+      "id" : "plan_s",
+      "kind" : {
+        "sketch" : {
+          "_0" : {
+            "plane" : {
+              "xy" : {
+
+              }
+            },
+            "sketch" : {
+              "constraints" : [
+                {
+                  "id" : "fb84b502",
+                  "kind" : {
+                    "horizontal" : {
+                      "_0" : "o.bottom"
+                    }
+                  }
+                },
+                {
+                  "id" : "63d93108",
+                  "kind" : {
+                    "vertical" : {
+                      "_0" : "o.right"
+                    }
+                  }
+                },
+                {
+                  "id" : "f0a43433",
+                  "kind" : {
+                    "horizontal" : {
+                      "_0" : "o.top"
+                    }
+                  }
+                },
+                {
+                  "id" : "74140679",
+                  "kind" : {
+                    "vertical" : {
+                      "_0" : "o.left"
+                    }
+                  }
+                },
+                {
+                  "id" : "263c2309",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "o.bottom",
+                      "_1" : "df1bb031"
+                    }
+                  }
+                },
+                {
+                  "id" : "5d92c9ae",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "o.left",
+                      "_1" : "df1bb031"
+                    }
+                  }
+                },
+                {
+                  "id" : "c217402d",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "o.bottom",
+                      "point" : "9ce30102"
+                    }
+                  }
+                },
+                {
+                  "id" : "dd4b3464",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "o.left",
+                      "point" : "9ce30102"
+                    }
+                  }
+                },
+                {
+                  "id" : "6608bc12",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "o.bottom",
+                      "_1" : "6912076e"
+                    }
+                  }
+                },
+                {
+                  "id" : "41ea8780",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "o.right",
+                      "_1" : "6912076e"
+                    }
+                  }
+                },
+                {
+                  "id" : "e52a86d0",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "o.bottom",
+                      "point" : "54551dba"
+                    }
+                  }
+                },
+                {
+                  "id" : "d3ccb72e",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "o.right",
+                      "point" : "54551dba"
+                    }
+                  }
+                },
+                {
+                  "id" : "93c56f26",
+                  "kind" : {
+                    "equal" : {
+                      "_0" : "df1bb031",
+                      "_1" : "6912076e"
+                    }
+                  }
+                },
+                {
+                  "id" : "87840dcb",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "o.right",
+                      "_1" : "e53645ab"
+                    }
+                  }
+                },
+                {
+                  "id" : "2cfd9f14",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "o.top",
+                      "_1" : "e53645ab"
+                    }
+                  }
+                },
+                {
+                  "id" : "6cd8789d",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "o.right",
+                      "point" : "52ed1028"
+                    }
+                  }
+                },
+                {
+                  "id" : "b48c0e57",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "o.top",
+                      "point" : "52ed1028"
+                    }
+                  }
+                },
+                {
+                  "id" : "33fe8fe4",
+                  "kind" : {
+                    "equal" : {
+                      "_0" : "df1bb031",
+                      "_1" : "e53645ab"
+                    }
+                  }
+                },
+                {
+                  "id" : "606a22de",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "o.top",
+                      "_1" : "23677bc7"
+                    }
+                  }
+                },
+                {
+                  "id" : "d222e3c6",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "o.left",
+                      "_1" : "23677bc7"
+                    }
+                  }
+                },
+                {
+                  "id" : "862f2148",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "o.top",
+                      "point" : "12930f47"
+                    }
+                  }
+                },
+                {
+                  "id" : "4caf9725",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "o.left",
+                      "point" : "12930f47"
+                    }
+                  }
+                },
+                {
+                  "id" : "ade17c95",
+                  "kind" : {
+                    "equal" : {
+                      "_0" : "df1bb031",
+                      "_1" : "23677bc7"
+                    }
+                  }
+                },
+                {
+                  "id" : "f0f7ac59",
+                  "kind" : {
+                    "midpoint" : {
+                      "line" : "9ef037dc",
+                      "point" : "67010ce2"
+                    }
+                  }
+                }
+              ],
+              "curves" : [
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "c7caf3dd",
+                      "start" : "22271b53"
+                    }
+                  },
+                  "id" : "o.bottom"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "08513e66",
+                      "start" : "58da7def"
+                    }
+                  },
+                  "id" : "o.right"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "eee0b32e",
+                      "start" : "5c41b5eb"
+                    }
+                  },
+                  "id" : "o.top"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "9b0eb31f",
+                      "start" : "4cb77b29"
+                    }
+                  },
+                  "id" : "o.left"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "arc" : {
+                      "center" : "198d392d",
+                      "end" : "22271b53",
+                      "start" : "9b0eb31f"
+                    }
+                  },
+                  "id" : "df1bb031"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "arc" : {
+                      "center" : "def3b54a",
+                      "end" : "58da7def",
+                      "start" : "c7caf3dd"
+                    }
+                  },
+                  "id" : "6912076e"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "arc" : {
+                      "center" : "1dd24c4d",
+                      "end" : "5c41b5eb",
+                      "start" : "08513e66"
+                    }
+                  },
+                  "id" : "e53645ab"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "arc" : {
+                      "center" : "5ce26305",
+                      "end" : "4cb77b29",
+                      "start" : "eee0b32e"
+                    }
+                  },
+                  "id" : "23677bc7"
+                },
+                {
+                  "construction" : true,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "52ed1028",
+                      "start" : "9ce30102"
+                    }
+                  },
+                  "id" : "9ef037dc"
+                }
+              ],
+              "dimensions" : [
+                {
+                  "expression" : "MouseLength",
+                  "id" : "o.width",
+                  "kind" : {
+                    "distance" : {
+                      "_0" : "9ce30102",
+                      "_1" : "54551dba"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseWidth",
+                  "id" : "o.height",
+                  "kind" : {
+                    "distance" : {
+                      "_0" : "54551dba",
+                      "_1" : "52ed1028"
+                    }
+                  }
+                },
+                {
+                  "expression" : "CornerRound",
+                  "id" : "o.radius",
+                  "kind" : {
+                    "radius" : {
+                      "_0" : "df1bb031"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseLength \/ 2",
+                  "id" : "o.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "67010ce2"
+                    }
+                  }
+                },
+                {
+                  "expression" : "0 mm",
+                  "id" : "o.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "67010ce2"
+                    }
+                  }
+                }
+              ],
+              "points" : [
+                {
+                  "fixed" : true,
+                  "id" : "origin",
+                  "x" : 0,
+                  "y" : 0
+                },
+                {
+                  "fixed" : false,
+                  "id" : "9ce30102",
+                  "x" : 0,
+                  "y" : -31
+                },
+                {
+                  "fixed" : false,
+                  "id" : "54551dba",
+                  "x" : 110,
+                  "y" : -31
+                },
+                {
+                  "fixed" : false,
+                  "id" : "52ed1028",
+                  "x" : 110,
+                  "y" : 31
+                },
+                {
+                  "fixed" : false,
+                  "id" : "12930f47",
+                  "x" : 0,
+                  "y" : 31
+                },
+                {
+                  "fixed" : false,
+                  "id" : "22271b53",
+                  "x" : 28.000000000000004,
+                  "y" : -31
+                },
+                {
+                  "fixed" : false,
+                  "id" : "9b0eb31f",
+                  "x" : 0,
+                  "y" : -2.9999999999999964
+                },
+                {
+                  "fixed" : false,
+                  "id" : "198d392d",
+                  "x" : 27.999999999999996,
+                  "y" : -3.0000000000000036
+                },
+                {
+                  "fixed" : false,
+                  "id" : "c7caf3dd",
+                  "x" : 82,
+                  "y" : -31
+                },
+                {
+                  "fixed" : false,
+                  "id" : "58da7def",
+                  "x" : 110,
+                  "y" : -2.9999999999999964
+                },
+                {
+                  "fixed" : false,
+                  "id" : "def3b54a",
+                  "x" : 82,
+                  "y" : -3.0000000000000036
+                },
+                {
+                  "fixed" : false,
+                  "id" : "08513e66",
+                  "x" : 110,
+                  "y" : 2.9999999999999964
+                },
+                {
+                  "fixed" : false,
+                  "id" : "5c41b5eb",
+                  "x" : 82,
+                  "y" : 31
+                },
+                {
+                  "fixed" : false,
+                  "id" : "1dd24c4d",
+                  "x" : 82,
+                  "y" : 3.0000000000000036
+                },
+                {
+                  "fixed" : false,
+                  "id" : "eee0b32e",
+                  "x" : 28.000000000000004,
+                  "y" : 31
+                },
+                {
+                  "fixed" : false,
+                  "id" : "4cb77b29",
+                  "x" : 0,
+                  "y" : 2.9999999999999964
+                },
+                {
+                  "fixed" : false,
+                  "id" : "5ce26305",
+                  "x" : 27.999999999999996,
+                  "y" : 3.0000000000000036
+                },
+                {
+                  "fixed" : false,
+                  "id" : "67010ce2",
+                  "x" : 55,
+                  "y" : 0
+                }
+              ]
+            },
+            "uprightAxes" : true
+          }
+        }
+      },
+      "name" : "Outline from above",
+      "suppressed" : false
+    },
+    {
+      "id" : "mouse",
+      "kind" : {
+        "extrude" : {
+          "_0" : {
+            "extent" : {
+              "distance" : {
+                "_0" : "MouseHeight + 10"
+              }
+            },
+            "flipped" : false,
+            "operation" : "New Body",
+            "profiles" : [
+              {
+                "curves" : [
+                  "23677bc7",
+                  "6912076e",
+                  "df1bb031",
+                  "e53645ab",
+                  "o.bottom",
+                  "o.left",
+                  "o.right",
+                  "o.top"
+                ],
+                "hintU" : 64,
+                "hintV" : -10.333333333333334
+              }
+            ],
+            "sketch" : "plan_s"
+          }
+        }
+      },
+      "name" : "Mouse",
+      "suppressed" : false
+    },
+    {
+      "id" : "peak_p",
+      "kind" : {
+        "plane" : {
+          "_0" : {
+            "angle" : "0 deg",
+            "axis" : "Horizontal",
+            "base" : {
+              "yz" : {
+
+              }
+            },
+            "offset" : "RoofPeak"
+          }
+        }
+      },
+      "name" : "Across the highest point",
+      "suppressed" : false
+    },
+    {
+      "id" : "roof_s",
+      "kind" : {
+        "sketch" : {
+          "_0" : {
+            "plane" : {
+              "plane" : {
+                "_0" : "peak_p"
+              }
+            },
+            "sketch" : {
+              "constraints" : [
+                {
+                  "id" : "559fe1fe",
+                  "kind" : {
+                    "horizontal" : {
+                      "_0" : "r.bottom"
+                    }
+                  }
+                },
+                {
+                  "id" : "96b59a16",
+                  "kind" : {
+                    "vertical" : {
+                      "_0" : "r.right"
+                    }
+                  }
+                },
+                {
+                  "id" : "e4a34951",
+                  "kind" : {
+                    "horizontal" : {
+                      "_0" : "r.top"
+                    }
+                  }
+                },
+                {
+                  "id" : "d6f4482a",
+                  "kind" : {
+                    "vertical" : {
+                      "_0" : "r.left"
+                    }
+                  }
+                }
+              ],
+              "curves" : [
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "615226b9",
+                      "start" : "c803ccff"
+                    }
+                  },
+                  "id" : "ax.1"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "circle" : {
+                      "center" : "b90ecf2d",
+                      "radius" : 83.2
+                    }
+                  },
+                  "id" : "c"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "c18d08de",
+                      "start" : "fce2558b"
+                    }
+                  },
+                  "id" : "r.bottom"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "ce9ccc20",
+                      "start" : "c18d08de"
+                    }
+                  },
+                  "id" : "r.right"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "d5bd5ea4",
+                      "start" : "ce9ccc20"
+                    }
+                  },
+                  "id" : "r.top"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "fce2558b",
+                      "start" : "d5bd5ea4"
+                    }
+                  },
+                  "id" : "r.left"
+                }
+              ],
+              "dimensions" : [
+                {
+                  "expression" : "-(-MouseWidth \/ 2 - 1)",
+                  "id" : "ax.p1.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "c803ccff"
+                    }
+                  }
+                },
+                {
+                  "expression" : "-(MouseHeight - RoofRadius)",
+                  "id" : "ax.p1.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "c803ccff"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseWidth \/ 2 + 1",
+                  "id" : "ax.p2.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "615226b9"
+                    }
+                  }
+                },
+                {
+                  "expression" : "-(MouseHeight - RoofRadius)",
+                  "id" : "ax.p2.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "615226b9"
+                    }
+                  }
+                },
+                {
+                  "expression" : "SideRadius",
+                  "id" : "c.radius",
+                  "kind" : {
+                    "radius" : {
+                      "_0" : "c"
+                    }
+                  }
+                },
+                {
+                  "expression" : "0 mm",
+                  "id" : "c.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "b90ecf2d"
+                    }
+                  }
+                },
+                {
+                  "expression" : "-(MouseHeight - SideRadius)",
+                  "id" : "c.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "b90ecf2d"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseWidth + 2",
+                  "id" : "r.width",
+                  "kind" : {
+                    "length" : {
+                      "_0" : "r.bottom"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseHeight + 30",
+                  "id" : "r.height",
+                  "kind" : {
+                    "length" : {
+                      "_0" : "r.right"
+                    }
+                  }
+                },
+                {
+                  "expression" : "-(-MouseWidth \/ 2 - 1)",
+                  "id" : "r.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "fce2558b"
+                    }
+                  }
+                },
+                {
+                  "expression" : "20 mm",
+                  "id" : "r.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "fce2558b"
+                    }
+                  }
+                }
+              ],
+              "points" : [
+                {
+                  "fixed" : true,
+                  "id" : "origin",
+                  "x" : 0,
+                  "y" : 0
+                },
+                {
+                  "fixed" : false,
+                  "id" : "c803ccff",
+                  "x" : -32,
+                  "y" : -80
+                },
+                {
+                  "fixed" : false,
+                  "id" : "615226b9",
+                  "x" : 32,
+                  "y" : -80
+                },
+                {
+                  "fixed" : false,
+                  "id" : "b90ecf2d",
+                  "x" : 0,
+                  "y" : -43.2
+                },
+                {
+                  "fixed" : false,
+                  "id" : "fce2558b",
+                  "x" : -32,
+                  "y" : -20
+                },
+                {
+                  "fixed" : false,
+                  "id" : "c18d08de",
+                  "x" : 32,
+                  "y" : -20
+                },
+                {
+                  "fixed" : false,
+                  "id" : "ce9ccc20",
+                  "x" : 32,
+                  "y" : 50
+                },
+                {
+                  "fixed" : false,
+                  "id" : "d5bd5ea4",
+                  "x" : -32,
+                  "y" : 50
+                }
+              ]
+            },
+            "uprightAxes" : true
+          }
+        }
+      },
+      "name" : "Roof curve",
+      "suppressed" : false
+    },
+    {
+      "id" : "roof",
+      "kind" : {
+        "revolve" : {
+          "_0" : {
+            "angle" : "360 deg",
+            "axis" : {
+              "line" : {
+                "_0" : "ax.1"
+              }
+            },
+            "operation" : "Intersect",
+            "profiles" : [
+              {
+                "curves" : [
+                  "c",
+                  "r.bottom",
+                  "r.left",
+                  "r.right"
+                ],
+                "hintU" : -7.863339609078442e-13,
+                "hintV" : 0
+              }
+            ],
+            "sketch" : "roof_s",
+            "target" : "mouse"
+          }
+        }
+      },
+      "name" : "Curved roof",
+      "suppressed" : false
+    },
+    {
+      "id" : "split_p",
+      "kind" : {
+        "plane" : {
+          "_0" : {
+            "angle" : "0 deg",
+            "axis" : "Horizontal",
+            "base" : {
+              "xy" : {
+
+              }
+            },
+            "offset" : "SplitHeight"
+          }
+        }
+      },
+      "name" : "Where the halves meet",
+      "suppressed" : false
+    },
+    {
+      "id" : "post_s",
+      "kind" : {
+        "sketch" : {
+          "_0" : {
+            "plane" : {
+              "plane" : {
+                "_0" : "split_p"
+              }
+            },
+            "sketch" : {
+              "constraints" : [
+
+              ],
+              "curves" : [
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "circle" : {
+                      "center" : "2afc1df9",
+                      "radius" : 4
+                    }
+                  },
+                  "id" : "p1"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "circle" : {
+                      "center" : "98f5ca91",
+                      "radius" : 4
+                    }
+                  },
+                  "id" : "p2"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "circle" : {
+                      "center" : "2c4e6960",
+                      "radius" : 4
+                    }
+                  },
+                  "id" : "p3"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "circle" : {
+                      "center" : "8e6bfb73",
+                      "radius" : 4
+                    }
+                  },
+                  "id" : "p4"
+                }
+              ],
+              "dimensions" : [
+                {
+                  "expression" : "PostWidth",
+                  "id" : "p1.diameter",
+                  "kind" : {
+                    "diameter" : {
+                      "_0" : "p1"
+                    }
+                  }
+                },
+                {
+                  "expression" : "20 mm",
+                  "id" : "p1.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "2afc1df9"
+                    }
+                  }
+                },
+                {
+                  "expression" : "BackPostSide",
+                  "id" : "p1.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "2afc1df9"
+                    }
+                  }
+                },
+                {
+                  "expression" : "PostWidth",
+                  "id" : "p2.diameter",
+                  "kind" : {
+                    "diameter" : {
+                      "_0" : "p2"
+                    }
+                  }
+                },
+                {
+                  "expression" : "20 mm",
+                  "id" : "p2.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "98f5ca91"
+                    }
+                  }
+                },
+                {
+                  "expression" : "BackPostSide",
+                  "id" : "p2.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "98f5ca91"
+                    }
+                  }
+                },
+                {
+                  "expression" : "PostWidth",
+                  "id" : "p3.diameter",
+                  "kind" : {
+                    "diameter" : {
+                      "_0" : "p3"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseLength - 18",
+                  "id" : "p3.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "2c4e6960"
+                    }
+                  }
+                },
+                {
+                  "expression" : "FrontPostSide",
+                  "id" : "p3.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "2c4e6960"
+                    }
+                  }
+                },
+                {
+                  "expression" : "PostWidth",
+                  "id" : "p4.diameter",
+                  "kind" : {
+                    "diameter" : {
+                      "_0" : "p4"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseLength - 18",
+                  "id" : "p4.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "8e6bfb73"
+                    }
+                  }
+                },
+                {
+                  "expression" : "FrontPostSide",
+                  "id" : "p4.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "8e6bfb73"
+                    }
+                  }
+                }
+              ],
+              "points" : [
+                {
+                  "fixed" : true,
+                  "id" : "origin",
+                  "x" : 0,
+                  "y" : 0
+                },
+                {
+                  "fixed" : false,
+                  "id" : "2afc1df9",
+                  "x" : 20,
+                  "y" : 18
+                },
+                {
+                  "fixed" : false,
+                  "id" : "98f5ca91",
+                  "x" : 20,
+                  "y" : -18
+                },
+                {
+                  "fixed" : false,
+                  "id" : "2c4e6960",
+                  "x" : 92,
+                  "y" : 16
+                },
+                {
+                  "fixed" : false,
+                  "id" : "8e6bfb73",
+                  "x" : 92,
+                  "y" : -16
+                }
+              ]
+            },
+            "uprightAxes" : true
+          }
+        }
+      },
+      "name" : "Screw posts",
+      "suppressed" : false
+    },
+    {
+      "id" : "posts",
+      "kind" : {
+        "extrude" : {
+          "_0" : {
+            "extent" : {
+              "distance" : {
+                "_0" : "MouseHeight"
+              }
+            },
+            "flipped" : false,
+            "operation" : "New Body",
+            "profiles" : [
+              {
+                "curves" : [
+                  "p1"
+                ],
+                "hintU" : 20.940013365617677,
+                "hintV" : 15.398893738429036
+              },
+              {
+                "curves" : [
+                  "p2"
+                ],
+                "hintU" : 20.940013365617677,
+                "hintV" : -20.601106261570965
+              },
+              {
+                "curves" : [
+                  "p3"
+                ],
+                "hintU" : 89.77175949074028,
+                "hintV" : 17.033540046710073
+              },
+              {
+                "curves" : [
+                  "p4"
+                ],
+                "hintU" : 93.3909417520387,
+                "hintV" : -14.825764670258275
+              }
+            ],
+            "sketch" : "post_s"
+          }
+        }
+      },
+      "name" : "Posts in the top",
+      "suppressed" : false
+    },
+    {
+      "id" : "trim",
+      "kind" : {
+        "combine" : {
+          "_0" : {
+            "keepTools" : true,
+            "operation" : "Intersect",
+            "target" : "posts",
+            "tools" : [
+              "mouse"
+            ]
+          }
+        }
+      },
+      "name" : "Posts end at the roof",
+      "suppressed" : false
+    },
+    {
+      "id" : "halves",
+      "kind" : {
+        "split" : {
+          "_0" : {
+            "bodies" : [
+              "mouse"
+            ],
+            "tool" : {
+              "plane" : {
+                "_0" : {
+                  "plane" : {
+                    "_0" : "split_p"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "name" : "Top and bottom",
+      "suppressed" : false
+    },
+    {
+      "id" : "sh_b",
+      "kind" : {
+        "shell" : {
+          "_0" : {
+            "body" : "mouse",
+            "faces" : [
+              {
+                "body" : "mouse",
+                "face" : "halves.split"
+              }
+            ],
+            "inside" : true,
+            "thickness" : "WallThickness"
+          }
+        }
+      },
+      "name" : "Hollow the bottom",
+      "suppressed" : false
+    },
+    {
+      "id" : "sh_t",
+      "kind" : {
+        "shell" : {
+          "_0" : {
+            "body" : "mouse~halves~1",
+            "faces" : [
+              {
+                "body" : "mouse~halves~1",
+                "face" : "halves.split"
+              }
+            ],
+            "inside" : true,
+            "thickness" : "WallThickness"
+          }
+        }
+      },
+      "name" : "Hollow the top",
+      "suppressed" : false
+    },
+    {
+      "id" : "rim_i",
+      "kind" : {
+        "fillet" : {
+          "_0" : {
+            "edges" : [
+
+            ],
+            "faces" : [
+              {
+                "body" : "mouse~halves~1",
+                "face" : "sh_t.shell.face#6"
+              }
+            ],
+            "size" : "EdgeRound - WallThickness"
+          }
+        }
+      },
+      "name" : "Round the inside",
+      "suppressed" : false
+    },
+    {
+      "id" : "rim_o",
+      "kind" : {
+        "fillet" : {
+          "_0" : {
+            "edges" : [
+
+            ],
+            "faces" : [
+              {
+                "body" : "mouse~halves~1",
+                "face" : "roof.side.c"
+              }
+            ],
+            "size" : "EdgeRound"
+          }
+        }
+      },
+      "name" : "Round the outside",
+      "suppressed" : false
+    },
+    {
+      "id" : "post_j",
+      "kind" : {
+        "combine" : {
+          "_0" : {
+            "keepTools" : false,
+            "operation" : "Join",
+            "target" : "mouse~halves~1",
+            "tools" : [
+              "posts"
+            ]
+          }
+        }
+      },
+      "name" : "Posts joined to the top",
+      "suppressed" : false
+    },
+    {
+      "id" : "hole_s",
+      "kind" : {
+        "sketch" : {
+          "_0" : {
+            "plane" : {
+              "plane" : {
+                "_0" : "split_p"
+              }
+            },
+            "sketch" : {
+              "constraints" : [
+
+              ],
+              "curves" : [
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "circle" : {
+                      "center" : "9bf02fd9",
+                      "radius" : 1.3
+                    }
+                  },
+                  "id" : "h1"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "circle" : {
+                      "center" : "74c6d06e",
+                      "radius" : 1.3
+                    }
+                  },
+                  "id" : "h2"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "circle" : {
+                      "center" : "413d8964",
+                      "radius" : 1.3
+                    }
+                  },
+                  "id" : "h3"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "circle" : {
+                      "center" : "1a0326d5",
+                      "radius" : 1.3
+                    }
+                  },
+                  "id" : "h4"
+                }
+              ],
+              "dimensions" : [
+                {
+                  "expression" : "ScrewHole",
+                  "id" : "h1.diameter",
+                  "kind" : {
+                    "diameter" : {
+                      "_0" : "h1"
+                    }
+                  }
+                },
+                {
+                  "expression" : "20 mm",
+                  "id" : "h1.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "9bf02fd9"
+                    }
+                  }
+                },
+                {
+                  "expression" : "BackPostSide",
+                  "id" : "h1.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "9bf02fd9"
+                    }
+                  }
+                },
+                {
+                  "expression" : "ScrewHole",
+                  "id" : "h2.diameter",
+                  "kind" : {
+                    "diameter" : {
+                      "_0" : "h2"
+                    }
+                  }
+                },
+                {
+                  "expression" : "20 mm",
+                  "id" : "h2.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "74c6d06e"
+                    }
+                  }
+                },
+                {
+                  "expression" : "BackPostSide",
+                  "id" : "h2.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "74c6d06e"
+                    }
+                  }
+                },
+                {
+                  "expression" : "ScrewHole",
+                  "id" : "h3.diameter",
+                  "kind" : {
+                    "diameter" : {
+                      "_0" : "h3"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseLength - 18",
+                  "id" : "h3.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "413d8964"
+                    }
+                  }
+                },
+                {
+                  "expression" : "FrontPostSide",
+                  "id" : "h3.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "413d8964"
+                    }
+                  }
+                },
+                {
+                  "expression" : "ScrewHole",
+                  "id" : "h4.diameter",
+                  "kind" : {
+                    "diameter" : {
+                      "_0" : "h4"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseLength - 18",
+                  "id" : "h4.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "1a0326d5"
+                    }
+                  }
+                },
+                {
+                  "expression" : "FrontPostSide",
+                  "id" : "h4.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "1a0326d5"
+                    }
+                  }
+                }
+              ],
+              "points" : [
+                {
+                  "fixed" : true,
+                  "id" : "origin",
+                  "x" : 0,
+                  "y" : 0
+                },
+                {
+                  "fixed" : false,
+                  "id" : "9bf02fd9",
+                  "x" : 20,
+                  "y" : 18
+                },
+                {
+                  "fixed" : false,
+                  "id" : "74c6d06e",
+                  "x" : 20,
+                  "y" : -18
+                },
+                {
+                  "fixed" : false,
+                  "id" : "413d8964",
+                  "x" : 92,
+                  "y" : 16
+                },
+                {
+                  "fixed" : false,
+                  "id" : "1a0326d5",
+                  "x" : 92,
+                  "y" : -16
+                }
+              ]
+            },
+            "uprightAxes" : true
+          }
+        }
+      },
+      "name" : "Screw holes",
+      "suppressed" : false
+    },
+    {
+      "id" : "holes",
+      "kind" : {
+        "extrude" : {
+          "_0" : {
+            "extent" : {
+              "distance" : {
+                "_0" : "10 mm"
+              }
+            },
+            "flipped" : false,
+            "operation" : "New Body",
+            "profiles" : [
+              {
+                "curves" : [
+                  "h1"
+                ],
+                "hintU" : 20.32435465754081,
+                "hintV" : 18.49476006095356
+              },
+              {
+                "curves" : [
+                  "h2"
+                ],
+                "hintU" : 20.32435465754081,
+                "hintV" : -17.50523993904644
+              },
+              {
+                "curves" : [
+                  "h3"
+                ],
+                "hintU" : 91.61630238888362,
+                "hintV" : 15.798619958781034
+              },
+              {
+                "curves" : [
+                  "h4"
+                ],
+                "hintU" : 91.61630238888362,
+                "hintV" : -16.201380041218965
+              }
+            ],
+            "sketch" : "hole_s"
+          }
+        }
+      },
+      "name" : "Screw holes in the posts",
+      "suppressed" : false
+    },
+    {
+      "id" : "boss_s",
+      "kind" : {
+        "sketch" : {
+          "_0" : {
+            "plane" : {
+              "plane" : {
+                "_0" : "split_p"
+              }
+            },
+            "sketch" : {
+              "constraints" : [
+
+              ],
+              "curves" : [
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "circle" : {
+                      "center" : "1ad97c1a",
+                      "radius" : 4
+                    }
+                  },
+                  "id" : "b1"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "circle" : {
+                      "center" : "a1bccdfd",
+                      "radius" : 4
+                    }
+                  },
+                  "id" : "b2"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "circle" : {
+                      "center" : "0d437597",
+                      "radius" : 4
+                    }
+                  },
+                  "id" : "b3"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "circle" : {
+                      "center" : "f6c51bc4",
+                      "radius" : 4
+                    }
+                  },
+                  "id" : "b4"
+                }
+              ],
+              "dimensions" : [
+                {
+                  "expression" : "PostWidth",
+                  "id" : "b1.diameter",
+                  "kind" : {
+                    "diameter" : {
+                      "_0" : "b1"
+                    }
+                  }
+                },
+                {
+                  "expression" : "20 mm",
+                  "id" : "b1.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "1ad97c1a"
+                    }
+                  }
+                },
+                {
+                  "expression" : "BackPostSide",
+                  "id" : "b1.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "1ad97c1a"
+                    }
+                  }
+                },
+                {
+                  "expression" : "PostWidth",
+                  "id" : "b2.diameter",
+                  "kind" : {
+                    "diameter" : {
+                      "_0" : "b2"
+                    }
+                  }
+                },
+                {
+                  "expression" : "20 mm",
+                  "id" : "b2.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "a1bccdfd"
+                    }
+                  }
+                },
+                {
+                  "expression" : "BackPostSide",
+                  "id" : "b2.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "a1bccdfd"
+                    }
+                  }
+                },
+                {
+                  "expression" : "PostWidth",
+                  "id" : "b3.diameter",
+                  "kind" : {
+                    "diameter" : {
+                      "_0" : "b3"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseLength - 18",
+                  "id" : "b3.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "0d437597"
+                    }
+                  }
+                },
+                {
+                  "expression" : "FrontPostSide",
+                  "id" : "b3.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "0d437597"
+                    }
+                  }
+                },
+                {
+                  "expression" : "PostWidth",
+                  "id" : "b4.diameter",
+                  "kind" : {
+                    "diameter" : {
+                      "_0" : "b4"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseLength - 18",
+                  "id" : "b4.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "f6c51bc4"
+                    }
+                  }
+                },
+                {
+                  "expression" : "FrontPostSide",
+                  "id" : "b4.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "f6c51bc4"
+                    }
+                  }
+                }
+              ],
+              "points" : [
+                {
+                  "fixed" : true,
+                  "id" : "origin",
+                  "x" : 0,
+                  "y" : 0
+                },
+                {
+                  "fixed" : false,
+                  "id" : "1ad97c1a",
+                  "x" : 20,
+                  "y" : 18
+                },
+                {
+                  "fixed" : false,
+                  "id" : "a1bccdfd",
+                  "x" : 20,
+                  "y" : -18
+                },
+                {
+                  "fixed" : false,
+                  "id" : "0d437597",
+                  "x" : 92,
+                  "y" : 16
+                },
+                {
+                  "fixed" : false,
+                  "id" : "f6c51bc4",
+                  "x" : 92,
+                  "y" : -16
+                }
+              ]
+            },
+            "uprightAxes" : true
+          }
+        }
+      },
+      "name" : "Posts in the bottom",
+      "suppressed" : false
+    },
+    {
+      "id" : "boss",
+      "kind" : {
+        "extrude" : {
+          "_0" : {
+            "extent" : {
+              "distance" : {
+                "_0" : "SplitHeight - WallThickness \/ 2"
+              }
+            },
+            "flipped" : true,
+            "operation" : "Join",
+            "profiles" : [
+              {
+                "curves" : [
+                  "b1"
+                ],
+                "hintU" : 20.940013365617677,
+                "hintV" : 15.398893738429036
+              },
+              {
+                "curves" : [
+                  "b2"
+                ],
+                "hintU" : 20.940013365617677,
+                "hintV" : -20.601106261570965
+              },
+              {
+                "curves" : [
+                  "b3"
+                ],
+                "hintU" : 89.77175949074028,
+                "hintV" : 17.033540046710073
+              },
+              {
+                "curves" : [
+                  "b4"
+                ],
+                "hintU" : 93.3909417520387,
+                "hintV" : -14.825764670258275
+              }
+            ],
+            "sketch" : "boss_s",
+            "target" : "mouse"
+          }
+        }
+      },
+      "name" : "Posts of the bottom",
+      "suppressed" : false
+    },
+    {
+      "id" : "pass_s",
+      "kind" : {
+        "sketch" : {
+          "_0" : {
+            "plane" : {
+              "xy" : {
+
+              }
+            },
+            "sketch" : {
+              "constraints" : [
+
+              ],
+              "curves" : [
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "circle" : {
+                      "center" : "b7be1159",
+                      "radius" : 1.7
+                    }
+                  },
+                  "id" : "h1"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "circle" : {
+                      "center" : "0071b06a",
+                      "radius" : 1.7
+                    }
+                  },
+                  "id" : "h2"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "circle" : {
+                      "center" : "1a27c3c0",
+                      "radius" : 1.7
+                    }
+                  },
+                  "id" : "h3"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "circle" : {
+                      "center" : "2de731b6",
+                      "radius" : 1.7
+                    }
+                  },
+                  "id" : "h4"
+                }
+              ],
+              "dimensions" : [
+                {
+                  "expression" : "ScrewPass",
+                  "id" : "h1.diameter",
+                  "kind" : {
+                    "diameter" : {
+                      "_0" : "h1"
+                    }
+                  }
+                },
+                {
+                  "expression" : "20 mm",
+                  "id" : "h1.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "b7be1159"
+                    }
+                  }
+                },
+                {
+                  "expression" : "BackPostSide",
+                  "id" : "h1.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "b7be1159"
+                    }
+                  }
+                },
+                {
+                  "expression" : "ScrewPass",
+                  "id" : "h2.diameter",
+                  "kind" : {
+                    "diameter" : {
+                      "_0" : "h2"
+                    }
+                  }
+                },
+                {
+                  "expression" : "20 mm",
+                  "id" : "h2.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "0071b06a"
+                    }
+                  }
+                },
+                {
+                  "expression" : "BackPostSide",
+                  "id" : "h2.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "0071b06a"
+                    }
+                  }
+                },
+                {
+                  "expression" : "ScrewPass",
+                  "id" : "h3.diameter",
+                  "kind" : {
+                    "diameter" : {
+                      "_0" : "h3"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseLength - 18",
+                  "id" : "h3.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "1a27c3c0"
+                    }
+                  }
+                },
+                {
+                  "expression" : "FrontPostSide",
+                  "id" : "h3.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "1a27c3c0"
+                    }
+                  }
+                },
+                {
+                  "expression" : "ScrewPass",
+                  "id" : "h4.diameter",
+                  "kind" : {
+                    "diameter" : {
+                      "_0" : "h4"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseLength - 18",
+                  "id" : "h4.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "2de731b6"
+                    }
+                  }
+                },
+                {
+                  "expression" : "FrontPostSide",
+                  "id" : "h4.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "2de731b6"
+                    }
+                  }
+                }
+              ],
+              "points" : [
+                {
+                  "fixed" : true,
+                  "id" : "origin",
+                  "x" : 0,
+                  "y" : 0
+                },
+                {
+                  "fixed" : false,
+                  "id" : "b7be1159",
+                  "x" : 20,
+                  "y" : 18
+                },
+                {
+                  "fixed" : false,
+                  "id" : "0071b06a",
+                  "x" : 20,
+                  "y" : -18
+                },
+                {
+                  "fixed" : false,
+                  "id" : "1a27c3c0",
+                  "x" : 92,
+                  "y" : 16
+                },
+                {
+                  "fixed" : false,
+                  "id" : "2de731b6",
+                  "x" : 92,
+                  "y" : -16
+                }
+              ]
+            },
+            "uprightAxes" : true
+          }
+        }
+      },
+      "name" : "Screws from below",
+      "suppressed" : false
+    },
+    {
+      "id" : "pass",
+      "kind" : {
+        "extrude" : {
+          "_0" : {
+            "extent" : {
+              "distance" : {
+                "_0" : "SplitHeight"
+              }
+            },
+            "flipped" : false,
+            "operation" : "Cut",
+            "profiles" : [
+              {
+                "curves" : [
+                  "h1"
+                ],
+                "hintU" : 19.799057230675892,
+                "hintV" : 17.470157462478266
+              },
+              {
+                "curves" : [
+                  "h2"
+                ],
+                "hintU" : 19.799057230675892,
+                "hintV" : -18.529842537521734
+              },
+              {
+                "curves" : [
+                  "h3"
+                ],
+                "hintU" : 91.67809664351903,
+                "hintV" : 15.533642475993593
+              },
+              {
+                "curves" : [
+                  "h4"
+                ],
+                "hintU" : 92.2009427693241,
+                "hintV" : -16.529842537521734
+              }
+            ],
+            "sketch" : "pass_s",
+            "target" : "mouse"
+          }
+        }
+      },
+      "name" : "Screw passes",
+      "suppressed" : false
+    },
+    {
+      "id" : "head_s",
+      "kind" : {
+        "sketch" : {
+          "_0" : {
+            "plane" : {
+              "xy" : {
+
+              }
+            },
+            "sketch" : {
+              "constraints" : [
+
+              ],
+              "curves" : [
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "circle" : {
+                      "center" : "2e80f0aa",
+                      "radius" : 3.2
+                    }
+                  },
+                  "id" : "h1"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "circle" : {
+                      "center" : "8b5da4a3",
+                      "radius" : 3.2
+                    }
+                  },
+                  "id" : "h2"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "circle" : {
+                      "center" : "c89f2d43",
+                      "radius" : 3.2
+                    }
+                  },
+                  "id" : "h3"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "circle" : {
+                      "center" : "58399ba9",
+                      "radius" : 3.2
+                    }
+                  },
+                  "id" : "h4"
+                }
+              ],
+              "dimensions" : [
+                {
+                  "expression" : "HeadWidth",
+                  "id" : "h1.diameter",
+                  "kind" : {
+                    "diameter" : {
+                      "_0" : "h1"
+                    }
+                  }
+                },
+                {
+                  "expression" : "20 mm",
+                  "id" : "h1.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "2e80f0aa"
+                    }
+                  }
+                },
+                {
+                  "expression" : "BackPostSide",
+                  "id" : "h1.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "2e80f0aa"
+                    }
+                  }
+                },
+                {
+                  "expression" : "HeadWidth",
+                  "id" : "h2.diameter",
+                  "kind" : {
+                    "diameter" : {
+                      "_0" : "h2"
+                    }
+                  }
+                },
+                {
+                  "expression" : "20 mm",
+                  "id" : "h2.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "8b5da4a3"
+                    }
+                  }
+                },
+                {
+                  "expression" : "BackPostSide",
+                  "id" : "h2.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "8b5da4a3"
+                    }
+                  }
+                },
+                {
+                  "expression" : "HeadWidth",
+                  "id" : "h3.diameter",
+                  "kind" : {
+                    "diameter" : {
+                      "_0" : "h3"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseLength - 18",
+                  "id" : "h3.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "c89f2d43"
+                    }
+                  }
+                },
+                {
+                  "expression" : "FrontPostSide",
+                  "id" : "h3.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "c89f2d43"
+                    }
+                  }
+                },
+                {
+                  "expression" : "HeadWidth",
+                  "id" : "h4.diameter",
+                  "kind" : {
+                    "diameter" : {
+                      "_0" : "h4"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseLength - 18",
+                  "id" : "h4.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "58399ba9"
+                    }
+                  }
+                },
+                {
+                  "expression" : "FrontPostSide",
+                  "id" : "h4.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "58399ba9"
+                    }
+                  }
+                }
+              ],
+              "points" : [
+                {
+                  "fixed" : true,
+                  "id" : "origin",
+                  "x" : 0,
+                  "y" : 0
+                },
+                {
+                  "fixed" : false,
+                  "id" : "2e80f0aa",
+                  "x" : 20,
+                  "y" : 18
+                },
+                {
+                  "fixed" : false,
+                  "id" : "8b5da4a3",
+                  "x" : 20,
+                  "y" : -18
+                },
+                {
+                  "fixed" : false,
+                  "id" : "c89f2d43",
+                  "x" : 92,
+                  "y" : 16
+                },
+                {
+                  "fixed" : false,
+                  "id" : "58399ba9",
+                  "x" : 92,
+                  "y" : -16
+                }
+              ]
+            },
+            "uprightAxes" : true
+          }
+        }
+      },
+      "name" : "Screw heads",
+      "suppressed" : false
+    },
+    {
+      "id" : "heads",
+      "kind" : {
+        "extrude" : {
+          "_0" : {
+            "extent" : {
+              "distance" : {
+                "_0" : "HeadDepth"
+              }
+            },
+            "flipped" : false,
+            "operation" : "Cut",
+            "profiles" : [
+              {
+                "curves" : [
+                  "h1"
+                ],
+                "hintU" : 20.829406859461386,
+                "hintV" : 17.037399122636423
+              },
+              {
+                "curves" : [
+                  "h2"
+                ],
+                "hintU" : 18.933333333333334,
+                "hintV" : -16.5853383290863
+              },
+              {
+                "curves" : [
+                  "h3"
+                ],
+                "hintU" : 91.11040369072646,
+                "hintV" : 17.458305594210263
+              },
+              {
+                "curves" : [
+                  "h4"
+                ],
+                "hintU" : 92.88959630927354,
+                "hintV" : -17.45830559421027
+              }
+            ],
+            "sketch" : "head_s",
+            "target" : "mouse"
+          }
+        }
+      },
+      "name" : "Room for the heads",
+      "suppressed" : false
+    },
+    {
+      "id" : "lip_s",
+      "kind" : {
+        "sketch" : {
+          "_0" : {
+            "plane" : {
+              "plane" : {
+                "_0" : "split_p"
+              }
+            },
+            "sketch" : {
+              "constraints" : [
+                {
+                  "id" : "3d6f3bbb",
+                  "kind" : {
+                    "horizontal" : {
+                      "_0" : "a.bottom"
+                    }
+                  }
+                },
+                {
+                  "id" : "822eb787",
+                  "kind" : {
+                    "vertical" : {
+                      "_0" : "a.right"
+                    }
+                  }
+                },
+                {
+                  "id" : "3e922fcc",
+                  "kind" : {
+                    "horizontal" : {
+                      "_0" : "a.top"
+                    }
+                  }
+                },
+                {
+                  "id" : "7f135b85",
+                  "kind" : {
+                    "vertical" : {
+                      "_0" : "a.left"
+                    }
+                  }
+                },
+                {
+                  "id" : "c2ce20a9",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "a.bottom",
+                      "_1" : "903de7ae"
+                    }
+                  }
+                },
+                {
+                  "id" : "483e7d74",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "a.left",
+                      "_1" : "903de7ae"
+                    }
+                  }
+                },
+                {
+                  "id" : "9c9a318e",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "a.bottom",
+                      "point" : "6eeaa6be"
+                    }
+                  }
+                },
+                {
+                  "id" : "229cc482",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "a.left",
+                      "point" : "6eeaa6be"
+                    }
+                  }
+                },
+                {
+                  "id" : "e3e9ec9b",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "a.bottom",
+                      "_1" : "9bd1df77"
+                    }
+                  }
+                },
+                {
+                  "id" : "57543ac1",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "a.right",
+                      "_1" : "9bd1df77"
+                    }
+                  }
+                },
+                {
+                  "id" : "81c0ae11",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "a.bottom",
+                      "point" : "7014f321"
+                    }
+                  }
+                },
+                {
+                  "id" : "0a64cc70",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "a.right",
+                      "point" : "7014f321"
+                    }
+                  }
+                },
+                {
+                  "id" : "28ba1167",
+                  "kind" : {
+                    "equal" : {
+                      "_0" : "903de7ae",
+                      "_1" : "9bd1df77"
+                    }
+                  }
+                },
+                {
+                  "id" : "65964af9",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "a.right",
+                      "_1" : "c2a1f499"
+                    }
+                  }
+                },
+                {
+                  "id" : "8bcc45af",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "a.top",
+                      "_1" : "c2a1f499"
+                    }
+                  }
+                },
+                {
+                  "id" : "e4c70c7a",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "a.right",
+                      "point" : "c58504a3"
+                    }
+                  }
+                },
+                {
+                  "id" : "8b55461f",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "a.top",
+                      "point" : "c58504a3"
+                    }
+                  }
+                },
+                {
+                  "id" : "75e2c9e9",
+                  "kind" : {
+                    "equal" : {
+                      "_0" : "903de7ae",
+                      "_1" : "c2a1f499"
+                    }
+                  }
+                },
+                {
+                  "id" : "0c339650",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "a.top",
+                      "_1" : "57026deb"
+                    }
+                  }
+                },
+                {
+                  "id" : "f40ac78a",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "a.left",
+                      "_1" : "57026deb"
+                    }
+                  }
+                },
+                {
+                  "id" : "3948ee42",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "a.top",
+                      "point" : "b12b9f81"
+                    }
+                  }
+                },
+                {
+                  "id" : "772070bd",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "a.left",
+                      "point" : "b12b9f81"
+                    }
+                  }
+                },
+                {
+                  "id" : "d304de88",
+                  "kind" : {
+                    "equal" : {
+                      "_0" : "903de7ae",
+                      "_1" : "57026deb"
+                    }
+                  }
+                },
+                {
+                  "id" : "452ce9cf",
+                  "kind" : {
+                    "midpoint" : {
+                      "line" : "ba6fb920",
+                      "point" : "3648704e"
+                    }
+                  }
+                },
+                {
+                  "id" : "ab4eb0ab",
+                  "kind" : {
+                    "horizontal" : {
+                      "_0" : "b.bottom"
+                    }
+                  }
+                },
+                {
+                  "id" : "93dc204f",
+                  "kind" : {
+                    "vertical" : {
+                      "_0" : "b.right"
+                    }
+                  }
+                },
+                {
+                  "id" : "a0c7b06b",
+                  "kind" : {
+                    "horizontal" : {
+                      "_0" : "b.top"
+                    }
+                  }
+                },
+                {
+                  "id" : "bee2bb49",
+                  "kind" : {
+                    "vertical" : {
+                      "_0" : "b.left"
+                    }
+                  }
+                },
+                {
+                  "id" : "e622bec1",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "b.bottom",
+                      "_1" : "bc6132ec"
+                    }
+                  }
+                },
+                {
+                  "id" : "6dec4b85",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "b.left",
+                      "_1" : "bc6132ec"
+                    }
+                  }
+                },
+                {
+                  "id" : "f1bea6ac",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "b.bottom",
+                      "point" : "b82ae3d6"
+                    }
+                  }
+                },
+                {
+                  "id" : "1bfceddd",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "b.left",
+                      "point" : "b82ae3d6"
+                    }
+                  }
+                },
+                {
+                  "id" : "954fcbe5",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "b.bottom",
+                      "_1" : "94c915fa"
+                    }
+                  }
+                },
+                {
+                  "id" : "c434ffa3",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "b.right",
+                      "_1" : "94c915fa"
+                    }
+                  }
+                },
+                {
+                  "id" : "2e8ab0b3",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "b.bottom",
+                      "point" : "e77009f5"
+                    }
+                  }
+                },
+                {
+                  "id" : "4d5df185",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "b.right",
+                      "point" : "e77009f5"
+                    }
+                  }
+                },
+                {
+                  "id" : "60769a29",
+                  "kind" : {
+                    "equal" : {
+                      "_0" : "bc6132ec",
+                      "_1" : "94c915fa"
+                    }
+                  }
+                },
+                {
+                  "id" : "31b1cdf1",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "b.right",
+                      "_1" : "122067dd"
+                    }
+                  }
+                },
+                {
+                  "id" : "b1d032b9",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "b.top",
+                      "_1" : "122067dd"
+                    }
+                  }
+                },
+                {
+                  "id" : "f9df7d89",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "b.right",
+                      "point" : "3fb91115"
+                    }
+                  }
+                },
+                {
+                  "id" : "161eca2d",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "b.top",
+                      "point" : "3fb91115"
+                    }
+                  }
+                },
+                {
+                  "id" : "c9c5eeca",
+                  "kind" : {
+                    "equal" : {
+                      "_0" : "bc6132ec",
+                      "_1" : "122067dd"
+                    }
+                  }
+                },
+                {
+                  "id" : "8c9eac99",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "b.top",
+                      "_1" : "a9447679"
+                    }
+                  }
+                },
+                {
+                  "id" : "c90bae72",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "b.left",
+                      "_1" : "a9447679"
+                    }
+                  }
+                },
+                {
+                  "id" : "409b1928",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "b.top",
+                      "point" : "744aa4b5"
+                    }
+                  }
+                },
+                {
+                  "id" : "14ae030f",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "b.left",
+                      "point" : "744aa4b5"
+                    }
+                  }
+                },
+                {
+                  "id" : "27520df0",
+                  "kind" : {
+                    "equal" : {
+                      "_0" : "bc6132ec",
+                      "_1" : "a9447679"
+                    }
+                  }
+                },
+                {
+                  "id" : "ce205122",
+                  "kind" : {
+                    "midpoint" : {
+                      "line" : "267f53d2",
+                      "point" : "eb63c3bd"
+                    }
+                  }
+                },
+                {
+                  "id" : "f33d02e6",
+                  "kind" : {
+                    "horizontal" : {
+                      "_0" : "c.bottom"
+                    }
+                  }
+                },
+                {
+                  "id" : "ef578c63",
+                  "kind" : {
+                    "vertical" : {
+                      "_0" : "c.right"
+                    }
+                  }
+                },
+                {
+                  "id" : "e6046aee",
+                  "kind" : {
+                    "horizontal" : {
+                      "_0" : "c.top"
+                    }
+                  }
+                },
+                {
+                  "id" : "b6c586db",
+                  "kind" : {
+                    "vertical" : {
+                      "_0" : "c.left"
+                    }
+                  }
+                },
+                {
+                  "id" : "5cbb9ff3",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "c.bottom",
+                      "_1" : "b85d9d33"
+                    }
+                  }
+                },
+                {
+                  "id" : "5b847862",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "c.left",
+                      "_1" : "b85d9d33"
+                    }
+                  }
+                },
+                {
+                  "id" : "d42b28ef",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "c.bottom",
+                      "point" : "a5298549"
+                    }
+                  }
+                },
+                {
+                  "id" : "6cbce1ec",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "c.left",
+                      "point" : "a5298549"
+                    }
+                  }
+                },
+                {
+                  "id" : "5c6b654c",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "c.bottom",
+                      "_1" : "caeb1f88"
+                    }
+                  }
+                },
+                {
+                  "id" : "0b4920d9",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "c.right",
+                      "_1" : "caeb1f88"
+                    }
+                  }
+                },
+                {
+                  "id" : "d63308ee",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "c.bottom",
+                      "point" : "8e529899"
+                    }
+                  }
+                },
+                {
+                  "id" : "a2b46f73",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "c.right",
+                      "point" : "8e529899"
+                    }
+                  }
+                },
+                {
+                  "id" : "b21917f9",
+                  "kind" : {
+                    "equal" : {
+                      "_0" : "b85d9d33",
+                      "_1" : "caeb1f88"
+                    }
+                  }
+                },
+                {
+                  "id" : "3b32c035",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "c.right",
+                      "_1" : "6f43035f"
+                    }
+                  }
+                },
+                {
+                  "id" : "2403fef0",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "c.top",
+                      "_1" : "6f43035f"
+                    }
+                  }
+                },
+                {
+                  "id" : "bd9eb51e",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "c.right",
+                      "point" : "1df5d334"
+                    }
+                  }
+                },
+                {
+                  "id" : "6cbb9915",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "c.top",
+                      "point" : "1df5d334"
+                    }
+                  }
+                },
+                {
+                  "id" : "1186526a",
+                  "kind" : {
+                    "equal" : {
+                      "_0" : "b85d9d33",
+                      "_1" : "6f43035f"
+                    }
+                  }
+                },
+                {
+                  "id" : "80ccf626",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "c.top",
+                      "_1" : "98d879bb"
+                    }
+                  }
+                },
+                {
+                  "id" : "243890b2",
+                  "kind" : {
+                    "tangent" : {
+                      "_0" : "c.left",
+                      "_1" : "98d879bb"
+                    }
+                  }
+                },
+                {
+                  "id" : "66bdeb9a",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "c.top",
+                      "point" : "22a2559f"
+                    }
+                  }
+                },
+                {
+                  "id" : "3cab9fbc",
+                  "kind" : {
+                    "pointOnCurve" : {
+                      "curve" : "c.left",
+                      "point" : "22a2559f"
+                    }
+                  }
+                },
+                {
+                  "id" : "e2cbb1e6",
+                  "kind" : {
+                    "equal" : {
+                      "_0" : "b85d9d33",
+                      "_1" : "98d879bb"
+                    }
+                  }
+                },
+                {
+                  "id" : "afe76757",
+                  "kind" : {
+                    "midpoint" : {
+                      "line" : "3e18d1a9",
+                      "point" : "e42b0fce"
+                    }
+                  }
+                }
+              ],
+              "curves" : [
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "fbe104b9",
+                      "start" : "9c7b8823"
+                    }
+                  },
+                  "id" : "a.bottom"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "4a0acb8a",
+                      "start" : "4339448c"
+                    }
+                  },
+                  "id" : "a.right"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "960bf30b",
+                      "start" : "c4283253"
+                    }
+                  },
+                  "id" : "a.top"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "8acf97b1",
+                      "start" : "0518f3c5"
+                    }
+                  },
+                  "id" : "a.left"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "arc" : {
+                      "center" : "96ac208f",
+                      "end" : "9c7b8823",
+                      "start" : "8acf97b1"
+                    }
+                  },
+                  "id" : "903de7ae"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "arc" : {
+                      "center" : "5a6c2cba",
+                      "end" : "4339448c",
+                      "start" : "fbe104b9"
+                    }
+                  },
+                  "id" : "9bd1df77"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "arc" : {
+                      "center" : "f037ce8f",
+                      "end" : "c4283253",
+                      "start" : "4a0acb8a"
+                    }
+                  },
+                  "id" : "c2a1f499"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "arc" : {
+                      "center" : "160a753e",
+                      "end" : "0518f3c5",
+                      "start" : "960bf30b"
+                    }
+                  },
+                  "id" : "57026deb"
+                },
+                {
+                  "construction" : true,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "c58504a3",
+                      "start" : "6eeaa6be"
+                    }
+                  },
+                  "id" : "ba6fb920"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "50572077",
+                      "start" : "769ed612"
+                    }
+                  },
+                  "id" : "b.bottom"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "3490f4df",
+                      "start" : "3b3a573d"
+                    }
+                  },
+                  "id" : "b.right"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "07e0cdfd",
+                      "start" : "addfc979"
+                    }
+                  },
+                  "id" : "b.top"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "d28f4751",
+                      "start" : "ab58c2c6"
+                    }
+                  },
+                  "id" : "b.left"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "arc" : {
+                      "center" : "03b5eabe",
+                      "end" : "769ed612",
+                      "start" : "d28f4751"
+                    }
+                  },
+                  "id" : "bc6132ec"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "arc" : {
+                      "center" : "d8999aa8",
+                      "end" : "3b3a573d",
+                      "start" : "50572077"
+                    }
+                  },
+                  "id" : "94c915fa"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "arc" : {
+                      "center" : "b44e4533",
+                      "end" : "addfc979",
+                      "start" : "3490f4df"
+                    }
+                  },
+                  "id" : "122067dd"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "arc" : {
+                      "center" : "67f25452",
+                      "end" : "ab58c2c6",
+                      "start" : "07e0cdfd"
+                    }
+                  },
+                  "id" : "a9447679"
+                },
+                {
+                  "construction" : true,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "3fb91115",
+                      "start" : "b82ae3d6"
+                    }
+                  },
+                  "id" : "267f53d2"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "69e4ffbb",
+                      "start" : "c7aa7e37"
+                    }
+                  },
+                  "id" : "c.bottom"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "3afdc23a",
+                      "start" : "bc110a2e"
+                    }
+                  },
+                  "id" : "c.right"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "0f897c4b",
+                      "start" : "81139ea5"
+                    }
+                  },
+                  "id" : "c.top"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "cd8be839",
+                      "start" : "782ef1ff"
+                    }
+                  },
+                  "id" : "c.left"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "arc" : {
+                      "center" : "ae0365f0",
+                      "end" : "c7aa7e37",
+                      "start" : "cd8be839"
+                    }
+                  },
+                  "id" : "b85d9d33"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "arc" : {
+                      "center" : "5aa4c511",
+                      "end" : "bc110a2e",
+                      "start" : "69e4ffbb"
+                    }
+                  },
+                  "id" : "caeb1f88"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "arc" : {
+                      "center" : "88bb19cc",
+                      "end" : "81139ea5",
+                      "start" : "3afdc23a"
+                    }
+                  },
+                  "id" : "6f43035f"
+                },
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "arc" : {
+                      "center" : "2f5f7212",
+                      "end" : "782ef1ff",
+                      "start" : "0f897c4b"
+                    }
+                  },
+                  "id" : "98d879bb"
+                },
+                {
+                  "construction" : true,
+                  "geometry" : {
+                    "line" : {
+                      "end" : "1df5d334",
+                      "start" : "a5298549"
+                    }
+                  },
+                  "id" : "3e18d1a9"
+                }
+              ],
+              "dimensions" : [
+                {
+                  "expression" : "MouseLength - 2 * WallThickness",
+                  "id" : "a.width",
+                  "kind" : {
+                    "distance" : {
+                      "_0" : "6eeaa6be",
+                      "_1" : "7014f321"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseWidth - 2 * WallThickness",
+                  "id" : "a.height",
+                  "kind" : {
+                    "distance" : {
+                      "_0" : "7014f321",
+                      "_1" : "c58504a3"
+                    }
+                  }
+                },
+                {
+                  "expression" : "CornerRound - WallThickness",
+                  "id" : "a.radius",
+                  "kind" : {
+                    "radius" : {
+                      "_0" : "903de7ae"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseLength \/ 2",
+                  "id" : "a.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "3648704e"
+                    }
+                  }
+                },
+                {
+                  "expression" : "0 mm",
+                  "id" : "a.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "3648704e"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseLength - 2 * WallThickness - 2 * LipPlay",
+                  "id" : "b.width",
+                  "kind" : {
+                    "distance" : {
+                      "_0" : "b82ae3d6",
+                      "_1" : "e77009f5"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseWidth - 2 * WallThickness - 2 * LipPlay",
+                  "id" : "b.height",
+                  "kind" : {
+                    "distance" : {
+                      "_0" : "e77009f5",
+                      "_1" : "3fb91115"
+                    }
+                  }
+                },
+                {
+                  "expression" : "CornerRound - WallThickness - LipPlay",
+                  "id" : "b.radius",
+                  "kind" : {
+                    "radius" : {
+                      "_0" : "bc6132ec"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseLength \/ 2",
+                  "id" : "b.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "eb63c3bd"
+                    }
+                  }
+                },
+                {
+                  "expression" : "0 mm",
+                  "id" : "b.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "eb63c3bd"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseLength - 2 * WallThickness - 3.2",
+                  "id" : "c.width",
+                  "kind" : {
+                    "distance" : {
+                      "_0" : "a5298549",
+                      "_1" : "8e529899"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseWidth - 2 * WallThickness - 3.2",
+                  "id" : "c.height",
+                  "kind" : {
+                    "distance" : {
+                      "_0" : "8e529899",
+                      "_1" : "1df5d334"
+                    }
+                  }
+                },
+                {
+                  "expression" : "CornerRound - WallThickness - 1.6",
+                  "id" : "c.radius",
+                  "kind" : {
+                    "radius" : {
+                      "_0" : "b85d9d33"
+                    }
+                  }
+                },
+                {
+                  "expression" : "MouseLength \/ 2",
+                  "id" : "c.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "e42b0fce"
+                    }
+                  }
+                },
+                {
+                  "expression" : "0 mm",
+                  "id" : "c.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "e42b0fce"
+                    }
+                  }
+                }
+              ],
+              "points" : [
+                {
+                  "fixed" : true,
+                  "id" : "origin",
+                  "x" : 0,
+                  "y" : 0
+                },
+                {
+                  "fixed" : false,
+                  "id" : "6eeaa6be",
+                  "x" : 2,
+                  "y" : -29
+                },
+                {
+                  "fixed" : false,
+                  "id" : "7014f321",
+                  "x" : 108,
+                  "y" : -29
+                },
+                {
+                  "fixed" : false,
+                  "id" : "c58504a3",
+                  "x" : 108,
+                  "y" : 29
+                },
+                {
+                  "fixed" : false,
+                  "id" : "b12b9f81",
+                  "x" : 2,
+                  "y" : 29
+                },
+                {
+                  "fixed" : false,
+                  "id" : "9c7b8823",
+                  "x" : 28.000000000000004,
+                  "y" : -29
+                },
+                {
+                  "fixed" : false,
+                  "id" : "8acf97b1",
+                  "x" : 2,
+                  "y" : -2.9999999999999964
+                },
+                {
+                  "fixed" : false,
+                  "id" : "96ac208f",
+                  "x" : 28,
+                  "y" : -3
+                },
+                {
+                  "fixed" : false,
+                  "id" : "fbe104b9",
+                  "x" : 82,
+                  "y" : -29
+                },
+                {
+                  "fixed" : false,
+                  "id" : "4339448c",
+                  "x" : 108,
+                  "y" : -2.9999999999999964
+                },
+                {
+                  "fixed" : false,
+                  "id" : "5a6c2cba",
+                  "x" : 82,
+                  "y" : -3
+                },
+                {
+                  "fixed" : false,
+                  "id" : "4a0acb8a",
+                  "x" : 108,
+                  "y" : 2.9999999999999964
+                },
+                {
+                  "fixed" : false,
+                  "id" : "c4283253",
+                  "x" : 82,
+                  "y" : 29
+                },
+                {
+                  "fixed" : false,
+                  "id" : "f037ce8f",
+                  "x" : 82,
+                  "y" : 3
+                },
+                {
+                  "fixed" : false,
+                  "id" : "960bf30b",
+                  "x" : 28.000000000000004,
+                  "y" : 29
+                },
+                {
+                  "fixed" : false,
+                  "id" : "0518f3c5",
+                  "x" : 2,
+                  "y" : 2.9999999999999964
+                },
+                {
+                  "fixed" : false,
+                  "id" : "160a753e",
+                  "x" : 28,
+                  "y" : 3
+                },
+                {
+                  "fixed" : false,
+                  "id" : "3648704e",
+                  "x" : 55,
+                  "y" : 0
+                },
+                {
+                  "fixed" : false,
+                  "id" : "b82ae3d6",
+                  "x" : 2.200000000000003,
+                  "y" : -28.8
+                },
+                {
+                  "fixed" : false,
+                  "id" : "e77009f5",
+                  "x" : 107.8,
+                  "y" : -28.8
+                },
+                {
+                  "fixed" : false,
+                  "id" : "3fb91115",
+                  "x" : 107.8,
+                  "y" : 28.8
+                },
+                {
+                  "fixed" : false,
+                  "id" : "744aa4b5",
+                  "x" : 2.200000000000003,
+                  "y" : 28.8
+                },
+                {
+                  "fixed" : false,
+                  "id" : "769ed612",
+                  "x" : 28.000000000000007,
+                  "y" : -28.8
+                },
+                {
+                  "fixed" : false,
+                  "id" : "d28f4751",
+                  "x" : 2.200000000000003,
+                  "y" : -2.9999999999999964
+                },
+                {
+                  "fixed" : false,
+                  "id" : "03b5eabe",
+                  "x" : 28.000000000000004,
+                  "y" : -3
+                },
+                {
+                  "fixed" : false,
+                  "id" : "50572077",
+                  "x" : 82,
+                  "y" : -28.8
+                },
+                {
+                  "fixed" : false,
+                  "id" : "3b3a573d",
+                  "x" : 107.8,
+                  "y" : -2.9999999999999964
+                },
+                {
+                  "fixed" : false,
+                  "id" : "d8999aa8",
+                  "x" : 82,
+                  "y" : -3
+                },
+                {
+                  "fixed" : false,
+                  "id" : "3490f4df",
+                  "x" : 107.8,
+                  "y" : 2.9999999999999964
+                },
+                {
+                  "fixed" : false,
+                  "id" : "addfc979",
+                  "x" : 82,
+                  "y" : 28.8
+                },
+                {
+                  "fixed" : false,
+                  "id" : "b44e4533",
+                  "x" : 82,
+                  "y" : 3
+                },
+                {
+                  "fixed" : false,
+                  "id" : "07e0cdfd",
+                  "x" : 28.000000000000007,
+                  "y" : 28.8
+                },
+                {
+                  "fixed" : false,
+                  "id" : "ab58c2c6",
+                  "x" : 2.200000000000003,
+                  "y" : 2.9999999999999964
+                },
+                {
+                  "fixed" : false,
+                  "id" : "67f25452",
+                  "x" : 28.000000000000004,
+                  "y" : 3
+                },
+                {
+                  "fixed" : false,
+                  "id" : "eb63c3bd",
+                  "x" : 55,
+                  "y" : 0
+                },
+                {
+                  "fixed" : false,
+                  "id" : "a5298549",
+                  "x" : 3.6000000000000014,
+                  "y" : -27.4
+                },
+                {
+                  "fixed" : false,
+                  "id" : "8e529899",
+                  "x" : 106.4,
+                  "y" : -27.4
+                },
+                {
+                  "fixed" : false,
+                  "id" : "1df5d334",
+                  "x" : 106.4,
+                  "y" : 27.4
+                },
+                {
+                  "fixed" : false,
+                  "id" : "22a2559f",
+                  "x" : 3.6000000000000014,
+                  "y" : 27.4
+                },
+                {
+                  "fixed" : false,
+                  "id" : "c7aa7e37",
+                  "x" : 28.000000000000004,
+                  "y" : -27.4
+                },
+                {
+                  "fixed" : false,
+                  "id" : "cd8be839",
+                  "x" : 3.6000000000000014,
+                  "y" : -2.9999999999999964
+                },
+                {
+                  "fixed" : false,
+                  "id" : "ae0365f0",
+                  "x" : 28,
+                  "y" : -3
+                },
+                {
+                  "fixed" : false,
+                  "id" : "69e4ffbb",
+                  "x" : 82,
+                  "y" : -27.4
+                },
+                {
+                  "fixed" : false,
+                  "id" : "bc110a2e",
+                  "x" : 106.4,
+                  "y" : -2.9999999999999964
+                },
+                {
+                  "fixed" : false,
+                  "id" : "5aa4c511",
+                  "x" : 82,
+                  "y" : -3
+                },
+                {
+                  "fixed" : false,
+                  "id" : "3afdc23a",
+                  "x" : 106.4,
+                  "y" : 2.9999999999999964
+                },
+                {
+                  "fixed" : false,
+                  "id" : "81139ea5",
+                  "x" : 82,
+                  "y" : 27.4
+                },
+                {
+                  "fixed" : false,
+                  "id" : "88bb19cc",
+                  "x" : 82,
+                  "y" : 3
+                },
+                {
+                  "fixed" : false,
+                  "id" : "0f897c4b",
+                  "x" : 28.000000000000004,
+                  "y" : 27.4
+                },
+                {
+                  "fixed" : false,
+                  "id" : "782ef1ff",
+                  "x" : 3.6000000000000014,
+                  "y" : 2.9999999999999964
+                },
+                {
+                  "fixed" : false,
+                  "id" : "2f5f7212",
+                  "x" : 28,
+                  "y" : 3
+                },
+                {
+                  "fixed" : false,
+                  "id" : "e42b0fce",
+                  "x" : 55,
+                  "y" : 0
+                }
+              ]
+            },
+            "uprightAxes" : true
+          }
+        }
+      },
+      "name" : "Lip",
+      "suppressed" : false
+    },
+    {
+      "id" : "lip1",
+      "kind" : {
+        "extrude" : {
+          "_0" : {
+            "extent" : {
+              "distance" : {
+                "_0" : "3 mm"
+              }
+            },
+            "flipped" : true,
+            "operation" : "Join",
+            "profiles" : [
+              {
+                "curves" : [
+                  "122067dd",
+                  "57026deb",
+                  "903de7ae",
+                  "94c915fa",
+                  "9bd1df77",
+                  "a.bottom",
+                  "a.left",
+                  "a.right",
+                  "a.top",
+                  "a9447679",
+                  "b.bottom",
+                  "b.left",
+                  "b.right",
+                  "b.top",
+                  "bc6132ec",
+                  "c2a1f499"
+                ],
+                "hintU" : 64,
+                "hintV" : 28.866666666666664
+              },
+              {
+                "curves" : [
+                  "122067dd",
+                  "6f43035f",
+                  "94c915fa",
+                  "98d879bb",
+                  "a9447679",
+                  "b.bottom",
+                  "b.left",
+                  "b.right",
+                  "b.top",
+                  "b85d9d33",
+                  "bc6132ec",
+                  "c.bottom",
+                  "c.left",
+                  "c.right",
+                  "c.top",
+                  "caeb1f88"
+                ],
+                "hintU" : 64,
+                "hintV" : -28.333333333333332
+              }
+            ],
+            "sketch" : "lip_s",
+            "target" : "mouse"
+          }
+        }
+      },
+      "name" : "Lip foot",
+      "suppressed" : false
+    },
+    {
+      "id" : "lip2",
+      "kind" : {
+        "extrude" : {
+          "_0" : {
+            "extent" : {
+              "distance" : {
+                "_0" : "2 mm"
+              }
+            },
+            "flipped" : false,
+            "operation" : "Join",
+            "profiles" : [
+              {
+                "curves" : [
+                  "122067dd",
+                  "6f43035f",
+                  "94c915fa",
+                  "98d879bb",
+                  "a9447679",
+                  "b.bottom",
+                  "b.left",
+                  "b.right",
+                  "b.top",
+                  "b85d9d33",
+                  "bc6132ec",
+                  "c.bottom",
+                  "c.left",
+                  "c.right",
+                  "c.top",
+                  "caeb1f88"
+                ],
+                "hintU" : 64,
+                "hintV" : -28.333333333333332
+              }
+            ],
+            "sketch" : "lip_s",
+            "target" : "mouse"
+          }
+        }
+      },
+      "name" : "Lip",
+      "suppressed" : false
+    },
+    {
+      "id" : "wheel",
+      "kind" : {
+        "primitive" : {
+          "_0" : {
+            "diameter" : "20 mm",
+            "height" : "MouseHeight",
+            "kind" : "Box",
+            "length" : "7 mm",
+            "operation" : "New Body",
+            "pitch" : "6 mm",
+            "plane" : {
+              "plane" : {
+                "_0" : "split_p"
+              }
+            },
+            "tube" : "4 mm",
+            "turns" : "4",
+            "u" : "MouseLength - 28",
+            "v" : "0 mm",
+            "width" : "24 mm"
+          }
+        }
+      },
+      "name" : "Wheel slot",
+      "suppressed" : false
+    },
+    {
+      "id" : "front_p",
+      "kind" : {
+        "plane" : {
+          "_0" : {
+            "angle" : "0 deg",
+            "axis" : "Horizontal",
+            "base" : {
+              "yz" : {
+
+              }
+            },
+            "offset" : "MouseLength - 8"
+          }
+        }
+      },
+      "name" : "Behind the cable hole",
+      "suppressed" : false
+    },
+    {
+      "id" : "cab_s",
+      "kind" : {
+        "sketch" : {
+          "_0" : {
+            "plane" : {
+              "plane" : {
+                "_0" : "front_p"
+              }
+            },
+            "sketch" : {
+              "constraints" : [
+
+              ],
+              "curves" : [
+                {
+                  "construction" : false,
+                  "geometry" : {
+                    "circle" : {
+                      "center" : "d17ff4d1",
+                      "radius" : 2.5
+                    }
+                  },
+                  "id" : "c"
+                }
+              ],
+              "dimensions" : [
+                {
+                  "expression" : "5 mm",
+                  "id" : "c.diameter",
+                  "kind" : {
+                    "diameter" : {
+                      "_0" : "c"
+                    }
+                  }
+                },
+                {
+                  "expression" : "0 mm",
+                  "id" : "c.x",
+                  "kind" : {
+                    "horizontalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "d17ff4d1"
+                    }
+                  }
+                },
+                {
+                  "expression" : "SplitHeight",
+                  "id" : "c.y",
+                  "kind" : {
+                    "verticalDistance" : {
+                      "_0" : "origin",
+                      "_1" : "d17ff4d1"
+                    }
+                  }
+                }
+              ],
+              "points" : [
+                {
+                  "fixed" : true,
+                  "id" : "origin",
+                  "x" : 0,
+                  "y" : 0
+                },
+                {
+                  "fixed" : false,
+                  "id" : "d17ff4d1",
+                  "x" : 0,
+                  "y" : 12
+                }
+              ]
+            },
+            "uprightAxes" : true
+          }
+        }
+      },
+      "name" : "Cable hole",
+      "suppressed" : false
+    },
+    {
+      "id" : "cab1",
+      "kind" : {
+        "extrude" : {
+          "_0" : {
+            "extent" : {
+              "distance" : {
+                "_0" : "12 mm"
+              }
+            },
+            "flipped" : false,
+            "operation" : "New Body",
+            "profiles" : [
+              {
+                "curves" : [
+                  "c"
+                ],
+                "hintU" : 0.76209517352263,
+                "hintV" : 11.413300969723892
+              }
+            ],
+            "sketch" : "cab_s"
+          }
+        }
+      },
+      "name" : "Cable hole",
+      "suppressed" : false
+    },
+    {
+      "id" : "cab2",
+      "kind" : {
+        "combine" : {
+          "_0" : {
+            "keepTools" : true,
+            "operation" : "Cut",
+            "target" : "mouse",
+            "tools" : [
+              "cab1"
+            ]
+          }
+        }
+      },
+      "name" : "Cable hole in the bottom",
+      "suppressed" : false
+    },
+    {
+      "id" : "tops",
+      "kind" : {
+        "combine" : {
+          "_0" : {
+            "keepTools" : false,
+            "operation" : "Cut",
+            "target" : "mouse~halves~1",
+            "tools" : [
+              "holes",
+              "wheel",
+              "cab1"
+            ]
+          }
+        }
+      },
+      "name" : "Cuts in the top",
+      "suppressed" : false
+    }
+  ],
+  "hidden" : [
+    "boss_s",
+    "cab_s",
+    "front_p",
+    "head_s",
+    "hole_s",
+    "lip_s",
+    "pass_s",
+    "peak_p",
+    "plan_s",
+    "post_s",
+    "roof_s",
+    "split_p"
+  ],
+  "parameters" : [
+    {
+      "comment" : "Back to front",
+      "expression" : "110 mm",
+      "name" : "MouseLength",
+      "unit" : "length"
+    },
+    {
+      "comment" : "Side to side",
+      "expression" : "62 mm",
+      "name" : "MouseWidth",
+      "unit" : "length"
+    },
+    {
+      "comment" : "Highest point above the desk",
+      "expression" : "40 mm",
+      "name" : "MouseHeight",
+      "unit" : "length"
+    },
+    {
+      "comment" : "Rounding of the outline seen from above",
+      "expression" : "28 mm",
+      "name" : "CornerRound",
+      "unit" : "length"
+    },
+    {
+      "comment" : "How gently the back curves from back to front",
+      "expression" : "120 mm",
+      "name" : "RoofRadius",
+      "unit" : "length"
+    },
+    {
+      "comment" : "Highest point, measured from the back",
+      "expression" : "52 mm",
+      "name" : "RoofPeak",
+      "unit" : "length"
+    },
+    {
+      "comment" : "How gently the back curves from side to side",
+      "expression" : "83.2 mm",
+      "name" : "SideRadius",
+      "unit" : "length"
+    },
+    {
+      "comment" : "Rounding between roof and sides",
+      "expression" : "8 mm",
+      "name" : "EdgeRound",
+      "unit" : "length"
+    },
+    {
+      "comment" : "Shell wall",
+      "expression" : "2 mm",
+      "name" : "WallThickness",
+      "unit" : "length"
+    },
+    {
+      "comment" : "Where top and bottom meet",
+      "expression" : "12 mm",
+      "name" : "SplitHeight",
+      "unit" : "length"
+    },
+    {
+      "comment" : "Screw posts inside",
+      "expression" : "8 mm",
+      "name" : "PostWidth",
+      "unit" : "length"
+    },
+    {
+      "comment" : "M3 screw bites into this",
+      "expression" : "2.6 mm",
+      "name" : "ScrewHole",
+      "unit" : "length"
+    },
+    {
+      "comment" : "M3 screw slips through this",
+      "expression" : "3.4 mm",
+      "name" : "ScrewPass",
+      "unit" : "length"
+    },
+    {
+      "comment" : "Room for the screw's head",
+      "expression" : "6.4 mm",
+      "name" : "HeadWidth",
+      "unit" : "length"
+    },
+    {
+      "comment" : "How deep the head sits in the bottom",
+      "expression" : "4 mm",
+      "name" : "HeadDepth",
+      "unit" : "length"
+    },
+    {
+      "comment" : "Gap between lip and wall",
+      "expression" : "0.2 mm",
+      "name" : "LipPlay",
+      "unit" : "length"
+    },
+    {
+      "comment" : "How far the back screws sit from the middle",
+      "expression" : "15 mm",
+      "name" : "BackPostSide",
+      "unit" : "length"
+    },
+    {
+      "comment" : "How far the front screws sit from the middle",
+      "expression" : "14 mm",
+      "name" : "FrontPostSide",
+      "unit" : "length"
+    }
+  ],
+  "printChoices" : {
+    "supports" : true
+  },
+  "printDown" : {
+    "mouse" : "mouse.start"
+  },
+  "stressTests" : [
+    {
+      "body" : "mouse~halves~1",
+      "down" : "minusZ",
+      "facing" : [
+        {
+          "face" : "mouse.side.o.top",
+          "normal" : [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "face" : "mouse.side.o.bottom",
+          "normal" : [
+            0,
+            -0.9999999999999999,
+            0
+          ]
+        },
+        {
+          "face" : "sh_t.shell.face#5",
+          "normal" : [
+            0,
+            -1,
+            0
+          ]
+        },
+        {
+          "face" : "sh_t.shell.face#4",
+          "normal" : [
+            0,
+            0.9999999999999999,
+            0
+          ]
+        },
+        {
+          "face" : "halves.split",
+          "normal" : [
+            0,
+            0,
+            -1
+          ]
+        },
+        {
+          "face" : "mouse.side.o.left",
+          "normal" : [
+            -1,
+            -1.4729532935776354e-19,
+            -1.3532424116920999e-17
+          ]
+        }
+      ],
+      "glueTouching" : true,
+      "held" : [
+
+      ],
+      "id" : "D69A4A87-18D2-4F99-AF63-EED8DCB15C32",
+      "longTerm" : true,
+      "name" : "Test 1",
+      "ownWeight" : false,
+      "pushes" : [
+        {
+          "amount" : 50,
+          "direction" : "down",
+          "faces" : [
+            {
+              "body" : "mouse~halves~1",
+              "face" : "roof.side.c#3"
+            }
+          ],
+          "height" : 0,
+          "spread" : "even",
+          "unit" : "newtons"
+        }
+      ],
+      "size" : "normal",
+      "tape" : false
+    }
+  ],
+  "thumbnail" : "iVBORw0KGgoAAAANSUhEUgAAAgAAAAIACAIAAAB7GkOtAAAAAXNSR0IArs4c6QAAAERlWElmTU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAACAKADAAQAAAABAAACAAAAAAAL+LWFAABAAElEQVR4Aey9CbBf1Zkf+J4EEqAds2uHTtrYaGXfsfESL227vXXa1WnH2Ia0p2omlUoqy2Sq0lNJaiqTmUxVEjvudrvbdjvudttuu70bgxA7SCwCDBgwEtoF2AgJzK43v9+3nOUu7z0JCQP3u+\/97\/n2c+53z\/2+e87dRvc8\/cxILOGB8EB4IDwwPA9MGd4mxxaHB8ID4YHwAD0QCSD6QXggPBAeGKgHIgEMdMfHZocHwgPhgUgA0QfCA+GB8MBAPRAJYKA7PjY7PBAeCA9EAog+EB4ID4QHBuqBSAAD3fGx2eGB8EB4IBJA9IHwQHggPDBQD0QCGOiOj80OD4QHwgORAKIPhAfCA+GBgXogEsBAd3xsdnggPBAeiAQQfSA8EB4IDwzUA5EABrrjY7PDA+GB8EAkgOgD4YHwQHhgoB6IBDDQHR+bHR4ID4QHIgFEHwgPhAfCAwP1QCSAge742OzwQHggPBAJIPpAeCA8EB4YqAciAQx0x8dmhwfCA+GBSADRB8ID4YHwwEA9EAlgoDs+Njs8EB4ID0QCiD4QHggPhAcG6oFIAAPd8bHZ4YHwQHggEkD0gfBAeCA8MFAPRAIY6I6PzQ4PhAfCA5EAog+EB8ID4YGBeiASwEB3fGx2eCA8EB6IBBB9IDwQHggPDNQDkQAGuuNjs8MD4YHwQCSA6APhgfBAeGCgHogEMNAdH5sdHggPhAciAUQfCA+EB8IDA\/VAJICB7vjY7PBAeCA8EAkg+kB4IDwQHhioByIBDHTHx2aHB8ID4YFIANEHwgPhgfDAQD0QCWCgOz42OzwQHggPRAKIPhAeCA+EBwbqgUgAA93xsdnhgfBAeCASQPSB8EB4IDwwUA9EAhjojo\/NDg+EB8IDkQCiD4QHwgPhgYF6IBLAQHd8bHZ4IDwQHogEEH0gPBAeCA8M1AORAAa642OzwwPhgfBAJIDoA+GB8EB4YKAeiAQw0B0fmx0eCA+EByIBRB8ID4QHwgMD9UAkgIHu+Njs8EB4IDwQCSD6QHggPBAeGKgHIgEMdMfHZocHwgPhgUgA0QfCA+GB8MBAPRAJYKA7PjY7PBAeCA9EAog+EB4ID4QHBuqBSAAD3fGx2eGB8EB4IBJA9IHwQHggPDBQD0QCGOiOj80OD4QHwgORAKIPhAfCA+GBgXogEsBAd3xsdnggPBAeiAQQfSA8EB4IDwzUA5EABrrjY7PDA+GB8EAkgOgD4YHwQHhgoB6IBDDQHR+bHR4ID4QHIgFEHwgPhAfCAwP1QCSAge742OzwQHggPBAJIPpAeCA8EB4YqAciAQx0x8dmhwfCA+GBSADRB8ID4YHwwEA9EAlgoDs+Njs8EB4ID0QCiD4QHggPhAcG6oFIAAPd8bHZ4YHwQHggEkD0gfBAeCA8MFAPRAIY6I6PzQ4PhAfCA5EAog+EB8ID4YGBeiASwEB3fGx2eCA8EB6IBBB9IDwQHggPDNQDkQAGuuNjs8MD4YHwQCSA6APhgfBAeGCgHogEMNAdH5sdHggPhAciAUQfCA+EB8IDA\/VAJICB7vjY7PBAeCA8EAkg+kB4IDwQHhioByIBDHTHx2aHB8ID4YFIANEHwgPhgfDAQD0QCWCgOz42OzwQHggPRAKIPhAeCA+EBwbqgUgAA93xsdnhgfBAeCASQPSB8EB4IDwwUA9EAhjojo\/NDg+EB8IDkQCiD4QHwgPhgYF6IBLAQHd8bHZ4IDwQHogEEH0gPBAeCA8M1AORAAa642OzwwPhgfBAJIDoA+GB8EB4YKAeiAQw0B0fmx0eCA+EByIBRB8ID4QHwgMD9UAkgIHu+Njs8EB4IDwQCSD6QHggPBAeGKgHIgEMdMfHZocHwgPhgUgA0QfCA+GB8MBAPRAJYKA7PjY7PBAeCA9EAog+EB4ID4QHBuqBSAAD3fGx2eGB8EB4IBJA9IHwQHggPDBQD0QCGOiOj80OD4QHwgORAKIPhAfCA+GBgXogEsBAd3xsdnggPBAeiAQQfSA8EB4IDwzUA5EABrrjY7PDA+GB8EAkgOgD4YHwQHhgoB6IBDDQHR+bHR4ID4QHIgFEHwgPhAfCAwP1QCSAge742OzwQHggPBAJIPpAeCA8EB4YqAciAQx0x8dmhwfCA+GBSADRB8ID4YHwwEA9EAlgoDs+Njs8EB4ID0QCiD4QHggPhAcG6oFIAAPd8bHZ4YHwQHggEkD0gfBAeCA8MFAPRAIY6I6PzQ4PhAfCA5EAog+EB8ID4YGBeiASwEB3fGx2eCA8EB6IBBB9IDwQHggPDNQDkQAGuuNjs8MD4YHwQCSA6APhgfBAeGCgHogEMNAdH5sdHggPhAciAUQfCA+EB8IDA\/VAJICB7vjY7PBAeCA8EAkg+kB4IDwQHhioByIBDHTHx2aHB8ID4YFIANEHwgPhgfDAQD0QCWCgOz42OzwQHggPRAKIPhAeCA+EBwbqgUgAA93xsdnhgfBAeCASQPSB8EB4IDwwUA9EAhjojo\/NDg+EB8IDkQCiD4QHwgPhgYF6IBLAQHd8bHZ4IDwQHogEEH0gPBAeCA8M1AORAAa642OzwwPhgfBAJIDoA+GB8EB4YKAeiAQw0B0fmx0eCA+EByIBRB8ID4QHwgMD9UAkgIHu+Njs8EB4IDwQCSD6QHggPBAeGKgHIgEMdMfHZocHwgPhgUgA0QfCA+GB8MBAPRAJYKA7PjY7PBAeCA9EAog+EB4ID4QHBuqBSAAD3fGx2eGB8EB4IBJA9IHwQHggPDBQD0QCGOiOj80OD4QHwgORAKIPhAfCA+GBgXogEsBAd3xsdnggPBAeiAQQfSA8EB4IDwzUA5EABrrjY7PDA+GB8MBh4YLwwOQ9sG7dbSq8ft16AAlV4johJmvHHX\/8yMhoQhPw6K6dCQZw5plnKHrmmafDoBoBEegffeaKUjLg8EB44OB6YHTP088cXIth7XXgAY3siPIpxCMuS0DnxmlkT+goovyoEsEctZCfI79TyKS6LJXUrp07lUVAll07d0Ba1pYhkA+UhfUZkh4SGkB4IDxwYB6IBHBgfnv9aDVifSPQH3ccz+KPOwFrCfNSyMZLWC8CehXRJZzXlEJT9NvJQMmdTM0EO3fk9LBzBzIEc0NKDJEVSgcGHB6YjAciAUzGS68rGY34n\/vs57FVKdwj0B97\/PEI2ccdf4KGZj2v1y0nPDLy6KMafy2wg3L8CSdiTTzTHDNKzciSmQ6aLrVGh4AL5hJpQHMDSDt3bG9khUgJ2VMBhQe6PBAJoMsrrzsagr7O56SI\/+Zly7GVx2Oa3mdoUsQHwGn60ZG7N2xQT+jMzPEnnFA4xuZnaOSEE0848cTlK1cpl5Hbf0neCd1hfXxuMjJJAGkAyQDCCUgDhUgJk\/RhiA3EA5EAXrc7GkG\/PM3PER\/hWeJwGfFBkWuzo3dvuBPhXmP98hUS00fbZ\/oWx1Hs2oVou3PDHbfDj+9893tOwJjAw3nyrBNMK9EVaMwlNbgtNLW6xekhjCETbMfggClhhwDYurPPPmvBfA5f4jpzj9uCPAgPRAJ4Xe3mxpm+B\/32rE6Ougiou3btTHEfJ\/IS\/cugbYG7JMFrJYpz7R\/\/4HsYB\/yD97y3nA9S5+bKOpw96iOQDl5BkjbkVcHZHxDJYIS\/kTtuW4c1sgJSAoD3f+D980864fBph3\/qU5eRHUt4YBgeiATwetjPerKv0zt9QT+d9iNAe+we2bVz190b7sApv8T9E0\/AJE\/imRz8I3G3VBOfiSBXiP533n4bgunK1aevOt3u6azdOk6UH4eVbFgDvCGkOynJTAqQ4C+SNXTHbbyrdcf2bcgHSGOYMlq44KTzzj9nxYoVk7IbQuGB16YHIgG8NvebtLoR99OEfpolSUARvVPcHrnrzjvvuvMOzOC\/413v0ogqPJi26JoThVTXQEHDBdg7bmPoP+HEk1adfjrWSC5dobloiJgqViJu2akgV2BtssYg2CJUygnJMV9JPThyADIBRG5fz1HCe9\/33kUL5sfgILkxgNeTByIBvPb2ZivuN2Z4UqBOALYxBeZEHP3Kn\/8ZGH942SdTCGUkLQJ4Ek0+UiuI+Ij7IAI48SSE\/jMY+m3pi\/X9dFWUKN4fyrs4PbRmYPeWNcsOuQ4Srp5D8fZ1t2K9YtXq8889803Lll184XlNa4GHB16DHogE8JrZaWXcP23Z8uPknpwUVtuAxXJGSflZuEzw6E9++H3M3qxctRpBH6FNHdEI+oj4iPLKYtAf5QVVBH1QLO6nzKJCXKe2ZJJA0gIy24vTmmVD0tkNMtB+TltWLwN00EmqckBGBLp9PdPAbZIMsPnnnn36\/AULFi9eEDNFPc4M8qvdA5EAXu17CO3T0P\/I5i39cT\/F7QRAL8GMjq0fCbh7B\/EdaQAwluJEnmgK\/RrxwRVgVFFK2NJOAhKPO2K90KFlfDfA0llKK7ACbPGUcNDWOeDD5PiIpgFdrz7jzHPOWn3S\/Pnvfz+ugccSHnjNeCASwKt3V1Wn\/MtX4NUL6dTagRziGSXTz0Jm5upGJpyyLqwsf9SWmQCBXrjkSEroiO9JQNVZt1RqNRs1kwp6B9hBcrssC3aN1YxS5UDgHPAzpHaaOKgkKXnHtm3bt+Hq8Vas4a4zzlz97ve8e\/bMI2NYcCA7IXReWQ9EAnhl\/T252lLoP03i\/vHNp3NT9O4AUAPjYvWzQCk0gylSR\/EarTGYswifNqCLYvVK5Sbo1TVLF1Ux5xbUgmSmpOghT6xYGslwjuOZVkIdoR\/sWquQuW3dLWCvv5VrGxYsmP\/+98WwoPRpwK8iD0QCeBXtDDSlDP3Llq\/QUOqxtiPcMx52\/pxIfgk7jlJA8nwZP+iLZJUGjAL1woqDmTkOv2ZpO9xAgdUkZZTrifil7MRwEdC7hMcqfoVA3LgcE2zjmGD7tq24OxY3lb7rPe+KYUGXP4P2m\/RAJIDfpPfLur\/whS\/+1V99E1Mxl779nfnlaxZGNe6mSE5qjZBQEltwGSPrQF9hnmugzyVVr2g\/JXNU0qurSkdqkaaqclsyQpCNLgVeQXisvijQwKQhRW4oEsP6W28GF8MCXDs58aT5n778slkzjogJoldw10VVvR6IBNDrmleM8cMfXfn\/\/Of\/gqexcMp\/2ooVKQa3AAbQA4\/7daCvQ2nFY9znX1oE7KKwPSZVlRWiAk4SlQJpcW0TzWyraKpWeIW0VPeLUATwAoSJGks2q\/RQyxhrzKaGkA88E3zyFw\/e\/\/GP\/2EyEkB44BX2QCSAV9jhVXU\/+OFP\/uLPv3zfvffiHZyXvuMdHndzkGdEk18CSGghJVFgSuhSh\/Yag6VCEPINtDMNUMxtl6UQndMUKugFq6rQbEmRxQ3KhFKshJsSTbyUnQhuxu8++ULOQS9VRTAneQnWOh0T3IJMMB\/JAGOCXzz488gEfX4O+qHzQCSAQ+fb8Sxv2LDhBz+88sof\/3R0ypTlK1bUN\/W3IzzDWU0lwX8W7JIAKy5je43UmCcd6mARU\/lk31BnNMvMpm7SdkhoiS5Ua2ripGSSNyfzHKqU+hEXP3RlEcO1Eid4map2gpSOuI7jHBNwdmidZoL58y\/\/9GUPxZggOTGAQ++BSACH3sd1DQj9N91821VXXX3\/vfcuW7FyGd82k0L3eADMJLbAORSW0b6AC7ChgLibozx5TdRoKAQqSqnVq86lQ4WkaHbTe8O9iWetDKnlct0SLplteDxTLu2x2fGO0kW8LEUKmoAFDrGKVLAwR7T+liITnHTS5Zd\/MjJB6diAD5EHIgEcIsd2m\/3hj37y7W9\/\/8EHfj5ldMqylbi1\/0SJ6SkAM0alKJ8Bp3rpkU+Vpaoy2Jcw7eXI1wr0OQ24UIMi5LySutBctkQLpQguYFGbssxwi16oVIKKVCQz0cEpSQ04K2WoITIu6hHay07hLmZ1OQBahYyAnbgTMRqABta4ixS0Ky7\/5MwZ0+OKcafzg\/jyPRAJ4OX7cFIWHnjgwZ9evfaeu++9bu01OPFfvmKlxE8JiwxQGagQYWkFVSBP4bSk1rE+iWisLqJgmQaE3FixBawzrypEyOSbBIqClImZL7KlvBIqLZOuaBWSjHRJlswE96onickBHpzHkW4GfYjWWoIVJAcrekbGOC8EI+tuuQmZ4MT589\/z7ndceP4547QgWOGBA\/BAJIADcNp+q3zta19fc811Dz344GOPPvq2d\/4DfeE+w5P82gA5ieqIlKTqUkb+Eq6yQIXYKbubkLKbhhq6pKxir1\/LmgjMNYVhCIuKnvFMzpCoctWll1WTWAnUyajkHEy4uOEzmfWYnggC1JK1TE4bTs8pAMqKIBOsu\/kmoMgEV1zxqeeff+6Siy+o6wgsPHCAHogEcICOm6QavsmFZ7vwpn7II+7j3B+vX\/awloO8UCwANqhaURniC7gAW7HezGngzfM1Qm6hqMUYVh+LLJXZbtUpHUHaRFgU0sCashW3S7zDAkmVHs32LJOV61HvI3uw7uMjclciFaJKhUDB7coHzt62deu2bVuQCU4\/86yxsbG4SNDv\/eDshwciAeyHs\/ZLFKH\/s5\/9\/NFveMObTjvtgfvvR6h+2zvf5VFOA3fGYFkQC1mdcb0k1tG+jIilFAO4WdSyhVq9fVKZ7Wac0gzD3vDMB2RI1s2QcVsEpad1uWWJKEBTk0ShdTFq1YOKWYD2OC22K6SsrTvuQ6Id+juJFMOkEHi3SiaYv3DhO9\/+1osuPLesJODwwOQ9EAlg8r6arKS+zuHRxx7Ht6XmL1h4\/bVr8Y6w5StXin4R+hmq0s\/iVorfaRxAoSIOFnAd31vB3SOhlMbNNKPqNpUi41K64j6V3a4o14RxWC3FSlYb0pRBVd1SSbwCWrItQiU+DlJF9QqZQCnLZiip9KUEp2eVJmUMowGkAbyCFA8TYEDw4AP3xZMEya8BTNIDkQAm6ajJiiH6X3HFZ9785tNwdrZ371PXrrkaX1uU6P8yQ38R+euMUITEOiWgyTlaSuAbfyXylZJTqrhvIZSFgYAMKXhKJL0l1cNSciVdbEBSKoGmcJeJUv4QwkWo1loyoVErGcbskGkGehF2uVwKhJVcHhjTAQFmh1atePMF55\/dqDDQ8ECfByIB9HnmQOiY9vnTL3zxwosvnjFj1pNP7r52zRqJ\/qvS6TwDVkYsfKXQnjgilYJb4tdkCY4u1Bf6Sz7V8eMiZSM7VKHaBIvg7RTXTnYKhtC4Is3oFUQk04GRoIWCBZLJAjmnWTbEOlHXAbMAO0UnRWT09Vg8CQUTHVerI+6LZaFXdTUlbfoIOeDWm28846yz9+3bd\/kVn3ooBgST2DMhEgngYPaBd7z9PctWrjziyCOffGL3Wjn3X7FylUZDBp4U4D0IptCeOCKVglTi12QYSiKw3gjkhopE9yorazxsGGgGaYr7D2CNFbYqvT56NmBQJag0q4GIcLtFkmyX3CRUKv2DhXSG6k7j42eFZpQXE21igzLGocC2rVvwj9EA3kKKAcHFF8XXKzt3QBDpgUgAB60ffOfvvnfd9TcfccSRDz3wwM\/uuRuhf\/mqVRYUU4D3yJ1CeOJwZzi3AktyDVehP4fKEvJAaLQelHWrH3ILUsx3HZVxudJtDaWWJSMklUI+0wwS+7nKxM9AJTGuZNapINM5EFWxUwT5Aqyq6EJcNl\/wbUh5SnDBgi2BvqI3Qj9kCxkMBTBCwRppAJ3qsk9+PJ4hKLwZYPZAJIDsi5cDffe7P7j2+psQ\/fGU78\/uvvsd73p3ebsnLEvQY8xJgMAejHJMLLJAHe5dRFTKk\/YSplEN5h7fWuJZRCCsrFECdWSCgu9GRdQbRL7qFpJKyHRvVhKkrCF5A0quwhXPFdpiTina5KRUTSIcQqAI0gIWeGetxvdwXsr0sUj3n8q7tmmAKxBWyAG33sR5IYhcfvllcaG4dHDA8EAkgIPQDb73vR8i+j+1d+8Tv3rinrvvsujPaCW\/FkCGR6oElMSCX5MljHoYZGzMsNQmaKY1UJqFmC4GNSik1jIu53odNqiTlQoLuX1Z26AOlnLEUF4lxRbQXWVLbBxC1eZx5MZledQdV4jMQtDjc5eO8QpplSLBf0nPCVm6GAdQStBbJA0AO\/3Ms09bvvzM01fEvFBy4cCBSAAvtwP8u3\/379esWfurX\/5SDSH64+5PjaISohhl5Gfhpoj4GcxQTg3UK4JcHe5z\/BSzhloVnhgyWkVokgvDjfYBJcV03USmkCkipZgSnJ4blwVFutBMnJrhJiq2IJXRfjFXzBIZcl5fMxL\/QIAcg6ldYAXYtutMKR0pxYzRYpHgZ\/4q3wj9zjdNXh64ETAGBEgDuC3tjNXL4wGC0tPDhCMBHPh+1\/v9H35445QpU0enjD66a9c7MfNz4kmwyKCTYmgLEKbHpRzkGeISdVKw1CQqpZ7V77a8eiM3UZdGae3upNREr446Xk\/RYiH30gtu1Xalp3XpjETsAqwxuU0Z6hLvph2ATisod1t2qos3S+dbmdkOlQKk1XGfhBaxkQwKdNvWzdu2bLlF5oVwlRhp4PzzziprCHhQHogEcCC7W0P\/gw\/94rffeOr8BQse+Pn999x11zvfjXl\/if4MJvJzgLgH3gQUtBLsTwNiVQKVrTLcYmUCIEFYh8KOWqlE8vxnlFq8l5gDdbZEqEkXUrWiVLU0WljxHLFW1YUzu8u8ISW\/g9pBKjVquBWfW4QkPwGnYBdgrd1x6ZiydTKYkFJkgltvukHTAF8sccUnH\/x5PEeWPD4gIBLAfu9sRP\/LPvHpFatWzp+\/cPqRR+x+Yvean165YtVq\/DOASBBLgBAsrhShP+cDKuS4k+DKAJto4VRES7jBEtQaQTUqtlEjk52ZZSuUQ6ZCRRP7iE7f77ifFXILtFaru6soBRLc1M94hpLwKwh4VPcyVd0igCM0Z3hZaxxoMiiyhWcCzAjdctMNZ5x1DtLAFVd8cteuHR94\/++k2gJ43XsgEsD+7WJ90PdNb3rTSQsW4p6fw6dN+\/r\/\/KpFf0YZ+Xm4TLmADCd2QiWfRsoQX8NSh8czKesAmqrxtqTtS83LFLPj5tgKZbYpUq8zM5sUwXIrVGgcugi0a0p6ptpqSilgMok0kXBTMOGHHmgF8VRlFeuV2iWc433NzepNetYwq0XoB8WjP5kCYyiANAAMt43ifYXHzDsq3ipB5wxgiQSwfzt59eqzz7\/ggiOPmjH9iCMOP3wa3vSA9\/ysXL3awi2MpcjWAshLoTODDJ1O7odp2UOtwJlgaLYtck3UlVAWjRRM5TNokDeKNctSmATu7Nx6k2IhTJdQuqzdRBfL1bLpQjEzM9RhJGn08jIjQ0nr4AEek71sW+7htIJ3pSlKeVXyTLEwa3INSpEM6kxQpgF5iOxNF190fllDwK8\/D0QC2I99ijc93HXPvTNnzZ4+\/Qic+\/\/8vvvu3nDnxz\/5aTWRQnoCQE9wAgpaxRfELLGow70Eq3Ll0ctoJepBVoxoNHU2Ky\/qqJjOyLJmgEWb2Iz7IixilazVZrT9Y+X6DepQN\/talOv+GkupXvW20P5QipjbqdaM8kmopWhBXAU6uE7yEoKmUlCEWNVJZpUJkvQtN3IogAEBRgN4kckpS+e\/\/33vBSWW16UHDntdbtWh2ChE\/7XX3YBLvtOmTT\/s8MNx3yeiP06UUBdjjYfIFOgTQF6KXBlkAHVygoVgdIPFfiloFapyaaMhae0CVRdvhNliUYDEvJbEKJqYpWui03NDQPHFLWbDzkmVdbGyEKAOgQ6qSXULd8inKsYHeu2JWgqaLSMT6XV6i+ZGmzaF4OZGEdwLgbFiVxQsUxGlNCxgjYlCRdvfNDc2lrrl2NjZ58lZPwTGRv78Tz+PNPCLjdsiDbR28euEECOAye7Ij3zkYwsWLsJ7fpAAcPp\/389+NmXKFF74TVHOAVjsIiZaxffjkkQ2xQ7TDjgzTbasjyTRAaCWmqiRhZ9kTaUhqyayOW9ZZaIQKiTNfKGhFF97TS0V2\/xm4XosKx0iFaFXsmQoPK5uW\/wgUarY3WmziO3Kb6rUAoI5yctKsSCacEWpzBNxLkuOD3hhYMxGA3iceNmbfzueIOvcc69dYiSASe27b\/3td65Ze\/2RRx41fTpO\/6fdf++9OvmTgnobQHzyaFeC6UwM9SZYIllf6C8FBTYCCoFoXeEe1Mgq47KuYrUWMpnixIpiZrpDvFh30yopa5L8V5AJmvT4XNWZjExpvUc+iVjVCT\/EgIfXRjU57jYYQGuVpmQft6BnFSdKmclSSY1WU0Pg3yzXhzE1dPpZZ+MNV0fPOSIuEbd31WuUElNAE++4v\/mbb65Ze\/2Mo2Zg5mfq1MMOmzp1ypRRTP5ogJcoY6Ekh\/wuiJHaBSX4a9VC6ov+JRPiFDMTWtYoWcZ20KVZeVGfgE5xrWysk9JHFLoYz5WBJmRtT5NurEKC0r5U0kQqgkp1kEywg9NB8romUVZeGU+eodXDbJdcTzNov6nmMbhWGR2r8LFyvqiYDirpWcXniJoTRKoohpkHgEq3kI3B1BA25JzzLrCbhW684bZbb8FQ4Je7n4lJoa5d\/NqjxQhggn32pS99+YYbb505cxZu+5k2ffrhhx1+370\/u+vOO\/\/xpy6HZoroJdhF5FHuR28nLExbjW7fthXG1996izZO0ZMWLMCTB6CcefY5YqsRv0vUqiqKApR2q2WChHLjOil9xKxp5kHQxRvTohsbRQ9rkgL9Yh2mVbix9iY2yCXabGLJGxduBvRS2IN7SWvDtYXqFD0JFzKVQCe9TWxQelCSvcljY5gUuvlGXgk74cT5+Ej98mW\/fUncKZR2yGsQiAQwwU77xGWXz54916b+D0f8P\/zee+7ZtXPnP3jPe1OgT0CZBorkkPgSUCzYdsA7tm1D0Ndwj2adNH8B1jjYsFYivgyuzT3rnHPPPFu+BEsz\/itAsS6yHueM4qjJsihkRaOkuFiVIUTK1bJ2rVzRvXI3p6Jqp4DLLVFyZSWTmuQmXtoE7G1tkhv4K4sWAVcq9ijb14pCvgr3Kt\/HdXpWcQr0jOgUKWvBolF4VMybdsuN1yMNoAfi4zPvfs+7nnl6d0wKuW9eY2VMAY23w775zb898kid+Zk6hTM\/+J+y4Y7bV\/n8D5RTdO+ECn7niT8N4A8j6+3btiHKI+i\/74MfAkmjv0REkdBmjuKb4Ddv37oV3\/0A4cxzkAOK4CZgjoXO6aW4gNu2xigqSJMirEY1Ks5K\/KeUTO9i5UZNyO0SMBqK9lJvlvKr6toqk6JMxkaKkRNbbJqTZlf6OeLSWiHPLpMlRazk+kwRY7nT23NBwhR2a3ZIkwAni6xRYinDZ593Af6RBvCFekyHrjr9jBtvWhfvmp54n7\/6JGIE0LtPvv71b\/zkyqtnzpqFu\/555w9O\/w87\/N6f3b3hjjs+8ekrRK0r+Oc80Bnx7YizYmTktnW36FQPHsc\/42x+zZVqurD0aFbqjYx8+5t\/g68+feDDH12wgJNCoiHShWIGKeA2VbaoxLRrihBzQ9RUtpKNmXZRt8s221TRFWlpVXZpukVIVhrA5CUbikTbG2pCzeo7dCcm5UidZEnqICd+A8iidUpIYuMIOKs+sTdNI7oMqA0KUeeyLOr3AQEuDt984\/WYlly5+ozTVy87\/9wzU7MCePV7IEYAvfvoRz++Ek\/84qrvVJz7T50yilOdKVMsfjI2pejQCU4c\/XHKj+iPs36G\/rPO9jAkZm3lVbDM9UES5\/7bvrEFQwEmAOG4aBY0SqUnG9ukNOOf4dkitbqI0izhid20Go9u4rVxmi+WooFKrbhJsBbrlknCBrS3tSlx0PGOhpGUyR5hNSlkLLUki8omm0QRjEsB17fI7aw0Aui4ROwjAMR69Y\/J+PVhNdUzIMBzA\/hHGvjTz\/23O84+57bb71q98rT4MH3aea9yIBJA9w76xje\/hbh\/GJaph3HmR8P\/lNFdO3fg3Q9dIb+g5ezA4ykdgiWsJ\/6c8PndD3G2pxZEm0o9YGaEhf8UFE6Da0IsCg7QwqrL5Ho6KVnHLIEgtKodSuyjZ01CGetC+rlah2+QYVr0rquNg1RlvVfrlWbkVhEyzKM8KB7SvV0mIa7IPM8Hbo3b7kZYJvo4E0SjZsSyhSeGCi2zQoaLNPDfcTazXtJAfG\/Ad9mrt4wE0LFvvva1v\/7hj36CO3+QAmTaX+M\/Qvzozh07MONpOjnmZygHfxxyOQAlmMehRv904g9Kh6BQwfEDVw9hQ\/Vq8HyZ\/zEBF2ygZoZFbamoE0zyOynCEH5aiaFsTOnE\/ZclM9Ql38NtitJyRauQZMSA7ErqNbmTwQslB72cjHqvDMNwEbB75YRhNbIwsIzmSTc3TFzUkHEj6X5Rnsu7Sh4TJKLe9olWukJv6EerkEjEFGw6fI48Rbx1y+b1t35ug6eBSy6OFwql\/fWqAyIBdOySv\/u778+YORMz\/pz80YXBn0uSLuAEliE0waJixwrh3uhfCkKOaFlfheLrTsDtAkDBERtZz1DYcoiyhTxAYsouZMxERaGg6IpOXjmtEs5IsQ1SVVbUliQ8q2RSRauQJEMgb1+\/TKUgiMi6gpdtsYNGYRW5mgxpBX4Gn1NEo2JTcH9Szn9JspQRplnzyugoIXVngkbcT5kgn+lTuTcrQGz0nPP50ADuEcKFARw6jz\/22LrbNhz3hplxm1DaSa8qAJPasVQe+MpX\/hL3+8vcDyZ\/poziW1++pOM3hXz0eD8geWyVx5nAtkpwI\/qDbkqlIJpDNBsWMKO33sJbgM4+9zy2myZEWpVqPREomyXVuSXT1iZIAyhPO25RcaF1ErVuSmf1jIDerMoNGsu0soryleu6yjVRN5DbRGFW3zRSShosImJc9ihbNznFDlsHnSTtQpOqZZzNYsvpYFuI1IsIkKtyiSmbnOgkCwXrLNmgdKLUUzNqo4CZBv7pP\/+XmDv97re\/hZem7Hn6xRtuWpdaEMCrxwMxAmjui+99\/0czZszA9D9jPxOAdmw72CAN3HQKSA4fMkVA+SLGw8rogPyGH73km+z0KJleqo\/mcQMoPuKB6H\/WOeelg94MVYKi7DXkFlQUQQoKN85FUcrihFoMLGeYnBJMpyWchfpZtJm5GUq6tfFegSwvInmVGfsPddfWTa2t20m4EWuslmxj7o9cjwwUOoxQwqXJ9gEFyWpXuCVL6OyfYq4YE4z6SABviRPdxtSQouUVgjZsowE8RYyhwJ989r\/hQhfuG9qxfRsMfuYzV\/zRZ\/Q+Om1arH9jHogEULn+y1\/+Cm735NS\/3PPD2D9FznNwmNhxNIJOzMsARfT3A48SGc4aBt12660QwNS\/GHNztVI2QFuFPQH\/9m\/+Gnd\/jh\/9za63w8wU7QdFiLl9mSIMRWUtVrylSlGuNK0QdO8U1YJba2YsQ8lEodjBpS0jd3OTHa1ThCaSzDoOZQ1CGXP+AZW1mRqDQQ\/mFoUnqqLaIwzahQnXlcZzRa7\/lFmzRNs2lN1BZLmyVlomaF0SqK4VK7ecF\/JLAshCyCCcFJIFmQAljp1rruUbpyMHqFt+s+tIAJX\/N23azMkfufGT0R+LRh45cCB64kn46i9pdohkiAdQIjosBFvZCx5ws3+HIExTLJmt0dERXPXFib9Ff07+iHRqu+tJVS0z3hoVt9pN1Gi1Obak+KlMQah1le0KGctqWT5DJpcJGUqKBEpnVYwa6dqqWqKFWYUseupuqRwCglc9et3aNdddc\/WFl7z1wovfgnokOOdVZ831RrcHB75pLFNwV0vCatLbRFJ80h\/xXFBc9PVSkoVS9Q6i8moBBwEUHBsrcwBOsPAc+y82bsRLVuLCgO6M3+A6rgFk53\/nO9+7+5579HFfhn70Xv8XyCQxAtD+jyPDjgSJUonoMUsIcozqgaoP+ipMW4SyEq2lthB0VKZ9cO4P5gc\/8ntnNaI\/pLKgGi3MkJArUTbrzCJsA7GColWTmolE\/AdpXUyiphvRJKrWgZUXtssIlUqSUAFpfbcAmydGdFeVzU1GKkDNUFoWcU2P6UrvFUC++qUvIvqjIqz\/4x\/\/H0gG5cYV7R1nK8Vhvm3FvtPm017a7GKLOulKFAdRVNpCdaUYas43rrBERDVYlzaCEGAOBf7pv\/hXOL4+\/9\/\/669++fjuvc9fd8PNRUsC\/A14IEYA2elPP7132uHT8uQPey07Lv6xyMnYCB4C2LF9O\/5PPGk+eVzYzw3MsBD8CFApTIMiByhsakS0gmzMcOHgei9O\/AGOP+1jNqp2CM2b1RYABRWRX8jkqidHdBO0JUtW8+1p0oEXrCyvclyXzszUGiodW3OamNVQ1NmUmBxOO12trbWThPaWmtmJjW3euBHh\/pFNG+fNm\/fEE0+88dRT9+7dgzSgowHo6IAAgBjPK6nCJoFapvOepUTVGloQNqmNSwU13epqTg3ZbI8PCBS1aaLGCEB2prZAcgBawtHA6MjWzZvxUpPf+cAH163fcPqqZfGZgdYefIUIkQCyo7\/xjW\/h3v\/irh85ADKfEBIA1revX\/fe988XDkORyyU4HTkQMRgQHpf\/zre+sf7Wm884+5xSyY5Hk6X89q1bcLEXEz6Accp\/Nq73kmv1eOEleZlLUPDUrE6KKZgNKnRSSLUfJWQp6s3qNVRjrpi2AIQskbigCbWLpUITCiRbtOH+SsTJAKJYCva3ppRqwpPUemTTpr\/80hehvPSUU5gA1q+fNXsW\/k+aPx8PiuuYQE2nNJBqkipyP+rLB5Sw1jTmiEitI77aVnqZHjJFsomZ0ysENi\/k1wCKywOdV4bZmnPPu2DsvBFcEsA9QjgoeL\/1YVMvOI\/vQYnlFfZAJABz+Fe\/+jV\/2pd3\/pTRA4eCHF2UPOHEE3HurzczMIqlgyvDcngY3WAogoARALo7Tnzwjzcp6ms+T1qwEEJ8sGsUcX8rgr7GfTzk9bsf+T2s09GmDR0flYq0NhXnumyLUtsUCwVm3aWoqz+lZKQOrlmtoGeimTNCk06j\/SyruKvFxioL2nFjJX0cWFQSv6NxiXewAcT3a2XaZ\/UZZ8ydN2\/3E0+UNSAHlGlABwTtNJBUpOXmpp5kIJ6h3GQygfhFhF0h1ZByg8pobXbnUEdWyFeJNSXYtQGkAXxi7+Ybrt++7Tt4vvLWdXfGNwbS3nzFgEgA5uqxffv0sS9EfzuMqp2AXo57GtjXcRsDEgAGAavPPEuOCdCoYceHYVLklTFx7g9hvENR\/sFuLoz7H\/4obM1fsMiN55hmFA9xDRS2rJqsKe0qUJFpb18KDak91PGfEs1KJ5HCxjc91THNQrWkU7SfRUnhtpvbMKINzfU32S3ca\/UaWgKHnqDRH2f9OPdH9O+rMKWBbVs5IMD\/RZe89YJL3mrydr7d1C7d1poCgnDe3TWXesIrM0RBlFCve8UDPTVYvU0E4VRJ5YusUM4REc5pYOGixQsXLrqJQ4Fv6lDg+htviaEA\/flKLfE2UPP0e97zvlmz5xx11FF48Sc\/\/HL4NH39p9wUhBcC8V3QmiFwkeCH3\/sucsDvfOB3MRrgAWAhSo8EOQKqldFRU45l8mJnYbABOg7QVzsUh6e0zaOVCfegYlxWyWjRMjFELpmFgFEqoovUYmrBKzdMC2pn4QyNQ6di6TTi9TI+V2WlpVV9tY0K8yZOVr5SzvXV3usQmgyJ0X\/NVYj+q87w14qMjGx8+OGNv\/gF1Ocv4Ll\/2w4mhZAGlI40gPuFFLawLLMzba1E0ZCcB7OJIUCdCRJPz3kSCoBmirzTsDoOWrISbMBNN16HoQAebVl5+ukvvvBCfHWy9PghhSMB0L3bd+z6zB995qijZvDDL3z5M6K\/JgCEfnkfHIO\/vBSU74aYig\/CfP\/vvo2j9L3v\/2AVyMqwJZGmJnjwYVkGJIed7HK1lHNZ4seiEKxRYt4ySnIR6azRTSHVfigy1EkkOxvMkCgmVpPu7WrRTU0aoCultNetbWuLkMIarJaeyrr1TKtHp4fcZ6pJx7RPO\/rfsX49rgAj9ENao\/z+pgGtRgIqQMbzviVF3y6B8tw\/8alRBH1i41KsblcpK0ywyUhLjahpAN\/DOPbY43Bl+MILMFyO5dB6YOq\/\/t\/\/7aGt4bVg\/Vvf+tbPf\/4AYv5hh01jwJeTfaz5KLA8DIy3wfGRMF4d4G\/W7NmgP3D\/\/Qhy83myJjGhDvbY7prgcYOlh80SFoXMakj1ox16WrVXCAEzOxHFTYmGaCkkzWwSgftmEExspTurohuLok260qAlTuviqhJn6ESKCv0LReQnNfWYK9UpX\/xbA6HY\/i\/V9hfW6I9pn1Pf\/GbVxdQ\/Xpbw4ksvrVi5Av0K\/2jI7NmzkQZwyg947969IKaKACM3kL5nL+4dwmACLVy8ZKkKeGvVSbJFSdMBkaEAltZ+IEk5Lo6SGjWxj0IXJp+JLUfVu+pOrUPrTvDoCGaEgF31kx\/hsvDo1MMffnjTstNOLZoR4MH3QCQA+vSfXPGZ2bPn4HOP6Hn+IJg+D2DvgbbgL9FfDwWc\/u\/Ysf2B++8D6u9zhiV2f1+1YGPJMeKwi6uWs0gVdTPWi7oZE3ZrOI4A2sJDDGBBMXM1xUQy0SAqt4m5RZ2mlZjVgMOIt6OmkydcVtPFEi6UzYCId69UhJJ9hko9sWcqRlfFtC6lXz6cov\/Sk09Wa4j+t69ff\/i0aW889Y3JvqYBjfJIAwj0aON+pQE1ZVsh\/ZWup1eaC6km0GB10k22cK5rm23WWVRVooT5R8kEU5YVSztQLFiES1+j+PIwnsafM+8NeFDgwZ\/fu3LlikbjAj1YHogEQE9+5S+\/OmPGUfjgr70BlJM9\/Ml9QVXwx\/m\/HzKjv\/3GU3fu2P5z5gB+vzd1ZRg02CDp4gKDYwgL\/xWgc70Ei9xulJyCa2hRuVBE1wyAQJpoKaxrUuSXiKbgNVNLayNUgImodJc39Wyu9E6iKqAelU1pcIiyLlh1wx0SJiNiRSs7JdWi2pM26qakda9Sk5E0BDCD0swe+Ct\/8Wd33XE75v3TuT8m\/XHuj0Cf8kGjknSyP8k0AD9t3rQpjQZKa9bc1LaSJ7DvBJQVT+nQKxaxwsifaDSvtoU0DlqyCPOPhvDPfYw\/5AAMBa780Q8wFAfw62dfeO65Z5csli\/fpQoDOEgeiAQw8rnPfv6hXzw0bdoR8v0XvAdCPgGGKR58BkbmgNBBOe+ja4VG+QQ1KH\/\/jW\/auWMbc0DxFV92Y12kQydYerhg0tsBmVwTLcgU6kZN3bluLVcuFNE1AyCQRixTADUoxnYGdSqFSle5ImF06mWqqHoFNd1ZVYtLTVqCqmiX9BI2PmVa1ks5wGKJ8qSr\/EQqaiHJJgtipCCrXGNd8gE\/ufsJzNg8++yziPvYJpz745Jv30R\/aWryaeCeuzagCvhs8yObFi\/FIAPVNhdrlfqNbqsW4cKAbGnNIdW95xyjJRQ1Fqo01oOWLLZBxLRy6syZPRfPi9180w0YYZ\/65mXbt+988YUXFi1a4BVFedA8EBeBRy77xOXbtm+ZMXPWEUccOX36dH7+FxeBMRrgjJDlAxkPpIvATA6SG9BXeY3ge9\/5tn3ZsX7Pj3Rs2VXWyX23ob+Dp5iDjnpp3G7U1MVONgOTJk6aIQXF2pMphPxXmOkhUrjWVZ2CntlmzghNOrlsXxfdNMflUp26\/fpqRUQKoQJMAm3Apbzsl2hzJqDg8i8k1soakb2c+ZlAU9jljUCdySMJXPSWS6GR7hTSq7adVdjVWL9i25DpvDuoi9i4X4hWC5MtNF+lTixpiNENvumG67ZsfgSfGDv2uOOOOWbex37vg43mBfoyPRAJYOS8cy+eNfuoGTNmHnEk7wHFgtBf3QPKG4BsUkg\/ECYJQK8Q29jg9vW36quecTuzvu8zR0vGkUbkdFRYZOtuLMmFUoNr8i7s6lU4fcWif7MVuiHSJmm2tT2RCXQ1LguQ26WVJKTKcSVyHao0kbDI94tOQl2VJ7su00BnHB\/fUIrySCG4bNy+ZzQJIA1gRkgnhSSmiuEiMJcVmUAXl6wOeiPou5AYwihkyyObSMJPlkW463\/xYjcj5DrcGwnCRYa56frrkAY+8KGPHnf8cRg\/vePS81esiEsC5tKXX0QCGDn33Itmz55xFBKAjAB4+s\/7gWQEgOkgTgjJpBCTACK\/fSNMzv2B58mhMgdgx+BZX+4eCR45ohH1mCmwi6ikkxpSBerytck6ZhpPqoa8LI2o6RVlGYOcYVq5KPhKxLrckkQk0NUCEyAr19rQyiYrhiONjXByXWbzPdWU4iLSkmsRSpU++ECUkAnWrvkpLL6cNABdWBg\/DeC5gdTuFJG7YjqlTMBDdVIUVj51T\/QiXJN2\/bVrrl97TeI2gEWLlyANLFy0BPP7WpXXY\/HfCvAI8Wc54MMfPf74E5599tcf+t33LF2yuGE20APzwNATwLp1t\/3rf\/1vp0wZ4wjgCDwEIPM\/mgD4AAAXOf3nk2B6ZZhRX74WYADmgfw6MaDb1t26\/ha+41ATwJnn8NFfiw0sHHawZJGGHwsva5QcYbucIyZeSI9HIc9\/ppKLrGhQIZl5tFDwVd2M9NBRpXAqI1lxnMTglfVoug1vEMWd1lN2NGQildJSl2wXrdQZB2YauPqVTgNoj4RaaZfH4EYjJQJnqcRtRHylK\/H6a6+5fu0aRPkLLr4EmosWLXEt2rn+2rVY33DtNUo8\/8KLz7vw4nYaSKEfYgpjEIA08AHkgBNOeO7ZZ09ZctIHPvA+NRLrl+OBoV8Exps9f\/CDH3DOn2+kklgvszxy\/48Eer0AbNd+EeER+OSHggucj59FL0Dz5y\/gu95G8b6Hm3FhAGvI8BFfk\/TY5Jq280pUYKVTSYx3osYTIRWAsNfjhCbF+VnLIGcUVcm2pRYniwC8jdmKqRXGSnnZCPCa8pQhGfa6WIXRfra0pmhQvyRrYtOlNNtavyK9a1XwtZdmp7DWa2BcBi7YXvzWt8EHd2\/YgNkbNBBzO+NqZGb7EnFDFygMYqoIl4j56qHR0XSbUNoO8Yl4JhsmRAG6q8ki3kXEfP33v\/O3F1z8lve873fnzJ03d+48SNGKG1u0eDFyw\/kXXoI1BG64bu2N162FtYWLl7i9VKdpki63BqH46Y9+iHmkOXPnPvb4E88+88zSpYvVdKwP2AORAHb8+Mc\/wdk9Jv1tol9O9eXsXmK\/3\/YjXZ4HBPujLXC7kVn6TgBw0gK89+1c0JAD8KI3vPkHSnjXm33GnaL+ExuqahbckqCsruBmlHryZ2wWounyQp+Q4nVSWzS4ahMzj+yCn3ScDl4lTIFWQ7OWsFoKzkdN4tjxBVS6q2K3wxawptQ0BXvNUi+JuGIiJKsOJM7LAZZIGkA7X2YaaKcQ5ABNA\/rsGF5B+uSTu1MaKDdVvKQb4duWHCH7IlOVzu4v\/hHG3RvuwNQ\/rjwjRrtkYxfSOEgQwCzQ+RddAqyZBqgJMWmL7gXuvdEFCxcDw42zbz5tGc7Ptm3f+eyzz8RckPv5AMtIADu+993vIfjLPT8y3e8PAPPBX871cLaffZadMBfs1\/xTmnRXdtpiwYn\/\/AX4+BFkEPf19c6y3ooXvm\/busWTgal54aVaYoVcpGCFaTGkQSlQOYJM07XEXC1jxjPRIBYF6BawNQpaYXR6IiskYZLY0Fo4senPPlZX85MiAatSoPGsaAuSKurrqTJZEhGV65IuOV38VNWBAIc0DeBqATy+ZTOi9Ea4ZfGS5q2itmks1L2A8iJkoVdk2ROyJ\/EUAkwvX7lKzv3LfSvmspZZgmkOCJgGRpAGQMVQQMyBQ5kCZosWLlx87z1333+v5oDRrVt3PBc5IO+fA4EiAez4zne+e8QR0\/WOT17jlau8nNbXwG+XeTXQW7y3g0Aw9mr0Ta641kU6r\/RhXt9biAEBXnQFPt7xie6L6I\/\/W2++Ef8wpSi4s+fYeZMZqg1qLcm+Hh5eoR4rCQMgyrlFpDg1iQnFOEr0mjOxNlHwkxWpOytUdK8hExUCvfRXg822y69BN9TcD4xyfTLaLGerpGMNnYJZgEko0RRI9C6gIXuAqKeBkUMxGtA0IDNCV8FJ\/sQAmpoX21IW4u3MUZ\/rLmiocJfdteEOJAAdAVCI6kmZKIVsySjSAGR1KLBo8dI5c+Z6tZCmiqjR1JuXLUcOeGrvXrxKGidoW7fteHTXjje+8bfdZpT754G4CHzbFVd8Zu7cWdOnH4ElvQmOd4LqRWC7BYiXB7BwashvBCKsowQZJqCPklAs3nVJQt+VP+v\/+NQXuvZWZIIt\/OpLY0Hn3rpl8znnXaD0BQvxGCS1QVeKGktaRLGUh1aFGkJ+IVNQARpmhYlladK7iDAo5EpSjXXTpQJTolxrkWpa5lysuxHOZdmsttdU4YsSTLb6FVXk5fJTRd0AL5pywW1CB3aJGHNBUMccJNaddxmVd4vqcwN+XdjrZv1cDO+6VkxWQce3LUH42Mc\/4TpUx9K6bty4hdTQv\/rLL2EM8ft\/8PEFvEeo1JMm0ApGMJu+\/j\/\/EkfH6Wee9cKLL+BiwN87ZeEH3v87Ih+r\/fPA0BMAvLXstNXHHnc0bv1EAkAasNtA+RAYLwvzPlAGf78+zBGCpAGGf7wrQoM+EY38CZCgLzTmAY3YGeBeItXCKj4BhmRAIo7YLVsQ\/RXuXDMNyHBYuThU8FL1OoQ1gqjUA+kcsgzycFrznFnW7pLZBLkHN\/o3Wl1WX1Qm1TZ5gkvbigYWYEPeOV4mdouQOAr08HvIDeWXgyIHHHAa0ByA2ttpoEwSF7\/l0gvl8TG2U+J6o8ESg\/tZkgY2b9qIb5zpp+1bQX\/8NCBVjo105ICcYkxGc8CHPvr7+EDT8y88\/9wzz3z4Q++N6wGN\/TUZNBIAnwR+8KEHEPzrBGD3BTUSQHMQwPjPYYCc\/fvpvycBifyIaoz7WCRcCoA9Y6XGPMYP+XGFBPDNr38NJzhnn3c+8K0YIuAbqp4S8DFVEeVXVRs7WG6sHkE+gJa+UEUExLBVoBqkYJG6DdRiIqIpmvArGf29rXULUqvZcHWLksYT65GYWKWurcQmhPuN96patK35ZRoAp33vfy2esXSyjxzAb07OnpV5eB26f2kAOUCHArl2CbmlMGDjFif+KiCyYxgE4BqD5gARlvP2wkQjMdQohwL\/6T\/8McQxDmg8OCYVSuVjIzdefy2uZXzwI7\/34osvPP\/88y+9+OKll5wTz4gVbp4UGAnAEgBmfORBMPkYAJ8FYwLQCwNpBCDRX4cAHARI8GcCkIkgDgZAYWDnQiyFfiUxRmHRAnuHcHMNwq033XDzjTf8b\/\/8X+oOFHkFuW6gyBZbtjyibKQE3IeXRQVCVmBikHftSoZgnVik6gwaZEzj18TMI53tkILrYumjQ6TR9EJJc1FdQcEWP4mBgpjBqiG9RrS9LSsTy6eK+kVVZCJ+MvRygWt8NABDCOhYTzITpEDfHgrASOK+\/DTw1b\/4szIHwHgd5Umo00eFbn5k49e+8iVcGPiHf\/DxWjKZYRr4669+BaNh3HX9IpPAc0gD\/+KffQb0WCbvgUgAI1\/4whc\/+9nP4zLAtMNxCQAJAJ8D42PAmgM4+eNTQHr6b2lAIr8Ef4E04uuEEGN\/WhIsAZ9BnyyLhoQQGfMa94zK6f\/5Z597QRWyRET3axlIS5iW5A9pII0PADeyAtIAr7nJct6FF1FJlqoGJbFpxnSCldriBlEqB60rEjYaWmp221IJqvVYrAQc0bKx7jbR1Uoo1uQa67LboLXRcU20xbspctpbsDZtfPiRjQ8jEyQabvTE3Z7ts\/skkIAU6NtpAPeJyi1qvGyQ0gBgq74u1KDTmi3EMwf4VkEaB5hwHfXr4M56Eh8Pi+GZMhkELNH6ncWKDazU6AAAQABJREFUFMZEEHLAh\/\/hx\/CdblwMeP655449Zt4ffOwjWlesJ+OBod8FBB\/dfffd119344wZR+LsQkO8ntrzLD4vDIVFoM5HtUEa4IhoPMsCaTc0DxENNhri3PR9P7sHNwV98KO\/T0OqKfYM7YK9RqsH9uQma57441br05atQJTHP0bTePQGt9nteXL3PXdv0MRw43XXypM4uLD2iCqmamlO26aQmRdENrMgCGjCHRsudrro0JMN7+OpC3q5dfu6xEATcs1zamMLCrKCtZZKJ85EzCTYqOXA0GTNgLnzjl6y9BRtw+7d\/Jo8wh\/C9+OPP474jm7S+H5AWWt6NAzXBlQYFBXAi7DKJwZgX+4RohNZlxbshMR0MQRE0vOC5wyAIwfgou7cuXPR98Dj3q7EQMidTPgkYME5CnLAniefPG35Sq3YBVmhwrxrbnTkxz\/43rkXXChKo0\/u2Ys8sGSx3SuRWxNQjwciAYxs2LBh3frb9r20D1M+uK5rUzvoYxb\/p7DHsc9Jz\/RSOqU5VTqfEQhrF2ZpnOx8P1\/KlBr627\/567PPPR93jrpNsUcZO06E3gFbrS21RMetdfoClmXLV5x\/0cV4Ch9W9PY73BGIBIA17sPDP9ot+WAEx620zoxqS32bKiLbR0KTSBU2tosuOj0MMSe8HgEx6TwvWZsvoAnZS6XXWEkTYRC6JBLZhVSxJPeoqaAyX+Y61VkAyAErV58BX2BAADL2Ke6px47GeTwuHY2TCRDlU6Bvf3AGLAwOsEPvxsPDa65Cw6s0gJq4Lbo91hpDQJR+oFTNAXfdeQfuDQVdHz0T1UqMCBXNFE0LrO+SW7ZilZs0QZGjPOjo0uire\/fskS\/JsGFbNm9\/5plfn7x0STIXwDgeiATABHDPPffs3fM0BgHoeDq1YzM6eO8\/OycW6W8sBKFHSUqLgiIlPOIFO8n1ACq+7uabcPo\/f+HC8hkxsyKFrRJcHBmpttQGHki5FR0w38m1eMlpy1dccOHFyAQYN+AWbKjcc9edOPaYD65di39QgNqskW20tKDclqLWkixOagmrBJ3aszinR8AaAWUIdMkIrebVmLWg0u6XEHNlU1W0RU4NSnwFStUDhhs2EzoygocGLnnr2+GU69Zejb2GPfWu975fEvwIBgo\/u+duZAIMCJ5\/\/jlsL87xUxNSoMdQQNMAKCUXk0rTj5juaWB08dKl4OaaCSlmSoaA6HsQQR\/voQMdQ4Hr1q4BvU4DqTaYLTsEjzJ8dht9ctkKjgDcHut381I9HiqeM\/dH3\/8utnrWnDlqbvPmbbNmHnHCCSdk6wH1eCASABMAZoFeeOFFDAIw3e8JQM7\/ZSV9TrqgdGz0O3RC8aeum65NVJGkdENCZjGVVk0L4cVBOJfBG69cvuIasWlMrDsRDdTaEgCtAk4HkjTNtFjgKMIhhH+MuHEWuWjJEjzMCRSsu++6E6N4jMfxj+3e\/MgjSgfLlqICJ0nZRwczNaRSUK2iWU0uWDSqi5elkAiAUPCc1CWmki0JJRQ2VHcickuhrPJQwd6oJSeffMmllgZ0Wg814lVrmgmOP+FEZILOCaIyDYw7I\/QwXK9DgdIddDUPh7zxhnichnA7DaBHgQiD7AiFakJxAQAyy1auQleU6ijJeriwhgTPmTsHgwDcJodXRGgzMJf71FO\/XrHcvrqsOrHu9EBcBB750pe+jH8kgN1P7Jk7b\/aRfBwMn4WZJi+H4I1Adi8Qrg\/I5WA8CMYsYY+DWcIAQS4A661AzBsCSYlVzyLdmDx0afx97r\/+f3iDUPcLRNn1U58XxAkVRwyR0wLKYybpuw3RKCpo0BH6QcEBiX8AuuCdXwBwfC5evNRpRZlaUNAM5Ab3LM7pEqDFtBRgTasZNaaSTvMy6QN4ObTSTgl32Sz5+w13nRdURnC36DVXXakkJAAA8tJNXunBYA53T+rsSuMOIkT\/9NRY+2Jy4l78lrfJraJVKwxh0UnPRAwFcIMQ\/iGKHLBoyVIAjVMKjBXwPAGIH\/vDT4BbXhxuwHJ3EbcLTw985Pf\/4MSTTsL9oC+8wK9InrF62SUX26OUYiRWHR6IBGAJAL759dPPPP\/Ci3wqWD8KdjhyAIK\/3QwqaQD3gHJh+JckIMMFywF6B5BnAgQ5uRMUVEZ4vaJgIDAP\/bnke6Rvvfn9H\/wwPi+sccgCHuOHxMUECIFYDRATigBJuxeg2ZaVbABQUbEgsM\/PDfJ\/08YyGVwoyUBTgkqaKpF6SZtSk4ml1rRZrDlTCzARhVYwCrCWUazFnpgAxZZQMp2AfpF+TlKeLJDjadJokJADNj38C702oDKY7sOrNDUTgIJRAta85DPCl4+mD8ukQN95jxByBAapeHcpcwCrrKo1pJeehTUHoBdpJoChxoIedf7Fl5Tm0x2gIpnvF9KU8Fdf\/TLuDfrQ7\/3+Sy+9hAyAW0Kfe+6Zj3zod+JiQMOxDTQSQE4AcM3u3XvxZuhZs2ZOm87PwnQNAiQBMP5L3LdxABOBjgAIINpzrWMACfpCA729MOxxGblt\/brbbr3liv\/lf5VYJ8GiCN1oW4EpN8XLGhCMEk2gZcBMZrkOJZAKS7kRQt+8edOWTZsekXwgBAwIli5GoMF6yVKlVOtUVUUVRFiAZNsa7Bz9u7kqXvAKcL94LeHUkJbFxAHQxeyilToHH87hFbYVKYcCZYUYFiAfyHMhVSaADOI+Tv\/TzaDtNJAyxIGkga7csFmuYKMXoXZ0HoiUA4Lx475v1NiWRx752l9+6Z\/9y3+DBJAGAfhywL\/5V\/\/UZaLs8EAkgCoBpImgo446kt8F4zLNPwvDxwHSwvuF8igA74SwRcO+pgHNAz4UQJSXZCDxvrFCDPnC\/\/jveLcJ\/i2eVOFaogkpfUAKnynEKkB5+emqRpv2mIdkaQCJWhlTUbFBAR0WlMkA94CDroMDCqemEamXVHFNFmwS0d8aaMo1BmJBKMCaobo1u0tC5Q5EutR8JeCcD\/C4gM4I6Zn+HtwktGePNmGcCaLUxnYOAEvTAC4J4HEBXhiw2nKlBSEToUjEf1qFYG2ZklKe70Obf74YC5NaSAAf\/dg\/wit4mQE4EfQ8EsDRR8\/55Cf+wIWjbHogLgLzIjAWdQxCOmIA7gjSF8ExEDJUa+yCSIqMjCqMFv7LfpWuWfbQzBJIY0zuwELcsX37gw\/8HDOYJ5x4kjzkAgPs2fLXBrqY+nCMy1ICls2WAQXKWluNbDRKWyrt45YDkF8LIGOUDx\/gxH\/5ilUXXvIWoBgB8B7wTRsxn6u3fwBesmSpmSsLMW3WSzrh\/Yv+aBpbVy1OaPGcodJd7FoiWVVRZybMCUmuAZSCBwtuVFGhuQ7eJnTp27GTHrj\/PngIsz1vPPVUeB3zPrgyjAl0TAdhDQVMEOGuML1ujNNwEGESNwgh3EO+cY8QKHiz9IY7bufuRg6AfuF+rZ4EyNV0J1pzRSQfY2oFNkulEqUodFxbYXQ\/tBb\/b16+HBw7dEbGdu9+cvasI+OOIHdXs4wEUCUAuAfn\/ehde5ADZPIffU36r3XQ1PlSD0wAenkOqRpLJf6yN9oyVgiTlBgPPfjAzh3bV51+xoyZM0lE+PYIXkHG0v5NCftjRQkRbZWUNc1VqImC5inBG+IlWZDyJR1vAnAj2gAOV\/7JwivDS5ZiBID1nHnzQMXN4EwG11wNGEAxQWRKpuk1Spnsud0GF2ihVoAqB4LTvGwxEkEBWRd6BZVgzamxhmiSVimsD8WSjCeguxay8dAANgA5QO\/4xNsj0v0\/yAR4bgDRE5lA7yDS+4PLTNBOA0kd76zm4wKWBrQp1g5DWGS6E7F\/ARaSQCtKEy2ZPC5Nm8coMNzJhksa6SKHHDjs+Xv2PLVyJW4QiqXDA5EAmgkATrIc8ORTY\/vGcEMQ3cYO5mvvdyi9B1IkLRZuBbeUICQQDE2iHmV37dyxc8cOPJ\/FoM6wzCUBCXKKl8Zoxv4iFTSTgbJIVRuyzqA1sNHMBgpxW9QpQBIgPnGvcFgwD7EeL4jHayZBBYw3BOC6n2eCTenWcjeZyuRcd3LiEJAqrJ6ElxLOQ+mgsltYQWgJJ5WCo2Ch1ah2XH4pe0jgVLsCdR3IATIUwGcG7kwn9YjjGsqRBnDXP\/yF0xE8T6CZAAYQUjUTIEN0Pi6AvQ86Xk2Bo8SGAuwQ+LfFINIqIpG2ZEMGaKHEA9FRQKUsPnOmj0HMnjOHHdz7OAYBJ510\/NHz+ChyLA0PRALoSADwkeYA3E28b2wf7gtlp9OOZ11O+yCjaOqOpWe175FiEZdBXQUkmhosfJI33HHH0089hUCpHRfsCsgYIbI0SdRFTS2zgsNJUxWLdQZdFqW2Xgqs0kJG9+JOSt6CWDpGFy09GQlAHwsqMwEGBI0vFJpP83HeqE0YzmUVDX4i1AxgLUKhWfOUUavUWKFKu\/3MUrABJ70CYIRr\/eca9q+ewm6qukwDEkDt6TB9D8Qxxx6DSX\/QywkimMGCV7MB0CfLIIC0oTZ7hgLwSW5sAWUQ6kBk21jqQjYUqZsobdR5IqsIPzKMt0fsefK0Zcu198qxwtX69XfELaHJZSUQCaA7AcBHzAGjo0\/tfXps3z4cG9pTZe1d0yJhNbGTomOVAzT6Y+1UgYgzyI6MbfzFQzNnzjz5lFPIZ5j2XwYyRJ5IJcDQqlAE1ifxp4akBl01lNhIqxNmexf3C45oAVnUAFTl8oBlAjlhvOvO2zEm0JGBZwLTo3izNjOYyN0CLc1aDFhBqLEuy\/0SPZxkJAEqKGsNb1xLMxrrpFECDZlsAUbkv9yeUrGASxsjIzojhKEAng6DiRTNVQFoCutlJkBteJcUZMYfCiCpr1x1Ok2hUttMw5ygrSmJuh2kYBExrnShtDpMcIoCdSYRwXApGCUuY4CTDhLtvY89tuvUU9\/oKlGaBw4LT4zjAX05BOYQn3vu+bnz5s6cOcOENURP1Wg9dWQqw6bSpgiE1RRCo\/yNAhZA7wslhTeKcu3Lrp07jzv+BDyKLB0fK\/6xz3NVAxlVKOMiVxIN5pGAisxqT4mmUkYaJ43mBQ1QqjV0iae1SmsTUUljQfWsmmy5OqI1w7g2R28QGh3FpQLEC+aANVfpGtMIzBAya1Tb5BaJQ4wseCniBC+VN3msJV+rpqp6yIlf25mcdEN5\/1BWUVdD36v\/OyyJKKaD8A6Ja66+EvcI4RGwzrt99EXTWCPi4+YhfYJMDUKloSWPj\/EWI04ESXvYAG2WnSY1COxxas2lago7IDYjyaCXFqh0T99I6axyNxog9DUucm8278+bOvWenz3wwd\/VqmKdPRAJIPuiE5o586hZs2f+6pe7d+189Lm5c95wzNHocPjDv8R\/FNBDVJuKH8K+RH6F96H7kSSZAGt0Xv4xDaDnShqQXooVTBx3\/HEv7XtJgyTQFiBCFFRxRW1dUEsJwkm8yaCZxh+tgYyjjWswNStgG4hbtBdYOEUm0KxQ5APaYO00Zccv7cFzUieMWcPk2F60hM8NYHYICcAywcaHkQ9wiyEs6CdKxFi1sgoyzQleKmfyGOQL4QLMVVQSJbmERbNHvZQ7tDAb4I2QKNpZ3egI0sCSk0\/BU2N6q6hG\/LYsviGDf+Xi+kG6l1QfHtYMcf99uMto5OOXXa4JAMeFNoDVG4SCmBKEjv4BrCBKpy6CPk9EShQ9h\/1HltSbFENHkucTQdbFbs7GTX0vTJ360EMP\/9ZvMTPFkjwQCSC5YjzgDcfMe2rvr3E1Cf\/zjp577LHHoAsi9EsaIDSVMV\/jPjlTJBNoATTFT08DSAEkSipgOkDduOC876WXLCwCV6rGS0G5Kv4aqLJcjbaTjRYshEw1qzzK5LhhJQzu+ueGeORCpzsTMFNAnIcx6y2XBom25WhXadtM9ZFcJZZMcOm111wFgbVrroIprCUTjDITuHkvU1VO8FIZvVjNaAlPwE61loDodCmWQuPA+6VqAXAccyWLpt08NRvauE8U\/6CPMxQozSHcn8Tv0PBpAKx1KKACH\/+kR3\/WgTqtAOJQjvjaJMkSbWIr6NOENZzdEPYyJoih+FjeI3ijonRWrvjIzhS8xeWwa669IRKA7qa0jgSQXDEBgHEAYiHmgp74FedAcR5\/7HHHMthP1cCPcw3kAZztMw3sk7GAFqNjPhTw4Mnob+MA9uRfPv44DDL+79tnRynI2hwFNAiDUqEpRuM4y39ZiCag0CgMdWPCb6xSGqBZ6mOlGYEpwKz6xuAwFHY9WiApDRkY8xkLdCEMK3osg8rDVsUVoNTYRZcw1iPiYxwA3DPBT\/H0KTKEn2BSVBY37mVNbWG1WM0ej6eSjbUreNlgd6L7I9tpILuzwfYg2CAXKOv2+j2gCpszQpe+HTkA\/zjBn8\/7RKsvRxZGDEzDBeQApBBEfzCsCVqHRHfbyaIkuxsEY4MGqCBmbfQrangbKZb6DbXYJwsu0LH0CDE6lPRdmWvFsSaPbW7fvjMGAbIT8ioSwMjnPvv5o2YcmV3SD+HCGPoVjg3NAQh9TAPHHzc2dR+zACM\/04AOOzn1g3+IYCDAzrmPUV+C4pTRfUJkL0Wg3LdvH+pk2sAIAIsG8wqQQwGyZEOgQLthNZHWLk99KFhhSEbJEW5amQVhaLsE1GCf9C3UcyPBNkxAHuc8V6MdbCK3rVyAyfFupSqrWTAktej8j2SCqzdtehjvNlADyAQ6QZRttmwXVRW8AlSBglCASbmLViv2SyQjACYnVWocCNyuxSJqpzHZ9+R4lB3hjBBw5ID79+zpvCrQMIRBgEf\/K4RVhHbg2p6CBgJblOk1BgYJJdFPFlQJHYw9g1XRRoWO2iUKbpZ0XfQoWXBIYpCON7tcdfXaGATQd75EAnBPTLqcM3c2Lgg\/uXvPr37JLzFJmJpy\/PHH8eSfQZ+FDAB8KIAAjw64jyxEe5yTSGwkIJ0TJ\/6M+8gDeIsJAA3IGdAgTLz4o5j2fzmSMlIIkdj4a8gl1ExlXA4hXwmZK\/sT0JjcFmkrSgn1FLMEwcL\/QCyzg6rhMJbmwwBt2HEvOYS4AlopRgNvvWiEwwKMCZAG9B9pAIJ4PyX1i6WwCmqBFaCKF4QCbPEK2wRd1MsGu0QnIVKKH3y4bIDEza4qZCeSwUxQDgUQ3MdJAxr9Ia87oorbUo1ViDYQ0qY0soERlW1SFClU0TpiiYJepS1lHdrfnEkKFvZCbpP+eKDxtGx0ytZtO+677\/64HUi9hPXQE8C6dbclX+wXMHfeHFwM2P3Ek798\/FdQfPyxxzEjxDQwlTP\/suRidN8+IPJDJ8REDxB0ScsBeuKPWSO8w4RdVo8IA5oo+3v6c2kV4tr+xEZB1eOgYCbZJFQCbAHwRJK2CMaV0MWWYKwTS0cmgKxeVdAswHhOwXpAgKPaNlj9D4QHOgUZjNhynvBp26mL0UCeGpIBAZIBBwSSDKiqhmxdYAWozIJQgC1eZc\/st+S7hBq0\/UEnsm+2LCZO1nJptVuV\/tbgmoYCyAEgpdmeVNf9992PG35y9AdD7cv+E7E61oNkrLogHZoNtRz0yaPlaiiArpTGLegcZUpYvGSJjqq5Meybdq6FeSC+3XeaPNop7YvV0J8D2L59xw9\/8EPc8t\/ZFbTzjLM+8qgj3\/CGoyHwDD5D9\/SvH330MfS8p\/c+NWPGUQxbvsA4o5n8fC1cQY448siHH3ro6KOPnjtvnlw+UDVkBCy4NFChouYsFVB+taaASFqlxvQ2KQs8kzGAzXSKtJgRmAutgUWAKyMoRwmk8s8wlyupys4ctacqQhXLbo6WPKDwKDY8AbgMgElnBv3RUTyDin+dHQKg1zMr\/cKUGqoJZj2xGjkk0RlPyGvJJwm1Oy6\/lBVYDXLNVGr\/Vk3mSa0tNMkTKERalbQJSbzN8mYslY\/MgF8+OaziKfrLx8hqj6hlyhmEwpZMIM0wgyqM8iZioGBc6UJp3WjBFcX9xLgLCK8lR4fSf\/ZVnH7pcYWD86V9ux7ddcbpq9zM0MuhjwAOyv4\/+g3zjj7maMwIoRc+9uhjsLlr16MYDeBE\/8QTT+T8DxcMA1jIdJCA6L+8PIxxALs1O6eOAIAIhVQFynVFVNXGmqGAcUT1URhqgB435EIkSzXkGjy3ZRpUK365AiFq7SKBFU\/\/ZcExKSUKpRUDAtjHQUptHLdsG5MJi3JRrlTMbCLimP+5FFNAa9fw2oDmAKwv4YCAc9m2NC2VpsfjuT5LkWsJtyRKQj9MO+Pa6lft5xQGDZT0CgUvO3WTWocUd8Vb5D5RXBXAraIwgKFAGf3FJE3kM3atBTQz2OIaKxfQoCwJNREYDWdD2Ok0nynVub\/cA0o+FgiqrHQYnW\/lzUD4WPKGDRtWrODDYrFEAjhofQCPCKDL4Un6Xz7+S\/Q55ACYxjt+8IgvPjCA5ypnz5ltOUBmJBn4mRBYQPJXv\/rV4heXSFSQfgtbgkj3lWPDIWXLocGACt3WmgQhplUSAZBUCyFShUM+YWK+EpioVEUGFq22gJ3GkmTZAAW4VgXPAWZScwBEG8mAgQAKOPBZabUomfocmGgtY7wMMDqCAcG1+BDKxof5AmSmAeaANDWUrBQmC1DZLQLITvMyGUpAPyeJCEC5ycrWmgeGeV0sLYimsm3RpVsio0uXnrL0U6dcc9VP1sgjY1DV6wS04XZ1y6o0oAbL6C2VkmCsLAHI6DLdkzEKZ6uu18oKkhLwEMmiJUtNQ+pF\/4AKex+7IBaehM2YMcHdTdLMQawiARz83YwcgI6GSwKPP4bRwOijux596qmnduzYiZpmYeEz9kgGc3gn6D6N\/1PwMltEsxdfelH6twY1XUOpRDOsvdr6NmXY0bWXW6mKRf83YaMUCnp4JDY5+EldLJuQH0vCsTpVyhRRmIzZySacLufvVLLQnwFPBpISYAjHsXgFW1UsyuAmcjDAAgAkL8LHqkZGZFJoI55xBWnTxl\/gQaeUBgpbBaiWWwRaJKuL0a+inGJN9X4TheChBL0BLCU2FmWjXhV1ocS85NJ3wJN\/\/qf\/I0d\/8JrCxHN4rgRMFIXZNigXEPf43yL64EBNciiQxwHsTvphGXxSBgKywII0T\/uv91rcD3TlT9fEvUDqo0gA6odDskYOQGTCXNDTT\/\/6aSxPPY2n6bFs37Zd68P9Feih0pPH9jz5JL5jATrxXDheURWRNVeNv0QCQFMsKoBY8ROm4SiU51okKEnouhKKSQg\/VyOoWzfNAnUjoqyjAZB4ui+LDQgsK6DtPi9kIwI6plxQr4R9SQOsjdkAttIVAkwHIQ1wTHDVldXlynZAFq+XxgELrYuhcv0ct4MmHbylbasVoydZmVtiKTa6DLmQSqhlvEHoj\/\/j\/y2wR19lqHA2I\/vCjIsEBIxLKIsbVBEo2JISnWbQF5smrvM\/OgJQfduBrB89jH2MdwJNmfLI5i3SplgN\/i4gdAF8B\/ioQ9wTZsycMXPWTPZxCXO7du4C+NTep\/T+ilT5jdffgLEBUEwWad+dIwBQBjcsWjTX0rmVR5b19bLQesUGJLiorQI20FmKwoYsYpwsIxuxQknTJmYh1zOKHoTJiqlLUywZFAMCRAkhcrIfkojxfWMCVFtGHgjCJJVGxnDij39cIdBXHWgaQCt1dogu1UW860hJ62L0qxQWxBkFPlmwv8IOC+MIZ4906JUkscGVaHSpaS1Njm7gOGmAakzJae9kOwahMKsGtQoqN4jZJBn4sRKawfsEF+Mr8\/ioZFej2B24sCsiB8RlAPHGSHwScmT16rPxIXh1R2PNviL9hb2GZw9aElYwrT2WJQJjFqOWFUK37icM7Yk8iEafeopjArxsC3NDEEmf62s0BqinhzmA5yA5aGJgPWKuWEndrF9qUCC3xlorQtZEwLKkdhmKIkuXYKZ38BtG1XKHKVHNK5PL2oX\/UsMUIEcVbauJuBucpEKgCqCXiJEDgONMdglucdELxRoZKJYXoXUxINJDdmWyJxBxUSv3T7qhPAGqV24pJLEWczjjK1hE9sjcFHZ2Ta8jrtdVyPQJmLlstSYUWC1CrKJct+YqJIALL3nrBRddggSABXdVyILHbPQ7wS++wD9+JxK37P16757\/97\/8p6KFAwVjCmhk5YoVmx55+De4\/\/W6ABJA4+F7UNAqvFxR24YnkNHlkR6wgIJPOCm9mRXmzrbIaAFXIqPDEjOBMHxnWJACFQHGUwOkIDLCzCfUilWaKlUaFjLLtAsjGZRa04CAc\/vU40pHACyFhC1QSP1QrlExwwPaZTcLsdDLALhBiJeIcU\/LRr7+rJrOdhMSkGXllFz2kF2AXpvssh+ikzWZ5Nb89CcI\/Rvlvp1EVGDpyUh+p+C6bmcy8EbJJZUiyJoRZefYq2Rutcy+eVVNMQhQJ+uJgidKP8mHRKbrDhQVErNFx+zEX5Vw+RcAPkCNLgGgcxET7Kt4LvjxX\/HxnVgiAbAP4Fvwhx\/e7wr0KO1+r2x\/0TexpPex6Ou3tAn6bl6F9b2M7ayA68xoNoYJc+bOQfSEMAMpAPsJQjTHXgUL3GSoYVTetNS5dGplyaqaTFYo6zrkpTZX5nNEFIFA8wHak2aEFGjtJegiGKDlEhGwbSxpCpkA5\/76GmTkgEYakF0tK\/Vvue4hiwh9NKllsnKTMtYWQujHP+gI9Ph\/y9vekWQ0H4ALYA3u7xTWWy7NAkkSgDRT0wAw8WFi6yY0aaT2pwFyqzSQjQCqAzwNGZs80cRKiIZJYfb0YxJ4myxlbMmNy5CwpCOM4VIwHgI980z5aIHrDLDsj3qDccZ5559z54YNfbNAr043ICu0E0MjK+gQYeuIDRQWLFyAAxBRauGiRdioMgb3IRW9VGjCnBDbL+Es36OWyd5UiftSsecAGjEYG8RzfGjhaNfIIXGDoEQQipY3C0EPQwFNA5BppwEQm4vbbdKJw\/4klkkJNezsn86f\/8lnEdw17rdP8JWCuK+DA80TqI+ZoBEmvRVevWaCWkh5TRqo9Uk4CW5O9kaLAK7ZyiyDWBhPpYjRXFGM6hsDMf9Tn\/5DzCpOaUlN4UrwMcccu37d+kgAkQBS13zNA+2skFICRglbt2zVLdwit0Bg4oi3oko+kLDqETyHXiU318JvXALBuy0aYk28YOdIXhANbFZe4AXICSEdB1DNhwKM8ZIQIKnZQLYXIQAiEgooChkW8gc+0kB+XkzTAM6IMS\/U7A0aOZpUxScR\/cdTbxjdD9GGpp7av+Vt7yzP+gsZi4agIBPgH2JQ0X\/AppWlClWL0JNMA+qQIg3oNpllInbqrjWAkFke4EVI6MYuigxCau01V2GtLw1Ue1jnutUy1\/6DtmwORgB\/RHDQSySAEZ38mWAW6LXZSVJKSNNH+gJ3bA1uQNJZI80HGB8gliIlYLFgzKKO44ahaE0EyeNshaIL+IXzmlWbLXgCdnCr6A8hweWM35R9KMDgnq8QyKCAu45n\/3LcA9Y0IGsgTAV6U5Dz1\/Bxp5\/oxIhlAmfRVHNJdpuMjI+nnqTGExqP5wYkjv\/4rUX0t6DqAhL0EmJMBH0MF774J5+DOnjMAamylj4EhLkfaSCderNitWxmgdSxHgJkGT1jhEg0Xi2Cc3\/88\/VQ1ek\/hbHP+c+\/jCqJNkanHD4tol\/cBoq+MDKCTz8+\/fQzr61ZIGn4fq\/SK70U0HxQjA84X9QeHDATNMO+hWmP1sJ2JMdxvPhOlyoTKJHSqqHxXXCseHKvFNNtFAWvGk0w9qsoNqIzDXgMSm7TZICgI4mAowH5Qtbaq36KHJCkLnlba0BgvImiv4a8ZKgb6BDqIHXrNql2Fi\/kthEGQlsyE0OB\/\/P\/+s9\/XuYAlVGRQsd1NZJPKg3AsxKKk6pG+FyBTM05l7KArWLDlMAcgKUqrr36anwoAs98MPoLW1ca8MWWZgBJA2JaxLgCAyOAQmmgYORA7ngMAl54\/oVDPwjQTvwq6mqaBnR8kOaLysFBlQyqIK45QcYCKZJ7tEdg13dceOjmi5AIJ0ki8p0cApYHGL09hAs1rajWuRS5wPgIEZ4VcJz7hWKdHWJkae8Ci\/46FGCEwVXiS9+Gc3\/MCFkaEKXWvNDLj\/7NxjTx\/ekpV\/+Up\/\/ja5T2i4hJ8icu\/wyuH2AcgAGBXiowU6pTSKcqhNOTBip5OoqROC2COwYuWcbO1VEoCxqUCzzcpy+A+sNPfIpT\/1IBVoShiZX8C8NWJAnb6hoZievAkQCsHw5nEOAHXrMs5ov4ub9icMBhAWaKNBngniK8uAIh2aO9DA4s\/HqKQPh3NqM7XnlBAX4Ix\/REcMxsCN2CvEdvMwglMPBVnXIh1g79WSLnAEjhYK\/TAEM84khecpRB7JehAHiwgYhvaUCmR1TB00BtIhtzqKrBiblsspt4lpwU1Hm75\/iaqcYUDTUHYDoIA4Kmrkon0YItHHi55rXkmVclLJtqJUCkZyjgp\/wiIZXQDl718eUv\/ilof3jZp71iBndthQZ5w5kRuLB2FraC7qyZM7Ee+BIJwDoAPgr2\/O694w8C0Im03w6h05SDA00GOjLQm4v0mgGvGMydy8grAR2BmZeDWTBG598+jfQYFmiUtgEBX4xKguQKjgcUdj1gAGVM4GlBxPUUX0GqY6kQTQ6uAi7B\/jRge5VxhfHfgowkAsYWSwNXX6mz5Lrr+26dtI4xXi9p8pr4AfUtfdqrOnOftJ3UAGwtLiBv\/JPPYjoIyQD+aNpQ0RYZYuI5lDUP8hWBu8GCtJquBMBlnLbFWCiw+FBAsEce3vglj\/6LlyzNKioqVUqk12DPGiXuC2opgM+JDehgFs90riIBZLdMO\/ywgVwJyNs8OciTQR4Z6D1FW+Qe0wX8APfIwsWLPQwzlAO2ZCDRmaw8LNDAzzSgmUIUkSUsBwC1jyYzdOdIju+tAbeFoOgRL+jGJovn\/4ZaWacBDg18NIAworHGgpkmA8rjb2QUlwfao4HuNOBmulxb8SqkS3rytAML\/Q37aA\/mf\/CP8QQyittsBFj3UzeZA64q6utGFsJwJgQyoRJgDsj6FNQ2ElIMj3PrE90fv+zTi5ae7LGdgvxnfJe1Eni6j4WU5jIyMm3adLU+5HUkgLz3dRDw66efmeQngrPmkKCUDPSagVxAtjkiHRbgOQNeAkiBWNIBA30O9jpBJEI8+5dPo1FB54I0zOd8wNQhTBzDZpUF7BLNFRW8HPlLyAUY1sWSRn81y32IEKLxSIIUEYn\/yAFgArTRAK4N+KRQMweYemeHqHgV0ineJo6jIyw827z0lFPaekbhRky86CCgkEu11vpKrmnQErKNo7IRUCtJBHoG6i4BGshDATEngtTAu74R\/fHBH1wA2MQ3P59sFiTGMxlAiOsq2pNOAj4Lo19SytzcgKFCkQCqPY8rAbuf2IMPhI33YHClMVxErxnoBWSdI7JhgV4tmMuLBZwgsmQgeUBivVF8QKB8+VICskE5LNjnk\/\/7OCBgyBYBDfqI\/hLEZWXJQCJ8yj0W7xHlOxeGdFEGF3sRQUJOTlPIIcCoI3s4pQJgZRpAJsCNN5YGVFXkW6vMy1BLqJswCQWctkN34y8eKu8Calor7RSxtyGmptb89MeXcRaIi8uqvmPK66KBQ3eVqkJqEaAsMZuMwteC5BzgrC\/92Z8g7uPxPbzxW8cBQP8RrgBTnouGedpsLRb4c\/zn15dUa+DrSABVB0Dcj6vBlUcmh6RhQXW1IE8QjS5avAhx287kLRfwHF4CvpLLYQHHC\/iKMuaI9Oyfl4ttgogXhOXnwZtmLRlIahjzS8Y+NugM\/06s0oBMQBTzQrLxEsx0RoixRlIB1kgDiPt8aECepWIaKF66ULsth94M1RId2H6IUlunbvQx4A5rDVJpPEVQl1FTjjELYnGpGlOhXlpXGnBDoso5n0yo7FTTQV\/6s89L9H\/7RW+9FE3BZ+Cwxl1AX\/nin\/7BP\/6kBnzLAK3oTwJDv30Z0t4Rt28fvtKhzR\/yeujfBMa+x4thsaROgNP\/Z599Hv9HHDHdo8TEpZ1mFmebAjJcYElcw+WUU40iogDDq6HxnYBjjj12+vTX9rwkXmiKf3znALcMTT8C2zKKr+LgUwdbNm\/Ggbd7926MG+QI1ZOx9MVjofngPZ3EJYAxAiK64tyByhM3GgmkAyVRyMpNe3Z8ABrUSksTBwP7sfgTwpKTf+ut8vCUpgHQ9Aw6maGWLxlySncJucmKZgNzjz76jtvW7X7iV6vOODNTJwNpdUWNYueJxk2ldaNqTGspLKRqhVYzmqo8PJI8gYwRwg0\/3\/nm1zX6X4zoz4V7ffGSpYDuuvN2rBctWZo7BPe\/n+qjz9lbQfFCUCDyXtCXXsId38899+xDDzz47\/\/DH9PegJcYAXTsfDwRtnv3XlwMmDHzUH8poKP21wepMUFUXCrYjIvGc\/VeUp76V8MBvS8Ia2RFnNjzXlIOG3ReSHCsMBbwy8U+NcTRADljev0AGj4MkMECc62YJNC\/IBcj\/BTzQjyBLQcEYJOimQJxS8YFoGAo0DMagKwtGXJKRzkpoQ49kJB49m8Q0DYzidpVBJssCzAHEwFAB22CqwL0Zanmhjdt3PgXX\/g8TGK8xa9+QkaNM92P8O1vY2N4ExzW5190seaAHP0VRy6QU3+j+\/k\/8oE2eeDrGAE0RwDaIaZOnbp3z9OICNOnHd4fMTIHklysSCCCRYLJNZyBxjVYvn5GAJ2HE8YE+EwmhgW63RgTPProozomwGE5bdo0P3RR2rkbDmksuiYgkK4ZA4TLUOA8iQymwTaogIgCEQqJBhNvLBrZEpGiFmsSTXEVtH3JZMCMIH889x9lIPbRwCgpsjSsK7G5npRQUoJ083\/VGWfh7h1M3y895e\/Nm3d0W0AoyUIv8K2\/+Su0fNXpvSMJrVj0CzDZ66a1qCAUC1xYEUbxLc+H\/+IL\/wMiH\/\/UFStX47WdslNkl9uuHxvD518gcN3aNQsXL8HLrWy3a6FTPjjrt1N\/Of9\/EQsGAM8\/+uiuj3z4g2eeeUbRhCGCkQD6EsCUadMO37uHs4TTp09jFB938XCehYTCyIDFuTgAbYFZhaR8nSeAdGD1ZgLE\/X37pk2fpnO11WHcEf012kskYFSwYC1pQXCNESlciARzgeiByf\/mItwmkbglEWFJ3GkISeyXDADG0pN\/S9MAArHEYrxPgmmgCm0NA4pOLJHkINorrRNBmMNZespvSQ5oV6bqvUaQvXAhYfUZZ\/GGol4pmi0a0SVXsFPTKyU1UYnlHJCi\/z\/+1D9Zwts9uf9szSIvCP34GOSWRza9ednyTLXoryf8nPmx6R8mgBeff+75bVu3vvG3\/34kgEgA3QkAnW3qVM4aPP3Ur9ErJ8wBHs49wFvQZ2DA4lz0f1vY+WWRcigJAFutS5kJcDvpnif3YEyw+4nd+FgTWD5m98PZhvBE9ci3tUdnZUh00HBNQcrISkqFNIAwkoDL\/+bSpmQJ8moVxi7Gf18LAgIi\/lvezpfsaxpQCtDepQqCfVIQmlgOQR+hHwkA\/+h3SEh95oSuNivLX\/z8Z8G67Aq7BYhiFV\/0fFVzgNVLF0EcVjMqjEcLXsLx7W98HbYk+i8Vo7ZnuVtbC243u+G6tRBbsGARzyE0+qMAIBP\/afb\/JZ7+v\/Dc8889snET3gO\/YsXyusWDwyIB9CYA9AUMAhD6n3xyL6I1Ls9a8O4qPJxnnlAYErA4F8eSLTCukJSDSwDpOEO4T1eMH3\/scWQCmRoa4+XiWXq5WA93Tg3pwW+xXBCnsBQ6DIugZwOJ2KbKSgGqGQgICgqBvDTQzEgQJfyXiAyT\/gciQJxBy31Bo5iTwWk1KT4jVGhRdKIFEhMLJSMpB+BEfhI5IOmxli9+\/nO4jPzWt7+zo6n9rSg4BaiGWwSQQWtukZBUQ1\/KjcfQPvDh38O5v3pa9op1AO5B2ZHcmbLwG9pjIzdef+38hQtnzprFFCBjSj3\/57l\/Ov\/HRyExAfTccw89+OA73\/n2U099o1Y62HUkgPESAGL0YYdNRejfvXsPDmDc1uIBvFl6OM90oTAQYHEuur0tPAJkkXK4CUAPPHhYMwFchduHMDzXG4dwIOc0YFcHcMTv08PfwrkG9bSGRYj4uoRAZLhglSkJKEaUZFtwbbdESW3iIkliwWAQw64mi4WCkgbeCRgva+tIA0Xgo15zAXsCiaaG4MgBCOJw5tVXotIfTyYNIFv87df\/auPDD0ERz4J1miWxv0VFQwtQDXUTaqpg6QV8u594YuXqM+bOm\/v\/t\/dtz3Edd3oDgrJFiSSuBG8gCFCkSHkl6waKomTZ8trxunY3Wy5lH\/Zty06ySpS3vKQqb0nlb1Bie0sqp\/Zht5JU5XXtlSxbN0rkSvIlFEGRAG8SL7hSpCybhIB8v9+vu0\/P9ACYAWbAAfprDM7p8zt9+pz+eub7un\/d5xypK\/mTmgPY+pGNKEhDHzML3n7zdXxtDn3lK9r0d+SvK5v8M\/uF+n9u37o1evbs5i2bh4cfowBQAJYQALD0xo0b7777S9PT1\/\/wh1t33dW+8a6NjsWjlafzwqQWYQEEvxe\/Hxfkp6RB17kLgLEElpCBoATmGsJD6PAbvq7zR50EFEpgvCCc4IhemQL5CDvYSizhL6Rzuz2tSFrElV40GhblHCVmS6RH2GayFOa3P6lc7G4roT0LC0gWn0IGqmUe5bbE7iilRJG64iP+n7YSPEImA\/BHzcxM4TI6ZXzYBVzPB\/98\/Oc\/w90M\/4i2\/w+e\/w9+7Ddk5pPG6wUuzY7RhFHUDqxuKMsIL+nEfRXA6tHHhjEG8MF7J\/buu6+z0zTAKlFqXGtNaliDsL+1+NH8f+etN3ft7ge5l2mA8P+s0j8mgN66dfvWb3716139ux566EEKAKeBxt\/rBeMYn9zdv3NifOrq1YnOzq3SMGFoJgK4swwfe9pEuMHY5o92dnXp1FCZHuoispY5o7J0\/\/LkCbmVDOSAm8hkeij+ZPYoyELnlsoOBLuJTPa6uaMSgRk75eZjzCKVzThgW7lWiw8hkC2wUmSFxW4cQxKNCM3hpQLPfvs79spG9AZw2MI3jiG5HLJkWDJRPJcfMoAGfqn0j2m2kIqFG\/52kkTxFjAjc+zxqaOonbWKwU0AffnH\/wMSBfb\/\/r\/5d+D4vUP3YQrQT\/72h3\/9g78ZGBqq5H3fFvDsL2tQ\/+7+PcePvfXn33suav+r\/wfbKgNQgnOjo3hmCXqWKQ4ZWigAdVT6tr4ezAuCOwi\/9i5qQB3ILTOpv5lgt3\/UxEU8i9SeODSAZ89pUBXQewVsW24HsBh+9BJRSbAnTSAusoBbib0MqEAEGbC7B+zWAX3ynGqA7I4UwHXdgkWoX9hfWE9WRYBddQdL7JHd82hxYz94GXSMj9Ju+k728myKDIvY0imKtHI6O6l2QaABRbBRYvP4e9Yu9kYxO2GSZGkzUpQflRjOj46++spPwf5QxPCGTnj\/\/\/pfP48bgH\/y0o\/wzGdM90SdWRD\/vgTUry3dCobDR578v\/\/nf31y6WLf9h3YLUEmgYYxYOkGXDiPO1HwfmwGQYACIC+FqP270NGxBT\/2menr+HR1Y9JdV+3HMuWyEYgfNRE6BHsG9sgjSBGU8R3ty\/YGtPKV\/DfIAyWsKwC2kA4BdqGND8owGQCNq1m6AzgMK9cRgDJoF0C5X+JBA7RvEOi\/POLFwHhR28JeBVD21\/7pZ1iC5vBBUxfPbqsmA+7YhbBaYvdCh6kdRF9ldNcfYjmXs7Xf59ZIUm3\/EuYk4yi9PUsD2Qv741XMhb9ufnBoCI\/8xJOf8eh\/PO\/Ba4DxP0i9kv1h2rFzF7I68e673\/2zPxfeR7PfDf+C+SWMnh3F12bX7l3oD1SULc9NjgGU\/ut\/+W94\/EPV6i\/\/dbutuzfdjeY\/NqanZ\/Dr3nTPJsRds9CtJKVGQQEhrq1E2ZKA0\/mIbK2bR0FUhbGBxjBCAPzGr42HJ0xg7AB8IEF4oQjBX4xrUG4Bf1UMD8geNWla2\/I05Pe4g3xBhASN1fxK9sAN5BJUI0l7zaSxP5LJXB0dGPA++p\/ie7DUrM1wAneeZqxQBvsskPkCOxc2+3yQIgq4zwvDzv\/7H97\/5xPA4bm\/\/KtHHh+OxMXVVUdn197BfXjeAwaBHnr4EdST8r7VshC8WjQiC4Qv0Fm8\/MnHDz\/yqDE\/lmj2G\/1PjF8bOXXqjx580L4fB+8\/wDGA3HsAdTX\/o+9vqbOrAz+UqalpfHp6urt7i4G1OBnjzUBARwjcO8vsBTXXr89gMnjwC23Y0I5+gHUCtENgcWntF30C0IAND9jQgI0NiFH6Aua8kXY\/LDIQIMMJWGCn\/iO12OT5pC7IBlTdfRyLOtbDyt4uaY1c7BSGK7VBDwwfPMgz6g1UmYRTTp\/NALUyTztjNS1DygV2wpwcECUtduOdM+YNE0X81ncUDbkAI34Z6BWdls\/A4OAzz\/7x66+9itt9n\/ra15W7Qfz4K9jfHD2wwN\/zyGOPQQA++eQT3HzuWv+O\/2fHRtH8H6gsZ97buQvASmof\/QC4gNAPmJyc+t3nn99zzz29vT0ryZDH1oVA7BeSt5XJPQQXvV8okL94hCTMtQvPW1Q2JSaLIAPR2ICqgHMJyWOFbAxZEoP\/\/b949kUMfHBdOr9ZrLHjF6++gqI5F4dqi1KoaADs8iihb38Hs4MQDzKAx8wFd41xaF3gNCpxRN9plgWhF\/uq2bDXm91dEbCgdCj14JB\/gYGSviqAkwEvAfNf+8azqJE3fvHz\/j0DmAiAdr7wvw4CGPVr018W2IT3H5lfufxJV3eXjPui+a89gNEzMviBrweyQgTh+PETzz33PYtnu6QArLTqoQFo9UEDPv\/d5\/JraWvbtq13pZny+HoQ0A6BDBTjkXPQAHxAEyDgvYN7rSsgZK9sH2RBugK6gQg+0szXWUR+bKAYIlCFkCSuK6B7tI8gM4oQ8UwfCQBs2JLPBnwlXv\/5K7\/8+Svf+ONv4wOWg71K4ebLJgVBBjBdBx4hu42gSvrVNdkVJ417XES1PdVsSPraP\/1Upj+VPPXjtjjNsWB+F8OqPMzNP\/3MN86fG\/v7v\/vJf\/xP\/1nZ39G9cn4RB99jY\/v2HVevXL7\/0CGhf23+47YvPFfuoezv+02\/NRSAFJO6Ld09XXABTU1OT0xM4mD5\/kMG+rbVnREPWAECqV8ILOJlAAIgTiGEoAGIg+7NI+TskQzoELCTBusmaFdARpG9O2gDaln9QqYB6joyzp8z\/kcCcQrhgcYoFh5diewRwddDRQBJNbiVbZgMwDX0J5iYDxnAxE0sMVkIu+M5nS716q7sSheQgcQs5ZTrg6sHZTGHj7b6\/wQD4Obswd6U\/YFStTD31Nee+Yfz595+4\/Unjj5llF+N\/aXNv62v77e\/+bWQP+j\/i9kzp0\/D+YPWAJyEOCRgBvcvPocP4zFz+QYKQMPqvqe3Gy4gdAXGxycsU\/zE+\/r6GnYCZlQDArFfyIYH0LaH40Z7A94H5MVABEF7AGFgwPcGIA0YBoCbwVr+IiTaFTAtiDoEGAco+gEYBkaT33cJNIZn1KDp+oyxv7yIXKcnhe+HdAcKBYhJFBpgMoC02iGQZd1KUORdDbv4fNX2V7V5Yq\/YaWcqy3Fs7OzPRcNk5qtRP5aawiWrhf1B2dADLMT\/MzDw9puv79y9e+eu3eL8keY+gs70kbWb89PTK11wafx\/MYsHz+K+372Dg3glEfKpuGhuUgBKt27PNvCp\/9AAuIDQFcAcFXy9rl0d3769r2\/Hdn7VVhmB4Bfy00YvwP+LEUXlfOsGuD6BWsQRZE6hQhIgAjJnVPgH0oGV0b8uxeD+Ig2Qif\/FwIBIATzXKPjXvv4sCEqUAbkjhqXAgW3pEQQNUG6NGbKYwg\/nydhZmTaKw5ZWAmNjOcWiIU5WDzfacdWOkBJIkz\/i\/UD9uJSibAn3V7p9ALcEYX9dArW5I0efvnThAm73\/Yvn\/pVsS5Amv63ckO\/cbFePzMi4dvUqBACN\/MGhIcwOQCaLYpHpTgpAUyoeGgAXkDz4\/ur41av4Kl7bvmP7DspAU8BeLNMgAxgltuEBkQG5e6B9A0aFXSiUQFr+3i8kfC\/DA2LRWUHCRK4nIFZ1B2GNP68BQulFh6B07M3XcXF4VwkYStgfB5dKEoNVtACMKD0G+YNN\/4QYYcYCZ5OSuYX4f74t2+ZGD0oAS1m3IOZ0SV5zCAfqCWs5TMjepwPpnxs9A4nSm43FKrwfHioXl8TFIwWQkuIvDYANRiw1Mje3e3f\/E08+9e6xt9C327Fjp2d\/lQAZ7A1hFheAX9\/ZM2cGh4b2Dg1CR\/yVcl2GQO4CAA\/g7Vu3yyBp3AY0AC4gdAVufvbZ1StX8dmxU6Yo7Ny1s3EnYU5LI7CwDEABghIUMgArqF\/8QrKSBT6mBDoWLAbheVk4cfCjxDoo7DRg\/q03fomZi0effgYEpvTfVhInkORR0j6AsO4GdBkKxxG2YAvsiDPYRqBQoft5IX1wLiaPYpmKAe4tAP8ujUvVFKYESxEmzouj7dQR6eO8+wvex4UixAtfMDUb6Uv5tJiyDEEpH1tG\/X49N2cuvhPvHPvTf\/kXQvzuX6hfewDq9v9CBADsP7RvH5w\/ck6GBRDIXQAAC14K8dGZ03gd\/AIQrdTcBxdQW9vvPvvdZzdvXrl8BdlhCQ3YgrCVDyRZKby1Hx9kAIeU9QbQE8DLH2R4uEwDsAl2lw\/4x9beI4Qt6wo4JZA05hTStRD6\/LvH3saJjMPQvpeZQRgUho8Ie7UPIMcIvytBtZdwMhMJWaI7oDKANOVBcsROUBooPrB8hRiU1FOEHGIlQFwsNQpDJAPG9TgWRI82vkWwtCBTlfRRQthE5hHXOuKvXElxwx8KJxu6CgX15K9tf0CPP\/moyx\/3+mIAADP9K9gf3h7tA8jA70cjI3ox+9D8l5wZFkagWay38Bkz3XPv5ns3b753+05MULt68+bNy59cvly6DCxwVzplYDW\/E9aEtDOWyUDUFYAOoJGvTX\/vJVJL6AeAk7T9D3rxTiEcETuF5jfAVQ2f9RNPHgV1oc0fjQ+XwPA4UvoZIZTahdTxGiIVAeyStRK9I0gRIfuTkwqtYe2YFMwrLKyFklysYY5I6B\/ILq8KEtdgkuC3KtfoXlSa7Cg9F+an2hljRfFcq2u3CCu5WLvo6NKL8s+XpHQ+mAaEpbK\/H\/J99PFhCMDljy\/19vVJy18Ge3Ul69nTIyM25b+ri49pqVqBZUYKQOnfv\/D888+\/gBfBlwHTtA14geSXrf0APAECNy2WPnYnu3HjU4pB04Avy3hxGdC+gPQJ5tvbtZkOpvYeIfC8PVxImu\/y0ZsIJAZNkKUowYbjJ47hfGBqBGn5a5se7XoNfoXpoF5GhPhwKvxDAyQ99EK6I3afgVy6tpO1IawyINxof3KoioElgtTAQfRdOSQK5qWx9jvMwWkTkhjdx5IQ9xiCvaB7JfZwuN\/StVuEVRRxkqWXXNnwl4KotkmD36AT\/CQG944gqU7\/ub7tMqXig\/ff++a3\/oU0\/K3xL03\/2XePHcOt+Y8ND7934kS4toUin938bKFd+dgpAHABNXEYYJFvEvqyqgRtl3HfOmSgVMJAJT54qC3iMUMtkgl3rQSBGOSy3kA7BojnMDggZB\/5hcD28+YXEue\/BvCTtPwliGBICrHAST38xJHHDx8BccEiA75yA7B4+9H6d14g5f8yDZAchOSx2Ahax5socKQGORBZKGlqEiNEvzSmxA4Jvp2t\/QPDx7fWrZcAW5WnTSyApNJ3vC8ylEV1I14Y2+NQR\/smYoUGyKXqHyLG+XL1ioArohSrCKB6bMg\/JlRcvXLFsb9O98QrRTHfH\/CA\/fHA8Ph607hdNjri+O2ne7OyUACkups9DLD4V8HBnL0AACZDSURBVApeIPy2P\/74YzzpDA81gwYgPZa2GZPU4vlw7\/IQiBGOZQAPj8CfuIKkLS7\/GsDxLqgegN79TCFx4guB\/erEcVyJMNncFzBgvFfMOKiYJCrcb\/0C1QPZD15DEmO4dqzm2jeCFUUH5jfipUSljTJOsUFcRDIGIAcoS0rj2DWQfTtZ85IUONRWkA5sWBDKDSGKBluIlO+Mtny0bO3yVZvEJaIntQ27AH897sJs0y1FvZwOWNFECENw7I8VeB\/vf4cA4AOux+a1a1ePH3sHPp9Hh4fD1S8WmS\/duHGDb4QHRBQA+Z6sshdooa\/m7t274QICH9nj76EBNz791PQA3QIZMuag8ULYrdgeZACAFzIwOCisK50B6Qogjtb9PDoGspIPnEQWExLTaUNY4wmXuJyHH30cXKU9AiN\/1QA3QUj6AeoyQsT6A84dBM5TEfhirr1dyQ6LjV\/cddfcxjnMU4AOtOMlpapGOA5nAbtaa9kJAZI7RTCnSRAD6xyUkXGkBMbXAqIndYm7EJkcvWOHN7oj3Y6wMrMJACCRAyT4tW5ULPQKlfqF9+3Chf+12W+Nf4+Iu9ULm7PK\/u\/Uw\/5aKrxr6FvffFajWS8oAFL96Ak+8vDDTZ0LVNe3zMgIS3slFh5xozIgPQM6iOpCst7EwBwfCHAkA3gQ\/V7TAPh\/RAlA+i6IIrh+gGgDNtp\/+8H7OOnDjz42NzerIqFmSaXdAxwozG+sjxii0jGQAFcSAhxFuAVZg9EdXNsb5f\/27dm7JGyUfyzaNSA\/6RGEPoHwpf7FSiAG35oW1nViYAQsGhL9KWJG3zKcEJi+iLtYbAgmOzDKzmVdTv2yvzwY78ulWR9Ayx\/a\/xH7z9l8\/9nZ3t5taPjfuvWH4++8oyPS+\/TK61hgXkYdqddpUgqAq9gW6QRUfM3Q5Nc+gZhDtwBx0BOVoAKrBm6Wy8AFvHUAjxHGjHLnFNLegEoAmulhlLgdtApyx2PIcCUPfvWrYGB1\/QjTCetjYaMFOl9UmF40QQlfiF92utFhGStABwEkaJ0BeagNTgQJuI0+gJC\/BBUC6RS0i3NINKmtXSdvCrsKj+K\/qhgIuSq3StdB\/+QSLSgxY3Ba8sBYNIyiLsLiogQRz7vtMouxvOzxfG9xvyVm\/bNzxTrkr0TXkQaIculcf12a09+e8YA8JsfHMeNzeeyPUbfNmzfj+jIPFAD3BWi1TkD6vQQrwWjtU0S0T1AMFdBBlCK2QkuFDIBxwNO4rVQGBvRf3T\/C6xokMj45idu+4aEG+wvLCb27IJQuDX6IhPwp42uTX2VA9ooMWNC+gGyrCGh3ARmaDFjD3+mAqoHEEUQHVAh0vBgXI50L6a6AQjdqHyAIggqD6IBYwLkIhRRAxxzT45KEzI20K5a6w0QhEgHVCcf3QF+L7tc+Iw9IWUdErsDJllxJEUQA4ru9jP0BBVJPTU0tj\/3x28HA2wq\/HuvjcApAUY+t2Qkors\/HghKYgwjfZgwVQBGwn90CD1LD1kEG\/KPl5tUjJO8XMBUw+peewPyGa1flRr9DDzwAnrL5QkEAijlCevOwML4yu3iEEDRu9I9dPiJr3Q8WRHQDVECUQ5heFgjC\/Lq0iBshUB+VHKwwgJZxccLq1sfQLgji8tmA+fcyQwmTVUWtkEhIH4fZQcr+djCWao\/4XZJFNt1025FZDpSgVyFr3fJuKCN+mFBEtxTONxEQPxYCVhLCfP\/ZUx9+CPbHqC\/u9dUi1rWY\/\/jSpYMPHKzrmPWamAJQ1Kx1Ak6e\/H\/33LupsLZwzDuIpGdgT8MP3QIqQWPrLZYBKIE9UAiNa5snqkMB0gMAMR089ADuSW3XWf3C8eIW0o97oBzIHUQnPh5r56sMSMcg4n1RAwveKWRrcCHMG9pAhioYXnuE71UO0AMQbbClzCDVXHS6kbG68a9RbdTyV8Z1nQClYeVoWyhf4+jyv0D9wNnIXiKxHOip5CgNnv1tyy\/dhQj7wyRcX9b+RzlhEu43DUDDHzIw8uGHZz\/6aNn1i4cD7u7vx234y85hPR1IASirTXQCfvD9f4tXBMPFWraj5TeUoeQqK4YKbC4pHUQNqcAgA2GaEAYG4A6SweH5uXOjYzgLKEyb\/+oaEmWQrgFoTfheY2BwrG3hZUD2aSdA+b28B2BKgAa6FwMRAVUCSyz7jeqxtGDbiItaOBGQu8t8497ztFyPC0LA5SEifp8exYvIvnxLd5hKFMmRoxeAIqqnCdQfZEe53xr+ogR+\/MI3\/6EC4P\/ZY2++ibb\/vvvkSUe45wvLegPqDgJQ71HrNf0ao7lmVwM6AS+88PyLL\/6ws2vrmtMAAwckhQiWdBA16dtiCKOz5WVgwAYGQFo4I5wS4CnzCAnrS+sfS3cjsbX9QYEY3oXR9wbA6TIXSLm6zP8j7K7Bs7\/eBSAW43MRg1qCpXZLxSVi8oKwjfSLpjxSxjv9pqz1Tw0R9RcCIHwvuTn+F9IP0UJsnAyYwwdJlPmrs\/8XeLLusbfe6urufvzwYUz\/D3c14xpqD6gy9N527toFgan9qHWckgJQWbnoBMD04799adUeDlF5BQ3apoOoQUBWySZ0BVQGLoC6MDAwNjo6ODQ0O3sbjhhYfHM8REQGhPSxBP\/LSngfKYXBRSms5R+6AmItI3fjb2+yJj22KiK6KYlw3ZbWImFZpTxC6I7rZR3FNSoGC7haF6kmAJ7xkQQJLa1FypfK+zBZoz\/wvosUA9bi\/LEw8uHJj06fBvsPHz6sSuKup96VTujaU+9R6zg9BaBK5UID8K64D371q66urVV2r0GTEpZcNx1EDay9IAMYFbAhYjReZ2\/PwutTjA2oFoDx9aNTRa3trzIgQ7wqA75DAMaOvEGRL8hxufK6LBy1I6JRWfk\/LwkmDFiiyCYHcaRGHEJLX9Pjat1xPmbriqUdBKOE0PC3TSw970sUwa0kasEUwFE\/JvufPnVqanLyvv379+3fj9xqvPI02YXzMp23f89ujCmke\/O0UACq1\/tLL\/\/oB9\/\/m5MfntyyuYGvC6t+rtW0mvsCy6AEnEG0QvxNBk59eApIXjh\/HnQWporK2AAm8+u4rHYIpDeAfzCgPWtUuwEyWzN0COSVkdIZsKCuIRd3K0\/9sg5x2xAFMKZ3fC+a4GWgLGJF1lSh9JLUB9\/MLyNblMzv16a+dBW8Psg+\/bNEWErE\/euGLZz3x7E+bKB8\/6\/sb6O+OgCACbVo+E9OTnZ3dx8+cgRzforzhwupOYKquX595o8efBDnrPmg9Z+QArBgHUMDHnrwMfwstmxZhzeMBCUov9mYt5gt+H1YfAce4gQBwOQrOBnwwRtoO+Go7umGOyjSAHnaD+bo4F8UQLf0AUCiARAFLOH2AREigad98\/KHTTEr7xvbV2iAsn3E\/qIASuwhEukBClSQfhHTcpZTrWx59g9xx\/i6y4zG+BHtS7Q8aHMfptDuNwnAtnP8+LHfUydPouGPzPcfOIC2fzirXl3di\/Pnzp0\/d\/6hh79a95Hr\/QAKwGI1\/NLLP8akIPzktmxdhxpgJfdDBbIVugWIw7vNGUQGUe1LCABmmABGeBvwgQyA0DEsrBrgqF\/IX4N2BUwKsNSXxXsNACGq\/z\/wvsmAFwWnAUEKhPKdMOBaJVYsQ1QiXg9kt25jsXQwqrd0Ie75X9eqDuB1Jf9IAdTgJcB8Pbol7X6lfmn1i0sIvK8Bfh8M9r71xhs4W3dPz30HDqD5jwyXvsiFU8zMzEAAMEjT0dGBkyycMMc9FIDFah2TgkwDbt263butZ7Gk62Jf6BYEJaCDaBkVCw3ABwoKDcDhyj6DIgPyDAkE6QFY0PmaElXmV2WQPoB1BMD+FTJQCICne7MY3UvccXy8xhXIDlnhT1eO\/13c24q141ttdotVg\/C7i2Cl+wLvh0FfJwdG\/HEHoCr7g\/jjAOrHjRSTExOgfjT8sQzntDMvvpyZnsbUoM7u7oq7w3713vuYrQsxriu3xc+1bvZSAJaoSmjAb377HsYDfv3rX2\/t2Lrp7i8vccC62B2UgA6iZddn\/57+\/oH+jzE8fOGiuiDQCB0EFe\/bf5+jfygBHD6yIaSPOAKUQPoCbiG7RQYQsI5WiBasL7zv\/i2ygAwEBShv\/Zs6VC1n4Hzba4Rf5vhX6i\/c\/+XMbwqgrX2QL5r85X8F+Y9fu3YK7n6l\/iNHj6LV78Sm6lVVM46NjtrE0Onp6Zno\/oAP3n9\/cGhoYO9enL3acbnbKAA1fQMwHvDfX\/wh7g\/o6NiKWwRqOmZdJFrSQWRSsS7K2pRC9O\/Z0z8wcOnCRbAvZADnODc2BkoCx6GFq5wvvF+hBNYhAKtLF8Co38WcL0iIPgrI1rZMFarIgKQIAuAjasRC9kUrT766LjakdY+gjXxZh\/a\/WsImImlwHh\/sAOt7GZjDMO\/4+DXc2Yvsenp6jhx9qrunW8\/hzyobSwdj\/3s333PPPXfPzNyABtgx77\/3HiIYk8cZl84lyxQUgFqr3e4PgAagwdTZ1VnrYesoXegWxA4iODpQRPi+ebPxIlWNm49AygMDA+gNYC4KNAAfpIezAgPF4D6heRMC7Qtoj0CJX5VByR2dAcf+EfNLw99xv1iRpa00HgxyZSn9K+k75vcKICklFHzpYq7xL7wvu23hlqB1tTneV2nwGiDMr4Qvq8Lzj8mdIydPTkxM4EAU\/8DBg+rwKTszNmoJoe2\/adM9uIW\/u6sdsoIDYcfykUcfdcJVS175paEA1FHnQQN+\/\/tbXd0dmzatjUcG1VHC2pIGJSh3EPFpdEvDt2fvwEBp4Pr1Tz+9jpHJ80JeylN4qqV2CVyfANQtvQJt\/vsugDMJwWuIeF9kAMFZcBWWQNe2JVcmKSwUMRMG2el2yUroPF0pyYvZ072PiyH6RzQKwfev5I8mP1w92A1vDw7He10O3A\/q11Y\/tpcb0CCbmZ6ZGJc8Q8AkrMGhIZwrWBhJEaAApJgsZoEGDB8ehjvo+PETXd0YcFri7aOL5bX299FBtLw67Ojs6OzsGBgc\/BQzVK5fvz49A\/+1ubDxlBvQM2a\/SPtfNUAW5gbSbgI2KoLjfVhdb8CoXrY967t42I4jNRQhsKiL2EqXsoj+ES0PyvsY3f3w5Emkc03+3t4nn34aDX+c2tSkhmtYMAlwu\/\/gwSePPjU+jqdxT0xPTV+fmUFq3Dew4DHc4RGgAHgkal5jWPiwHxL4\/ee\/33TPpp4VN2FqPnnrJgzdggoHEeeSLlJnogNdXW2DSNJmIwSjZ89i4+yZM1hi\/ju4\/MCBA6oEIHHtFWDthgUkZiHWAOF9WM3n4zfEJCeR\/xDxBqxdVCNRk7nwnoDWsVO2dbewvG25iK7EWoS58asytBvz\/tGnn8bhRv16rpUu0H\/q27794cfw9s3Z\/rs34SE\/GE9+5+23V5pvNsdTAJZZ1XFXAD+27t6VdmOXeR2td1hQAjqI6qocjFXiizS4b+j82DkciJFMkwF79DH6BCDunp7enm29nvZtrUMFRvjK+24hTI\/8jO7dEtmaMMQRxDWILgT3j8adwXN+RP6SECFIgLJ+aR7kixju4cL+iXFxxCPAz3P\/oUMgfXuR78qb\/JatLdH8f\/TxYXj\/5aGh+uDQL999I06wSByd+Oee+94iCXLYRQFYfi3HXYHJySn8Nnt71\/+9ArXjVeEg8m825s3GS0A4ODQEnh4sDYGsx8ZGscRzj00Gzuhz8GUGUW+v6AG+cIhoUMK3KI6QPwSLlMkATi47NPi12Myiy6gLIEQPm\/5rzHO+GOfnMYcHK\/hehO7nSxMTBenjwu4\/eAg\/iijjpkSPPPW03kbmXh1w3U8BasrJ1l2mFICVVim6AvjYJNHJicnebb3btvWuNNN1dzy6BbvkMdW82bi+qsU0IbC43NnU1oYbnaanp8DV0IMzp08jIzwg07LDFBpERAx0iTT4HirPqwxgW7neMb\/pgh0pxB\/pgBmN8ZXrzYC2\/sQ1kLu0+sHy1roPbXxLI4wvLX3RJJ8N1mVqEtkbEAUc\/XsGvvylLxc3FMzNXbt2rcas8cDHGlOu42QUgMZULjTAMsI8UfxAtvVtw6cxWa+vXCocRJhFypuNa6xhjGp2yaQDjBHfhxY7RjvljSjK4NPogSJMTkpWIyNxhoGOTR50lyhARYgNMlRb8LYbua1Ij9zs09vbi7TuLMVRFcmbtbl3cOiuL32pmF46N3f5k48xpcpG1Jc8KzQA\/fglk63jBBSAhlVurAHj19A5Hu\/bvq2vr69hJ1hfGXkHEd9nucx6xcPxEUwASvv3W1MeKoDswquyIAnSaC+VELGZl3WdzGjdiB4HonUvy9DAV9HAYtVpvygEhsXxMmSUUTVg\/q3Xf1HsY6wGBCgANYBUT5LgEULjAqNM166Ob9\/e17djez15ZJeWDqJGVblIgjC197xj6Dhy8MS+H+0uVHYFjOKjI8J1KdmHrdaJyNSodiiQvF5hfv6tN36JS4PHrMYeQOuU405dCQWgKciLDJRKGBhA7nAKXb16bfuO7fgNbd+5oynnWy+ZBgdRPJcUTyZF+fia+8ZWsg4bxOrQ2Oybmxu8\/zZfFqdBGaQX0tb2xmuvYhP+n+aee33lTgFoYn2aUwg3jp04fgIygDNduXJ1x84dO3ftbOJZ10XWQQnK55JyBtG6qN2VFQLUP3pG7pZAwL3Uc1\/\/Rqltw8VzY6+\/9irYXwbMGWpGgAJQM1TLTYhRJnwgBjZT6MrlK\/hs3rJ5y5Ytu3bvWm6uuRznhwqkvKFbgDhfV5DLN6C8nMb+uF8aZsQvnD\/32quv4DGrf\/93\/xMW3v1bjtbSWxSApTFqVAobHsDYgHUIbt64efmTy6YBlb7YRp1yfeUTugVBCTiDaH3V8GKlkcmvZ85giedpD+0r5vm8\/cYv8cGRjw0P4\/k\/i2XBfQkCFIAEkiYb4g4BTmWuITvnjRufIoI2b5MvYc1nH5SADqI1X5e1FQA3ReNWOEx8Gj58uLO7y+5JQ3sfPh+MB1jDv172\/+zmZ5nPAQX2FIDavoBNSGUjBOYaQvZQAn20Mp+uXAfWSzqITCrqyJFJWwwBTGw9e\/o0lngy0j48HEmmtRbzTkH69fJ+KN\/NmzdDPNsIBeDOV31QAvMO2fxRTn2pt2JCtyB2EPF1BfXC2FLp0erH0y8wt\/XwkSNo5hfEv+KrvHHjxuHDwyvOZs1nQAFooSp03iG9ojCFFFthwJPt2VpqKyhBuYOIc0lrAa9V0uA2hXePHcPV4OXAaPsL9Zvfp0EXiO\/Gt775bIMyW8PZUABatPJCtyAoAQY82Z6tq7boIKoLrhZJDOrHM46wxJ0KeAaq3NrWUOq3YqIHgPnZLVLkO3gZFIA7CH5Npw5KQAdRTXgtkCh0C+ggWgChO29W6h8x6n\/iySf1JZEN9PqUFRA9AI4AAxEKQNnXopU3FnEQ8S7Z2isuKAEdRLWD1uyUQv0jI3heEU505OhRtPqbRfxaEvSkX\/BPb2x20Vo8fwpAi1dQ9csL3YLgIEK6MFTA97NXR63cuoiDiIJaDlUTt5T6Txn14\/3A++8\/ICdrgs8nLsPHly7ZLyg25hmnAKzteg9KEO4v471Ry6jR0C0IDiJkQkFdBpI1HgLGlya\/vRq+p+fJp55Shw+ObmrTX67u0sVLbP6HaqIABCjWdsQ5iLRji26Bn0sqLMb2bO1VG5TAHERAj4JaO3q1pMRjqQvq7+1Fq797dV+pffHCRTb\/Q01RAAIU6yeC7zeeRYpAB9GyK9U7iPi6gmVDWHYgGvunfZMfO\/BSgQMHD+Kx1ersaXqrP1wK2J\/N\/4AGIhSAGI31FqeDqCE1im4B32e5PCTNyROoP\/D+8nJb4VEXzl+4eOECm\/8xjBSAGI11Gw8OovK5pHQQ1VfjiziItmzdWl9e6zq1tvdPoYjOy98r74+8H01+vD9Smvur1+SPYb5w\/jyb\/zEgiLd9+tnnFSZuZoJA7CBCkUFhW7du4Qyiumo\/zCXVoQI5VFDs2AowOzo68L5G\/dNXbNnLVxZa+qRhjazc0VjLhmWiMd0nJh\/xa03p08Iodk3l4pqlxXUZ7\/RJXL5RKom6nMusdl0RnU+Ow89zykgfKUH3WBrvhwMrBCDeLOLywB8Jbm2rYikxvPMLTwZ9dLj6zVyv\/uxnjz3+eEdnJ5Li2UHzc\/Pnz4392Z9+l83\/UBEWoQBUAJLjZoUSAAKOG9f7PcD0IRtvxzIc2z+wByQpUiBisKgMRGxvvI9MWl8AwPUo4MiporGPy9bG\/iGLROrgUClYXg3xZhE3rm+cAJwbHTt\/7txvfvueuwiuPAJ0AXkkMl5XDBVwBtGyvwsQzt39\/TcQPpVw6cJFzUqWIgKdHWD1gb0Dy86\/FQ60Bj5a+riYuLFvvG+t\/la4znAN58fOgf3p\/AmAxBEKQIxG7nE3VKAwxN0CtGrpIKr9yyFeoK1b+9HibyvduK5acN0FZAJPNJbwTiAg0tnlIrXnv5opjeIxbd9FdOa+XQC4Hp+Dhw51q6tHjHfGt78YHjMzM+fGxsD+dP5UhYkCUBUWGkuhWxCUgDPil\/G1wHjA1s6OttIecwFhGiIyETWYmcEH8fPnXK6qBF3QDDzhHstlP+beZVf\/ym7HxXG4Ozele9iN8e8\/6N07yRhA\/eds7hEz09MfvPce2X8RlCkAi4DDXYJAUALOIFr5F2LP3gGhTT8e8CkaqNevwzIzPWMf7DxXGotPZK+7wsuwxKgHd+PFh5aLWrq6e+L0FXGwebDYoEJB9BOTmk\/hyQkpETG6l2UP8m9DJN7b+nG8KWxsdJTsv3hNUQAWx4d7CwSWdBDZLMniAMaWQgCOoI6uLpD53kE34gtFED3QzgGORhsWS3AZQshsNMRWHDFa9yxfMmdObxWuF8FZW4HsX0t9cRZQLSgxzYIIBAdRSIGB0AznktosoCeefEKb99Y+D7N4Fp3\/46ZihsRolMsfQmGSDcnEZEBzL01PqSTYhiSOgp7Qts2OJ+1IHvqHiG26TKPjLJvo6LCvLHtnVRsWhee\/iIUDK03FVB9NEm8W8ZXNAgL1Y5Io2\/6hDhaJUAAWAYe76kCgwkGEI7OaS7o6AqA0b3ICgIuIbHiDrgu+dvoCq6Rx0qJbYki4Ps7Gp5J1kWFhVRsWBccXsZCq0lSwvCaJN4v4CgSA7B+gryVCF1AtKDHN0gjQQbQ0RkzRZATI\/vUCTAGoFzGmXxqBMG4cHESYQcS5pEsDxxQrQMDY\/6WXf4y2yAqyyetQCkBe9b3KpQ1KYA6iF1\/8IeeSrnIVZHI6sv\/yKpoCsDzceFR9CDgHEV9XUB9sTF0TAu+fOIHhcbb9awKrPBEFoBwPbjUfAXQL+LqC5sOcyxnA\/vv33\/fSyz\/KpcANLSdnATUUTma2LASCgygcveZmEHEWkNRd5ZSfKqZiqo9WdrxZxGueBYQ8yP4K5DIXFIBlAsfDmoQAxo2hB8ePn7D814oSUACkvlZXAEY52X\/FP0IKwIohZAbNQSDMILLsW\/xpdBQAqabVEoDRM2fB\/ocPD9Pzs8IfHwVghQDy8KYjUKEEOF8LdgsoAPI9WBUBOHv2DASAN\/o25IdHAWgIjMxkNRBo5ZuNKQDyDWiyAExNTZ09cwYvAiP7N+r3RgFoFJLMZ1URqOgW3HEHEQVAqr+ZAjA9OXn83Xfh9sEsMt7q1agfGwWgUUgynzuDQIUS4CLuiIOIAiDV3zQBOP7OO2j+s+Hf8N8YBaDhkDLDO4PAnXUQUQCk1psgAOD948eOIW+yfzN+VxSAZqDKPO8wAhXdAnMQNfV1BRQAqfKGCgBeZXPmo4+w5Gyf5v2cKADNw5Y533kEKpQAFwQHUTNeV0ABkMpukABMTUxMTk2dOX0aWfIBDwJs0wIFoGnQMuNWQqDZDiIKgNR2IwQAvP+RUj99PqvwA6IArALIPEVrIVDRLWiIg4gCIHW8MgH4aATUP4JsONVn1X4wFIBVg5onajkEKpQA17dsBxEFQGp3WQIwNTmB99R\/NELqvwM\/EArAHQCdp2w1BFbuIKIASJ3WKQDC+6dGJicncChb\/XfkR0EBuCOw86Sti0BFt6DGuwooAFKjNQuANfknJ0j9d\/iHQAG4wxXA07csAhVKsPjNxhQAqcelBACMr\/4eLEn9LfHFpwC0RDXwIloZAXMQ4X2W4SLTbgEFQMBZWADA+KdHRsj74SvUIhEKQItUBC9jbSCAbgH0IH1dAQVA6i8RgMmJ8cD72E9Hf6t9yykArVYjvJ61gUDqIML77h\/4ygPwFLW1taEMsnR\/Ydus1ZY+aVhLDuHPZScmOVj3xZHYENIiUhnXDM2e7DRzOEGUSqJirwxqw6KgfY1ZM\/\/0yCmL4CjyfiV0LbNNAWiZquCFrE0EKpQAhejf06\/LPZ7AsxAAcfKcOoWCk\/fX0BeZArCGKouX2tII2FABLjEeLdgzsAfNZ1kW\/QJpu1tLu1h6rQhr5NP6PYCqpI8r5xObW\/qbGl0cBSACg1Ei0CAErFsQjxYg4w6Ezs6OTlkW1G9iELG98T7St6AAWOse7h1cXtzSxyZIH0s+qR8grKFAAVhDlcVLXZMIVBUDlAQygACa13VXxPfC\/Ah3XACM4jFn30V07qbVAdz6iJD0DY21u6QArN2645WvSQQW0gMUprOrq7MLnQOhf4t0dnd5Nagy9qvdCKQNa9UNbGtaQ6csrppidl26nWB4M07JQxlkhn5o3YfEZPwAxXqKUADWU22yLGsPgTBygAiuPkwwrShJV3e3WRBxNK\/b3T2we4Pnfb8tKYzj8VR9TS5qgocta1x2Gt37Tbc2rscG\/DnD2tKnY6cConWzSQFYN1XJgqwfBEwMThw\/YUWyTcQXkodllDxmeRxuRI8IuX4ZYK7dQygAa7fueOVZIxBUoXYUSO61Y5VJSgpAJhXNYhIBIkAEKhHYUGngNhEgAkSACOSBAAUgj3pmKYkAESACCQIUgAQSGogAESACeSBAAcijnllKIkAEiECCAAUggYQGIkAEiEAeCFAA8qhnlpIIEAEikCBAAUggoYEIEAEikAcCFIA86pmlJAJEgAgkCFAAEkhoIAJEgAjkgQAFII96ZimJABEgAgkCFIAEEhqIABEgAnkgQAHIo55ZSiJABIhAggAFIIGEBiJABIhAHghQAPKoZ5aSCBABIpAgQAFIIKGBCBABIpAHAhSAPOqZpSQCRIAIJAhQABJIaCACRIAI5IEABSCPemYpiQARIAIJAhSABBIaiAARIAJ5IEAByKOeWUoiQASIQIIABSCBhAYiQASIQB4IUADyqGeWkggQASKQIEABSCChgQgQASKQBwIUgDzqmaUkAkSACCQIUAASSGggAkSACOSBAAUgj3pmKYkAESACCQIUgAQSGogAESACeSBAAcijnllKIkAEiECCAAUggYQGIkAEiEAeCFAA8qhnlpIIEAEikCBAAUggoYEIEAEikAcCFIA86pmlJAJEgAgkCFAAEkhoIAJEgAjkgQAFII96ZimJABEgAgkCFIAEEhqIABEgAnkgQAHIo55ZSiJABIhAggAFIIGEBiJABIhAHghQAPKoZ5aSCBABIpAgQAFIIKGBCBABIpAHAhSAPOqZpSQCRIAIJAhQABJIaCACRIAI5IEABSCPemYpiQARIAIJAhSABBIaiAARIAJ5IEAByKOeWUoiQASIQIIABSCBhAYiQASIQB4IUADyqGeWkggQASKQIEABSCChgQgQASKQBwIUgDzqmaUkAkSACCQIUAASSGggAkSACOSBAAUgj3pmKYkAESACCQIUgAQSGogAESACeSBAAcijnllKIkAEiECCAAUggYQGIkAEiEAeCFAA8qhnlpIIEAEikCBAAUggoYEIEAEikAcCFIA86pmlJAJEgAgkCFAAEkhoIAJEgAjkgQAFII96ZimJABEgAgkCFIAEEhqIABEgAnkgQAHIo55ZSiJABIhAggAFIIGEBiJABIhAHghQAPKoZ5aSCBABIpAgQAFIIKGBCBABIpAHAhSAPOqZpSQCRIAIJAhQABJIaCACRIAI5IEABSCPemYpiQARIAIJAhSABBIaiAARIAJ5IEAByKOeWUoiQASIQIIABSCBhAYiQASIQB4IUADyqGeWkggQASKQIEABSCChgQgQASKQBwIUgDzqmaUkAkSACCQIUAASSGggAkSACOSBAAUgj3pmKYkAESACCQIUgAQSGogAESACeSBAAcijnllKIkAEiECCAAUggYQGIkAEiEAeCFAA8qhnlpIIEAEikCBAAUggoYEIEAEikAcCFIA86pmlJAJEgAgkCFAAEkhoIAJEgAjkgQAFII96ZimJABEgAgkCFIAEEhqIABEgAnkgQAHIo55ZSiJABIhAggAFIIGEBiJABIhAHghQAPKoZ5aSCBABIpAgQAFIIKGBCBABIpAHAhSAPOqZpSQCRIAIJAhQABJIaCACRIAI5IEABSCPemYpiQARIAIJAhSABBIaiAARIAJ5IEAByKOeWUoiQASIQIIABSCBhAYiQASIQB4IUADyqGeWkggQASKQIEABSCChgQgQASKQBwIUgDzqmaUkAkSACCQIUAASSGggAkSACOSBAAUgj3pmKYkAESACCQIUgAQSGogAESACeSBAAcijnllKIkAEiECCAAUggYQGIkAEiEAeCFAA8qhnlpIIEAEikCBAAUggoYEIEAEikAcCFIA86pmlJAJEgAgkCFAAEkhoIAJEgAjkgQAFII96ZimJABEgAgkCFIAEEhqIABEgAnkgQAHIo55ZSiJABIhAggAFIIGEBiJABIhAHghQAPKoZ5aSCBABIpAgQAFIIKGBCBABIpAHAhSAPOqZpSQCRIAIJAhQABJIaCACRIAI5IEABSCPemYpiQARIAIJAhSABBIaiAARIAJ5IEAByKOeWUoiQASIQIIABSCBhAYiQASIQB4IUADyqGeWkggQASKQIEABSCChgQgQASKQBwIUgDzqmaUkAkSACCQIUAASSGggAkSACOSBAAUgj3pmKYkAESACCQIUgAQSGogAESACeSBAAcijnllKIkAEiECCAAUggYQGIkAEiEAeCPx\/SG\/V85MtGFoAAAAASUVORK5CYII=",
+  "version" : 1
+}

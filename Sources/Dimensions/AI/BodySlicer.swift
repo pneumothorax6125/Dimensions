@@ -65,7 +65,8 @@ enum BodySlicer {
             // Walk with the material on the left (seen from +axis): along axis × outward normal.
             let along = simd_cross(a, normal)
             var from = crossings[0], to = crossings[1]
-            if simd_dot(to - from, along) < 0 { swap(&from, &to) }
+            // (In x and z the plane square to Y is seen from the other side, so there the walk goes the other way.)
+            if (simd_dot(to - from, along) < 0) != (axis == 1) { swap(&from, &to) }
             let pf = SIMD2(from[ui], from[vi]), pt = SIMD2(to[ui], to[vi])
             if simd_distance(pf, pt) > 1e-12 { segments.append((pf, pt)) }
         }

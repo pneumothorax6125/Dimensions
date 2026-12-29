@@ -207,6 +207,16 @@ public struct ThreadFeature: Codable, Hashable, Sendable {
     public var toleranceUnit: ThreadToleranceUnit
     /// The material preset the offset was taken from, for the inspector to show; editing the value clears it.
     public var toleranceMaterial: ThreadMaterial?
+    /// Its helix is the one every thread of the same pitch on this axis has, so a screw drawn in its nut fits it. False in a thread cut
+    /// before that was so: it stays as it was.
+    public var linedUp = true
+    /// For a strength test's copy only, never saved: no helix, but a rod turned down to the thread's root and a hole widened to its
+    /// major diameter, which is the plastic that carries a load past the thread.
+    public var plain = false
+
+    enum CodingKeys: String, CodingKey {
+        case face, moreFaces, standard, size, moreSpecs, diameter, pitch, length, flipped, leftHanded, tolerance, toleranceUnit, toleranceMaterial, linedUp
+    }
 
     /// Every face the thread is cut into, `face` first.
     public var faces: [FaceRef] { [face] + moreFaces }
@@ -286,5 +296,6 @@ public struct ThreadFeature: Codable, Hashable, Sendable {
         tolerance = try c.decodeIfPresent(String.self, forKey: .tolerance)
         toleranceUnit = try c.decodeIfPresent(ThreadToleranceUnit.self, forKey: .toleranceUnit) ?? .percent
         toleranceMaterial = try c.decodeIfPresent(ThreadMaterial.self, forKey: .toleranceMaterial)
+        linedUp = try c.decodeIfPresent(Bool.self, forKey: .linedUp) ?? false
     }
 }

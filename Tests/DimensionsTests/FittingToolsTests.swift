@@ -346,12 +346,11 @@ import simd
     /// The flat area of an STL that lies on the bed, and its box.
     private func onTheBed(_ url: URL) throws -> (area: Double, lo: SIMD3<Double>, hi: SIMD3<Double>) {
         var corners: [SIMD3<Double>] = []
-        for line in try String(contentsOf: url, encoding: .utf8).split(separator: "\n") {
-            let words = line.split(separator: " ")
-            guard words.first == "vertex" else { continue }
-            let at: [Double] = words.dropFirst().compactMap { Double($0) }
-            try #require(at.count == 3)
-            corners.append(SIMD3(at[0], at[1], at[2]))
+        // An 80-byte heading, the number of triangles, then 50 bytes each: its normal, its three corners and two bytes to spare.
+        let data = try Data(contentsOf: url)
+        func number(_ at: Int) -> Double { data.withUnsafeBytes { Double($0.loadUnaligned(fromByteOffset: at, as: Float.self)) } }
+        for t in stride(from: 84, to: data.count - 49, by: 50) {
+            for c in 1...3 { corners.append(SIMD3(number(t + c * 12), number(t + c * 12 + 4), number(t + c * 12 + 8))) }
         }
         try #require(!corners.isEmpty)
         var out = (area: 0.0, lo: SIMD3<Double>(repeating: .infinity), hi: SIMD3<Double>(repeating: -.infinity))

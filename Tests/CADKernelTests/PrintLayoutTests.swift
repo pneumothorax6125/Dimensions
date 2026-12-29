@@ -25,6 +25,18 @@ import simd
         PrintLayout.flats(of: body).filter { $0.normal.z < -0.999 && abs($0.hi.z) < 0.01 }.reduce(0) { $0 + $1.area }
     }
 
+    /// The size was measured again each time it was asked for, which the view does on every frame: turning the view in Print stuttered.
+    @Test func theBoxOfALaidBodyIsKept() throws {
+        let laid = try PrintLayout.laid([mushroom(), box(30, 20, 10, at: SIMD3(5, 6, 7))], bed: bed)
+        for body in try PrintLayout.plates(laid, bed: bed, turn: 30).bodies {
+            let kept = try #require(body.box), measured = try #require(body.body.measure(.body).bounds)
+            #expect(simd_distance(kept.min, measured.min) < 1e-4 && simd_distance(kept.max, measured.max) < 1e-4, "it follows the turns and shifts")
+        }
+        let one = try #require(laid.first), clock = ContinuousClock()
+        let took = clock.measure { for _ in 0..<10_000 { _ = one.size } }
+        #expect(took < .milliseconds(200), "10,000 looks took \(took)")
+    }
+
     @Test func aMushroomIsPrintedCapDown() throws {
         let body = try mushroom()
         #expect(PrintLayout.bestDown(of: body, bed: bed) == SIMD3(0, 0, 1))
@@ -42,6 +54,19 @@ import simd
         #expect(abs(areaOnBed(laid) - 1600) < 0.5)
         let b = try #require(laid.measure(.body).bounds)
         #expect(abs((b.max.z - b.min.z) - 25) < 0.01)
+    }
+
+    /// A headphone stand's saddle was stood on its two tips, with nothing flat on the bed, because every flat side needed some support.
+    @Test func nothingIsStoodOnItsTips() {
+        func side(_ d: SIMD3<Double>, _ overhang: Double, _ contact: Double, fits: Bool = true) -> PrintLayout.Side { .init(down: d, overhang: overhang, contact: contact, fits: fits) }
+        let d = PrintLayout.downs
+        let saddle = [side(d[0], 2382, 0), side(d[1], 605, 0), side(d[2], 0, 0), side(d[3], 0, 0), side(d[4], 1404, 4054), side(d[5], 1404, 4054)]
+        #expect(PrintLayout.best(saddle).down == d[4])
+        // Nor on a corner that is only just flat.
+        #expect(PrintLayout.best([side(d[0], 0, 3), side(d[1], 40, 2000)]).down == d[1])
+        // A ball has nothing better, and a side that doesn't fit the printer is no reason against the others.
+        #expect(PrintLayout.best([side(d[0], 0, 0), side(d[1], 0, 0)]).down == d[0])
+        #expect(PrintLayout.best([side(d[0], 0, 20), side(d[1], 0, 9000, fits: false)]).down == d[0])
     }
 
     @Test func aPlainBlockStaysAsModelled() throws {

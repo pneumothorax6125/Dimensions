@@ -127,19 +127,22 @@ SKHandle sk_primitive(SKPrimitive kind, SKFrame frame, double a, double b, doubl
 /// A round face (the side of a shaft or the wall of a hole): out[0..2] = the point on its axis at the end a
 /// thread starts from (an end with air beyond it; `flipped` takes the other), out[3..5] = the unit axis
 /// direction from there along the face, out[6] = radius, out[7] = length, out[8] = 1 for a hole, else 0.
-bool sk_body_face_cylinder(SKHandle body, const char *faceName, bool flipped, double out[9]);
+/// `anyEnd`: it may start at either end, which is much quicker on a threaded body.
+bool sk_body_face_cylinder(SKHandle body, const char *faceName, bool flipped, bool anyEnd, double out[9]);
 /// Cuts a 60° thread (ISO metric or unified basic profile) into a round face: external on a shaft,
 /// internal in a hole. The face is turned down or bored out to the thread's diameters first (or
 /// filled out to them). length <= 0 = the whole face; the thread starts at the end
 /// sk_body_face_cylinder names. New faces: "<featureId>.thread", "<featureId>.thread.crest".
+/// `linedUp`: threads of one pitch and hand on the same axis share one helix, so a screw drawn in its nut fits it (threads
+/// from before this start at the face's own seam).
 SKHandle sk_thread(SKHandle body, const char *faceName, double majorDiameter, double pitch, double length, bool flipped,
-                   bool leftHanded, const char *featureId);
+                   bool leftHanded, bool linedUp, const char *featureId);
 /// The same for several round faces of one body at once, each with its own diameter and pitch: one pass over the body
 /// instead of one per face, which is much faster on a body that already has threads. The first face's new faces are named
 /// after the feature, the next ones "<featureId>.2", "<featureId>.3"... Fails (leaving it to the caller to thread the faces
 /// one at a time) if the threads would reach each other or any of them can't be made.
 SKHandle sk_thread_many(SKHandle body, int count, const char *const *faceNames, const double *majorDiameters,
-                        const double *pitches, double length, bool flipped, bool leftHanded, const char *featureId);
+                        const double *pitches, double length, bool flipped, bool leftHanded, bool linedUp, const char *featureId);
 
 /// A copy of a body moved by (dx, dy, dz), or turned by `angle` radians about the axis through
 /// (ox, oy, oz) along (ax, ay, az). Face and edge names are kept.
@@ -155,7 +158,7 @@ SKHandle sk_rotate_copy(SKHandle body, double ox, double oy, double oz, double a
 SKHandle sk_mirror_copy(SKHandle body, double ox, double oy, double oz, double nx, double ny, double nz, const char *prefix);
 // Hollows a body: removes the named faces and keeps walls `thickness` thick (inside the body when
 // `inside`, else outside it). New wall faces are named "<featureId>.shell…".
-SKHandle sk_shell(SKHandle body, const char *const *faceNames, int count, double thickness, bool inside, const char *featureId);
+SKHandle sk_shell(SKHandle body, const char *const *faceNames, int count, double thickness, bool inside, bool sharp, const char *featureId);  // sharp: walls grown outwards keep their corners
 // Leans the named faces by a draft angle (radians) about the plane of `fixedFace`, a flat face of the same body: the
 // faces keep the line where they meet that plane and tilt so that, for a positive angle, the body gets narrower
 // going away from it; a negative angle widens it. New faces: "<featureId>.draft…".
@@ -184,6 +187,9 @@ bool sk_body_edge_sample(SKHandle body, const char *edgeName, int n, double *out
 
 /// Boolean between two bodies; names from both operands are carried through.
 SKHandle sk_boolean(SKHandle target, SKHandle tool, SKBooleanOp op);
+/// Everything straight under the faces of the body that look down (against `up`) and lie above `point`, to a millimetre or more below it.
+/// The body itself is not taken out. Faces that look both up and down are left out.
+SKHandle sk_under(SKHandle body, const double point[3], const double up[3]);
 /// Splits a body into the pieces a tool cuts it into. The tool is the infinite plane through (ox, oy, oz) with normal
 /// (nx, ny, nz) when `toolBody` is 0, else the face `toolFace` of `toolBody`, as it is. Writes the handles of the
 /// pieces to `out` (at most `max`) and returns how many: 1 when the tool misses the body or only touches it, 0 on
@@ -231,6 +237,9 @@ int sk_body_find_edge(SKHandle body, const char *name);  // -1 if not found
 // Edges bounding a face (indices as in sk_body_edge_name; seams left out). Writes up to `max`
 // indices to `out` and returns how many there are, or -1 if the face isn't found.
 int sk_body_face_edges(SKHandle body, const char *faceName, int *out, int max);
+// Edges a fillet or chamfer has nothing to do at, because the faces beside them run smoothly into each other (seams left
+// out); returns how many, or -1.
+int sk_body_smooth_edges(SKHandle body, int *out, int max);
 // Faces on either side of an edge (indices as in sk_body_face_name); returns how many, or -1.
 int sk_body_edge_faces(SKHandle body, const char *edgeName, int *out, int max);
 // The edges of the loop of `faceName` that contains `edgeName` (seams left out); returns how many, or -1.
@@ -306,6 +315,10 @@ bool sk_measure_element(SKHandle body, bool isFace, const char *name, SKMeasure 
 /// A null name stands for the whole body. False if either is missing or the search fails.
 bool sk_measure_distance(SKHandle bodyA, bool isFaceA, const char *nameA, SKHandle bodyB, bool isFaceB, const char *nameB,
                          double out[7]);
+/// The shortest distance between two faces near a place on the first, `from`: from there to the nearest place of the other face and back,
+/// until it gets no shorter. `out` as above. Quick where the search over whole faces is not (threads, gear teeth), but only as
+/// good as the place it starts from.
+bool sk_near_distance(SKHandle bodyA, const char *faceA, SKHandle bodyB, const char *faceB, const double from[3], double out[7]);
 double sk_body_volume(SKHandle body);
 /// The same, but false when it can't be measured (`sk_body_volume` gives 0 then, as it does for a body with nothing in it).
 bool sk_body_measure_volume(SKHandle body, double *out);

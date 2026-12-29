@@ -49,6 +49,14 @@ struct Underside: Equatable {
         return (area, area > 0 ? high - low : 0)
     }
 
+    /// The flank of a screw thread that stands upright: 60° from vertical and under a millimetre or two deep, so each layer steps out by less
+    /// than a line and it prints clean. On a thread lying down the undersides look straight down somewhere, and those hang like any other.
+    func isUprightThread(flipped: Bool) -> Bool {
+        guard id.contains(".thread") else { return false }
+        let s = flipped ? -1.0 : 1.0
+        return pieces.allSatisfy { -s * $0.up.min() < 0.9 && -s * $0.up.max() < 0.9 }
+    }
+
     /// The part of a shape where its `k`th number is above 0.
     private static func kept(_ shape: [SIMD4<Double>], _ k: Int) -> [SIMD4<Double>] {
         var out: [SIMD4<Double>] = []

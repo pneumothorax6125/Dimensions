@@ -4,6 +4,7 @@
 import CADCore
 import CKernel
 import Foundation
+import simd
 
 public struct KernelError: Error, CustomStringConvertible, Sendable {
     public var message: String
@@ -249,7 +250,21 @@ public struct KDistance: Sendable, Equatable {
 
 public final class KBody: @unchecked Sendable {
     let handle: SKHandle
-    init(handle: SKHandle) { self.handle = handle }
+    /// The body this one is a turned and shifted copy of, and how it went there: the picture of it needs no drawing anew.
+    private let movedFrom: (body: KBody, turn: simd_quatd, shift: SIMD3<Double>)?
+
+    init(handle: SKHandle) { self.handle = handle; movedFrom = nil }
+
+    /// `body` after `turn` and then `shift`.
+    private init(handle: SKHandle, moved body: KBody, turn: simd_quatd, shift: SIMD3<Double>) {
+        self.handle = handle
+        movedFrom = body.movedFrom.map { ($0.body, (turn * $0.turn).normalized, turn.act($0.shift) + shift) } ?? (body, turn, shift)
+    }
+
+    private static func wrap(_ h: SKHandle, _ context: String, moved body: KBody, turn: simd_quatd, shift: SIMD3<Double>) throws -> KBody {
+        guard h != 0 else { throw KernelError.last(context) }
+        return KBody(handle: h, moved: body, turn: turn, shift: shift)
+    }
     deinit { sk_release(handle) }
 
     /// Answers about this body that cost a boolean-sized amount of work but never change (a body is never
@@ -257,7 +272,7 @@ public final class KBody: @unchecked Sendable {
     private let memoLock = NSLock()
     private var memo: [String: Result<Any, KernelError>] = [:]
 
-    private func memoized<T>(_ key: String, _ compute: () throws -> T) throws -> T {
+    func memoized<T>(_ key: String, _ compute: () throws -> T) throws -> T {
         memoLock.lock()
         let hit = memo[key]
         memoLock.unlock()
@@ -358,11 +373,14 @@ public final class KBody: @unchecked Sendable {
     }
 
     public func translated(_ d: SIMD3<Double>) throws -> KBody {
-        try KBody.wrap(sk_translate(handle, d.x, d.y, d.z), "move")
+        try KBody.wrap(sk_translate(handle, d.x, d.y, d.z), "move", moved: self, turn: simd_quatd(ix: 0, iy: 0, iz: 0, r: 1), shift: d)
     }
 
     public func rotated(about origin: SIMD3<Double>, axis a: SIMD3<Double>, angle: Double) throws -> KBody {
-        try KBody.wrap(sk_rotate(handle, origin.x, origin.y, origin.z, a.x, a.y, a.z, angle), "rotate")
+        let h = sk_rotate(handle, origin.x, origin.y, origin.z, a.x, a.y, a.z, angle)
+        guard simd_length(a) > 1e-12 else { return try KBody.wrap(h, "rotate") }
+        let turn = simd_quatd(angle: angle, axis: simd_normalize(a))
+        return try KBody.wrap(h, "rotate", moved: self, turn: turn, shift: origin - turn.act(origin))
     }
 
     /// The body enlarged or shrunk evenly by `factor` about a point. Face and edge names are kept.
@@ -385,8 +403,9 @@ public final class KBody: @unchecked Sendable {
     }
 
     /// Hollows the body: the faces are removed and the rest becomes walls `thickness` thick.
-    public func shell(removing faces: [String], thickness: Double, inside: Bool, featureID: String) throws -> KBody {
-        try withCStrings(faces) { try KBody.wrap(sk_shell(handle, $0, Int32(faces.count), thickness, inside, featureID), "shell") }
+    /// `sharp`: walls grown outwards keep sharp corners instead of rounding them by the wall's thickness.
+    public func shell(removing faces: [String], thickness: Double, inside: Bool, sharp: Bool = false, featureID: String) throws -> KBody {
+        try withCStrings(faces) { try KBody.wrap(sk_shell(handle, $0, Int32(faces.count), thickness, inside, sharp, featureID), "shell") }
     }
 
     /// Leans faces by a draft angle (radians) about the plane of the flat face `fixed`, which stays put (see sk_draft).
@@ -414,11 +433,19 @@ public final class KBody: @unchecked Sendable {
         try splitPieces("split") { out, max in sk_split(handle, tool.handle, face, 0, 0, 0, 0, 0, 1, featureID, out, max) }
     }
 
+    /// Everything straight under its faces that look down (against `up`) and lie above `point`, down to there and a little on.
+    func under(point: SIMD3<Double>, up: SIMD3<Double>) throws -> KBody {
+        try KBody.wrap(sk_under(handle, [point.x, point.y, point.z], [up.x, up.y, up.z]), "under")
+    }
+
     /// The separate solids this body is made of, biggest first (the biggest keeps the body's identity). One part comes
     /// back when the body is all in one piece.
     public func splitIntoParts(featureID: String) throws -> [KBody] {
         try splitPieces("split") { out, max in sk_split_parts(handle, featureID, out, max) }
     }
+
+    /// Whether the body is several loose pieces.
+    public var hasLooseParts: Bool { (try? memoized("hasLooseParts") { try splitIntoParts(featureID: "probe").count > 1 }) ?? false }
 
     private func splitPieces(_ context: String, _ call: (UnsafeMutablePointer<SKHandle>, Int32) -> Int32) throws -> [KBody] {
         var handles = [SKHandle](repeating: 0, count: 64)
@@ -477,19 +504,19 @@ public final class KBody: @unchecked Sendable {
 
     /// Cuts a thread into a round face (see sk_thread); `length` nil = the whole face.
     public func thread(face: String, majorDiameter: Double, pitch: Double, length: Double?, flipped: Bool, leftHanded: Bool,
-                       featureID: String) throws -> KBody {
-        try KBody.wrap(sk_thread(handle, face, majorDiameter, pitch, length ?? 0, flipped, leftHanded, featureID), "thread")
+                       linedUp: Bool = true, featureID: String) throws -> KBody {
+        try KBody.wrap(sk_thread(handle, face, majorDiameter, pitch, length ?? 0, flipped, leftHanded, linedUp, featureID), "thread")
     }
 
     /// Cuts threads into several round faces of this body at once (see sk_thread_many): much quicker than one face after
     /// the other, but it fails when the threads would reach each other. The first face's new faces are named after
     /// `featureID`, the others' "<featureID>.2", "<featureID>.3"...
     public func threads(faces: [String], majorDiameters: [Double], pitches: [Double], length: Double?, flipped: Bool,
-                        leftHanded: Bool, featureID: String) throws -> KBody {
+                        leftHanded: Bool, linedUp: Bool = true, featureID: String) throws -> KBody {
         precondition(faces.count == majorDiameters.count && faces.count == pitches.count)
         return try withCStrings(faces) {
             try KBody.wrap(sk_thread_many(handle, Int32(faces.count), $0, majorDiameters, pitches, length ?? 0, flipped,
-                                          leftHanded, featureID), "thread")
+                                          leftHanded, linedUp, featureID), "thread")
         }
     }
 
@@ -620,11 +647,12 @@ public final class KBody: @unchecked Sendable {
     }
 
     /// A round face: its axis from the end a thread starts at, radius, length, and whether it's a hole.
-    public func faceCylinder(_ name: String, flipped: Bool = false) throws -> KCylinder {
+    /// `anyEnd`: for when it doesn't matter which end that is.
+    public func faceCylinder(_ name: String, flipped: Bool = false, anyEnd: Bool = false) throws -> KCylinder {
         // Remembered: it asks the body what lies beyond each end of the face, which takes long on a threaded one.
-        try memoized("faceCylinder \(name)|\(flipped)") {
+        try memoized("faceCylinder \(name)|\(flipped)|\(anyEnd)") {
             var o = [Double](repeating: 0, count: 9)
-            guard sk_body_face_cylinder(handle, name, flipped, &o) else { throw KernelError.last("round face") }
+            guard sk_body_face_cylinder(handle, name, flipped, anyEnd, &o) else { throw KernelError.last("round face") }
             return KCylinder(start: SIMD3(o[0], o[1], o[2]), direction: SIMD3(o[3], o[4], o[5]), radius: o[6], length: o[7],
                              isHole: o[8] > 0.5)
         }
@@ -634,6 +662,12 @@ public final class KBody: @unchecked Sendable {
     public func faceEdges(_ name: String) throws -> [String] {
         try indices("face edges") { sk_body_face_edges(handle, name, $0, $1) }
             .compactMap { sk_body_edge_name(handle, $0).map { String(cString: $0) } }
+    }
+
+    /// Edges with no corner to round or bevel, because the faces beside them run smoothly into each other: the lines where a
+    /// round meets a flat side. Indices into `edgeNames`, as in a mesh's `segmentEdge`, in ascending order.
+    public var smoothEdges: [Int] {
+        (try? memoized("smoothEdges") { try indices("smooth edges") { sk_body_smooth_edges(handle, $0, $1) }.map(Int.init) }) ?? []
     }
 
     /// Names of the faces on either side of an edge.
@@ -684,6 +718,67 @@ public final class KBody: @unchecked Sendable {
 
     /// The shortest distance from a piece of this body to a piece of another (or the same) body.
     public func distance(_ piece: KPiece, to other: KBody, _ otherPiece: KPiece) throws -> KDistance {
+        // (A gear beside a plain housing takes as long: every tooth with every edge.)
+        if piece == .body, otherPiece == .body, twistedEdges * other.twistedEdges > 8 || max(twistedEdges, other.twistedEdges) * min(edgeNames.count, other.edgeNames.count) > 400,
+           let quick = drawnDistance(to: other) { return quick }
+        return try exactDistance(piece, to: other, otherPiece)
+    }
+
+    /// The edges that are neither straight nor round: a thread's, a gear tooth's. The exact distance takes every two of them in turn, most of a
+    /// second each.
+    private var twistedEdges: Int {
+        (try? memoized("twistedEdges") { edgeNames.reduce(0) { $0 + ((try? measure(.edge($1)))?.geometry == .other ? 1 : 0) } }) ?? 0
+    }
+
+    /// The distance between two bodies found on their drawn meshes, then brought onto their true faces at the few places that could be
+    /// the nearest. Nil when it can't be told that way.
+    /// `refining` is told of each place that has to be brought onto the true faces, which is what takes the time.
+    func drawnDistance(to other: KBody, refining: () -> Void = {}) -> KDistance? {
+        guard let a = searchTree(), let b = other.searchTree() else { return nil }
+        let mine = faceNames, theirs = other.faceNames
+        var best: KDistance?, seen: [MeshGap.Near] = []
+        // Two flat faces straight opposite each other are as far apart as their planes. So is all that ends on those planes: the lower edge
+        // of every tooth of a gear above a floor.
+        var flat: [(n: SIMD3<Double>, a: SIMD3<Double>, b: SIMD3<Double>)] = []
+        let places = MeshGap.nearest(a, b, slack: 0.1), first = places.first?.distance ?? 0
+        for place in places.prefix(while: { $0.distance < first + 1e-4 }) where place.distance > 1e-3 {
+            guard let fa = try? faceFrame(mine[place.faceA]), let fb = try? other.faceFrame(theirs[place.faceB]), simd_dot(fa.normal, fb.normal) < -1 + 1e-9
+            else { continue }
+            let gap = simd_dot(fb.origin - fa.origin, fa.normal)
+            guard gap > 0, abs(gap - place.distance) < 1e-4, simd_length(place.b - place.a - gap * fa.normal) < 1e-3 else { continue }
+            flat.append((fa.normal, fa.origin, fb.origin))
+            if gap < best?.distance ?? .infinity { best = KDistance(distance: gap, a: place.a, b: place.a + gap * fa.normal) }
+        }
+        for place in places {
+            guard !flat.contains(where: { abs(simd_dot(place.a - $0.a, $0.n)) < 1e-4 && abs(simd_dot(place.b - $0.b, $0.n)) < 1e-4 }) else { continue }
+            // On a line where faces meet it is one place for each of them.
+            guard !seen.contains(where: { simd_distance($0.a, place.a) < 1e-4 && simd_distance($0.b, place.b) < 1e-4 }) else { continue }
+            guard seen.count < 12 else { break }
+            seen.append(place)
+            refining()
+            var o = [place.a.x, place.a.y, place.a.z], out = [Double](repeating: 0, count: 7)
+            guard sk_near_distance(handle, mine[place.faceA], other.handle, theirs[place.faceB], &o, &out) else { return nil }
+            if out[0] < best?.distance ?? .infinity {
+                best = KDistance(distance: out[0], a: SIMD3(out[1], out[2], out[3]), b: SIMD3(out[4], out[5], out[6]))
+            }
+            if out[0] < 1e-7 { break }
+        }
+        return best
+    }
+
+    /// Its drawn triangles, sorted for looking up what is near. A body that was only moved uses the other's, moved along.
+    private func searchTree() -> MeshGap.Placed? {
+        func made(_ body: KBody) -> MeshGap.Tree? {
+            (try? body.memoized("searchTree") { () throws -> MeshGap.Tree? in MeshGap.tree(of: try body.viewMesh()) }) ?? nil
+        }
+        if let from = movedFrom, from.body.faceNames == faceNames {
+            return made(from.body).map { .init(tree: $0, turn: from.turn, shift: from.shift) }
+        }
+        return made(self).map { .init(tree: $0) }
+    }
+
+    /// `distance`, worked out edge by edge and face by face, whatever that takes.
+    func exactDistance(_ piece: KPiece, to other: KBody, _ otherPiece: KPiece) throws -> KDistance {
         func parts(_ p: KPiece) -> (isFace: Bool, name: String?) {
             switch p {
             case .body: return (false, nil)
@@ -729,7 +824,18 @@ public final class KBody: @unchecked Sendable {
     }
 
     /// The mesh to look at: about 50 pieces to a full circle, so that a round edge has no corners from near by either.
-    public func viewMesh() throws -> Mesh { try tessellate(angularDeflection: 0.12) }
+    /// Kept, and for a body that was only moved it is the other's mesh moved along (a thread takes a second to draw).
+    public func viewMesh() throws -> Mesh {
+        try memoized("viewMesh") {
+            if let from = movedFrom {
+                let names = faceNames, edges = edgeNames, was = try from.body.viewMesh()
+                if was.faceNames == names, was.edgeNames.count == edges.count {
+                    return was.moved(turn: from.turn, shift: from.shift, faceNames: names, edgeNames: edges)
+                }
+            }
+            return try tessellate(angularDeflection: 0.12)
+        }
+    }
 
     /// Reads a STEP file's contents into one body with all its solids. Faces are named
     /// "<featureID>.face<n>" by their place in the file.

@@ -35,6 +35,7 @@ import simd
         let h = HoleFeature(face: FaceRef(body: "a", face: name), u: "\(simd_dot(off, frame.xAxis)) mm",
                             v: "\(simd_dot(off, simd_cross(frame.normal, frame.xAxis))) mm", diameter: "\(d) mm", depth: nil)
         let model = try await open([box, Feature(id: "h", name: "Hole1", .hole(h))])
+        model.mutate("Side") { $0.printDown = ["a": "a.bottom"] }  // by itself it is laid with the hole upright
         #expect(DesignChecker.bodyData(of: model)[0].rounds.contains { $0.isHole }, "the hole is there")
         return model
     }
@@ -53,6 +54,19 @@ import simd
     @Test func aStandingCylinderHasNoRoundUnderside() async throws {
         let model = try await open([Feature(id: "a", name: "Rod", .primitive(PrimitiveFeature(kind: .cylinder, plane: .xy, height: "20 mm", diameter: "40 mm")))])
         #expect(finding("ROUND_OVERHANG", model) == nil, "\(model.printFindings().map(\.message))")
+    }
+
+    /// A threaded rod standing up prints clean, but was said to sag, with the advice to use a chamfer instead. Lying down it does sag.
+    @Test func onlyAThreadLyingDownHangs() async throws {
+        for (plane, hangs) in [(PlaneRef.xy, false), (.yz, true)] {
+            let rod = Feature(id: "a", name: "Rod", .primitive(PrimitiveFeature(kind: .cylinder, plane: plane, height: "30 mm", diameter: "10 mm")))
+            let thread = Feature(id: "t", name: "Thread1", .thread(ThreadFeature(face: FaceRef(body: "a", face: "a.side"), size: "M10x1.5")))
+            let model = try await open([rod, thread])
+            let found = DesignChecker.check(bodies: DesignChecker.bodyData(of: model), errors: [], parameterCount: 1, fixedSizes: [], featureCount: 2,
+                                            bed: [180, 180, 180], minWall: 1.2)
+                .contains { $0.code == "ROUND_OVERHANG" }
+            #expect(found == hangs, "\(plane)")
+        }
     }
 
     // MARK: The nozzle

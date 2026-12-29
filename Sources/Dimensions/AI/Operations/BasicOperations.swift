@@ -22,7 +22,7 @@ struct CreateBoxOperation: AIOperation {
         }
         let plane = try box.plane.map { try AIValues.plane($0, in: doc) } ?? .xy
         if let target = box.target {
-            guard doc.features.contains(where: { $0.id == target && $0.createsBody }) else {
+            guard context.built.body(target) != nil || doc.features.contains(where: { $0.id == target && $0.createsBody }) else {
                 throw AIError(.invalidArguments, "target \"\(target)\" is not a body.", reason: "Use the id of a body from get_document.")
             }
         }

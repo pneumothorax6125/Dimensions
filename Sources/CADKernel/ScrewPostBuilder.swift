@@ -41,7 +41,8 @@ extension Regenerator {
         guard let i = r.bodies.firstIndex(where: { $0.id == f.face.body }) else { throw KernelError(message: "the part the post stands on is missing") }
         let body = r.bodies[i].body
         guard let frame = try? body.faceFrame(f.face.face) else { throw KernelError(message: "a post needs a flat face to stand on") }
-        let n = simd_normalize(frame.normal), at = frame.point(try mm(f.u), try mm(f.v))
+        let uv = try place(of: f, on: body, r.parameters)
+        let n = simd_normalize(frame.normal), at = frame.point(uv.x, uv.y)
         let width = try mm(f.diameter), hole = try mm(f.hole), wanted = try mm(f.depth)
         guard hole >= 0.5 else { throw KernelError(message: "the hole for the screw has to be at least 0.5 mm across") }
         guard width - hole >= 2 * ScrewPostBuilder.leastWall - 1e-6 else {

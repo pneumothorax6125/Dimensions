@@ -182,9 +182,10 @@ private struct SplitBodyList: View {
     let model: DocumentModel
 
     var body: some View {
-        let bodies = model.workableBodies
+        let bodies = model.makeableBodies
         if bodies.isEmpty {
-            PanelEmpty(title: "No bodies yet", text: "Draw a sketch and extrude it, or add a box.")
+            PanelEmpty(title: model.bodies.isEmpty ? "No bodies yet" : "Nothing to split",
+                       text: model.bodies.isEmpty ? "Draw a sketch and extrude it, or add a box." : DocumentModel.onlyReferencesToMake)
         } else {
             List {
                 ForEach(bodies) { body in
@@ -381,7 +382,7 @@ private struct SplitCutRows: View {
         }
         Button("Add Cut") {
             // A new cut goes through the middle of the body, across the axis it is longest in.
-            let bounds = model.result?.body(split.body)?.bounds
+            let bounds = model.result?.body(split.body)?.exactBounds
             let ext = bounds.map { $0.max - $0.min } ?? SIMD3(1, 1, 1)
             let axis: MoldAxis = ext.x >= ext.y && ext.x >= ext.z ? .x : ext.y >= ext.z ? .y : .z
             let middle = bounds.map { ($0.min[axis.index] + $0.max[axis.index]) / 2 } ?? 0

@@ -114,7 +114,8 @@ struct CreateExtrudeOperation: AIOperation {
             extent = .throughAll
         }
         if let target {
-            guard doc.features.contains(where: { $0.id == target && $0.createsBody }) else {
+            // (A piece Split made is a body too, though no feature has its id.)
+            guard context.built.body(target) != nil || doc.features.contains(where: { $0.id == target && $0.createsBody }) else {
                 throw AIError(.invalidArguments, "target \"\(target)\" is not a body.", reason: "Use the id of a body from get_document.")
             }
         }
@@ -157,7 +158,7 @@ struct CreateExtrudeOperation: AIOperation {
             guard !solid.isEmpty else {
                 throw AIError(.invalidArguments, "\(sketchName) has no profiles to extrude.", reason: "Add closed shapes with edit_sketch first.")
             }
-            return solid.map { ProfileRef(curves: $0.tags.split(separator: ",").map(String.init), hintU: $0.sample.x, hintV: $0.sample.y) }
+            return solid.map { Regenerator.reference(to: $0, in: built) }
         case .id(let text):
             guard case .profile(let sketch, let curves, let copy)? = AIEntityRef(text) else {
                 throw AIError(.invalidArguments, "\"\(text)\" is not a profile id.", reason: "Profile ids look like \"profile:<sketch>/<curves>\"; get_feature lists them for a sketch.")
@@ -170,7 +171,7 @@ struct CreateExtrudeOperation: AIOperation {
                 throw AIError(.invalidArguments, "\(sketchName) has no profile \"\(text)\".", reason: "The sketch may have changed: read its current profiles with get_feature.")
             }
             let region = copy > 0 && copy <= matches.count ? matches[copy - 1] : matches[0]
-            return [ProfileRef(curves: region.tags.split(separator: ",").map(String.init), hintU: region.sample.x, hintV: region.sample.y)]
+            return [Regenerator.reference(to: region, in: built)]
         case .at(let p):
             let point = SIMD2(try SketchBuilder.value(p.x, "at.x", values), try SketchBuilder.value(p.y, "at.y", values))
             let probe = ProfileRef(curves: [], hintU: point.x, hintV: point.y)
@@ -178,7 +179,7 @@ struct CreateExtrudeOperation: AIOperation {
                 throw AIError(.invalidArguments, "No profile of \(sketchName) contains the point (\(AIValues.number(point.x)), \(AIValues.number(point.y))).",
                               reason: "Profiles are the closed regions of the sketch; get_feature lists each with a point inside it and its bounds.")
             }
-            return [ProfileRef(curves: region.tags.split(separator: ",").map(String.init), hintU: region.sample.x, hintV: region.sample.y)]
+            return [Regenerator.reference(to: region, in: built)]
         }
     }
 }

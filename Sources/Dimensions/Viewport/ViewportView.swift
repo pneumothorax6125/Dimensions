@@ -856,6 +856,9 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
 
     private func setWhatCanBePicked(in renderer: Renderer) {
         renderer.edgesPickable = model?.edgesCanBePicked ?? true
+        let rounding = model?.pendingTool == .fillet || model?.pendingTool == .chamfer
+        renderer.edgeReach = rounding ? Renderer.wantedEdgeReach : Renderer.sharedEdgeReach
+        renderer.skippedEdges = rounding ? model?.smoothEdgePicks() ?? [] : []
         guard let tool = model?.pendingTool else { renderer.curvePickWidth = Renderer.sharedCurvePickWidth; return }
         renderer.curvePickWidth = !tool.accepts(.sketchCurve) ? 0 : tool.accepts(.region) ? Renderer.sharedCurvePickWidth : Renderer.onlyCurvePickWidth
     }
@@ -2175,6 +2178,12 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
             view.isHidden = false
             let s = view.fittingSize
             var frame = NSRect(x: at.x + offset.dx - s.width / 2, y: at.y + offset.dy - s.height / 2, width: s.width, height: s.height)
+            if mark.kind == .weakest {
+                // Right on the spot, whatever else is there.
+                frame.origin = CGPoint(x: at.x - s.width / 2, y: at.y - s.height / 2)
+                if view.frame != frame { view.frame = frame }
+                continue
+            }
             for _ in 0..<6 {
                 guard let hit = placed.first(where: { $0.insetBy(dx: -2, dy: -2).intersects(frame) }) else { break }
                 frame.origin.y = hit.maxY + 3
@@ -3021,6 +3030,8 @@ struct ViewportView: NSViewRepresentable {
     var studioLook = false
     /// Goes up when the printed look's real beads change (PrintedModel.revision), so they are handed to the renderer.
     var printedRevision = 0
+    /// The supports to draw in Print (see Renderer.supports).
+    var supports: SupportMesh?
     /// The Render view's turntable: the camera circles the part by itself.
     var spinning = false
     /// Section analysis: the cutting plane (see Renderer.sectionPlane).
@@ -3042,6 +3053,8 @@ struct ViewportView: NSViewRepresentable {
 
     final class Coordinator {
         var sceneRevision = -1
+        /// The strength run whose bend the bodies beside the tested ones were last drawn with.
+        var bendShown: Int?
         var explodeOffsets: [SIMD3<Float>] = []
         var fitRevision = -1
         var cameraRevision = 0
@@ -3067,13 +3080,20 @@ struct ViewportView: NSViewRepresentable {
         return view
     }
 
+    /// What the view waits for a click or a key in (see `ViewportMTKView.waiting`): a tool, the choice of a sketch plane, or an open
+    /// sketch, whose tools are single keys (typed into a search box they did nothing, without a word).
+    static func waiting(in model: DocumentModel) -> String? {
+        if model.isPickingSketchPlane { return "Sketch" }
+        return model.pendingTool?.rawValue ?? model.sketchSession.map { "Sketch \($0.featureID)" }
+    }
+
     func updateNSView(_ view: ViewportMTKView, context: Context) {
         guard let renderer = view.renderer else { return }
         let still = model.traceStandsStill
         if model.traceStatus.standsStill != still { Task { @MainActor in model.traceStatus.standsStill = still } }  // not while the view updates
         view.allowsFocus = context.environment.isEnabled
         if !view.allowsFocus, view.window?.firstResponder === view { view.window?.makeFirstResponder(nil) }
-        let waiting = model.isPickingSketchPlane ? "Sketch" : model.pendingTool?.rawValue
+        let waiting = Self.waiting(in: model)
         Task { @MainActor in view.waiting(for: waiting) }  // not while the view updates: a field that ends its editing changes the model
         view.panelInsets = panelInsets  // before any fit below
         view.chromeTop = chromeTop
@@ -3081,10 +3101,12 @@ struct ViewportView: NSViewRepresentable {
         // Closing a sketch turns the flat view back to the one it was opened from. Noted before any camera
         // command below, which moves the camera to the new sketch.
         let before = c.sketchCamera.update(sketching: model.sketchSession != nil, camera: renderer.camera.pose)
-        if c.sceneRevision != sceneRevision || c.explodeOffsets != explodeOffsets {
+        let bend = model.stressOverlay().flatMap { $0.bendScale > 0 ? $0.run : nil }
+        if c.sceneRevision != sceneRevision || c.explodeOffsets != explodeOffsets || c.bendShown != bend {
             c.sceneRevision = sceneRevision
             c.explodeOffsets = explodeOffsets
-            renderer.setScene(model.visibleMeshes, offsets: explodeOffsets)
+            c.bendShown = bend
+            renderer.setScene(bend == nil ? model.visibleMeshes : model.carriedByBend(model.visibleMeshes), offsets: explodeOffsets)
             // (A piece being pressed keeps its light: the bodies are the same, only elsewhere.)
             if !(model.motionOpen && (model.motion.frame != nil || model.motion.step != nil)) { renderer.hovered = 0 }
             renderer.hoverGroup = []
@@ -3110,6 +3132,7 @@ struct ViewportView: NSViewRepresentable {
         renderer.focusPoint = model.renderFocusPoint.map { SIMD3(Float($0.x), Float($0.y), Float($0.z)) }
         renderer.bodyRoughness = model.visibleMeshes.map { m in model.displayRoughness(of: m.id).map { Float($0) } ?? -1 }
         renderer.bodyOpacity = model.visibleMeshes.map { m in Float(model.displayOpacity(of: m.id)) }
+        renderer.notPrinted = model.visibleMeshes.map { model.isReference($0.id) }
         // A fit asked for while the part is empty (a new document, at launch) is used up here, so the first body
         // added later doesn't pull the camera to itself.
         if c.fitRevision != fitRevision {
@@ -3139,10 +3162,12 @@ struct ViewportView: NSViewRepresentable {
         let shown = model.visibleMeshes
         let translucent = Set(shown.filter { model.displayMaterial(of: $0.id) == .glass }.map(\.id))
         let painted = Set(zip(shown, renderer.faceLooks).filter { !$1.isEmpty }.map(\.0.id))
-        model.printedModel.request(shown, revision: sceneRevision, active: printedOn, insideShown: translucent, painted: painted,
-                                   choices: model.document.printChoices)
-        renderer.printedBeads = printedOn ? model.printedModel.beads(for: shown) : []
+        model.printedModel.request(shown.filter { !model.isReference($0.id) }, revision: sceneRevision, active: printedOn, insideShown: translucent, painted: painted,
+                                   choices: model.printedChoices)
+        // One marked as a reference since it was sliced still has its beads: they are not drawn.
+        renderer.printedBeads = printedOn ? zip(shown, model.printedModel.beads(for: shown)).map { model.isReference($0.id) ? nil : $1 } : []
         renderer.colorBands = printedOn ? model.colorBands(for: shown) : []
+        renderer.supports = supports
         renderer.sceneBounds = model.explodedSceneBounds
         view.setSpinning(spinning)
         renderer.sectionPlane = sectionPlane

@@ -49,7 +49,7 @@ extension AIArguments {
 
 enum AIOperationParser {
     /// The tools that make changes, which a batch can run.
-    static let changeTools = ["create_box", "create_sketch", "edit_sketch", "create_extrude", "create_fillet", "create_chamfer", "create_hole", "create_shell", "create_mirror", "create_pattern", "create_combine", "create_revolve", "create_sweep", "create_twist_sweep", "create_loft", "create_sections", "create_thread", "create_draft", "create_plane", "create_move", "create_scale", "create_rib", "create_pipe", "create_split", "create_lay_on_floor", "create_project", "create_image", "set_body", "set_visibility", "set_version", "import_file", "modify_feature", "set_parameter", "delete_feature"]
+    static let changeTools = ["create_box", "create_sketch", "edit_sketch", "create_extrude", "create_fillet", "create_chamfer", "create_hole", "create_bolt", "create_screw_post", "create_snap_lid", "create_hinge", "create_print_shape", "create_coil", "create_shell", "create_mirror", "create_pattern", "create_combine", "create_revolve", "create_sweep", "create_twist_sweep", "create_loft", "create_sections", "create_thread", "create_draft", "create_plane", "create_move", "create_scale", "create_rib", "create_pipe", "create_split", "create_lay_on_floor", "create_project", "create_image", "set_body", "set_visibility", "set_version", "import_file", "modify_feature", "set_parameter", "delete_feature"]
 
     /// `names` are the part's feature names by id, for naming steps in Undo.
     static func parse(tool: String, arguments: JSONValue, names: [FeatureID: String] = [:]) throws -> any AIOperation {
@@ -149,24 +149,78 @@ enum AIOperationParser {
                 throw AIError(.invalidArguments, throughAll ? "Send either depth or through_all, not both." : "depth is required (or through_all: true).",
                               reason: "depth is how far the full diameter goes, in mm; through_all drills through the whole body.")
             }
-            var at: [Double]?
-            if let list = try a.array("at") {
-                let numbers = list.compactMap(\.number)
-                guard list.count == 3, numbers.count == 3 else {
-                    throw AIError(.invalidArguments, "at must be three numbers [x, y, z] in mm.", reason: "A point in the part's coordinates; it is projected onto the face. Or send u and v in the face's own frame.")
-                }
-                at = numbers
-            }
             return CreateHoleOperation(face: try a.requiredString("face", hint: "A flat face id from get_body, such as \"face:base/base.end\"."),
-                                       at: at, u: try a.quantity("u", kind: .length), v: try a.quantity("v", kind: .length), kind: kind,
+                                       place: try place(a), kind: kind,
                                        diameter: try preset.map { try a.quantity("diameter", kind: .length) ?? $0.diameter } ?? a.requiredQuantity("diameter", kind: .length),
                                        depth: throughAll ? nil : depth,
-                                       tipAngle: try a.quantity("tip_angle", kind: .angle) ?? preset?.tipAngle,
+                                       tipAngle: try a.quantity("tip_angle", kind: .angle) ?? (throughAll ? nil : preset?.tipAngle),
                                        headDiameter: try a.quantity("head_diameter", kind: .length) ?? preset?.headDiameter,
                                        headDepth: try a.quantity("head_depth", kind: .length) ?? preset?.headDepth,
                                        headAngle: try a.quantity("head_angle", kind: .angle) ?? preset?.headAngle,
                                        name: try a.string("name"), id: try a.string("id"), screw: preset?.screw,
                                        sizedBy: a.json["diameter"] == nil ? preset?.id : nil)
+
+        case "create_snap_lid":
+            try a.rejectUnknown(["document_id", "body", "rim", "clearance", "thickness", "depth", "wall", "snap", "name", "id", "expected_revision"], in: tool)
+            return CreateSnapLidOperation(body: try a.string("body"), rim: try a.string("rim"), clearance: try a.quantity("clearance", kind: .length),
+                                          thickness: try a.quantity("thickness", kind: .length), depth: try a.quantity("depth", kind: .length),
+                                          wall: try a.quantity("wall", kind: .length), snap: try a.quantity("snap", kind: .length),
+                                          name: try a.string("name"), id: try a.string("id"))
+
+        case "create_hinge":
+            try a.rejectUnknown(["document_id", "face", "other_face", "position", "clearance", "diameter", "pin_diameter", "knuckle_length", "name", "id", "expected_revision"], in: tool)
+            return CreateHingeOperation(face: try a.requiredString("face", hint: "The upright side of one part, where it looks at the other part."), other: try a.string("other_face"),
+                                        position: try a.quantity("position", kind: .length), clearance: try a.quantity("clearance", kind: .length),
+                                        diameter: try a.quantity("diameter", kind: .length), pin: try a.quantity("pin_diameter", kind: .length),
+                                        knuckle: try a.quantity("knuckle_length", kind: .length), name: try a.string("name"), id: try a.string("id"))
+
+        case "create_screw_post":
+            try a.rejectUnknown(["document_id", "face", "at", "u", "v", "screw", "diameter", "height", "below_rim", "hole_diameter", "hole_depth", "name", "id", "expected_revision"], in: tool)
+            return CreateScrewPostOperation(face: try a.requiredString("face", hint: "The flat face the post stands on, usually a box's inside floor."), place: try place(a),
+                                            screw: try a.string("screw") ?? "M3", diameter: try a.quantity("diameter", kind: .length),
+                                            height: try a.quantity("height", kind: .length), below: try a.quantity("below_rim", kind: .length),
+                                            hole: try a.quantity("hole_diameter", kind: .length), depth: try a.quantity("hole_depth", kind: .length),
+                                            name: try a.string("name"), id: try a.string("id"))
+
+        case "create_bolt":
+            try a.rejectUnknown(["document_id", "face", "at", "u", "v", "size", "head", "sunk", "length", "washer", "nut", "fit", "hold", "flipped", "name", "id", "expected_revision"], in: tool)
+            func one<T: RawRepresentable & CaseIterable>(_ key: String, _ type: T.Type) throws -> T? where T.RawValue == String {
+                guard let text = try a.string(key) else { return nil }
+                guard let found = T.allCases.first(where: { snake($0.rawValue) == text }) else {
+                    throw AIError(.invalidArguments, "\(key) \"\(text)\" is not one of \(T.allCases.map { snake($0.rawValue) }.joined(separator: ", ")).")
+                }
+                return found
+            }
+            let fitText = try a.string("fit") ?? "tight"
+            guard fitText == "tight" || fitText == "slip" else { throw AIError(.invalidArguments, "fit \"\(fitText)\" is not tight or slip.") }
+            return CreateBoltOperation(face: try a.requiredString("face", hint: "A flat face, or the round wall of a hole."), place: try place(a),
+                                       size: try a.string("size"), head: try one("head", BoltHead.self), sunk: try a.bool("sunk") ?? false,
+                                       length: try a.quantity("length", kind: .length), washer: try a.bool("washer") ?? false, nut: try one("nut", NutPlace.self),
+                                       slipFit: fitText == "slip", hold: try one("hold", BoltHold.self), flipped: try a.bool("flipped") ?? false,
+                                       name: try a.string("name"), id: try a.string("id"))
+
+        case "create_print_shape":
+            let fields = PrintShapeFeature.Field.allCases
+            try a.rejectUnknown(["document_id", "shape", "face", "at", "u", "v", "up", "turned", "kind", "name", "id", "expected_revision"] + fields.map(\.rawValue), in: tool)
+            let shapeText = try a.requiredString("shape", hint: "For example \"keyhole\" or \"living_hinge\".")
+            guard let style = PrintShapeFeature.Style.allCases.first(where: { snake($0.rawValue) == shapeText }) else {
+                throw AIError(.invalidArguments, "shape \"\(shapeText)\" is not a print shape.", reason: "The shapes are: \(PrintShapeFeature.Style.allCases.map { snake($0.rawValue) }.joined(separator: ", ")).")
+            }
+            let ways: [String: SIMD3<Double>] = ["+x": SIMD3(1, 0, 0), "-x": SIMD3(-1, 0, 0), "+y": SIMD3(0, 1, 0), "-y": SIMD3(0, -1, 0), "+z": SIMD3(0, 0, 1), "-z": SIMD3(0, 0, -1)]
+            let upText = try a.string("up") ?? "+z"
+            guard let up = ways[upText] else { throw AIError(.invalidArguments, "up \"\(upText)\" is not one of +x, -x, +y, -y, +z, -z.") }
+            var sizes: [PrintShapeFeature.Field: String] = [:]
+            for field in fields { sizes[field] = try a.quantity(field.rawValue, kind: .length) }
+            return CreatePrintShapeOperation(style: style, face: try a.requiredString("face", hint: "The face it goes on, from get_body."), place: try place(a), up: up, sizes: sizes,
+                                             turned: try a.bool("turned") ?? false, variant: try a.string("kind"), name: try a.string("name"), id: try a.string("id"))
+
+        case "create_coil":
+            try a.rejectUnknown(["document_id", "diameter", "tube", "pitch", "turns", "plane", "u", "v", "operation", "target", "name", "id", "expected_revision"], in: tool)
+            return CreateCoilOperation(plane: try a.string("plane"), u: try a.quantity("u", kind: .length), v: try a.quantity("v", kind: .length),
+                                       diameter: try a.requiredQuantity("diameter", kind: .length), wire: try a.requiredQuantity("tube", kind: .length, hint: "How thick the coiled wire is."),
+                                       pitch: try a.requiredQuantity("pitch", kind: .length), turns: try a.requiredQuantity("turns", kind: .none, hint: "How many times it goes round."),
+                                       operation: try bodyOperation(a, allowed: BodyOperation.allCases, default: .newBody), target: try a.string("target"),
+                                       name: try a.string("name"), id: try a.string("id"))
 
         case "create_shell":
             try a.rejectUnknown(["document_id", "body", "open_faces", "thickness", "inside", "name", "id", "expected_revision"], in: tool)
@@ -292,16 +346,23 @@ enum AIOperationParser {
                                        name: try a.string("name"), id: try a.string("id"))
 
         case "create_thread":
-            try a.rejectUnknown(["document_id", "faces", "standard", "size", "length", "flipped", "left_handed", "tolerance", "tolerance_unit", "name", "id", "expected_revision"], in: tool)
-            let standards: [String: ThreadStandard] = ["metric": .metric, "metric_fine": .metricFine, "unc": .unc, "unf": .unf]
-            let standardText = try a.string("standard") ?? "metric"
+            try a.rejectUnknown(["document_id", "faces", "standard", "size", "diameter", "pitch", "length", "flipped", "left_handed", "tolerance", "tolerance_unit",
+                                 "name", "id", "expected_revision"], in: tool)
+            let standards: [String: ThreadStandard] = ["metric": .metric, "metric_fine": .metricFine, "unc": .unc, "unf": .unf, "custom": .custom]
+            let diameter = try a.quantity("diameter", kind: .length), pitch = try a.quantity("pitch", kind: .length)
+            let standardText = try a.string("standard") ?? (diameter != nil || pitch != nil ? "custom" : "metric")
             guard let standard = standards[standardText] else {
-                throw AIError(.invalidArguments, "standard \"\(standardText)\" is not one of metric, metric_fine, unc, unf.")
+                throw AIError(.invalidArguments, "standard \"\(standardText)\" is not one of metric, metric_fine, unc, unf, custom.")
+            }
+            guard standard == .custom || (diameter == nil && pitch == nil) else {
+                throw AIError(.invalidArguments, "diameter and pitch are for a thread of its own size.", reason: "Leave out size and standard, or leave out diameter and pitch.")
             }
             let unitText = try a.string("tolerance_unit") ?? "percent"
             guard unitText == "percent" || unitText == "mm" else { throw AIError(.invalidArguments, "tolerance_unit must be \"percent\" or \"mm\".") }
             return CreateThreadOperation(faces: try ids(a, "faces"), standard: standard,
-                                         size: try a.requiredString("size", hint: "A size from the standard, such as \"M6x1\" (metric) or \"1/4-20\" (unc)."),
+                                         size: standard == .custom ? "Custom"
+                                             : try a.requiredString("size", hint: "A size from the standard, such as \"M6x1\" (metric) or \"1/4-20\" (unc); or pass diameter and pitch."),
+                                         diameter: diameter, pitch: pitch,
                                          length: try a.quantity("length", kind: .length), flipped: try a.bool("flipped") ?? false,
                                          leftHanded: try a.bool("left_handed") ?? false,
                                          tolerance: try a.quantity("tolerance", kind: unitText == "percent" ? .none : .length),
@@ -496,13 +557,27 @@ enum AIOperationParser {
         }
     }
 
+    /// Where on a face: at [x, y, z], or u and v.
+    static func place(_ a: AIArguments) throws -> AIPlace {
+        let at = try a.array("at").map { list in
+            guard list.count == 3 else {
+                throw AIError(.invalidArguments, "at must be a point [x, y, z] in mm.", reason: "A point in the part's coordinates, each a number or an expression; it is projected onto the face. Or send u and v in the face's own frame.")
+            }
+            return try list.enumerated().map { try AIValues.expression($1, kind: .length, field: "at[\($0)]") }
+        }
+        return AIPlace(at: at, u: try a.quantity("u", kind: .length), v: try a.quantity("v", kind: .length))
+    }
+
+    /// "hexPocket" → "hex_pocket", as get_feature writes it.
+    static func snake(_ text: String) -> String { FeatureDescriber.snake(text) }
+
     // MARK: shapes
 
     static func shape(_ v: JSONValue, index: Int) throws -> SketchShape {
         let a = AIArguments(v)
         guard v.object != nil, let type = try a.string("type") else {
             throw AIError(.invalidArguments, "add[\(index)] must be an object with a \"type\".",
-                          reason: "Types: rectangle, circle, polygon, line, polyline, spline, arc, text.")
+                          reason: "Types: rectangle, circle, polygon, line, polyline, spline, arc, text, gear.")
         }
         let id = try a.string("id")
         let context = "add[\(index)] (\(type))"
@@ -545,8 +620,14 @@ enum AIOperationParser {
             }
             return .text(id: id, text: try a.requiredString("text"), at: try a.point("at") ?? origin, height: try a.quantity("height", kind: .length) ?? "5 mm",
                          font: try a.string("font"), angle: try a.quantity("angle", kind: .angle), centered: anchor == "center")
+        case "gear":
+            try a.rejectUnknown(["type", "id", "center", "teeth", "module", "pressure_angle", "backlash", "bore"], in: context)
+            return .gear(id: id, center: try a.point("center") ?? origin, teeth: try a.requiredQuantity("teeth", kind: .none, hint: "How many teeth, for example 20."),
+                         module: try a.requiredQuantity("module", kind: .length, hint: "The size of the teeth in mm, for example 1.5. Gears that mesh have the same module."),
+                         pressureAngle: try a.quantity("pressure_angle", kind: .angle) ?? "20 deg", backlash: try a.quantity("backlash", kind: .length) ?? "0 mm",
+                         bore: try a.quantity("bore", kind: .length) ?? "0 mm")
         default:
-            throw AIError(.invalidArguments, "\(context): \"\(type)\" is not a shape type.", reason: "Types: rectangle, circle, polygon, line, polyline, spline, arc, text.")
+            throw AIError(.invalidArguments, "\(context): \"\(type)\" is not a shape type.", reason: "Types: rectangle, circle, polygon, line, polyline, spline, arc, text, gear.")
         }
     }
 }

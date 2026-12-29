@@ -82,6 +82,8 @@ struct ParameterInfo: Encodable, Equatable {
     var error: String?
     /// The features that use it, in timeline order.
     var usedBy: [FeatureID]
+    /// The other parameters worked out from it; left out when there are none.
+    var usedByParameters: [String]? = nil
     /// True when the value is a guess the user still has to measure; left out otherwise.
     var toMeasure: Bool? = nil
 }
@@ -135,6 +137,8 @@ struct SketchInfo: Encodable, Equatable {
     var curves: Int
     var constraints: Int
     var texts: [TextInfo]
+    /// Its gears: {id, teeth, module, pressure_angle, backlash, bore}. Each is changed as "<id>.teeth" and so on.
+    var gears: [[String: FeatureField]] = []
     var dimensions: [DimensionInfo]
     var profiles: [ProfileInfo]
     /// Free-moving parts left in the sketch (0 = fully constrained); nil if it hasn't been solved.

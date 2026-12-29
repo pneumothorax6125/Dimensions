@@ -90,8 +90,12 @@ public struct StressSetup: Codable, Hashable, Sendable, Identifiable {
 
 /// A weight or force pushing on some faces.
 public struct StressPush: Codable, Hashable, Sendable {
-    public enum Unit: String, Codable, Sendable, CaseIterable { case kilograms, newtons }
-    public enum Direction: String, Codable, Sendable, CaseIterable { case down, up, intoFace, plusX, minusX, plusY, minusY }
+    /// `millimeters`: not a force but how far the faces are moved (a clip pushed aside); the test finds the force it takes.
+    /// `newtonMeters`: a turning force, for `turn` and `turnBack` only.
+    public enum Unit: String, Codable, Sendable, CaseIterable { case kilograms, newtons, millimeters, newtonMeters }
+    /// `squeeze`: each face on its own, pressed straight in (a clamp's two jaws). `turn`: about the axis of round faces,
+    /// anticlockwise seen from the axis's own end (the way +X, +Y or +Z points nearest); `turnBack`: the other way.
+    public enum Direction: String, Codable, Sendable, CaseIterable { case down, up, intoFace, plusX, minusX, plusY, minusY, squeeze, turn, turnBack }
     /// How the weight meets its faces. `even`: spread evenly over their area (water, a soft bag, a hand). `stiff`: through
     /// one stiff object resting on them all (a laptop on its brackets), so a face that gives way less takes more, and the
     /// solver finds each one's share.
@@ -125,13 +129,35 @@ public struct StressPush: Codable, Hashable, Sendable {
     /// Standard gravity: a kilogram weighs this many newtons.
     public static let gravity = 9.81
 
-    public var newtons: Double { unit == .kilograms ? amount * Self.gravity : amount }
+    /// How hard it pushes, N. For a push by a distance, the force the test tries first; it is scaled to the distance afterwards.
+    public var newtons: Double {
+        switch unit {
+        case .kilograms: amount * Self.gravity
+        case .newtons: amount
+        case .millimeters: 10
+        case .newtonMeters: 0
+        }
+    }
 
-    /// Says the same weight in another unit: 2 kg becomes 19.62 N, not 2 N.
+    /// Turns its faces rather than pushing them.
+    public var turns: Bool { direction == .turn || direction == .turnBack }
+    /// Set by how far the faces move, not by a force.
+    public var byDistance: Bool { unit == .millimeters }
+
+    /// Says the same weight in another unit: 2 kg becomes 19.62 N, not 2 N. A distance or a turning force is another thing, so the
+    /// number stays.
     public mutating func say(in unit: Unit) {
         guard unit != self.unit else { return }
-        amount = unit == .newtons ? newtons : amount / Self.gravity
+        if self.unit == .kilograms, unit == .newtons { amount = newtons }
+        if self.unit == .newtons, unit == .kilograms { amount /= Self.gravity }
         self.unit = unit
+    }
+
+    /// Points it another way; a turn is in newton metres and nothing else is.
+    public mutating func aim(_ direction: Direction) {
+        self.direction = direction
+        if turns { unit = .newtonMeters; spread = .even } else if unit == .newtonMeters { unit = .newtons }
+        if direction == .squeeze { spread = .even }
     }
 
     /// The total force, N. "Down" is the test's down (StressSetup.down, −Z unless it says otherwise) whatever way the faces
@@ -141,7 +167,7 @@ public struct StressPush: Codable, Hashable, Sendable {
         switch direction {
         case .down: along = down
         case .up: along = -down
-        case .intoFace: along = simd_length(inward) > 0 ? simd_normalize(inward) : SIMD3(0, 0, -1)
+        case .intoFace, .squeeze, .turn, .turnBack: along = simd_length(inward) > 0 ? simd_normalize(inward) : SIMD3(0, 0, -1)
         case .plusX: along = SIMD3(1, 0, 0)
         case .minusX: along = SIMD3(-1, 0, 0)
         case .plusY: along = SIMD3(0, 1, 0)

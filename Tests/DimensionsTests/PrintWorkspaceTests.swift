@@ -23,7 +23,7 @@ import Testing
         let model = try await box()
         #expect(!model.showPrinterBed)
         model.setWorkspace(.print)
-        #expect(model.sketchOverlay().bed.count == 4)
+        #expect(model.sketchOverlay().bed.count == 12)
         model.setWorkspace(.design)
         #expect(model.sketchOverlay().bed.isEmpty)
         #expect(!model.showPrinterBed, "the View menu's own switch is left as it was")

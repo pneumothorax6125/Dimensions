@@ -79,7 +79,7 @@ extension DocumentModel {
             }
             return
         }
-        let boxes = bodies.filter { !isHidden($0.id) }.compactMap(\.body.bounds)
+        let boxes = bodies.filter { !isHidden($0.id) }.compactMap(\.body.exactBounds)
         let lo = boxes.map(\.min).reduce(SIMD3(repeating: Double.infinity), simd_min), hi = boxes.map(\.max).reduce(SIMD3(repeating: -Double.infinity), simd_max)
         let gap = boxes.isEmpty ? 0 : max(10, 0.1 * (hi.x - lo.x))
         let u = boxes.isEmpty ? 0 : hi.x + gap + object.size.x / 2, v = boxes.isEmpty ? 0 : (lo.y + hi.y) / 2, floor = boxes.isEmpty ? 0 : lo.z

@@ -494,11 +494,14 @@ enum DrawingLines {
 extension KBody {
     var faceCount: Int { Int(max(sk_body_face_count(handle), 0)) }
 
-    /// The body's box, to the size itself (`bounds` has a small margin).
+    /// The body's box, to the size itself. `bounds` is quicker, but on a body with rounded edges it can be millimetres too big: enough to
+    /// see what is near, not for a size that is shown, printed or placed.
     public var exactBounds: (min: SIMD3<Double>, max: SIMD3<Double>)? {
-        var b = [Double](repeating: 0, count: 6)
-        guard sk_body_exact_bounds(handle, &b) else { return nil }
-        return (SIMD3(b[0], b[1], b[2]), SIMD3(b[3], b[4], b[5]))
+        try? memoized("exactBounds") { () throws -> (min: SIMD3<Double>, max: SIMD3<Double>) in
+            var b = [Double](repeating: 0, count: 6)
+            guard sk_body_exact_bounds(handle, &b) else { throw KernelError(message: "no bounds") }
+            return (SIMD3(b[0], b[1], b[2]), SIMD3(b[3], b[4], b[5]))
+        }
     }
 
     static func drawing(of bodies: [KBody], view: Frame, quick: Bool, deflection: Double) throws -> [DrawingLine] {

@@ -828,6 +828,9 @@ bool onlyOldFaults(const TopoDS_Shape &before, BRepBuilderAPI_MakeShape &op, con
   }
 }
 
+/// Why a round or chamfer of smooth edges alone is refused (FeatureErrorWords looks for "no corner").
+constexpr const char *kNoCorner = "there is no corner at these edges: the faces beside them already run smoothly into each other";
+
 template <class Maker, class AddFn>
 SKHandle edgeFeature(SKHandle body, const char *const *edgeNames, int count, const std::string &feat,
                             const char *kind, AddFn add, double size = 0, bool healed = false) {
@@ -851,6 +854,11 @@ SKHandle edgeFeature(SKHandle body, const char *const *edgeNames, int count, con
     const TopoDS_Edge &e = TopoDS::Edge(b->edges(it->second + 1));
     add(mk, e);
     used.push_back({e, edgeNames[k]});
+  }
+  // OCCT leaves out an edge its faces run smoothly over; with nothing else picked there is nothing to do, at any size.
+  if (mk.NbContours() == 0) {
+    setError(kNoCorner);
+    return 0;
   }
   std::vector<TopoDS_Edge> picked;
   for (auto &u : used) picked.push_back(TopoDS::Edge(u.first));
@@ -1338,8 +1346,9 @@ int endBeyond(const Body &b, const TopoDS_Face &face, const gp_Pnt &end, const g
 }
 
 /// Works out a round face's Cylinder. A thread starts at an end with air beyond it (the tip of a
-/// shaft, the mouth of a hole), else at the end its axis points to; `flipped` takes the other end.
-bool cylinderOf(const Body &b, const TopoDS_Face &face, bool flipped, Cylinder &out) {
+/// shaft, the mouth of a hole), else at the end its axis points to; `flipped` takes the other end. `anyEnd`: it doesn't
+/// matter which end it starts at, and what lies beyond them is not looked up (slow on a threaded body).
+bool cylinderOf(const Body &b, const TopoDS_Face &face, bool flipped, Cylinder &out, bool anyEnd = false) {
   BRepAdaptor_Surface s(face);
   if (s.GetType() != GeomAbs_Cylinder) {
     setError("a thread needs a round face: the side of a shaft or the wall of a hole");
@@ -1389,7 +1398,7 @@ bool cylinderOf(const Body &b, const TopoDS_Face &face, bool flipped, Cylinder &
     BRepClass3d_SolidClassifier probe(b.shape, q, 1e-7);
     return probe.State() == TopAbs_OUT;
   };
-  const bool freeHi = isFree(hi, gp_Vec(d)), freeLo = isFree(lo, -gp_Vec(d));
+  const bool freeHi = !anyEnd && isFree(hi, gp_Vec(d)), freeLo = !anyEnd && isFree(lo, -gp_Vec(d));
   bool fromHi = freeHi || !freeLo;
   if (flipped) fromHi = !fromHi;
   out.start = fromHi ? hi : lo;
@@ -1685,10 +1694,25 @@ struct ThreadJob {
   double reach() const { return std::max(R, rMajor) + pitch + 1e-3; }
 };
 
+/// Where the groove starts round the axis so that every thread of this pitch on this axis lies on the same helix, however far along it
+/// starts and whichever way it runs, and a hole's ridges fall in a shaft's grooves: a screw drawn in its nut then fits it.
+gp_Dir linedUpStart(const Cylinder &c, double pitch, bool leftHanded) {
+  // The helix is told from the axis alone: from its point nearest the origin, along its positive way.
+  gp_Dir along = c.dir;
+  const double x = along.X(), y = along.Y(), z = along.Z();
+  if (z < -1e-6 || (std::abs(z) <= 1e-6 && (y < -1e-6 || (std::abs(y) <= 1e-6 && x < 0)))) along.Reverse();
+  const gp_Dir side = std::abs(along.X()) < 0.9 ? gp_Dir(1, 0, 0) : gp_Dir(0, 1, 0);
+  gp_Vec zero = gp_Vec(side) - gp_Vec(along) * along.Dot(side);
+  const double start = gp_Vec(gp_Pnt(0, 0, 0), c.start).Dot(gp_Vec(c.dir));
+  double turn = (leftHanded ? -2 : 2) * M_PI * std::remainder(start / pitch, 1.0);
+  if (c.internal) turn += M_PI;
+  return gp_Dir(zero).Rotated(gp_Ax1(gp_Pnt(0, 0, 0), c.dir), turn);
+}
+
 /// Works out the thread to cut into one round face. False, with the error set, if the face is no round face or the
 /// thread does not suit it.
 bool planThread(const Body &b, const char *faceName, double majorDiameter, double pitch, double length, bool flipped,
-                bool leftHanded, const std::string &feat, ThreadJob &job) {
+                bool leftHanded, bool linedUp, const std::string &feat, ThreadJob &job) {
   auto it = b.faceIndex.find(faceName);
   if (it == b.faceIndex.end()) {
     setError(std::string("face not found: ") + faceName);
@@ -1728,7 +1752,7 @@ bool planThread(const Body &b, const char *faceName, double majorDiameter, doubl
   job.feat = feat;
   job.crest = feat + ".thread.crest";
   job.c = c;
-  job.frame = gp_Ax3(c.start, c.dir, c.radial);
+  job.frame = gp_Ax3(c.start, c.dir, linedUp ? linedUpStart(c, P, leftHanded) : c.radial);
   job.R = R;
   job.rMajor = rMajor;
   job.pitch = P;
@@ -2261,6 +2285,7 @@ static TopoDS_Shape prismPiece(const TopoDS_Face &base, const Profile &p, const 
     const gp_Dir pull = length > 0 ? dir : dir.Reversed();
     const gp_Pln neutral(plane.Plane().Location(), pull);
     draft = std::make_unique<BRepOffsetAPI_DraftAngle>(prism.Shape());
+    const char *shrunk = "this shape can't be tapered that far: its shortest side would shrink to nothing before the end. Use a smaller angle or a shorter distance";
     // A positive draft angle takes matter away on the side the direction points to; a taper that leans out adds it.
     for (TopExp_Explorer ex(base, TopAbs_EDGE); ex.More(); ex.Next())
       for (const TopoDS_Shape &side : prism.Generated(ex.Current())) {
@@ -2272,7 +2297,24 @@ static TopoDS_Shape prismPiece(const TopoDS_Face &base, const Profile &p, const 
       }
     draft->Build();
     if (!draft->IsDone()) {
-      setError("this shape can't be tapered that far");
+      setError(taper < 0 ? shrunk : "this shape can't be tapered that far");
+      return TopoDS_Shape();
+    }
+    // Leaned in, every side of the far end gets shorter. One that would be gone before the end comes out the other way round instead, and
+    // the body with it, with nothing said: a side of 0.5 mm is gone after 24 mm at 2°.
+    bool turned = !BRepCheck_Analyzer(draft->Shape()).IsValid();
+    for (TopExp_Explorer ex(base, TopAbs_EDGE); ex.More() && !turned; ex.Next()) {
+      TopoDS_Vertex a, b;
+      TopExp::Vertices(TopoDS::Edge(ex.Current()), a, b);
+      if (a.IsNull() || b.IsNull() || a.IsSame(b)) continue;
+      const TopoDS_Shape farA = draft->ModifiedShape(prism.LastShape(a)), farB = draft->ModifiedShape(prism.LastShape(b));
+      if (farA.IsNull() || farB.IsNull()) continue;
+      const gp_Vec here(BRep_Tool::Pnt(a), BRep_Tool::Pnt(b));
+      const gp_Vec there(BRep_Tool::Pnt(TopoDS::Vertex(farA)), BRep_Tool::Pnt(TopoDS::Vertex(farB)));
+      turned = here.Dot(there) <= 0;
+    }
+    if (turned) {
+      setError(shrunk);
       return TopoDS_Shape();
     }
   }
@@ -3392,7 +3434,7 @@ SKHandle sk_primitive(SKPrimitive kind, SKFrame frame, double a, double b, doubl
   SK_CATCH(0)
 }
 
-bool sk_body_face_cylinder(SKHandle body, const char *faceName, bool flipped, double out[9]) {
+bool sk_body_face_cylinder(SKHandle body, const char *faceName, bool flipped, bool anyEnd, double out[9]) {
   SK_TRY
   Body *b;
   auto keep = lookup(body, b);
@@ -3403,7 +3445,7 @@ bool sk_body_face_cylinder(SKHandle body, const char *faceName, bool flipped, do
     return false;
   }
   Cylinder c;
-  if (!cylinderOf(*b, TopoDS::Face(b->faces(it->second + 1)), flipped, c)) return false;
+  if (!cylinderOf(*b, TopoDS::Face(b->faces(it->second + 1)), flipped, c, anyEnd)) return false;
   const double v[9] = {c.start.X(), c.start.Y(), c.start.Z(), c.dir.X(), c.dir.Y(), c.dir.Z(),
                        c.radius, c.length, c.internal ? 1.0 : 0.0};
   std::copy(v, v + 9, out);
@@ -3412,12 +3454,12 @@ bool sk_body_face_cylinder(SKHandle body, const char *faceName, bool flipped, do
 }
 
 SKHandle sk_thread(SKHandle body, const char *faceName, double majorDiameter, double pitch, double length, bool flipped,
-                   bool leftHanded, const char *featureId) {
-  return sk_thread_many(body, 1, &faceName, &majorDiameter, &pitch, length, flipped, leftHanded, featureId);
+                   bool leftHanded, bool linedUp, const char *featureId) {
+  return sk_thread_many(body, 1, &faceName, &majorDiameter, &pitch, length, flipped, leftHanded, linedUp, featureId);
 }
 
 SKHandle sk_thread_many(SKHandle body, int count, const char *const *faceNames, const double *majorDiameters,
-                        const double *pitches, double length, bool flipped, bool leftHanded, const char *featureId) {
+                        const double *pitches, double length, bool flipped, bool leftHanded, bool linedUp, const char *featureId) {
   SK_TRY
   const std::string feat = featureOrDefault(featureId, "thread");
   Body *b;
@@ -3430,7 +3472,7 @@ SKHandle sk_thread_many(SKHandle body, int count, const char *const *faceNames, 
   std::vector<ThreadJob> jobs(count);
   for (int i = 0; i < count; ++i) {
     // The first face names its new faces after the feature, the rest "<id>.2", "<id>.3"...
-    if (!planThread(*b, faceNames[i], majorDiameters[i], pitches[i], length, flipped, leftHanded,
+    if (!planThread(*b, faceNames[i], majorDiameters[i], pitches[i], length, flipped, leftHanded, linedUp,
                     i == 0 ? feat : feat + "." + std::to_string(i + 1), jobs[i]))
       return 0;
   }
@@ -3482,7 +3524,7 @@ SKHandle sk_mirror_copy(SKHandle body, double ox, double oy, double oz, double n
   SK_CATCH(0)
 }
 
-SKHandle sk_shell(SKHandle body, const char *const *faceNames, int count, double thickness, bool inside, const char *featureId) {
+SKHandle sk_shell(SKHandle body, const char *const *faceNames, int count, double thickness, bool inside, bool sharp, const char *featureId) {
   SK_TRY
   Body *b;
   auto keep = lookup(body, b);
@@ -3510,7 +3552,8 @@ SKHandle sk_shell(SKHandle body, const char *const *faceNames, int count, double
     bool threw = false;
     const bool ran = runGuarded([&] {
       try {
-        mk->MakeThickSolidByJoin(b->shape, removed, offset, 1e-3, BRepOffset_Skin, intersection);
+        mk->MakeThickSolidByJoin(b->shape, removed, offset, 1e-3, BRepOffset_Skin, intersection, false,
+                                 sharp ? GeomAbs_Intersection : GeomAbs_Arc);
         mk->Build();
       } catch (Standard_Failure &e) {
         threw = true;
@@ -4179,33 +4222,118 @@ SKHandle sk_scale(SKHandle body, double ox, double oy, double oz, double factor)
   SK_CATCH(0)
 }
 
+SKHandle sk_under(SKHandle body, const double point[3], const double up[3]) {
+  SK_TRY
+  Body *b;
+  auto keep = lookup(body, b);
+  if (!b) return 0;
+  const gp_Pnt floor(point[0], point[1], point[2]);
+  const gp_Dir n(up[0], up[1], up[2]);
+  const double lean = std::sin(M_PI / 180);
+  TopoDS_Shape sum;
+  for (int i = 1; i <= b->faces.Extent(); ++i) {
+    const TopoDS_Face &f = TopoDS::Face(b->faces(i));
+    BRepAdaptor_Surface s(f);
+    double u0, u1, v0, v1;
+    BRepTools::UVBounds(f, u0, u1, v0, v1);
+    double most = -1, least = 1, high = -1e100;
+    const int grid = 8;
+    for (int j = 0; j <= grid; ++j) {
+      for (int k = 0; k <= grid; ++k) {
+        gp_Pnt p;
+        gp_Vec du, dv;
+        s.D1(u0 + (u1 - u0) * j / grid, v0 + (v1 - v0) * k / grid, p, du, dv);
+        high = std::max(high, gp_Vec(floor, p).Dot(gp_Vec(n)));
+        gp_Vec across = du.Crossed(dv);
+        if (across.Magnitude() < 1e-12) continue;
+        const double looks = across.Normalized().Dot(gp_Vec(n)) * (f.Orientation() == TopAbs_REVERSED ? -1 : 1);
+        most = std::max(most, looks);
+        least = std::min(least, looks);
+      }
+    }
+    // A ceiling looks down all over. One that looks both ways would be swept through itself.
+    if (least > -lean || most > lean || high < 1e-3) continue;
+    TopoDS_Shape column = BRepPrimAPI_MakePrism(f, gp_Vec(n) * -(high + 1)).Shape();
+    if (column.IsNull() || column.ShapeType() != TopAbs_SOLID) continue;
+    TopoDS_Solid solid = TopoDS::Solid(column);
+    BRepLib::OrientClosedSolid(solid);
+    if (sum.IsNull()) {
+      sum = solid;
+      continue;
+    }
+    BRepAlgoAPI_Fuse fuse(sum, solid);
+    if (!fuse.IsDone() || fuse.HasErrors()) {
+      setError("what lies under the body could not be worked out");
+      return 0;
+    }
+    sum = fuse.Shape();
+  }
+  if (sum.IsNull()) {
+    setError("nothing of the body looks down");
+    return 0;
+  }
+  std::vector<Named> names;
+  const TopoDS_Shape whole = unify(sum, names);
+  return store(makeBody(whole, names, "under"));
+  SK_CATCH(0)
+}
+
 SKHandle sk_boolean(SKHandle target, SKHandle tool, SKBooleanOp op) {
   SK_TRY
   Body *a, *b;
   auto keepA = lookup(target, a);
   auto keepB = lookup(tool, b);
   if (!a || !b) return 0;
-  std::unique_ptr<BRepAlgoAPI_BooleanOperation> bop;
-  switch (op) {
-    case SK_FUSE: bop = std::make_unique<BRepAlgoAPI_Fuse>(); break;
-    case SK_CUT: bop = std::make_unique<BRepAlgoAPI_Cut>(); break;
-    case SK_COMMON: bop = std::make_unique<BRepAlgoAPI_Common>(); break;
-  }
-  ShapeList args, tools;
-  args.Append(a->shape);
-  tools.Append(b->shape);
-  bop->SetArguments(args);
-  bop->SetTools(tools);
-  bop->SetRunParallel(true);  // many faces (text, patterns) intersect faster on all cores
-  bop->Build();
-  if (!bop->IsDone() || bop->HasErrors()) {
-    setError("boolean operation failed");
-    return 0;
-  }
+  auto attempt = [&](double fuzzy, TopoDS_Shape &result, std::vector<Named> &names) {
+    std::unique_ptr<BRepAlgoAPI_BooleanOperation> bop;
+    switch (op) {
+      case SK_FUSE: bop = std::make_unique<BRepAlgoAPI_Fuse>(); break;
+      case SK_CUT: bop = std::make_unique<BRepAlgoAPI_Cut>(); break;
+      case SK_COMMON: bop = std::make_unique<BRepAlgoAPI_Common>(); break;
+    }
+    ShapeList args, tools;
+    args.Append(a->shape);
+    tools.Append(b->shape);
+    bop->SetArguments(args);
+    bop->SetTools(tools);
+    if (fuzzy > 0) bop->SetFuzzyValue(fuzzy);
+    bop->SetRunParallel(true);  // many faces (text, patterns) intersect faster on all cores
+    bop->Build();
+    if (!bop->IsDone() || bop->HasErrors()) return false;
+    names.clear();
+    carry(*bop, namedFaces(*a), names);  // target names first: they win on merged faces
+    carry(*bop, namedFaces(*b), names);
+    result = unify(bop->Shape(), names);
+    return true;
+  };
+  auto valid = [](const TopoDS_Shape &s) { return BRepCheck_Analyzer(s, true, true).IsValid(); };
+  TopoDS_Shape result;
   std::vector<Named> names;
-  carry(*bop, namedFaces(*a), names);  // target names first: they win on merged faces
-  carry(*bop, namedFaces(*b), names);
-  TopoDS_Shape result = unify(bop->Shape(), names);
+  const bool built = attempt(0, result, names);
+  // Faces that should lie on each other but are a hair apart (the sketch solver leaves about 1e-9 mm) can give a solid with
+  // a flaw in it, or none at all. Taking them as one mends it; the size must not change by it.
+  if (!built || (!valid(result) && valid(a->shape) && valid(b->shape))) {
+    const double before = built ? shapeVolume(result) : 0;
+    bool mended = false;
+    for (double fuzzy : {1e-6, 1e-5, 1e-4}) {
+      TopoDS_Shape again;
+      std::vector<Named> carried;
+      try {
+        if (!attempt(fuzzy, again, carried) || !valid(again)) continue;
+      } catch (Standard_Failure &) {
+        continue;
+      }
+      if (built && std::abs(shapeVolume(again) - before) > 1e-4 * std::max(1.0, std::abs(before))) continue;
+      result = again;
+      names = std::move(carried);
+      mended = true;
+      break;
+    }
+    if (!built && !mended) {
+      setError("boolean operation failed");
+      return 0;
+    }
+  }
   return store(makeBody(result, names, "boolean"));
   SK_CATCH(0)
 }
@@ -4347,8 +4475,9 @@ int sk_split(SKHandle body, SKHandle toolBody, const char *toolFace, double ox, 
   int written = 0;
   for (const Piece &p : pieces) {
     if (written >= max) break;
-    // Each piece is a copy of its own, so two bodies never share a face (they are meshed on different threads).
-    BRepBuilderAPI_Copy copy(p.solid, true, false);
+    // Each piece is a copy of its own, so two bodies never share a face (they are meshed on different threads). The surfaces under
+    // the faces never change and stay the same ones: that is how a later join knows two curved faces lie on one surface (see unify).
+    BRepBuilderAPI_Copy copy(p.solid, false, false);
     std::vector<Named> mine;
     ShapeIndexedMap inPiece;
     TopExp::MapShapes(p.solid, TopAbs_FACE, inPiece);
@@ -4464,7 +4593,7 @@ int sk_split_parts(SKHandle body, const char *featureId, SKHandle *out, int max)
   int written = 0;
   for (const Piece &p : pieces) {
     if (written >= max) break;
-    BRepBuilderAPI_Copy copy(p.solid, true, false);
+    BRepBuilderAPI_Copy copy(p.solid, false, false);
     std::vector<Named> mine;
     ShapeIndexedMap inPiece;
     TopExp::MapShapes(p.solid, TopAbs_FACE, inPiece);
@@ -4568,10 +4697,7 @@ SKHandle sk_fillet_concave(SKHandle body, const char *const *edgeNames, int coun
     }
     const TopoDS_Edge &e = TopoDS::Edge(b->edges(it->second + 1));
     const int crease = edgeCrease(b->shape, edgeFaces, e);
-    if (crease == 0) {
-      setError(std::string("a concave round needs an edge where two faces meet at a corner (not a smooth one): ") + edgeNames[k]);
-      return 0;
-    }
+    if (crease == 0) continue;  // a smooth edge has no corner to round: left out, as sk_fillet does, so a face with one still works
     BRepAdaptor_Curve curve(e);
     gp_Pnt start;
     gp_Vec along;
@@ -4605,6 +4731,10 @@ SKHandle sk_fillet_concave(SKHandle body, const char *const *edgeNames, int coun
       ++j.edges;
       (crease > 0 ? j.convex : j.concave) = true;
     }
+  }
+  if (scoops.empty() && beads.empty()) {
+    setError(kNoCorner);
+    return 0;
   }
   // A ball where two picked edges meet, so the round turns the corner instead of leaving a square notch.
   for (auto &[key, j] : joints) {
@@ -4691,8 +4821,9 @@ static bool edgeSides(const Body &b, const ShapeToShapes &edgeFaces, const TopoD
   return true;
 }
 
-/// The same for one edge, when there is no map of the body's edges to hand.
-static bool edgeSides(const Body &b, const TopoDS_Edge &e, const char *named, bool flip, TopoDS_Face &first, TopoDS_Face &second) {
+/// The same for one edge, when there is no map of the body's edges to hand. (A name of its own: this file's functions are
+/// extern "C", where g++ does not allow two with one name.)
+static bool sidesOfEdge(const Body &b, const TopoDS_Edge &e, const char *named, bool flip, TopoDS_Face &first, TopoDS_Face &second) {
   ShapeToShapes edgeFaces;
   TopExp::MapShapesAndUniqueAncestors(b.shape, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
   return edgeSides(b, edgeFaces, e, named, flip, first, second);
@@ -4818,6 +4949,31 @@ int sk_body_face_edges(SKHandle body, const char *faceName, int *out, int max) {
   }
   for (int k = 0; k < (int)found.size() && k < max; ++k) out[k] = found[k];
   return (int)found.size();
+  SK_CATCH(-1)
+}
+
+int sk_body_smooth_edges(SKHandle body, int *out, int max) {
+  SK_TRY
+  Body *b;
+  auto keep = lookup(body, b);
+  if (!b) return -1;
+  // OCCT's own answer: an edge a round takes is in one of its contours once it is added.
+  BRepFilletAPI_MakeFillet mk(b->shape);
+  int found = 0;
+  for (int i = 0; i < b->edges.Extent(); ++i) {
+    if (b->edgeHidden[i]) continue;
+    const TopoDS_Edge &e = TopoDS::Edge(b->edges(i + 1));
+    bool taken = false;
+    try {
+      if (mk.Contour(e) == 0) mk.Add(e);
+      taken = mk.Contour(e) != 0;
+    } catch (Standard_Failure &) {
+    }
+    if (taken) continue;
+    if (found < max) out[found] = i;
+    ++found;
+  }
+  return found;
   SK_CATCH(-1)
 }
 
@@ -5348,7 +5504,7 @@ bool sk_body_chamfer_handle(SKHandle body, const char *edgeName, const char *fac
   }
   const TopoDS_Edge &e = TopoDS::Edge(b->edges(it->second + 1));
   TopoDS_Face f1, f2;
-  if (!edgeSides(*b, e, faceName, flip, f1, f2)) {
+  if (!sidesOfEdge(*b, e, faceName, flip, f1, f2)) {
     setError("the edge must join two faces");
     return false;
   }
@@ -5595,6 +5751,38 @@ bool sk_measure_distance(SKHandle bodyA, bool isFaceA, const char *nameA, SKHand
   SK_CATCH(false)
 }
 
+bool sk_near_distance(SKHandle bodyA, const char *faceA, SKHandle bodyB, const char *faceB, const double from[3], double out[7]) {
+  SK_TRY
+  Body *a, *b;
+  auto keepA = lookup(bodyA, a);
+  auto keepB = lookup(bodyB, b);
+  if (!a || !b || !faceA || !faceB) return false;
+  TopoDS_Shape face[2];
+  if (!measuredPiece(*a, true, faceA, face[0]) || !measuredPiece(*b, true, faceB, face[1])) return false;
+  gp_Pnt at[2] = {gp_Pnt(from[0], from[1], from[2]), gp_Pnt(from[0], from[1], from[2])};
+  double least = -1;
+  // Onto the first face (a drawn place lies a little off it), then to the other and back.
+  for (int k = 0; k < 41; ++k) {
+    const int to = k % 2;
+    BRepExtrema_DistShapeShape d(BRepBuilderAPI_MakeVertex(at[k == 0 ? 0 : 1 - to]).Vertex(), face[to]);
+    if (!d.IsDone() || d.NbSolution() < 1) {
+      setError("could not measure the distance");
+      return false;
+    }
+    at[to] = d.PointOnShape2(1);
+    if (k == 0) continue;
+    const double now = d.Value();
+    const bool done = least >= 0 && least - now < 1e-6;
+    least = now;
+    if (done) break;
+  }
+  out[0] = at[0].Distance(at[1]);
+  copyXYZ(out + 1, at[0]);
+  copyXYZ(out + 4, at[1]);
+  return true;
+  SK_CATCH(false)
+}
+
 bool sk_body_is_valid(SKHandle body) {
   SK_TRY
   Body *b;
@@ -5604,6 +5792,74 @@ bool sk_body_is_valid(SKHandle body) {
 }
 
 // ------------------------------------------------------------ tessellation ---
+
+/// A curve drawn out straight and cut off square at both ends, like a gear tooth's side, as one strip between its two curved edges. The
+/// mesher strews hundreds of points over such a face, which changes nothing about its shape and makes all that looks at it slow. Only
+/// points the faces beside it have too are used, so no gap can open. False when the face is another kind.
+static bool appendWall(const TopoDS_Face &f, uint32_t faceIndex, std::vector<float> &pos, std::vector<float> &nrm,
+                       std::vector<uint32_t> &idx, std::vector<uint32_t> &triFace) {
+  if (BRepAdaptor_Surface(f).GetType() != GeomAbs_SurfaceOfExtrusion) return false;
+  TopLoc_Location loc;
+  Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(f, loc);
+  if (tri.IsNull() || !tri->HasUVNodes()) return false;
+  double u0, u1, v0, v1;
+  BRepTools::UVBounds(f, u0, u1, v0, v1);
+  std::vector<std::pair<double, int>> rail[2];  // the points along the two curved edges: how far along, and which
+  int edges = 0, rails = 0;
+  for (TopExp_Explorer e(f, TopAbs_EDGE); e.More(); e.Next()) {
+    if (++edges > 4) return false;
+    const TopoDS_Edge &edge = TopoDS::Edge(e.Current());
+    double a, b;
+    Handle(Geom2d_Curve) c = BRep_Tool::CurveOnSurface(edge, f, a, b);
+    Handle(Poly_PolygonOnTriangulation) along = BRep_Tool::PolygonOnTriangulation(edge, tri, loc);
+    if (c.IsNull() || along.IsNull()) return false;
+    const gp_Pnt2d p = c->Value(a), m = c->Value((a + b) / 2), q = c->Value(b);
+    const double tol = 1e-6;
+    if (std::abs(p.Y() - q.Y()) < tol && std::abs(p.Y() - m.Y()) < tol && std::abs(std::abs(p.X() - q.X()) - (u1 - u0)) < tol) {
+      if (++rails > 2) return false;
+      for (int k = 1; k <= along->NbNodes(); ++k) rail[rails - 1].push_back({tri->UVNode(along->Node(k)).X(), along->Node(k)});
+      std::sort(rail[rails - 1].begin(), rail[rails - 1].end());
+    } else if (std::abs(p.X() - q.X()) > tol || std::abs(p.X() - m.X()) > tol ||
+               std::abs(std::abs(p.Y() - q.Y()) - (v1 - v0)) > tol || along->NbNodes() != 2) {
+      return false;
+    }
+  }
+  if (edges != 4 || rails != 2 || rail[0].size() < 2 || rail[1].size() < 2) return false;
+  if (!tri->HasNormals()) BRepLib_ToolTriangulatedShape::ComputeNormals(f, tri);
+  const gp_Trsf tr = loc.Transformation();
+  const uint32_t base[2] = {(uint32_t)(pos.size() / 3), (uint32_t)(pos.size() / 3 + rail[0].size())};
+  std::vector<gp_Pnt> at[2];
+  gp_Vec out(0, 0, 0);
+  for (int r = 0; r < 2; ++r) {
+    for (const auto &n : rail[r]) {
+      const gp_Pnt p = tri->Node(n.second).Transformed(tr);
+      gp_Dir d = tri->Normal(n.second).Transformed(tr);
+      if (f.Orientation() == TopAbs_REVERSED) d.Reverse();
+      pos.insert(pos.end(), {(float)p.X(), (float)p.Y(), (float)p.Z()});
+      nrm.insert(nrm.end(), {(float)d.X(), (float)d.Y(), (float)d.Z()});
+      at[r].push_back(p);
+      if (r == 0 && at[0].size() == 1) out = gp_Vec(d);
+    }
+  }
+  // Which way round: so that the first triangle looks where the surface does there.
+  const bool turned = gp_Vec(at[0][0], at[0][1]).Crossed(gp_Vec(at[0][0], at[1][0])).Dot(out) < 0;
+  auto triangle = [&](uint32_t a, uint32_t b, uint32_t c) {
+    if (turned) std::swap(b, c);
+    idx.insert(idx.end(), {a, b, c});
+    triFace.push_back(faceIndex);
+  };
+  for (size_t i = 0, j = 0; i + 1 < rail[0].size() || j + 1 < rail[1].size();) {
+    const bool first = j + 1 >= rail[1].size() || (i + 1 < rail[0].size() && rail[0][i + 1].first <= rail[1][j + 1].first);
+    if (first) {
+      triangle(base[0] + i, base[0] + i + 1, base[1] + j);
+      ++i;
+    } else {
+      triangle(base[0] + i, base[1] + j + 1, base[1] + j);
+      ++j;
+    }
+  }
+  return true;
+}
 
 SKMesh *sk_body_tessellate(SKHandle body, double linearDeflection, double angularDeflection) {
   SK_TRY
@@ -5622,7 +5878,8 @@ SKMesh *sk_body_tessellate(SKHandle body, double linearDeflection, double angula
     // The copy is found by the face alone, whichever way it faces: keep the body's own orientation, or the face's
     // triangles come out inside out.
     const TopoDS_Shape &own = b->faces(i);
-    appendFace(TopoDS::Face(copy.ModifiedShape(own).Oriented(own.Orientation())), (uint32_t)(i - 1), pos, nrm, idx, triFace);
+    const TopoDS_Face f = TopoDS::Face(copy.ModifiedShape(own).Oriented(own.Orientation()));
+    if (!appendWall(f, (uint32_t)(i - 1), pos, nrm, idx, triFace)) appendFace(f, (uint32_t)(i - 1), pos, nrm, idx, triFace);
   }
   for (int j = 1; j <= b->edges.Extent(); ++j) {
     if (b->edgeHidden[j - 1]) continue;
@@ -6204,7 +6461,9 @@ bool sk_export_stl(const SKHandle *bodies, int count, const char *path, double l
   // Meshed on a copy, as in sk_body_tessellate: the bodies may be read by another thread meanwhile.
   BRepBuilderAPI_Copy copy(comp, false, false);
   BRepMesh_IncrementalMesh mesher(copy.Shape(), linearDeflection, false, 0.3, true);
-  if (!StlAPI_Writer().Write(copy.Shape(), path)) {
+  StlAPI_Writer writer;
+  writer.ASCIIMode() = false;  // the text form is six times as big and says nothing more
+  if (!writer.Write(copy.Shape(), path)) {
     setError(std::string("STL export failed: ") + path);
     return false;
   }

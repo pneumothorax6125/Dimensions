@@ -65,6 +65,9 @@ public struct PrintChoices: Codable, Hashable, Sendable {
 
     public var isEmpty: Bool { self == PrintChoices() }
 
+    /// The same, printed the normal way.
+    public var withoutVase: PrintChoices { var c = self; c.vase = nil; return c }
+
     /// The settings by the names Bambu Studio gives them, in a fixed order.
     public var slicerSettings: [(key: String, value: String)] {
         var out: [(key: String, value: String)] = []

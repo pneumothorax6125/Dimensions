@@ -136,9 +136,11 @@ final class CADService {
             case .angle: value = q.map { $0.value * 180 / .pi }; unit = "deg"
             case .none: value = q?.value; unit = ""
             }
+            let others = model.document.parameters.filter { $0.name != p.name && Expressions.uses($0.expression, p.name) }.map(\.name)
             return ParameterInfo(name: p.name, expression: p.expression, unit: unit, value: value,
                                  comment: p.comment.isEmpty ? nil : p.comment, error: values.errors[p.name],
-                                 usedBy: model.document.features(using: p.name).map(\.id), toMeasure: p.toMeasure ? true : nil)
+                                 usedBy: model.document.features(using: p.name).map(\.id), usedByParameters: others.isEmpty ? nil : others,
+                                 toMeasure: p.toMeasure ? true : nil)
         }
     }
 
@@ -189,20 +191,75 @@ final class CADService {
         return SketchInfo(points: sketch.points.filter { $0.id != "origin" }.count, curves: sketch.curves.count,
                           constraints: sketch.constraints.count,
                           texts: sketch.texts.map { TextInfo(id: $0.id, text: $0.text, height: describer.length($0.height), font: $0.font) },
+                          gears: sketch.gears.map { gear in
+                              FeatureFields.gearFields.reduce(into: ["id": .text(gear.id)]) { out, field in
+                                  let text = gear[keyPath: field.path]
+                                  out[field.name] = field.unit == .angle ? describer.angle(text) : field.unit == .length ? describer.length(text) : describer.number(text)
+                              }
+                          },
                           dimensions: describer.dimensions(of: sketch), profiles: profiles,
                           degreesOfFreedom: built?.solve.degreesOfFreedom)
     }
 
-    /// For each profile that lies inside another one (its bounds within the other's, and smaller): the index of the smallest such
-    /// profile. That is the shape of a hole's filling: the disc in a ring, the inside of an o.
+    /// The corners of a region's outer edge, in the sketch's own coordinates: the largest loop round its triangles.
+    private static func outerEdge(ofRegion index: Int, in built: SketchResult) -> [SIMD2<Double>] {
+        guard let m = built.regionMeshes[safe: index] else { return [] }
+        var points: [SIMD2<Double>] = [], known: [SIMD2<Int>: Int] = [:], ids: [Int] = []
+        for i in 0..<(m.positions.count / 3) {
+            let p = SIMD3(Double(m.positions[3 * i]), Double(m.positions[3 * i + 1]), Double(m.positions[3 * i + 2])) - built.frame.origin
+            let uv = SIMD2(simd_dot(p, built.frame.xAxis), simd_dot(p, built.frame.yAxis))
+            let key = SIMD2(Int((uv.x * 1e4).rounded()), Int((uv.y * 1e4).rounded()))
+            if known[key] == nil { known[key] = points.count; points.append(uv) }
+            ids.append(known[key]!)
+        }
+        var next: [SIMD2<Int>: Bool] = [:]  // edges of one triangle only, the way round it
+        for t in stride(from: 0, to: m.indices.count - 2, by: 3) {
+            let c = (0..<3).map { ids[Int(m.indices[t + $0])] }
+            for (a, b) in [(c[0], c[1]), (c[1], c[2]), (c[2], c[0])] where a != b {
+                if next.removeValue(forKey: SIMD2(b, a)) == nil { next[SIMD2(a, b)] = true }
+            }
+        }
+        var after = Dictionary(grouping: next.keys, by: \.x).mapValues { $0.map(\.y) }
+        func area(_ loop: [Int]) -> Double {
+            abs(loop.indices.reduce(0) { sum, i in
+                let a = points[loop[i]], b = points[loop[(i + 1) % loop.count]]
+                return sum + a.x * b.y - a.y * b.x
+            })
+        }
+        var best: [Int] = []
+        while let start = after.first(where: { !$0.value.isEmpty })?.key {
+            var loop: [Int] = [], at = start
+            while let to = after[at]?.popLast() { loop.append(at); at = to }
+            if best.isEmpty || area(loop) > area(best) { best = loop }
+        }
+        return best.map { points[$0] }
+    }
+
+    private static func inside(_ p: SIMD2<Double>, _ loop: [SIMD2<Double>]) -> Bool {
+        loop.indices.reduce(false) { odd, i in
+            let a = loop[i], b = loop[(i + 1) % loop.count]
+            return (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x ? !odd : odd
+        }
+    }
+
+    /// For each profile that lies inside another one, in a hole of it: the index of the smallest such profile. That is the
+    /// shape of a hole's filling: the disc in a ring, the inside of an o. (Where a circle only overlaps the edge of a rectangle,
+    /// the piece they share is beside the rest of the rectangle, not in a hole of it.)
     static func enclosingRegions(in built: SketchResult, profiles: [ProfileInfo]) -> [(Int, Int)] {
-        var out: [(Int, Int)] = []
+        var out: [(Int, Int)] = [], edges: [Int: [SIMD2<Double>]] = [:]
+        func edge(_ j: Int) -> [SIMD2<Double>] {
+            if let known = edges[j] { return known }
+            let made = outerEdge(ofRegion: j, in: built)
+            edges[j] = made
+            return made
+        }
         for (i, p) in profiles.enumerated() where p.bounds.count == 4 {
             let candidates = profiles.indices.filter { j in
                 let q = profiles[j]
                 return j != i && q.bounds.count == 4 && q.area > p.area + 1e-9
                     && q.bounds[0] <= p.bounds[0] + 1e-6 && q.bounds[1] <= p.bounds[1] + 1e-6
                     && q.bounds[2] >= p.bounds[2] - 1e-6 && q.bounds[3] >= p.bounds[3] - 1e-6
+                    && built.regions.indices.contains(i) && inside(built.regions[i].sample, edge(j))
             }
             if let best = candidates.min(by: { profiles[$0].area < profiles[$1].area }) { out.append((i, best)) }
         }

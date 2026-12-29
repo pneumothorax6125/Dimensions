@@ -40,6 +40,8 @@ public enum Push: Sendable {
     case stiff(faces: [UInt32], total: SIMD3<Double>, at: SIMD3<Double>, bearing: Bool = false)
     /// A weight in every element, N per mm³ (the part's own weight), one for each element in order.
     case weight(perVolume: [SIMD3<Double>])
+    /// A turning force about an axis, N·mm (right-handed), carried by the faces the more the further out they lie.
+    case torque(faces: [UInt32], moment: Double, axis: SIMD3<Double>)
 }
 
 /// Two faces glued together (tape, glue, a tight screw): each node of `faces` moves with the point it touches on `onto`.
@@ -49,7 +51,35 @@ public struct Tie: Sendable {
     public var onto: [UInt32]
     /// How far apart two faces may be and still count as touching, mm.
     public var gap: Double
-    public init(faces: [UInt32], onto: [UInt32], gap: Double = 0.05) { self.faces = faces; self.onto = onto; self.gap = gap }
+    /// Nil: glued. Otherwise the faces only press on each other, never pull, and slide freely: two flat faces, or a pin in its
+    /// hole, which presses straight out from `axis` and can turn. Any play between them is taken as used up.
+    public var contact: Contact?
+    /// Nodes of `faces` that a contact has let go of, as the solver found.
+    var apart: Set<UInt32> = []
+    public init(faces: [UInt32], onto: [UInt32], gap: Double = 0.05, contact: Contact? = nil) {
+        self.faces = faces; self.onto = onto; self.gap = gap; self.contact = contact
+    }
+
+    /// A pin in its hole.
+    public var isRound: Bool { if case .round = contact { true } else { false } }
+
+    public enum Contact: Sendable, Equatable {
+        /// `normal`: out of `onto`, toward `faces`.
+        case flat(normal: SIMD3<Double>)
+        /// A pin and its hole round one axis; `hole`: `onto` is the hole, `faces` the pin.
+        case round(at: SIMD3<Double>, axis: SIMD3<Double>, hole: Bool)
+
+        /// Which way a node at `p` leaves `onto`.
+        func away(at p: SIMD3<Double>) -> SIMD3<Double>? {
+            switch self {
+            case .flat(let n): return n
+            case .round(let at, let axis, let hole):
+                let r = (p - at) - simd_dot(p - at, axis) * axis
+                guard simd_length(r) > 1e-9 else { return nil }
+                return hole ? -simd_normalize(r) : simd_normalize(r)
+            }
+        }
+    }
 }
 
 public struct StressModel: Sendable {
@@ -63,9 +93,13 @@ public struct StressModel: Sendable {
     /// Elements that are not all solid plastic: how full they are and where (PrintFill.moments), by element. The stress of the
     /// result stays the plastic's own.
     public var fill: [Int: simd_double4x4] = [:]
+    /// What the infill's upright walls add in those elements (PrintFill.ribs), by body as `elementMaterial` numbers them.
+    public var ribs: [Int: PrintFill.Ribs] = [:]
     /// Set when the held nodes are feet standing on a desk that way down (one of the axes): it pushes back and never pulls
     /// (see `StressSolver.solveStanding`). Nil: held fast.
     public var desk: SIMD3<Double>?
+    /// Nothing holds the part, because its loads cancel out (a clamp squeezing, a wrench turned at both ends).
+    public var balanced = false
     public var material: PrintMaterial { materials[0] }
 
     public init(mesh: TetMesh, material: PrintMaterial, holds: [Hold], pushes: [Push]) {
@@ -82,6 +116,9 @@ public struct StressModel: Sendable {
 
     /// The stiffness of element `e`, whose nodes are at `x`.
     func stiffness(of e: Int, _ x: [SIMD3<Double>]) -> [Double] {
+        if let moments = fill[e], let ribs = ribs[elementMaterial.isEmpty ? 0 : elementMaterial[e]] {
+            return Tet10Element.stiffness(x, material(of: e), moments: moments, ribs: ribs)
+        }
         if let moments = fill[e] { return Tet10Element.stiffness(x, material(of: e), moments: moments) }
         return Tet10Element.stiffness(x, material(of: e))
     }
@@ -101,6 +138,8 @@ public struct StressResult: Sendable {
     /// N, what each tie (in the model's order) pulls each node of its `faces` with.
     public var tieForces: [[UInt32: SIMD3<Double>]] = []
     public var applied: SIMD3<Double>          // N, the total of the loads
+    /// N·mm, the loads times how far each moves.
+    public var work = 0.0
     public var maxDisplacement: Double
     public var maxVonMises: Double
 }
@@ -122,6 +161,24 @@ extension StressModel {
 }
 
 extension StressResult {
+    /// The same answer for loads `s` times as big: everything goes up alike.
+    public func scaled(by s: Double) -> StressResult {
+        var r = self
+        for i in r.displacement.indices { r.displacement[i] *= s }
+        for i in r.nodeStress.indices { r.nodeStress[i] = r.nodeStress[i] * s }
+        for i in r.gaussVonMises.indices { r.gaussVonMises[i] *= s }
+        r.reaction *= s
+        for i in r.holdReactions.indices { r.holdReactions[i] *= s }
+        for i in r.holdMoments.indices { r.holdMoments[i] *= s }
+        r.nodeReactions = r.nodeReactions.mapValues { $0 * s }
+        r.tieForces = r.tieForces.map { $0.mapValues { $0 * s } }
+        r.applied *= s
+        r.work *= s * s
+        r.maxDisplacement *= s
+        r.maxVonMises *= s
+        return r
+    }
+
     /// The largest of `measure` over `nodes` outside `zone` (`away`), and inside it (`held`, 0 when the zone has none of
     /// them). When the zone takes in every node, `away` is the largest over all of them.
     public func peak(_ measure: (StressTensor) -> Double, nodes: Range<Int>, outside zone: Set<Int>) -> (away: Double, held: Double) {

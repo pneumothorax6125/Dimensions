@@ -113,7 +113,7 @@ extension DocumentModel {
             var layersUp: [FeatureID: SIMD3<Double>]
         }
         let named = Set(asRun(test).bodies)
-        let all = bodies.map { (body: $0, filament: filamentLine(of: $0.id)) }.filter { !isReference($0.body.id) || named.contains($0.body.id) }
+        let all = testable(naming: named).map { (body: $0, filament: filamentLine(of: $0.id)) }
         let fill = printFill, ups = pickedLayersUp
         let several = outcome.parts.count > 1 ? " for \(weakest.name)" : ""
         let line = filamentLine(of: weakest.id)
@@ -249,5 +249,7 @@ extension StressPanel {
     }
 
     static let fixEstimateLine = "Estimates, worked out the same way as the test: good for comparing, not a promise."
-    static let nothingHelpsLine = "None of these changes much. Make the part thicker where it is worked hardest, or round its inner corners."
+    static func nothingHelpsLine(inCorner: Bool) -> String {
+        "None of these changes much. Make the part thicker at its weakest spot" + (inCorner ? ", or round the sharp corner there." : ".")
+    }
 }

@@ -52,11 +52,34 @@ struct AppearancePanel: View {
     @State private var pending: PendingColor?
     /// The Bambu Lab filament line whose colours are shown (its name); the first line until one is picked.
     @AppStorage("filamentLine") private var filamentLineName = ""
+    /// The line being looked through for what is selected, before a colour of it is clicked.
+    @State private var browsed: String?
 
     /// Bambu Lab's filament colours, read once a launch from the user's own Bambu Studio. Empty without it.
     static let filamentLines = BambuStudioFilaments.read()
     private var filamentLine: BambuStudioFilaments.Line? {
-        Self.filamentLines.first { $0.name == filamentLineName } ?? Self.filamentLines.first
+        let name = browsed ?? Self.filament(of: targets, model) ?? filamentLineName
+        return Self.filamentLines.first { $0.name == name } ?? Self.filamentLines.first
+    }
+
+    /// The bodies the box is about: the selected ones, or with nothing selected all that get printed.
+    static func filamentBodies(_ targets: [FeatureID], _ model: DocumentModel) -> [FeatureID] {
+        (targets.isEmpty ? model.ownBodies.map(\.id) : targets).filter { !model.isReference($0) }
+    }
+
+    /// The filament those bodies are in, when it is one and the same.
+    static func filament(of targets: [FeatureID], _ model: DocumentModel) -> String? {
+        let lines = Set(filamentBodies(targets, model).map { model.filamentLine(of: $0) })
+        return lines.count == 1 ? lines.first! : nil
+    }
+
+    /// What the bodies are weighed and sliced as, when that is not what the box shows. Nil when it is.
+    static func filamentNote(showing line: String, of targets: [FeatureID], _ model: DocumentModel) -> String? {
+        let bodies = filamentBodies(targets, model), lines = Set(bodies.map { model.filamentLine(of: $0) ?? "PLA" })
+        guard !lines.isEmpty, lines != [line] else { return nil }
+        guard lines.count == 1, let now = lines.first else { return "The bodies are in different filaments: \(lines.sorted().joined(separator: ", "))." }
+        let none = bodies.allSatisfy { model.filamentLine(of: $0) == nil }
+        return none ? "No filament picked yet, so it counts as PLA. Click a colour to use \(line)." : "It is in \(now) now. Click a colour to use \(line)."
     }
 
     struct PendingColor: Equatable {
@@ -132,6 +155,7 @@ struct AppearancePanel: View {
             commit(p)
         }
         .onDisappear { if let p = pending { commit(p) } }
+        .onChange(of: targets) { browsed = nil }
         .onChange(of: model.showAppearance) { _, open in if !open, let p = pending { commit(p) } }  // folded: keep what is picked
     }
 
@@ -141,13 +165,16 @@ struct AppearancePanel: View {
         HStack {
             Text("Filament").fixedSize()
             Spacer(minLength: DS.Spacing.space2)
-            Picker("Filament", selection: Binding(get: { line.name }, set: { filamentLineName = $0 })) {
+            Picker("Filament", selection: Binding(get: { line.name }, set: { filamentLineName = $0; browsed = $0 })) {
                 ForEach(Self.filamentLines) { Text($0.name).tag($0.name) }
             }
             .labelsHidden()
             .help("Bambu Lab filament colours, from Bambu Studio")
         }
         .panelRow()
+        if !isFaces, let note = Self.filamentNote(showing: line.name, of: targets, model) {
+            Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).panelRow()
+        }
         LazyVGrid(columns: columns, spacing: DS.Spacing.space2) {
             ForEach(line.colors) { filament in
                 ColorSwatch(color: filament.color.color, name: "\(line.name) \(filament.name)", current: isCurrent(filament.color)) {

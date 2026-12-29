@@ -54,6 +54,83 @@ import Testing
         #expect(nearly.isEmpty)
     }
 
+    /// No sharp corner where a tooth meets the root, on any gear: that is where a printed tooth snaps.
+    @Test func theRootsAreRounded() throws {
+        for spec in specs + [GearSpec(teeth: 15, module: 2), GearSpec(teeth: 45, module: 2, backlash: 0.15)] {
+            #expect(try corners(spec) == 0, "\(spec.teeth) teeth")
+            var sharp = spec
+            sharp.roundRoot = false
+            #expect(try corners(sharp) == 2 * spec.teeth, "both sides of every tooth, \(spec.teeth) teeth")
+        }
+        func corners(_ spec: GearSpec) throws -> Int {
+            let pieces = try GearProfile.outline(spec)
+            func way(_ p: GearProfile.Piece, atEnd: Bool) -> SIMD2<Double> {
+                let v: SIMD2<Double>
+                switch p {
+                case .line(let a, let b): v = b - a
+                case .arc(let a, let b): let q = atEnd ? b : a; v = SIMD2(-q.y, q.x)
+                case .bezier(let a, let b, let c, let d): v = atEnd ? (vlen(d - c) > 1e-9 ? d - c : d - b) : (vlen(b - a) > 1e-9 ? b - a : c - a)
+                }
+                return v / vlen(v)
+            }
+            return pieces.enumerated().filter { i, p in
+                let a = way(p, atEnd: true), b = way(pieces[(i + 1) % pieces.count], atEnd: false)
+                return vlen(p.end) < spec.tipRadius - 1e-6 && !(a.x * b.x + a.y * b.y > cos(2 * .pi / 180))
+            }.count
+        }
+    }
+
+    /// The rounds don't get in the way of the other gear's teeth.
+    @Test func roundedGearsMeshAsFreelyAsSharpOnes() throws {
+        func points(_ s: GearSpec) throws -> [SIMD2<Double>] {
+            try GearProfile.outline(s).flatMap { p -> [SIMD2<Double>] in
+                switch p {
+                case .line(let a, _): return [a]
+                case .bezier(let a, let b, let c, let d): return Bezier.flatten([a, b, c, d], steps: 12).dropLast()
+                case .arc(let a, let b):
+                    let from = atan2(a.y, a.x); var sweep = atan2(b.y, b.x) - from
+                    if sweep < 0 { sweep += 2 * .pi }
+                    return (0..<6).map { k in let t = from + sweep * Double(k) / 6; return vlen(a) * SIMD2(cos(t), sin(t)) }
+                }
+            }
+        }
+        /// How deep the small gear's points go into the big one, at the worst of twelve moments of one tooth's turn.
+        func bite(round: Bool) throws -> Double {
+            let a = GearSpec(teeth: 20, module: 2, backlash: 0.15, roundRoot: round), b = GearSpec(teeth: 45, module: 2, backlash: 0.15, roundRoot: round)
+            let far = a.centerDistance(with: b), pa = try points(a), pb = try points(b)
+            var worst = 0.0
+            for k in 0..<12 {
+                let turn = 2 * .pi / 20 * Double(k) / 12, other = .pi + .pi / 45 - turn * 20 / 45
+                let p = pa.map { SIMD2($0.x * cos(turn) - $0.y * sin(turn), $0.x * sin(turn) + $0.y * cos(turn)) }.filter { $0.x > a.rootRadius * 0.8 }
+                let q = pb.map { SIMD2($0.x * cos(other) - $0.y * sin(other) + far, $0.x * sin(other) + $0.y * cos(other)) }
+                func depth(_ x: SIMD2<Double>, in loop: [SIMD2<Double>]) -> Double {
+                    var inside = false, near = Double.infinity
+                    for i in loop.indices {
+                        let s = loop[i], e = loop[(i + 1) % loop.count], d = e - s
+                        if (s.y > x.y) != (e.y > x.y), x.x < d.x * (x.y - s.y) / d.y + s.x { inside.toggle() }
+                        let t = max(0, min(1, ((x - s).x * d.x + (x - s).y * d.y) / max(d.x * d.x + d.y * d.y, 1e-12)))
+                        near = min(near, vlen(x - s - d * t))
+                    }
+                    return inside ? near : 0
+                }
+                worst = max(worst, p.map { depth($0, in: q) }.max() ?? 0)
+                let there = q.filter { $0.x < a.tipRadius * 1.1 }
+                let whole = pa.map { SIMD2($0.x * cos(turn) - $0.y * sin(turn), $0.x * sin(turn) + $0.y * cos(turn)) }
+                worst = max(worst, there.map { depth($0, in: whole) }.max() ?? 0)
+            }
+            return worst
+        }
+        let sharp = try bite(round: false), rounded = try bite(round: true)
+        #expect(rounded < 0.02 && rounded < sharp + 0.01, "sharp \(sharp), rounded \(rounded)")
+    }
+
+    /// A gear in a part saved before the rounds keeps the outline it was built with.
+    @Test func anOldGearKeepsItsShape() throws {
+        let old = try JSONDecoder().decode(SketchGearDef.self, from: Data(#"{"id":"g","center":"origin","ownsCenter":false,"teeth":"20","module":"2 mm","pressureAngle":"20 deg","backlash":"0 mm","bore":"0 mm"}"#.utf8))
+        #expect(try old.spec(none).roundRoot == false)
+        #expect(try SketchGearDef().spec(none).roundRoot)
+    }
+
     @Test func backlashThinsTheTeeth() throws {
         // The tip arc spans the tooth's angle at the tip: less with backlash.
         func tipSpan(_ s: GearSpec) throws -> Double {

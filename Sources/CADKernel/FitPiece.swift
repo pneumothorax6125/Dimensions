@@ -128,6 +128,7 @@ public enum FitPiece {
 
     /// Whether a piece stands on that side: flat, and enough of it.
     private static func stands(_ side: PrintLayout.Side, size: SIMD3<Double>) -> Bool {
+        guard simd_reduce_max(abs(side.down)) > 0.999 else { return side.contact >= 30 }
         let i = abs(side.down.x) > 0.5 ? 0 : abs(side.down.y) > 0.5 ? 1 : 2
         let foot = [0, 1, 2].filter { $0 != i }.map { size[$0] }
         return side.contact >= 1 && (side.contact >= 30 || side.contact >= 0.15 * foot[0] * foot[1])
@@ -141,7 +142,7 @@ public enum FitPiece {
             guard let b = PrintLayout.tightBounds(piece) else { throw KernelError(message: "The test piece is empty") }
             var down = SIMD3<Double>(0, 0, -1)
             if i > 0, let own = turns[0], let turn = turns[i] { down = own.act(turn.inverse.act(down)) }
-            let sides = PrintLayout.sides(flats: PrintLayout.flats(of: piece), min: b.min, max: b.max, bed: bed)
+            let sides = PrintLayout.sides(of: piece, bed: bed)
             let size = b.max - b.min
             // A body that prints aslant has no side of the box to stand on: the sides are looked at instead.
             if !(sides.first { simd_dot($0.down, down) > 0.9999 }.map { stands($0, size: size) } ?? false) {

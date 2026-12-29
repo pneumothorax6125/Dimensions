@@ -16,7 +16,7 @@ extension DocumentModel {
 
     /// The scene of the Split workspace: the pieces of the active split, side by side as they were cut.
     var splitShownMeshes: [BodyMesh] {
-        if choosingWorkspaceBody { return meshes.filter { !document.hidden.contains($0.id) } }  // every body, to click the one to split
+        if choosingWorkspaceBody { return meshes.filter { !document.hidden.contains($0.id) && !isReference($0.id) } }  // every body there is to make, to click the one to split
         guard let id = activeSplit?.id else { return [] }
         // The pieces are on their way: the body alone until they land.
         guard let set = splitMeshSets[id] else { return meshes.filter { $0.id == activeSplit?.body }.map { BodyMesh(index: 0, id: $0.id, name: $0.name, mesh: $0.mesh) } }
@@ -57,7 +57,7 @@ extension DocumentModel {
 
     /// What the status bar says in the Split workspace.
     var splitStatusText: String {
-        if choosingWorkspaceBody { return bodies.isEmpty ? "This part has no body yet" : "Click the body you want to split" }
+        if choosingWorkspaceBody { return bodies.isEmpty ? "This part has no body yet" : makeableBodies.isEmpty ? "Every body here is for reference only" : "Click the body you want to split" }
         if let note = splitNote { return note }
         guard let split = activeSplit else {
             return document.printSplits.isEmpty ? "Make a split from a body on the left" : "Choose a split on the left"
@@ -236,7 +236,7 @@ extension DocumentModel {
     /// Split to Print… from the palette: with one body there is nothing to choose, so the split is made; with more the Split workspace opens
     /// on its list of bodies. A split already made for the part is shown instead of making a second one by accident.
     func startSplit() {
-        if document.printSplits.isEmpty, let only = onlyBody {
+        if document.printSplits.isEmpty, let only = onlyMakeableBody {
             makeSplit(of: only.id)
         } else {
             setWorkspace(.split)

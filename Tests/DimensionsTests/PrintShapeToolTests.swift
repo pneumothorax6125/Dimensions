@@ -106,7 +106,15 @@ import simd
         #expect(Set(cases.map(\.0)) == Set(PrintShapeFeature.Style.shapes))
         let mounts = PrintShapeFeature.Style.mounts.map { ($0, [box(140, 140, 10)], SIMD3<Double>(0, 0, 50), down) }
         for (style, part, from, way) in cases + mounts {
-            let (model, undo) = try await open(part), before = model.document
+            let (model, undo) = try await open(part)
+            // Laid by itself, the block with the big sideways hole stands with the hole upright, which needs no teardrop.
+            if style == .teardrop {
+                undo.disableUndoRegistration()
+                model.mutate("Side") { $0.printDown = ["a": "a.bottom"] }
+                undo.enableUndoRegistration()
+                try await settle(model)
+            }
+            let before = model.document
             model.startPrintShape(style)
             #expect(model.pendingTool == .printShape && model.toolPrompt?.hasPrefix(style.title) == true)
             try await click(model, from: from, way)
@@ -179,8 +187,24 @@ import simd
         #expect(shapes(model).first?.screw == "M3")
     }
 
+    /// A click in the recess for a screw's head means the nut of that screw, not one as big as the recess.
+    @Test func aNutPocketClickedInAHeadsRecessIsForTheScrew() async throws {
+        let (model, _) = try await open(try await block(3.4, sideways: false) { $0.kind = .counterbore; $0.headDiameter = "6.5 mm"; $0.headDepth = "4 mm" })
+        model.startPrintShape(.nutPocket)
+        try await click(model, from: SIMD3(0, 0, 2), SIMD3(1, 0, 0))
+        #expect(shapes(model).first?.screw == "M3" && model.result?.errors.isEmpty == true, "\(model.result?.errors ?? [:])")
+    }
+
+    @Test func aHoleWiderThanAnyNutSaysSo() async throws {
+        let (model, _) = try await open(try await block(20, sideways: false))
+        model.startPrintShape(.nutPocket)
+        try await click(model, from: SIMD3(0, 0, 15), SIMD3(1, 0, 0))
+        #expect(shapes(model).isEmpty && model.alert?.message.contains("fall through") == true)
+    }
+
     @Test func thePrintCheckMakesTheTeardropItself() async throws {
         let (model, _) = try await open(try await block(16, sideways: true))
+        model.mutate("Side") { $0.printDown = ["a": "a.bottom"] }  // by itself it is laid with the hole upright
         model.setWorkspace(.print)
         let found = try #require(model.printFindings().first { $0.code == "SIDEWAYS_HOLE" })
         let remedy = try #require(PrintCheckPanel.remedy(found, model))

@@ -1,4 +1,5 @@
-// The Print workspace's two columns. Left: the bodies and which way up each is printed. Right: whether it is ready and what to look at,
+// The Print workspace's two columns. Left: the bodies and which way up each is printed, and the parameters, to size the part to the
+// bed. Right: whether it is ready and what to look at,
 // how it lies on the bed, its filament and layers, with Export always at the bottom.
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -12,7 +13,7 @@ struct PrintSidebar: View {
 
     var body: some View {
         let scene = model.printScene
-        WorkspaceSidebar(model: model, title: nil, detail: { body in
+        WorkspaceSidebar(model: model, title: nil, parameters: true, detail: { body in
             if model.isHidden(body.id) { return "Hidden, so not printed" }
             if model.isReference(body.id) { return "Only a reference, not printed" }
             guard let way = scene?.way(of: body.id)?.words else { return nil }
@@ -112,33 +113,51 @@ private struct TurnOnBedRows: View {
 /// How long the print takes and how much filament, and in what: Bambu Studio's own numbers once it has sliced the part, the app's
 /// estimate of the filament until then.
 struct FilamentRows: View {
-    let model: DocumentModel
+    @Bindable var model: DocumentModel
 
     var body: some View {
-        let status = model.printEstimator.status
+        let status = model.estimateStatus
         if case .ready(let e) = status {
             LabeledContent("Time", value: "About \(PrintEstimate.timeText(e.seconds))")
-            LabeledContent(model.filamentLabel, value: PrintCheckPanel.gramsText(e.grams))
+            LabeledContent(model.weighedFilament == "filament" ? "Filament" : model.weighedFilament, value: PrintCheckPanel.gramsText(e.grams))
             LabeledContent("Of that, supports", value: Self.supportText(e))
+            if e.purgedGrams >= 0.05 {
+                LabeledContent("Of that, thrown away for colours", value: PrintCheckPanel.gramsText(e.purgedGrams))
+                    .help("What is pushed through the nozzle at each filament change, and the prime tower")
+            }
             if let cost = PrintCheckPanel.costText(e.grams) { LabeledContent("Cost", value: "About \(cost)") }
-            if e.plates > 1 { LabeledContent("Plates", value: "\(e.plates)") }
-            caption("Sliced by Bambu Studio" + (model.printEstimator.settingsWords.map { " with \($0)" } ?? "") + "."
+            if let words = Self.platesText(e, laid: model.printScene?.plates.count) { LabeledContent("Plates", value: words) }
+            ForEach(Array(e.each.enumerated()), id: \.offset) { n, plate in
+                LabeledContent("Plate \(n + 1)", value: "\(PrintEstimate.timeText(plate.seconds)), \(PrintCheckPanel.gramsText(plate.grams))")
+            }
+            if model.manyColoursOnOnePlate { caption("Most of the waste is from changing colour on every layer. Parts of one colour each: print one plate per colour and next to nothing is thrown away.") }
+            if model.printEstimator.supports != nil {
+                Toggle("Show supports", isOn: $model.showSupports).help("The supports as Bambu Studio lays them, in green")
+            }
+            ForEach(model.slicerWarnings, id: \.self) { PanelMessage("Bambu Studio: \($0)") }
+            if let note = model.estimateNote { PanelMessage(note) }
+            caption("Sliced by Bambu Studio" + (model.printEstimator.settingsWords.map { " with \($0)" } ?? "")
+                + (model.printedChoices.isEmpty ? "." : ", and the settings chosen for this part.")
                 + (e.preparing >= 60 ? " \(PrintEstimate.timeText(e.preparing)) of the time is heating up\((e.filamentChanges ?? 0) > 0 ? ", changing filament" : "") and getting ready." : ""))
-        } else if let grams = model.filamentGrams() {
-            if status == .working {
-                LabeledContent("Time") {
-                    HStack(spacing: DS.Spacing.space3) {
-                        Text("Slicing…").foregroundStyle(.secondary)
-                        ProgressView().controlSize(.small)
-                    }
+        } else if status == .working {
+            LabeledContent("Time and weight") {
+                HStack(spacing: DS.Spacing.space3) {
+                    Text("Slicing…").foregroundStyle(.secondary)
+                    ProgressView().controlSize(.small)
                 }
             }
-            LabeledContent(model.filamentLabel, value: "About \(PrintCheckPanel.gramsText(grams))")
-            if let cost = PrintCheckPanel.costText(grams) { LabeledContent("Cost", value: "About \(cost)") }
-            caption("With \(PrintCheckPanel.settingsText(of: model)). A slicer's number can differ by a fifth.")
-            if case .failed(let why) = status { caption("No printing time: \(why)") }
+        } else if let grams = model.filamentGrams() {
+            LabeledContent(model.filamentLabel == "filament" ? "Parts only" : "\(model.filamentLabel), parts only", value: "About \(PrintCheckPanel.gramsText(grams))")
+            caption("A rough weight, with \(PrintCheckPanel.settingsText(of: model)). Supports and what is thrown away for colour changes come on top.")
+            if case .failed(let why) = status { caption("Bambu Studio could not slice it: \(why)") }
         }
         SpoolRow(model: model)
+    }
+
+    /// How many plates; where Bambu Studio packs the parts onto another number than are drawn here, both.
+    static func platesText(_ e: PrintEstimate, laid: Int?) -> String? {
+        guard let laid, laid != e.plates else { return e.plates > 1 ? "\(e.plates)" : nil }
+        return "\(e.plates) as Bambu Studio packs them, \(laid) here"
     }
 
     static func supportText(_ e: PrintEstimate) -> String {

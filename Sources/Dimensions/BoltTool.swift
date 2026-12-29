@@ -20,6 +20,15 @@ extension DocumentModel {
     /// The bodies a tool can work on: all but the bought bolts, nuts and washers.
     var workableBodies: [BodyResult] { bodies.filter { !document.isBoltPart($0.id) } }
 
+    /// The bodies a mold or a split is made of: what is there for reference only is not made.
+    var makeableBodies: [BodyResult] { ownBodies }
+
+    /// The body, when there is only one a mold or a split can be made of.
+    var onlyMakeableBody: BodyResult? { makeableBodies.count == 1 ? makeableBodies[0] : nil }
+
+    /// Why the Mold and Split lists are empty though the part has bodies.
+    static let onlyReferencesToMake = "Every body here is for reference only. Right-click one and untick For Reference Only to use it."
+
     /// The body, when there is only one to choose from.
     var onlyBody: BodyResult? {
         let all = workableBodies
@@ -76,9 +85,45 @@ extension DocumentModel {
         if let narrow = holeWalls(of: found.hole.face.body).filter({ w in
             let d = w.cylinder.start - c.start
             return abs(simd_dot(w.cylinder.direction, c.direction)) > 0.9999 && simd_length(d - simd_dot(d, c.direction) * c.direction) < 0.01
-        }).min(by: { $0.cylinder.radius < $1.cylinder.radius }), narrow.cylinder.radius < c.radius - 0.01 { found.hole = narrow }
+        }).min(by: { $0.cylinder.radius < $1.cylinder.radius }), narrow.cylinder.radius < c.radius - 0.01 {
+            found.hole = narrow
+        } else if let narrow = holeBeyondRecess(c) {
+            found.hole = narrow
+        }
         let direction = found.hole.cylinder.direction
         return BoltHole(face: found.hole.face, cylinder: found.hole.cylinder, flipped: ray.map { simd_dot($0.direction, direction) < 0 } ?? false)
+    }
+
+    /// The screw's own hole, when the face is the wall of the recess for its head.
+    func screwHole(behindRecess face: FaceRef) -> FaceRef? {
+        (try? result?.body(face.body)?.faceCylinder(face.face)).flatMap { holeBeyondRecess($0)?.face }
+    }
+
+    /// The bolt's own hole where `c` is only the recess for its head, and the part was split between the two: the first narrower hole
+    /// straight on from it in any body, when the head of the bolt that suits that one goes into `c`.
+    private func holeBeyondRecess(_ c: KCylinder) -> (face: FaceRef, cylinder: KCylinder)? {
+        let gap = 0.5, axis = simd_normalize(c.direction)
+        let others = workableBodies.filter { !isReference($0.id) }.flatMap { holeWalls(of: $0.id) }.compactMap { w -> (wall: (face: FaceRef, cylinder: KCylinder), lo: Double, hi: Double)? in
+            let d = w.cylinder.start - c.start, along = simd_dot(d, axis), turn = simd_dot(simd_normalize(w.cylinder.direction), axis)
+            guard abs(turn) > 0.9999, simd_length(d - along * axis) < 0.01 else { return nil }
+            let end = along + (turn > 0 ? 1 : -1) * w.cylinder.length
+            return (w, min(along, end), max(along, end))
+        }
+        // The recess may go on through more bodies.
+        var lo = 0.0, hi = c.length, grew = true
+        while grew {
+            grew = false
+            for o in others where o.wall.cylinder.radius >= c.radius - 0.01 && o.lo <= hi + gap && o.hi >= lo - gap && (o.lo < lo - 1e-6 || o.hi > hi + 1e-6) {
+                lo = min(lo, o.lo); hi = max(hi, o.hi); grew = true
+            }
+        }
+        return others.filter { o in
+            // The bottom of the recess may be a cone, as a drill leaves it, or a bevel: up to 45 degrees.
+            let step = c.radius - o.wall.cylinder.radius, gap = gap + step
+            guard step > 0.01, o.lo <= hi + gap, o.hi >= lo - gap,
+                  let head = boltSize(for: BoltHole(face: o.wall.face, cylinder: o.wall.cylinder, flipped: false)).size?.heads[.socket] else { return false }
+            return 2 * c.radius >= head.width + 0.2
+        }.max { $0.wall.cylinder.radius < $1.wall.cylinder.radius }?.wall
     }
 
     private static func distance(_ p: SIMD3<Double>, fromAxisOf c: KCylinder) -> Double {
@@ -104,6 +149,10 @@ extension DocumentModel {
         let ray = clickRay
         if let hole = boltHole(pick, ray: ray) {
             clickRay = nil; clickRayNext = nil
+            if let there = boltAlready(in: hole) {
+                alert = AlertInfo(title: "There is a bolt in this hole already", message: "It is \(bodyName(there)). Click it in the browser to change or delete it.")
+                return false
+            }
             let (made, best) = boltSize(for: hole)
             guard let size = best else {
                 alert = AlertInfo(title: "No bolt fits this hole",
@@ -130,6 +179,21 @@ extension DocumentModel {
             return true
         }
         return place(.bolt, on: pick)
+    }
+
+    /// The bolt that is in the hole with its head at the end that was clicked. One from the other end is no reason against: a long hole
+    /// may take a bolt from each.
+    private func boltAlready(in hole: BoltHole) -> FeatureID? {
+        guard let result, hasBolts else { return nil }
+        let c = hole.cylinder, axis = simd_normalize(c.direction)
+        // `flipped`: looked into against the hole's direction, so the head is at the end that points that way.
+        let headWay = hole.flipped ? axis : -axis
+        return result.bodies.first { b in
+            guard !b.id.contains("~nut~"), !b.id.contains("~washer~"), document.isBoltPart(b.id), let way = fastenerWays[b.id], simd_dot(way, headWay) > 0.999,
+                  let box = b.body.bounds else { return false }
+            let d = (box.min + box.max) / 2 - c.start, along = simd_dot(d, axis), half = simd_dot((box.max - box.min) / 2, simd_abs(axis))
+            return simd_length(d - along * axis) < 0.05 && along + half > 0.5 && along - half < c.length - 0.5
+        }?.id
     }
 
     /// The bolt that suits a hole, by what made it and how wide it is.

@@ -40,7 +40,10 @@ extension DocumentModel {
 
     /// A new, empty test on the body of the one being worked on (or the first body); it becomes the one worked on.
     func newStressTest() {
-        guard let body = activeStressTest?.body ?? bodies.first?.id else { stressMessage = "Model a body first."; return }
+        guard let body = activeStressTest.map(\.body).flatMap({ isReference($0) ? nil : $0 }) ?? ownBodies.first?.id else {
+            stressMessage = bodies.isEmpty ? "Model a body first." : "Every body here is for reference only, so there is nothing to test."
+            return
+        }
         let test = StressSetup(name: Self.nextStressTestName(document.stressTests), body: body)
         mutate("New Test") { $0.stressTests.append(test) }
         activeStressTestID = test.id
@@ -137,6 +140,13 @@ extension DocumentModel {
         (stressPushAmount, stressPushUnit) = (push.amount, push.unit)
     }
 
+    /// The weight about to be put on, pointed another way.
+    func aimNextWeight(_ direction: StressPush.Direction) {
+        var push = StressPush(faces: [], amount: stressPushAmount, unit: stressPushUnit, direction: stressPushDirection)
+        push.aim(direction)
+        (stressPushUnit, stressPushDirection) = (push.unit, push.direction)
+    }
+
     /// Changes a setting of a test.
     func changeStressTest(_ id: String, _ action: String, _ change: @escaping (inout StressSetup) -> Void) {
         mutate(action) { doc in
@@ -151,7 +161,7 @@ extension DocumentModel {
         guard let test = activeStressTest else { return "Needs a weight first." }
         if stressTurn(test) != nil { return "Say which way is down first." }
         if test.pushes.isEmpty && !test.ownWeight { return "Needs a weight first." }
-        return asRun(test).held.isEmpty ? "Needs a fixed face first." : nil
+        return stands(test) ? nil : "Needs a fixed face first."
     }
 
     func holdSelectedFaces() {
@@ -180,7 +190,9 @@ extension DocumentModel {
             // A face is in one weight: picking it again for another takes it out of the first.
             for i in test.pushes.indices { test.pushes[i].faces.removeAll { faces.contains($0) } }
             test.pushes.removeAll { $0.faces.isEmpty }
-            test.pushes.append(StressPush(faces: faces, amount: amount, unit: unit, direction: direction, spread: spread))
+            var push = StressPush(faces: faces, amount: amount, unit: unit, direction: direction, spread: spread)
+            push.aim(direction)
+            test.pushes.append(push)
         }
         selection = []
     }
@@ -233,7 +245,7 @@ extension DocumentModel {
         if test != ran.setup || ran.bodies.contains(where: { now[$0.key] != $0.value }) { return true }
         if ran.filaments != filamentLines(of: ran.bodies.keys) { return true }
         // Bodies that were not there, or were elsewhere, and now reach the tested ones.
-        let changed = bodies.filter { ran.bodies[$0.id] == nil && ran.others[$0.id] != now[$0.id] && !isReference($0.id) }
+        let changed = bodies.filter { ran.bodies[$0.id] == nil && ran.others[$0.id] != now[$0.id] && !isReference($0.id) && !isHidden($0.id) }
         guard !changed.isEmpty else { return false }
         let tested = bodies.filter { ran.bodies[$0.id] != nil }.compactMap(\.body.bounds)
         return changed.contains { b in
@@ -253,7 +265,7 @@ extension DocumentModel {
         test.facing = ran.setup.facing
         test.name = ran.setup.name
         let named = Set(ran.setup.bodies)
-        let taken = bodies.filter { !isReference($0.id) || named.contains($0.id) }
+        let taken = testable(naming: named)
         let now = Dictionary(taken.map { ($0.id, ObjectIdentifier($0.body)) }, uniquingKeysWith: { a, _ in a })
         let same = test == ran.setup && now == ran.bodies && filamentLines(of: now.keys) == ran.filaments
             && ran.fill == printFill && ran.bed == Preferences.printerVolume
@@ -303,7 +315,7 @@ extension DocumentModel {
             return
         }
         guard stressTurn(test) == nil else { stressMessage = StressPanel.turnedLine; return }
-        guard !asRun(test).held.isEmpty else { stressMessage = StressPanel.message(for: StressError.notHeld); return }
+        guard stands(test) else { stressMessage = StressPanel.message(for: StressError.notHeld); return }
         runStressTests([test])
     }
 
@@ -320,16 +332,20 @@ extension DocumentModel {
             /// The test as set up, and as it runs (standing on the desk when nothing is fixed).
             let test: StressSetup; let run: StressSetup
             let document: CADDocument; let bodies: [(body: BodyResult, filament: String?)]
+            /// Hidden bodies, which stay out: each one's box, to say so when it lies against the tested ones.
+            let hidden: [(name: String, min: SIMD3<Double>, max: SIMD3<Double>)]
         }
-        let all = bodies.map { (body: $0, filament: filamentLine(of: $0.id)) }
         let fill = printFill, fillKnown = printProcess != nil, layersUp = pickedLayersUp
         let bed = Preferences.printerVolume
         let jobs = tests.map { test in
             let run = asRun(test), named = Set(run.bodies)
-            // A reference body (the pencil in its stand) is not part of the print: it carries nothing unless the test names it.
+            // A reference body (the pencil in its stand) is not part of the print: it carries nothing unless the test names it, or it is a
+            // bolt or a bearing. A hidden one is left out too.
             return Job(test: test, run: run, document: document,
-                       bodies: all.filter { !isReference($0.body.id) || named.contains($0.body.id) })
-        }.filter { !$0.run.bodies.isEmpty }
+                       bodies: testable(naming: named).map { (body: $0, filament: filamentLine(of: $0.id)) },
+                       hidden: bodies.filter { isHidden($0.id) && !named.contains($0.id) && !isReference($0.id) }
+                           .compactMap { b in b.body.bounds.map { (b.name, $0.min, $0.max) } })
+        }.filter { !$0.run.bodies.isEmpty || !$0.bodies.isEmpty }
         guard !jobs.isEmpty else { stressMessage = StressPanel.message(for: StressError.notHeld); return }
         stressTask?.cancel()
         stressGeneration += 1
@@ -372,6 +388,10 @@ extension DocumentModel {
                     try Task.checkCancellation()
                     outcome.onDesk = job.test.held.isEmpty
                     outcome.fillKnown = fillKnown
+                    let boxes = job.bodies.filter { b in outcome.parts.contains { $0.id == b.body.id } }.compactMap(\.body.body.bounds)
+                    outcome.leftOut = job.hidden.filter { h in
+                        boxes.contains { all(h.min - StressJointFinder.play .<= $0.max) && all($0.min .<= h.max + StressJointFinder.play) }
+                    }.map(\.name)
                     await MainActor.run { [outcome] in
                         guard let self, self.stressGeneration == generation, self.stressRunningIDs.contains(job.test.id) else { return }
                         self.stressRun += 1

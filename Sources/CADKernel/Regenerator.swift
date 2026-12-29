@@ -161,6 +161,18 @@ public struct RegenResult: Sendable {
         while bodies.contains(where: { $0.name == "Body\(n)" }) { n += 1 }
         return "Body\(n)"
     }
+    /// What a body this feature makes is called: the name given to the body, else the one given to the feature ("Lower arm"), else the next
+    /// "Body3". A feature that was never named has its tool's name, with a number or without.
+    func bodyName(from feature: Feature) -> String {
+        if let own = bodyNames[feature.id] { return own }
+        let name = feature.name.trimmingCharacters(in: .whitespaces)
+        let isTools = name.count < 2 || name.wholeMatch(of: #/[^\d]*[^\s\d]\d+/#) != nil
+            || [feature.typeName.lowercased(), "pattern", "solid", "body"].contains(name.lowercased())
+        guard !isTools else { return nextBodyName }
+        var n = 1
+        while bodies.contains(where: { $0.name == (n == 1 ? name : "\(name) \(n)") }) { n += 1 }
+        return n == 1 ? name : "\(name) \(n)"
+    }
     public var duration: TimeInterval = 0
     /// How many threads, and features that were slow last time, a progressive rebuild or a drag preview left out (see
     /// `Regenerator.regenerate(progressiveThreads:slowFeatureSeconds:)`); 0 for a full one.
@@ -168,6 +180,9 @@ public struct RegenResult: Sendable {
     /// The fillets built so far (feature name and radius), so a shell that fails can say which rounded
     /// edge its walls can't follow.
     public var rounds: [(feature: String, radius: Double)] = []
+    /// The rounds made on each body, in order, with the body before and after each: what a Hollow needs to put them on
+    /// after itself when it can't be built under them.
+    var roundSteps: [FeatureID: [(id: FeatureID, before: KBody, after: KBody, edges: [String], radius: Double)]] = [:]
 
     public func body(_ id: FeatureID) -> KBody? { bodies.first { $0.id == id }?.body }
 
@@ -183,6 +198,18 @@ public final class RegenCache: @unchecked Sendable {
     /// How long each feature took the last time it was built, in seconds.
     private var seconds: [FeatureID: TimeInterval] = [:]
     public init() {}
+
+    /// Holds what `other` holds now, from then on apart from it: for trying a change on the side.
+    public convenience init(startingFrom other: RegenCache) {
+        self.init()
+        take(from: other)
+    }
+
+    /// Holds what `other` holds, instead of its own.
+    public func take(from other: RegenCache) {
+        let (theirs, times) = other.lock.withLock { (other.snapshots, other.seconds) }
+        lock.withLock { snapshots = theirs; seconds = times }
+    }
 
     func note(_ id: FeatureID, seconds: TimeInterval) {
         lock.lock(); defer { lock.unlock() }
@@ -437,6 +464,23 @@ public enum Regenerator {
         return r
     }
 
+    /// Bodies of a finished rebuild whose shape has a flaw (see `KBody.isValid`), each with the step that brought it in. A step
+    /// can build without an error and still leave one, which shows only when the part is printed, exported or worked on.
+    public static func flaws(in doc: CADDocument, built r: RegenResult) -> [FeatureID: FeatureID] {
+        let faulty = r.bodies.filter { !$0.body.isEmpty && !$0.body.isValid }.map(\.id)
+        guard !faulty.isEmpty else { return [:] }
+        var out: [FeatureID: FeatureID] = [:], doc = doc
+        let cache = RegenCache()
+        for n in 1...max(doc.activeFeatures.count, 1) where out.count < faulty.count {
+            doc.rollback = n
+            let step = regenerate(doc, cache: cache)
+            for id in faulty where out[id] == nil {
+                if let body = step.body(id), !body.isValid, let feature = doc.activeFeatures.last { out[id] = feature.id }
+            }
+        }
+        return out
+    }
+
     /// Why a new lid, hinge or post can't be made on the bodies there are, or nil when it can: asked before it goes in the design, so that a
     /// refusal changes nothing. `doc` has the parameters it uses already.
     public static func refusal(of feature: Feature, in doc: CADDocument, on result: RegenResult) -> String? {
@@ -566,7 +610,7 @@ public enum Regenerator {
             let main = parts.isEmpty ? bolts : parts
             guard var all = main.first?.copy else { return }
             for c in main.dropFirst() { all = try all.boolean(c.copy, SK_FUSE) }
-            let name = r.bodyNames[feature.id] ?? (parts.isEmpty ? r.bodies[main[0].index].name : r.nextBodyName)
+            let name = r.bodyNames[feature.id] ?? (parts.isEmpty ? r.bodies[main[0].index].name : r.bodyName(from: feature))
             r.bodies.append(BodyResult(id: feature.id, name: name, body: all))
             if parts.isEmpty {
                 r.boltBodies.insert(feature.id)
@@ -763,7 +807,58 @@ public enum Regenerator {
                 return
             }
         }
+        if let made = shellUnderRounds(body, steps: r.roundSteps[f.body] ?? [], removing: faces, thickness: thickness, inside: f.inside, id: feature.id) {
+            r.bodies[i].body = made
+            return
+        }
         throw KernelError(message: shellFailure(body, thickness: thickness, inside: f.inside, rounds: r.rounds, kernel: kernelReason))
+    }
+
+    /// A body whose last steps were rounds, hollowed as it was before them and rounded afterwards, outside as it was and inside
+    /// by the wall less (or more, in a hollow corner), which is the same shape. The kernel can't offset many rounds on curved
+    /// faces, but it can offset the faces themselves. Nil when the body is not that, or this can't be built either.
+    static func shellUnderRounds(_ body: KBody, steps: [(id: FeatureID, before: KBody, after: KBody, edges: [String], radius: Double)],
+                                 removing faces: [String], thickness: Double, inside: Bool, id: FeatureID) -> KBody? {
+        var base = body, rounds: [(id: FeatureID, before: KBody, after: KBody, edges: [String], radius: Double)] = []
+        for step in steps.reversed() where step.after === base {
+            rounds.insert(step, at: 0)
+            base = step.before
+        }
+        guard !rounds.isEmpty, faces.allSatisfy(base.hasFace) else { return nil }
+        // Walls that would meet in the middle don't fit, whatever the kernel makes of them.
+        if inside, let box = base.exactBounds, thickness * 2 >= simd_reduce_min(box.max - box.min) - 1e-6 { return nil }
+        do {
+            var out = try base.shell(removing: faces, thickness: thickness, inside: inside, sharp: !inside, featureID: id)
+            guard out.isValid, inside ? out.volume < base.volume - 1e-6 : out.volume > base.volume + 1e-6 else { return nil }
+            for step in rounds {
+                // An edge of the opening is gone with it, so its round can't be put back.
+                guard try !step.edges.contains(where: { try step.before.edgeFaces($0).contains(where: faces.contains) }) else { return nil }
+                let bulges = step.after.volume < step.before.volume
+                let other = step.radius + (bulges == inside ? -thickness : thickness)
+                let old = Set(step.before.faceNames)
+                let picked = try step.edges.map { try step.before.edgeSamples($0, count: 24).map(\.point) }
+                // The new faces' edges that run beside a rounded one, a wall's thickness away from it (more at a corner).
+                let beside = try out.edgeNames.filter { edge in
+                    guard try out.edgeFaces(edge).allSatisfy({ !old.contains($0) && $0.hasPrefix(id + ".") }) else { return false }
+                    let points = try out.edgeSamples(edge, count: 8).map(\.point)
+                    return picked.contains { line in
+                        points.allSatisfy { p in
+                            let near = zip(line, line.dropFirst()).map { a, b -> Double in
+                                let ab = b - a, t = simd_length_squared(ab) > 0 ? min(max(simd_dot(p - a, ab) / simd_length_squared(ab), 0), 1) : 0
+                                return simd_distance(p, a + t * ab)
+                            }.min() ?? .infinity
+                            return near > 0.9 * thickness && near < 3 * thickness
+                        }
+                    }
+                }
+                guard !beside.isEmpty else { return nil }
+                if other > 1e-3 { out = try out.fillet(edges: beside, radius: other, featureID: "\(id).\(step.id)") }
+                out = try out.fillet(edges: step.edges, radius: step.radius, featureID: step.id)
+            }
+            return out.isValid ? out : nil
+        } catch {
+            return nil
+        }
     }
 
     static func draft(_ f: DraftFeature, _ feature: Feature, _ r: inout RegenResult) throws {
@@ -807,6 +902,28 @@ public enum Regenerator {
     /// The body a piece of a split came from, however many times it has been split; the body's own id for the rest.
     public static func rootBody(_ id: FeatureID) -> FeatureID { String(id.prefix { $0 != "~" }) }
 
+    /// The rounds each piece of a cut body has, as if the body had been cut first and its pieces rounded after: the body before
+    /// each round is cut the same way. Without it a piece could not be hollowed under its rounds (see `shellUnderRounds`).
+    static func roundsOfPieces(_ pieces: [KBody], of whole: KBody, steps: [(id: FeatureID, before: KBody, after: KBody, edges: [String], radius: Double)],
+                               cut: (KBody) throws -> [KBody]) -> [[(id: FeatureID, before: KBody, after: KBody, edges: [String], radius: Double)]] {
+        var out = pieces.map { _ in [(id: FeatureID, before: KBody, after: KBody, edges: [String], radius: Double)]() }
+        var base = whole, now = pieces
+        func middle(_ body: KBody) -> SIMD3<Double> { body.exactBounds.map { ($0.min + $0.max) / 2 } ?? .init(repeating: .infinity) }
+        for step in steps.reversed() where step.after === base {
+            base = step.before
+            guard let earlier = try? cut(step.before), earlier.count == pieces.count else { break }
+            for k in pieces.indices {
+                let at = middle(now[k])
+                guard let same = earlier.min(by: { simd_distance(middle($0), at) < simd_distance(middle($1), at) }) else { continue }
+                let there = Set(same.edgeNames), edges = step.edges.filter(there.contains)
+                guard !edges.isEmpty else { continue }  // this round is on another piece
+                out[k].insert((step.id, same, now[k], edges, step.radius), at: 0)
+                now[k] = same
+            }
+        }
+        return out
+    }
+
     static func split(_ f: SplitFeature, _ feature: Feature, _ r: inout RegenResult) throws {
         let tool: SplitTool?, what: String
         switch f.tool {
@@ -834,17 +951,19 @@ public enum Regenerator {
             }
             let whole = r.bodies[i].body
             r.featureInputs[feature.id, default: [:]][id] = whole
+            let cut: (KBody) throws -> [KBody]
+            switch tool {
+            case nil:
+                cut = { try $0.splitIntoParts(featureID: feature.id) }
+            case .plane(let origin, let normal)?:
+                cut = { try $0.split(planeThrough: origin, normal: normal, featureID: feature.id) }
+            case .curved(let toolBody, let face)?:
+                guard toolBody != id, let toolShape = r.body(toolBody) else { continue }  // a body can't cut itself
+                cut = { try $0.split(byFace: face, of: toolShape, featureID: feature.id) }
+            }
             let pieces: [KBody]
             do {
-                switch tool {
-                case nil:
-                    pieces = try whole.splitIntoParts(featureID: feature.id)
-                case .plane(let origin, let normal)?:
-                    pieces = try whole.split(planeThrough: origin, normal: normal, featureID: feature.id)
-                case .curved(let toolBody, let face)?:
-                    guard toolBody != id, let toolShape = r.body(toolBody) else { continue }  // a body can't cut itself
-                    pieces = try whole.split(byFace: face, of: toolShape, featureID: feature.id)
-                }
+                pieces = try cut(whole)
             } catch {
                 throw KernelError(message: "\(r.bodies[i].name) couldn't be cut apart:\("\(error)".replacingOccurrences(of: "split: ", with: "")).")
             }
@@ -852,9 +971,12 @@ public enum Regenerator {
             cutAny = true
             let parent = r.bodies[i]
             r.bodies[i].body = pieces[0]
+            let rounds = roundsOfPieces(pieces, of: whole, steps: r.roundSteps[id] ?? [], cut: cut)
+            r.roundSteps[id] = rounds[0]
             for (k, piece) in pieces.enumerated().dropFirst() {
                 let pieceID = splitPieceID(of: id, by: feature.id, k)
-                let name = r.bodyNames[pieceID] ?? (r.bodyNames[id] != nil ? "\(parent.name) \(k + 1)" : r.nextBodyName)
+                r.roundSteps[pieceID] = rounds[k]
+                let name = r.bodyNames[pieceID] ?? (parent.name.wholeMatch(of: #/Body\d+/#) == nil ? "\(parent.name) \(k + 1)" : r.nextBodyName)
                 r.bodies.insert(BodyResult(id: pieceID, name: name, body: piece), at: i + k)
             }
         }
@@ -872,7 +994,7 @@ public enum Regenerator {
                              kernel: String) -> String {
         func mm(_ x: Double) -> String { formatDimension(x, kind: .length) }
         let t = mm(thickness)
-        if inside, let box = body.bounds {
+        if inside, let box = body.exactBounds {
             let size = box.max - box.min
             let narrowest = min(size.x, size.y, size.z)
             if thickness * 2 >= narrowest - 1e-6 {
@@ -937,7 +1059,7 @@ public enum Regenerator {
 
     static func importBody(_ f: ImportFeature, _ feature: Feature, _ r: inout RegenResult) throws {
         let body = try importedBody(f.data, featureID: feature.id, faceNames: f.faceNames)
-        r.bodies.append(BodyResult(id: feature.id, name: r.bodyNames[feature.id] ?? r.nextBodyName, body: body))
+        r.bodies.append(BodyResult(id: feature.id, name: r.bodyName(from: feature), body: body))
     }
 
     /// Where a reference image lies on its plane. Like a sketch on a face, it reads upright as the view shows the plane.
@@ -1261,16 +1383,77 @@ public enum Regenerator {
         return sk
     }
 
-    /// The region a profile reference points at: same bounding curves, nearest to its hint.
+    /// A reference to a region of a built sketch, which finds it again after the sketch has changed or moved.
+    public static func reference(to region: KSketch.Region, in sk: SketchResult) -> ProfileRef {
+        ProfileRef(curves: region.tags.split(separator: ",").map(String.init), hintU: region.sample.x, hintV: region.sample.y,
+                   sides: sides(of: region, in: sk))
+    }
+
+    /// Which side of its straight and round curves a region lies on (see `ProfileRef.sides`).
+    static func sides(of region: KSketch.Region, in sk: SketchResult) -> [EntityID: Bool] {
+        var out: [EntityID: Bool] = [:]
+        func at(_ id: EntityID) -> SIMD2<Double>? { sk.solved.point(id).map { SIMD2($0.x, $0.y) } }
+        for id in region.tags.split(separator: ",").map(String.init) {
+            switch sk.solved.curve(id)?.geometry {
+            case .line(let a, let b)?:
+                guard let a = at(a), let b = at(b) else { continue }
+                let along = b - a, to = region.sample - a
+                out[id] = along.x * to.y - along.y * to.x > 0
+            case .circle(let c, let radius)?:
+                if let c = at(c) { out[id] = vlength(region.sample - c) < radius }
+            case .arc(let c, let start, _)?:
+                if let c = at(c), let start = at(start) { out[id] = vlength(region.sample - c) < vlength(start - c) }
+            default: continue
+            }
+        }
+        return out
+    }
+
+    /// Writes down which side of its curves every older reference means, while `result` still shows the sketches as they were
+    /// picked. Only where it matters: several regions with the same curves.
+    public static func learnSides(_ doc: inout CADDocument, from result: RegenResult) {
+        for i in doc.features.indices {
+            func learned(_ refs: [ProfileRef], _ sketch: FeatureID) -> [ProfileRef] {
+                guard refs.contains(where: { $0.sides == nil }), let sk = result.sketches[sketch] else { return refs }
+                return zip(refs, regions(refs, in: sk)).map { ref, region in
+                    guard ref.sides == nil, let region, region.tags == ref.tagString, sk.regions.filter({ $0.tags == region.tags }).count > 1 else { return ref }
+                    return reference(to: region, in: sk)
+                }
+            }
+            switch doc.features[i].kind {
+            case .extrude(var f): f.profiles = learned(f.profiles, f.sketch); doc.features[i].kind = .extrude(f)
+            case .project(var f): f.profiles = learned(f.profiles, f.sketch); doc.features[i].kind = .project(f)
+            case .revolve(var f): f.profiles = learned(f.profiles, f.sketch); doc.features[i].kind = .revolve(f)
+            case .sweep(var f): f.profiles = learned(f.profiles, f.sketch); doc.features[i].kind = .sweep(f)
+            case .twistSweep(var f): f.profiles = learned(f.profiles, f.sketch); doc.features[i].kind = .twistSweep(f)
+            case .loft(var f):
+                f.sections = f.sections.map { var s = $0; s.profile = learned([s.profile], s.sketch)[0]; return s }
+                doc.features[i].kind = .loft(f)
+            default: continue
+            }
+        }
+    }
+
     /// The region a profile reference means, as the sketch is now. Sketch edits change the curves
     /// around a region all the time (rounding a corner adds an arc, trimming splits a line,
-    /// redrawing gives new ids), so an exact match comes first, then the region that contains the
+    /// redrawing gives new ids), so an exact match comes first (of several with the same curves the one on
+    /// the same side of them, then the nearest to where it was picked), then the region that contains the
     /// point that was picked, then the one sharing most of its curves; nil if nothing is close.
-    public static func region(_ ref: ProfileRef, in sk: SketchResult) -> KSketch.Region? {
+    public static func region(_ ref: ProfileRef, in sk: SketchResult) -> KSketch.Region? { region(ref, in: sk, taken: []) }
+
+    /// `taken`: regions other references of the same feature mean already, by index, left to them while there is another.
+    private static func region(_ ref: ProfileRef, in sk: SketchResult, taken: Set<Int>) -> KSketch.Region? {
         let hint = SIMD2(ref.hintU, ref.hintV)
-        if let exact = sk.regions.filter({ $0.tags == ref.tagString }).min(by: { vlength($0.sample - hint) < vlength($1.sample - hint) }) {
-            return exact
+        var same = sk.regions.filter { $0.tags == ref.tagString }
+        if same.count > 1 {
+            let free = same.filter { !taken.contains($0.index) }
+            if !free.isEmpty { same = free }
+            if let sides = ref.sides {
+                let fits = same.map { r in sides.count { self.sides(of: r, in: sk)[$0.key] == $0.value } }, most = fits.max() ?? 0
+                same = zip(same, fits).filter { $0.1 == most }.map(\.0)
+            }
         }
+        if let exact = same.min(by: { vlength($0.sample - hint) < vlength($1.sample - hint) }) { return exact }
         // Regions never overlap, so at most one contains the picked point.
         if let around = sk.regions.first(where: { sk.kernelSketch.regionContains($0.index, hint) }) { return around }
         let wanted = Set(ref.curves)
@@ -1283,10 +1466,20 @@ public enum Regenerator {
         return best
     }
 
+    /// The regions several references of one feature mean: two with the same curves never mean the same one while there are two.
+    static func regions(_ refs: [ProfileRef], in sk: SketchResult) -> [KSketch.Region?] {
+        var taken = Set<Int>()
+        return refs.map { ref in
+            let found = region(ref, in: sk, taken: taken)
+            if let found { taken.insert(found.index) }
+            return found
+        }
+    }
+
     static func profiles(_ refs: [ProfileRef], in sk: SketchResult) throws -> [KProfile] {
         var used = Set<Int>()  // two old profiles can now be one region (the line between them was deleted)
-        return try refs.compactMap { ref in
-            guard let region = region(ref, in: sk) else {
+        return try regions(refs, in: sk).compactMap { region in
+            guard let region else {
                 throw KernelError(message: "a profile it used no longer exists · double-click it in the timeline to pick again")
             }
             guard used.insert(region.index).inserted else { return nil }
@@ -1352,7 +1545,7 @@ public enum Regenerator {
     static func combine(_ tool: KBody, _ operation: BodyOperation, targets: [FeatureID]?, _ feature: Feature,
                         _ r: inout RegenResult) throws {
         if operation == .newBody {
-            r.bodies.append(BodyResult(id: feature.id, name: r.bodyNames[feature.id] ?? r.nextBodyName, body: tool))
+            r.bodies.append(BodyResult(id: feature.id, name: r.bodyName(from: feature), body: tool))
             return
         }
         r.toolRecords[feature.id] = ToolRecord(tool: tool, operation: operation, targets: targets)
@@ -1609,8 +1802,16 @@ public enum Regenerator {
         guard let body = id.flatMap({ r.featureInputs[$0]?[f.face.body] }) ?? r.body(f.face.body) else {
             throw KernelError(message: "the body with the hole's face is missing")
         }
-        let u = try r.parameters.value(of: f.u, kind: .length), v = try r.parameters.value(of: f.v, kind: .length)
-        return try body.holeFrame(f.face.face, u: u, v: v, reach: reach)
+        let at = try place(of: f, on: body, r.parameters)
+        return try body.holeFrame(f.face.face, u: at.x, v: at.y, reach: reach)
+    }
+
+    /// Where on its face a step is, in the face's own (u, v).
+    public static func place(of f: some PlacedOnFace, on body: KBody, _ p: ParameterValues) throws -> SIMD2<Double> {
+        let at = SIMD2(try p.value(of: f.u, kind: .length), try p.value(of: f.v, kind: .length))
+        guard f.fromPart == true else { return at }
+        let frame = try body.faceFrame(f.face.face)
+        return at - SIMD2((frame.origin * frame.xAxis).sum(), (frame.origin * frame.yAxis).sum())
     }
 
     static func hole(_ f: HoleFeature, _ feature: Feature, _ r: inout RegenResult) throws {
@@ -1654,7 +1855,7 @@ public enum Regenerator {
     static func thread(_ f: ThreadFeature, _ feature: Feature, _ r: inout RegenResult) throws {
         let length = try f.length.map { try r.parameters.value(of: $0, kind: .length) }
         if let length, length <= 0 { throw KernelError(message: "the thread length must be positive") }
-        if f.faces.count > 1, threadTogether(f, feature, length: length, &r) { return }
+        if f.faces.count > 1, !f.plain, threadTogether(f, feature, length: length, &r) { return }
         for (n, face) in f.faces.enumerated() {
             var spec = f.spec(at: n)
             guard let i = r.bodies.firstIndex(where: { $0.id == face.body }) else {
@@ -1679,14 +1880,37 @@ public enum Regenerator {
             }
             // The first face names its new faces after the feature, the rest "<id>.2", "<id>.3"...
             let body = r.bodies[i].body
+            if f.plain {
+                r.bodies[i].body = try plainThread(body, face.face, diameter: diameter, pitch: size.pitch, length: length, flipped: f.flipped,
+                                                   id: n == 0 ? feature.id : "\(feature.id).\(n + 1)")
+                continue
+            }
             do {
                 r.bodies[i].body = try body.thread(face: face.face, majorDiameter: diameter, pitch: size.pitch,
-                                                   length: length, flipped: f.flipped, leftHanded: f.leftHanded,
+                                                   length: length, flipped: f.flipped, leftHanded: f.leftHanded, linedUp: f.linedUp,
                                                    featureID: n == 0 ? feature.id : "\(feature.id).\(n + 1)")
             } catch let error as KernelError {
                 throw KernelError(message: error.message + threadSizeHint(f, spec, size, body: body, face: face.face, length: length, r))
             }
         }
+    }
+
+    /// `ThreadFeature.plain`: the threaded length as a plain round face, a rod's at the thread's root and a hole's at its major diameter. The
+    /// new face is named after the feature, as a thread's are.
+    private static func plainThread(_ body: KBody, _ face: String, diameter: Double, pitch: Double, length: Double?, flipped: Bool,
+                                    id: String) throws -> KBody {
+        let round = try body.faceCylinder(face, flipped: flipped)
+        let along = min(length ?? round.length, round.length)
+        let across = simd_cross(round.direction, abs(round.direction.x) < 0.9 ? SIMD3(1, 0, 0) : SIMD3(0, 1, 0))
+        let frame = Frame(origin: round.start, normal: round.direction, xAxis: simd_normalize(across))
+        func rod(_ d: Double, _ id: String) throws -> KBody { try KBody.primitive(.cylinder(diameter: d, height: along), on: frame, featureID: id) }
+        if round.isHole {
+            return diameter > 2 * round.radius + 0.01 ? try body.boolean(rod(diameter, id), SK_CUT) : body
+        }
+        // The root of a metric thread lies 0.61 of its pitch in.
+        let root = min(diameter, 2 * round.radius) - 1.22687 * pitch
+        guard root > 0.5 else { return body }
+        return try body.boolean(rod(2 * round.radius + 0.1, "\(id).outside").boolean(rod(root, id), SK_CUT), SK_CUT)
     }
 
     /// All of the feature's faces in one go, when they are on one body: a thread is mostly the time it takes to go through
@@ -1705,7 +1929,8 @@ public enum Regenerator {
         }
         let body = r.bodies[i].body
         guard let threaded = try? body.threads(faces: f.faces.map(\.face), majorDiameters: diameters, pitches: pitches, length: length,
-                                               flipped: f.flipped, leftHanded: f.leftHanded, featureID: feature.id) else { return false }
+                                               flipped: f.flipped, leftHanded: f.leftHanded, linedUp: f.linedUp,
+                                               featureID: feature.id) else { return false }
         // The body as it was: the faces (and so the length handle) are found on it.
         if r.featureInputs[feature.id]?[first.body] == nil { r.featureInputs[feature.id, default: [:]][first.body] = body }
         r.bodies[i].body = threaded
@@ -1968,6 +2193,7 @@ public enum Regenerator {
                 guard let nudged = try? round(1 - 1e-5) else { throw error }
                 r.bodies[i].body = nudged
             }
+            if fillet, !f.concave { r.roundSteps[bodyID, default: []].append((feature.id, b, r.bodies[i].body, edges, size)) }
         }
         if fillet { r.rounds.append((feature.name, size)) }
     }

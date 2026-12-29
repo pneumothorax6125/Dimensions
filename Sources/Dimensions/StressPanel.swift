@@ -35,7 +35,7 @@ enum StressPanel {
         }
         var answer = o.material.soft ? softAnswer(worst, maxBend: o.result.maxDisplacement, bendsTooFar: o.bendsTooFar, longTerm: longTerm)
             : Answer(verdict: verdict(worst), value: "\(times(worst))×", tone: tone(worst), line: plainLine(worst, longTerm: longTerm),
-                     advice: advice(worst, layersFirst: o.layerMargin < o.margin))
+                     advice: advice(worst, layersFirst: o.layerMargin < o.margin, inCorner: o.weakestInCorner))
         if tape, tapeUnchecked(o), answer.tone == .good {
             answer.tone = .caution
             answer.verdict = "Tape not checked"
@@ -85,11 +85,20 @@ enum StressPanel {
         return "It should take about \(times(worst)) times this weight before it gives way\(left)."
     }
 
-    /// What to do about it. The view shows where: red is at its limit.
-    static func advice(_ worst: Double, layersFirst: Bool) -> String {
+    /// What to do about it. The view shows where: red is at its limit. `inCorner`: the spot is at a sharp inner corner; anywhere else there
+    /// is none to round.
+    static func advice(_ worst: Double, layersFirst: Bool, inCorner: Bool) -> String {
         if worst >= comfortable { return "Strong enough for this weight. Now see how it prints." }
         let layers = layersFirst ? "It would split between its printed layers first. " : ""
-        return layers + "Make it thicker where its colour is nearest red, or round the inner corner there with a fillet."
+        return layers + (inCorner ? "Round the sharp inner corner at its weakest spot with a fillet, or make it thicker there."
+                         : "Make it thicker at its weakest spot. The view marks it.")
+    }
+
+    /// Said when a sharp inner corner reads well above what the margin goes by (MPa both).
+    static func cornerLine(cornerStress: Double, awayStress: Double) -> String? {
+        guard cornerStress > 1.15 * awayStress else { return nil }
+        return "Right in the sharp inner corner the stress reads higher, about \(StrengthWeight.number(cornerStress, digits: 0...0)) MPa. "
+            + "No printed corner is that sharp, so the margin goes by the stress \(StrengthWeight.number(StressCorners.reach, digits: 1...1)) mm off it. A fillet there still helps."
     }
 
     /// Under every result: what kind of answer it is, and what it took for granted.
@@ -267,11 +276,32 @@ enum StressPanel {
     }
 
     /// Said while there are bolts in the part.
-    static let boltLine = "This tests the printed parts only. It doesn't test whether the bolts hold them together, or whether a bolt pulls out."
+    static let boltLine = "Bolts are taken as steel and done up tight. Not tested: whether one works loose or pulls out of the plastic."
+
+    /// How the bodies passed the load on, when they aren't all glued into one.
+    static func jointLines(_ o: StressOutcome) -> [String] {
+        var lines: [String] = []
+        if !o.steel.isEmpty { lines.append("Taken as steel: \(names(o.steel)).") }
+        if o.jointed { lines.append("Pins turn in their holes and stops only press. Play between them is taken as used up.") }
+        if o.balanced { lines.append("Nothing is fixed: the forces on it cancel out, as in a clamp.") }
+        if !o.leftOut.isEmpty { lines.append("Hidden, so left out: \(names(o.leftOut)).") }
+        return lines
+    }
+
+    /// "A, B and 3 more".
+    private static func names(_ all: [String]) -> String {
+        all.count > 4 ? all.prefix(3).joined(separator: ", ") + " and \(all.count - 3) more" : ListFormatter.localizedString(byJoining: all)
+    }
+
+    /// For a push by a distance: the force it took.
+    static func neededLine(_ o: StressOutcome, _ test: StressSetup?) -> String? {
+        guard let n = o.neededForce, let push = test?.pushes.first, push.byDistance else { return nil }
+        return "Moving it \(StrengthWeight.number(push.amount, digits: 0...2)) mm takes about \(newtons(n))."
+    }
 
     /// All the weights together, when there are several: two 2 kg weights read "2 kg" twice, but push with 4 kg.
     static func totalLine(_ pushes: [StressPush]) -> String? {
-        guard pushes.count > 1 else { return nil }
+        guard pushes.count > 1, pushes.allSatisfy({ !$0.turns && !$0.byDistance && $0.direction != .squeeze }) else { return nil }
         let total: String
         if pushes.allSatisfy({ $0.unit == .kilograms }) {
             total = StrengthWeight.words(pushes.reduce(0) { $0 + $1.amount }, .kilograms)
@@ -298,6 +328,9 @@ enum StressPanel {
         case .minusX: "To the left"
         case .plusY: "Toward the back"
         case .minusY: "Toward the front"
+        case .squeeze: "Squeeze"
+        case .turn: "Turn left"
+        case .turnBack: "Turn right"
         }
     }
 
@@ -321,7 +354,15 @@ enum StressPanel {
         case .unsupportedMaterial(let name): "\(name) is too soft to simulate this way."
         case .looseBody(let name): "\(name) is not fixed, and not joined to anything fixed. Fix one of its faces."
         case .meshFailed: "This shape couldn't be worked out. Under More options, set Detail to Coarse, or take out very small details."
+        case .touchesItself(let name): "\(name) has a spot where two parts of it only touch along a line, with nothing holding them together. "
+            + "Look for a cut that just reaches a wall, or two pieces that meet edge to edge, and make it cut through or overlap."
         case .goesAllRound: "This face goes all the way round — pick a direction."
+        case .swings(let name): "\(name) can still swing or slide: nothing stops it. Fix one of its faces, or add the part or the bolt that holds it."
+        case .midAir(let name, let under): "\(name) would be standing in mid-air: \(under) is under it, but nothing joins them. "
+            + "Join them with a pin, a bolt or touching faces, or click where \(name) is held, then Fixed here."
+        case .nothingToTurn: "Only a round face can be turned: a shaft or a hole. Pick one, or push another way."
+        case .distanceNotAlone: "A push measured in mm has to be the only weight. Take the others out, and turn Own weight off."
+        case .distanceMeetsNothing: "Those faces don't move that way under a push. Pick another direction, or another face."
         case .tipsOver: "It would tip over: the load is past the edge of what it stands on. Give it a wider foot, move the weight "
             + "over the foot, or if it is stuck or screwed down, click there, then Fixed here."
         case .barelyStands: "It hardly stands: so little of it would press on the desk that the test can't be trusted. Give it a wider foot, "

@@ -98,6 +98,8 @@ public enum VolumeMesher {
 /// What can go wrong in a stress test, each with a plain message in the app.
 public enum StressError: Error, Equatable, Sendable {
     case meshFailed(String)
+    /// A body whose sides only meet along a line somewhere (see SurfaceMesh.pinch): no detail setting helps, the shape has to change.
+    case touchesItself(String)
     case tooDetailed(estimated: Int)
     case notHeld
     case unstable
@@ -110,6 +112,16 @@ public enum StressError: Error, Equatable, Sendable {
     /// "Into the face" on faces that go all the way round (a whole hole, a shaft, a ball): their inward directions cancel
     /// out, so there is no one way to push.
     case goesAllRound
+    /// A body that can turn about its pin or slide off: nothing stops it that way.
+    case swings(String)
+    /// The part would stand in mid-air: what it rests on isn't joined to the first body, and the second is under it.
+    case midAir(String, String)
+    /// A turning force on faces that aren't round.
+    case nothingToTurn
+    /// A push by a distance next to another weight: only one of them can say how far things move.
+    case distanceNotAlone
+    /// Moving the faces that far takes no force: nothing resists.
+    case distanceMeetsNothing
     /// Standing on a desk, the load is past the outline of its feet.
     case tipsOver
     /// Standing on a desk, with so little of the feet pressing that what they do could not be settled.

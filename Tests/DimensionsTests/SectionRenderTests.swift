@@ -38,13 +38,14 @@ import simd
             let i = (y * width + x) * 4
             return (Int(bgra[i + 2]), Int(bgra[i + 1]), Int(bgra[i]))
         }
-        /// How much of the square around (x, y), `radius` pixels out, is the cut face (pink), 0...1.
+        /// How much of the square around (x, y), `radius` pixels out, is the cut face (pink on the first body, pale blue on the second), 0...1.
         func cutShare(_ x: Int, _ y: Int, radius: Int = 6) -> Double {
             var cut = 0, all = 0
             for j in max(0, y - radius)...min(height - 1, y + radius) {
                 for i in max(0, x - radius)...min(width - 1, x + radius) {
                     let c = color(i, j)
-                    if c.r > 150 && c.b > 130 && c.g < c.r - 20 && c.g < c.b - 15 { cut += 1 }
+                    let pink = c.r > 150 && c.b > 130 && c.g < c.r - 20 && c.g < c.b - 15, blue = c.b > 150 && (25...100).contains(c.b - c.r) && c.g > c.r + 10
+                    if pink || blue { cut += 1 }
                     all += 1
                 }
             }
@@ -151,6 +152,33 @@ import simd
         let q = renderer.camera.project(SIMD3(cut.w / cut.x, 0, 15), viewSize: view.bounds.size)!
         let scale = CGFloat(picture.width) / view.bounds.width
         #expect(picture.cutShare(Int(q.x * scale), Int(q.y * scale), radius: 12) > 0.5, "the middle of the cut cylinder is filled")
+    }
+
+    /// A bearing, a shaft and a lid cut open together were one pink patch.
+    @Test func partsCutOpenTogetherCanBeToldApart() async throws {
+        var d = CADDocument()
+        d.features = (0..<3).map { i in
+            Feature(id: "b\(i)", name: "Box\(i)", .primitive(PrimitiveFeature(kind: .box, plane: .xy, u: "\(30 + 20 * i) mm", v: "20 mm",
+                                                                             width: "20 mm", length: "40 mm", height: "30 mm")))
+        }
+        let model = DocumentModel(document: d)
+        try await settle(model)
+        model.clickRay = (SIMD3(50, -100, 100), simd_normalize(SIMD3(0, 1, -1)))
+        model.beginSection(.origin(.xz), title: "XZ plane")
+        model.setSectionOffset(-20)
+        if model.sectionClip.map({ abs($0.w / $0.y - 20) > 0.1 }) == true { model.setSectionOffset(20) }
+        let (picture, renderer, view) = try await render(model, name: "three", yaw: -.pi / 2, pitch: 0.3)
+        let scale = CGFloat(picture.width) / view.bounds.width
+        let means = [Float(30), 50, 70].map { x -> SIMD3<Double> in
+            let q = renderer.camera.project(SIMD3(x, 20, 15), viewSize: view.bounds.size)!
+            var sum = SIMD3<Double>.zero
+            for j in -15...15 { for i in -15...15 {
+                let c = picture.color(Int(q.x * scale) + i, Int(q.y * scale) + j)
+                sum += SIMD3(Double(c.r), Double(c.g), Double(c.b))
+            } }
+            return sum / 961
+        }
+        for (a, b) in [(0, 1), (1, 2), (0, 2)] { #expect(simd_distance(means[a], means[b]) > 25, "\(means)") }
     }
 
     @Test func theCutFaceIsRightInPerspectiveToo() async throws {

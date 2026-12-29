@@ -194,7 +194,9 @@ import Testing
         #expect(StressPanel.infillLine(fill(1)) == "Tested with Bambu Studio's print settings: solid (100 % infill).")
         #expect(StressPanel.infillLine(fill(0.15), known: false).contains("couldn't be read"))
         // Bambu Studio not there: the usual settings.
-        #expect(PrintFill(nil) == PrintFill(wallLoops: 2, lineWidth: 0.42, top: 1, bottom: 0.6, infill: 0.15))
+        var usual = PrintFill(wallLoops: 2, lineWidth: 0.42, top: 1, bottom: 0.6, infill: 0.15)
+        usual.uprightInfill = true  // a grid
+        #expect(PrintFill(nil) == usual)
     }
 
     /// The spike at the hold is left out of the margin, but said when it stands well above the rest.

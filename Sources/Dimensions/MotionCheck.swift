@@ -128,7 +128,7 @@ enum MotionCheck {
     static let halvings = 3
 
     static func run(_ document: CADDocument, parameter name: String, from: String, to: String, steps count: Int, pairs: [MotionSetup.Pair],
-                    keepMeshes: Bool = true, room: Double = slidingRoom, overlap: (KBody, KBody) throws -> (depth: Double, at: SIMD3<Double>)? = { try MotionCheck.overlap($0, $1) },
+                    keepMeshes: Bool = true, room: Double = slidingRoom, overlap: ((KBody, KBody) throws -> (depth: Double, at: SIMD3<Double>)?)? = nil,
                     apart: (KBody, KBody) throws -> KDistance = { try $0.distance(.body, to: $1, .body) },
                     stop: () -> Bool = { false }, progress: (Double) -> Void = { _ in }) throws -> MotionOutcome {
         guard let index = document.parameters.firstIndex(where: { $0.name == name }) else { throw Failure.noParameter(name) }
@@ -147,7 +147,25 @@ enum MotionCheck {
         let cache = RegenCache(), meshes = MeshCache()
         struct Key: Hashable { var a: ObjectIdentifier, b: ObjectIdentifier }
         enum Overlap { case apart, hit(depth: Double, at: SIMD3<Double>), failed }
-        var known: [Key: (KBody, KBody, Overlap)] = [:], distances: [Key: Double] = [:]  // `known` holds the bodies, so an id is not used again
+        // Both hold the bodies, so that an id is not used again.
+        var known: [Key: (KBody, KBody, Overlap)] = [:], distances: [Key: (KBody, KBody, Result<KDistance, any Error>)] = [:]
+        /// `apart`, asked once for the same two bodies: at every position it is wanted for what they share, for the gap that is
+        /// shown and for what lies between two positions, and most bodies stand still.
+        func apartOnce(_ a: KBody, _ b: KBody) throws -> KDistance {
+            if let seen = distances[Key(a: ObjectIdentifier(a), b: ObjectIdentifier(b))] { return try seen.2.get() }
+            if let seen = distances[Key(a: ObjectIdentifier(b), b: ObjectIdentifier(a))] {
+                var d = try seen.2.get()
+                swap(&d.a, &d.b)
+                return d
+            }
+            let d = Result { try apart(a, b) }
+            distances[Key(a: ObjectIdentifier(a), b: ObjectIdentifier(b))] = (a, b, d)
+            return try d.get()
+        }
+        func shared(_ a: KBody, _ b: KBody) throws -> (depth: Double, at: SIMD3<Double>)? {
+            if let overlap { return try overlap(a, b) }
+            return try MotionCheck.overlap(a, b, apart: apartOnce)
+        }
         var names: [FeatureID: String] = [:], hidden: [FeatureID] = []
         /// The bodies that are checked at one position, and how each is drawn.
         struct Look { var step: MotionOutcome.Step; var bodies: [BodyResult]; var drawn: [FeatureID: Mesh] }
@@ -183,7 +201,7 @@ enum MotionCheck {
                 let key = Key(a: ObjectIdentifier(a.body), b: ObjectIdentifier(b.body))
                 let found: Overlap
                 if let seen = known[key]?.2 { found = seen } else {
-                    do { found = try overlap(a.body, b.body).map { .hit(depth: $0.depth, at: $0.at) } ?? .apart } catch { found = .failed }
+                    do { found = try shared(a.body, b.body).map { .hit(depth: $0.depth, at: $0.at) } ?? .apart } catch { found = .failed }
                     known[key] = (a.body, b.body, found)
                 }
                 switch found {
@@ -195,7 +213,7 @@ enum MotionCheck {
             var unmeasured: [MotionSetup.Pair] = []
             let gaps = pairs.compactMap { pair -> MotionOutcome.Gap? in
                 guard let a = r.body(pair.a), let b = r.body(pair.b) else { return nil }
-                guard let d = try? apart(a, b) else { unmeasured.append(pair); return nil }
+                guard let d = try? apartOnce(a, b) else { unmeasured.append(pair); return nil }
                 // Inside each other there is no gap, whatever lies between their surfaces.
                 let clash = clashes.contains { $0.pair.joins(pair.a, pair.b) }
                 return .init(pair: pair, distance: clash ? 0 : d.distance, a: d.a, b: d.b)
@@ -213,11 +231,7 @@ enum MotionCheck {
         func distance(_ a: KBody, _ b: KBody, within reach: Double) throws -> Double {
             guard let ba = a.bounds, let bb = b.bounds else { throw OverlapFailed() }
             guard simd_reduce_max(simd_max(ba.min, bb.min) - simd_min(ba.max, bb.max)) < reach else { return .infinity }
-            let key = Key(a: ObjectIdentifier(a), b: ObjectIdentifier(b))
-            if let seen = distances[key] { return seen }
-            let d = try apart(a, b).distance
-            distances[key] = d
-            return d
+            return try apartOnce(a, b).distance
         }
         /// The pairs that move past each other from `p` to `c` and clash at neither: how far they move and their distance at both.
         func passing(_ p: Look, _ c: Look, only: Set<MotionSetup.Pair>? = nil) throws
@@ -256,7 +270,7 @@ enum MotionCheck {
         // and halfway again. What clashes there becomes a step of its own.
         var extra = max(40, 2 * count)
         func between(_ p: Look, _ c: Look, _ near: [(pair: MotionSetup.Pair, move: Double, before: Double, after: Double)],
-                     _ level: Int) throws -> [MotionOutcome.Step] {
+                     _ level: Int, _ done: ClosedRange<Double>) throws -> [MotionOutcome.Step] {
             let suspects = Set(near.filter { $0.before + $0.after < $0.move - 1e-4 }.map(\.pair))
             guard !suspects.isEmpty, level < halvings, extra > 0 else { return [] }
             extra -= 1
@@ -272,8 +286,11 @@ enum MotionCheck {
             }.map(\.pair))
             let left = suspects.subtracting(steady)
             guard !left.isEmpty else { return [] }
-            return try between(p, middle, passing(p, middle, only: left), level + 1)
-                + between(middle, c, passing(middle, c, only: left), level + 1)
+            // (`done`: the share of the whole check this stretch is, for the bar to go on while it is looked at more closely.)
+            let half = (done.lowerBound + done.upperBound) / 2
+            let before = try between(p, middle, passing(p, middle, only: left), level + 1, done.lowerBound...half)
+            progress(half)
+            return try before + between(middle, c, passing(middle, c, only: left), level + 1, half...done.upperBound)
         }
 
         /// Two bodies that touch while they slide: held in between, with no room to print them, rather than one resting on the
@@ -281,7 +298,7 @@ enum MotionCheck {
         /// nudge can't be worked out.
         func hemmedIn(_ a: KBody, _ b: KBody, along way: SIMD3<Double>?) throws -> Bool {
             let nudge = 0.9 * room
-            func hits(_ d: SIMD3<Double>) throws -> Bool { try overlap(a.translated(d), b) != nil }
+            func hits(_ d: SIMD3<Double>) throws -> Bool { try shared(a.translated(d), b) != nil }
             let axes = [SIMD3<Double>(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1)].filter { axis in
                 guard let way, simd_length(way) > 1e-9 else { return true }
                 return abs(simd_dot(simd_normalize(way), axis)) < 0.9
@@ -293,12 +310,30 @@ enum MotionCheck {
             }
         }
 
+        /// A bought part that something turns in or with is meant to sit tight: a bearing on its shaft, a nut in its pocket. (One
+        /// that a printed piece slides along still needs its room.)
+        func turnsInBoughtPart(_ pair: MotionSetup.Pair, _ p: Look, _ c: Look) -> Bool {
+            guard document.isReference(pair.a) || document.isReference(pair.b) else { return false }
+            return [pair.a, pair.b].contains { id in
+                guard let m0 = p.drawn[id], let m1 = c.drawn[id] else { return false }
+                let s = Shift(m0, m1)
+                return s.most > 1e-3 && s.all == nil
+            }
+        }
+
+        /// The bodies with a thread cut or grown on them.
+        let threaded = Set(document.activeFeatures.compactMap { f -> FeatureID? in if case .thread(let t) = f.kind { t.face.body } else { nil } })
+        /// Two threads screwed into each other have their play sideways: square to their sides, which lean 60°, it is half as much.
+        func roomNeeded(_ pair: MotionSetup.Pair) -> Double { threaded.contains(pair.a) && threaded.contains(pair.b) ? 0.5 * room : room }
+
         var out: [MotionOutcome.Step] = [], moved: Set<FeatureID> = [], tight: [MotionSetup.Pair: MotionOutcome.Tight] = [:]
         var resting: Set<MotionSetup.Pair> = []
         var first: Look?, last: Look?, compared = false
         for k in 0...count {
             var now = try look(start + (end - start) * Double(k) / Double(count))
             unmeasured = []
+            let share = 1 / Double(count + 1), seen = (Double(k) + 0.5) * share
+            progress(seen)
             if !compared { compared = !pairsToCheck(now.bodies).isEmpty }
             if let first {
                 for b in now.bodies where !moved.contains(b.id) {
@@ -308,9 +343,13 @@ enum MotionCheck {
             }
             if let last {
                 let near = try passing(last, now)
-                for n in near where max(n.before, n.after) < room - 1e-3 && abs(n.after - n.before) < 0.25 * n.move && !resting.contains(n.pair) {
+                // (Within a tenth is what a print does anyway: a gear's 0.19 mm is no warning where 0.2 mm is asked for.)
+                for n in near where max(n.before, n.after) < 0.9 * roomNeeded(n.pair) && abs(n.after - n.before) < 0.25 * n.move && !resting.contains(n.pair) {
+                    if turnsInBoughtPart(n.pair, last, now) { continue }
                     // Hardly any room, and not from closing in on a stop: they slide past each other this close.
-                    let (d, v) = n.after < n.before ? (n.after, now.step.value) : (n.before, last.step.value)
+                    // Touching at one end only is a seat it leaves or comes to, a lid on its shoulder: the room is what the other end has.
+                    let closer = (min(n.before, n.after) < touching) == (max(n.before, n.after) < touching) ? n.after < n.before : n.after >= n.before
+                    let (d, v) = closer ? (n.after, now.step.value) : (n.before, last.step.value)
                     if d < touching, tight[n.pair]?.distance ?? .infinity >= touching {
                         func body(_ l: Look, _ id: FeatureID) -> KBody? { l.bodies.first { $0.id == id }?.body }
                         guard let a = body(now, n.pair.a), let b = body(now, n.pair.b), let a0 = last.drawn[n.pair.a], let a1 = now.drawn[n.pair.a],
@@ -322,7 +361,7 @@ enum MotionCheck {
                     }
                     if d < tight[n.pair]?.distance ?? .infinity { tight[n.pair] = .init(pair: n.pair, distance: d, value: v) }
                 }
-                out += try between(last, now, near, 0)
+                out += try between(last, now, near, 0, seen...(seen + 0.5 * share))
                 now.step.unmeasured += unmeasured.subtracting(now.step.unmeasured).sorted { ($0.a, $0.b) < ($1.a, $1.b) }
             }
             out.append(now.step)
@@ -331,6 +370,13 @@ enum MotionCheck {
             progress(Double(k + 1) / Double(count + 1))
         }
         guard out.contains(where: { $0.bodies.count > 1 }) else { throw Failure.tooFewBodies }
+        // Something rebuilt at every position that looks the same at all of them may go a whole turn from one to the next.
+        if let first, let last, first.bodies.contains(where: { b in !moved.contains(b.id) && last.bodies.first { $0.id == b.id }?.body !== b.body }) {
+            let part = try look(start + (end - start) * 0.37 / Double(count), only: [])
+            for b in part.bodies where !moved.contains(b.id) {
+                if let m0 = first.drawn[b.id], let m1 = part.drawn[b.id], Shift(m0, m1).most > 1e-3 { moved.insert(b.id) }
+            }
+        }
         var made = MotionOutcome(parameter: name, unit: unit, steps: out, names: names,
                                  references: Set(names.keys.filter { document.isReference($0) }), skipped: hidden, moved: moved,
                                  tight: tight.values.sorted { ($0.distance, $0.pair.a, $0.pair.b) < ($1.distance, $1.pair.a, $1.pair.b) },
@@ -385,9 +431,14 @@ enum MotionCheck {
     }
 
     /// Where two bodies are in the same place: how deep and where; nil when they are apart or only touch. Throws when it can't be told.
-    static func overlap(_ a: KBody, _ b: KBody, volume: (KBody) throws -> Double = { try $0.measuredVolume() }) throws -> (depth: Double, at: SIMD3<Double>)? {
+    static func overlap(_ a: KBody, _ b: KBody, apart: (KBody, KBody) throws -> KDistance = { try $0.distance(.body, to: $1, .body) },
+                        volume: (KBody) throws -> Double = { try $0.measuredVolume() }) throws -> (depth: Double, at: SIMD3<Double>)? {
         guard let ba = a.bounds, let bb = b.bounds else { throw OverlapFailed() }
         guard simd_reduce_min(simd_min(ba.max, bb.max) - simd_max(ba.min, bb.min)) > touching else { return nil }
+        // What two threads share takes seconds to work out. Not needed when their distance is more than a hair and, as drawn (each within
+        // 0.05 mm of the real thing), they don't meet either: the one can miss a place where curves meet, the other can't.
+        if let d = try? apart(a, b).distance, d >= 0.1, let ma = try? a.viewMesh(), let mb = try? b.viewMesh(),
+           MeshGap.clear(ma, mb, by: 0.02) { return nil }
         let common = try a.boolean(b, SK_COMMON)
         // (Not `isEmpty`: that also says yes to a body it can't measure.)
         let shared = try volume(common)
@@ -398,7 +449,10 @@ enum MotionCheck {
         var best: (depth: Double, at: SIMD3<Double>)?
         for lump in lumps.isEmpty ? [common] : lumps {
             guard let m = try? lump.tessellate(), m.positions.count >= 9 else { throw OverlapFailed() }
-            let depth = thickness(m)
+            // A flat piece is never thicker than three times its volume over half its surface. One that is curls round (a thread
+            // biting all along its turns): there the thickness of the curl itself counts, not how wide the whole curl is.
+            let across = thickness(m), slab = surface(m) > 0 ? 2 * ((try? volume(lump)) ?? 0) / surface(m) : 0
+            let depth = slab > 0 && across > 3.3 * slab ? slab : across
             if depth > touching, depth > best?.depth ?? 0 {
                 var lo = SIMD3<Double>(repeating: .infinity), hi = -lo
                 for i in stride(from: 0, to: m.positions.count, by: 3) {
@@ -409,6 +463,14 @@ enum MotionCheck {
             }
         }
         return best
+    }
+
+    private static func surface(_ m: Mesh) -> Double {
+        func p(_ i: UInt32) -> SIMD3<Double> { let k = Int(i) * 3; return SIMD3(Double(m.positions[k]), Double(m.positions[k + 1]), Double(m.positions[k + 2])) }
+        return stride(from: 0, to: m.indices.count - 2, by: 3).reduce(0) { sum, t in
+            let a = p(m.indices[t])
+            return sum + simd_length(simd_cross(p(m.indices[t + 1]) - a, p(m.indices[t + 2]) - a)) / 2
+        }
     }
 
     /// How thick a shape is the way it is thinnest, looking along the axes and square to its faces.
@@ -430,13 +492,16 @@ enum MotionCheck {
 
     /// A value as a parameter's expression.
     static func expression(_ v: Double, _ unit: UnitKind) -> String {
-        let n = String(format: "%.6f", v)
+        let n = String(format: "%.6f", shown(v, unit))
         return switch unit {
         case .length: "\(n) mm"
         case .angle: "\(n) deg"
         default: n
         }
     }
+
+    /// A value as people read it: angles are worked with in radians and said in degrees.
+    static func shown(_ v: Double, _ unit: UnitKind) -> Double { unit == .angle ? v * 180 / .pi : v }
 
     // MARK: in words
 
@@ -449,7 +514,7 @@ enum MotionCheck {
     static func words(_ x: Double, _ unit: UnitKind) -> String {
         switch unit {
         case .length: "\(number(x)) mm"
-        case .angle: "\(number(x))°"
+        case .angle: "\(number(shown(x, unit)))°"
         default: number(x)
         }
     }
@@ -459,8 +524,14 @@ enum MotionCheck {
         o.compared && !o.moved.isEmpty && !o.clashes && !o.problems && o.tight.isEmpty && o.skipped.isEmpty
     }
 
-    /// How far the piece has gone at a step, from where it started.
-    static func gone(_ step: Int, _ o: MotionOutcome) -> String { words(abs(o.steps[step].value - o.steps[0].value), o.unit) }
+    /// Where the piece is at a step: how far it has gone when it started at 0, else the value itself.
+    static func gone(_ step: Int, _ o: MotionOutcome) -> String {
+        words(startsAtZero(o) ? abs(o.steps[step].value) : o.steps[step].value, o.unit)
+    }
+
+    /// Then "after 6 mm" says it; from −20° it would be read as the position.
+    private static func startsAtZero(_ o: MotionOutcome) -> Bool { abs(shown(o.steps.first?.value ?? 0, o.unit)) < 1e-6 }
+    private static func from(_ step: Int, _ o: MotionOutcome) -> String { (startsAtZero(o) ? "after " : "from ") + gone(step, o) }
 
     /// The two bodies by name, what moves into the other first; a reference body stands still.
     private static func inOrder(_ pair: MotionSetup.Pair, _ o: MotionOutcome) -> (String, String) {
@@ -481,7 +552,7 @@ enum MotionCheck {
         return switch (from.first == 0, to.last == o.steps.count - 1) {
         case (true, true): "\(a) and \(b) are \(by) into each other the whole way"
         case (true, false): "\(a) and \(b) are already \(by) into each other before anything moves, until \(end)"
-        case (false, true): "\(a) hits \(b) after \(first) and goes \(by) into it"
+        case (false, true): "\(a) hits \(b) \(Self.from(from.first, o)) and goes \(by) into it"
         case (false, false): "\(a) hits \(b) \(from.first == to.last ? "at \(first)" : "between \(first) and \(end)"), \(by) deep"
         }
     }
@@ -516,7 +587,7 @@ enum MotionCheck {
         if o.moved.isEmpty { return "\(o.parameter) doesn't move any piece. Choose another under What moves. These are inside each other anyway:" }
         let (a, b) = inOrder(first.pair, o), all = hits.count > 1 ? ". \(hits.count) pairs hit in all." : ""
         if at == 0 { return "\(a) and \(b) are inside each other before anything moves\(all)" }
-        return "\(a) hits \(b) \(hits.count > 1 ? "first, " : "")after \(gone(at, o))\(all)"
+        return "\(a) hits \(b) \(hits.count > 1 ? "first, " : "")\(startsAtZero(o) ? "after" : "at") \(gone(at, o))\(all)"
     }
 
     static func verdict(_ o: MotionOutcome) -> String {
@@ -526,12 +597,14 @@ enum MotionCheck {
             return o.moved.isEmpty ? "\(still). \(line)" : line
         }
         if o.moved.isEmpty { return "\(still). Choose another under What moves." }
-        let a = o.lead.map(o.name) ?? "The moving piece", way = gone(o.steps.count - 1, o)
+        let a = o.lead.map(o.name) ?? "The moving piece"
+        let range = "from \(gone(0, o)) to \(gone(o.steps.count - 1, o))", way = startsAtZero(o) ? gone(o.steps.count - 1, o) : range
         if !o.compared {
             return "Nothing to check \(a) against: " + (o.skipped.isEmpty ? "all these pieces are for reference only" : "the other pieces are hidden")
         }
-        if o.problems { return "No hits found in \(way), but some positions couldn't be checked" }
-        if !o.tight.isEmpty { return "\(a) hits nothing in \(way), but will probably stick when printed" }
+        let within = (startsAtZero(o) ? "in " : "") + way
+        if o.problems { return "No hits found \(within), but some positions couldn't be checked" }
+        if !o.tight.isEmpty { return "\(a) hits nothing \(within), but will probably stick when printed" }
         return o.skipped.isEmpty ? "\(a) moves \(way) without hitting anything" : "\(a) moves \(way) and hits none of the pieces you can see"
     }
 

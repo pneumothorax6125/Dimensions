@@ -254,7 +254,7 @@ struct DocumentWindow: View {
                              visualStyle: model.shownStyle, printPreview: model.printPreview,
                              printLayer: model.printLayer, printNozzle: model.printNozzle,
                              renderSettings: model.renderView ? model.renderSettings : nil, studioLook: studioLook,
-                             printedRevision: model.printedModel.revision,
+                             printedRevision: model.printedModel.revision, supports: model.shownSupports,
                              spinning: model.renderView && model.renderSpinning && model.sketchSession == nil,
                              sectionPlane: model.sectionClip, explodeOffsets: model.explodeOffsets, sketchSlice: model.sketchSlicePlane,
                              showGrid: model.hasOwnGridSetting ? model.workspaceShowsGrid : showGrid, gridSetting: "\(unitSystem.rawValue)/\(gridSizeMetric)/\(gridSizeUS)", sketchPaper: sketchPaper, showAxes: showAxes && model.sketchSession == nil, showConstraints: showConstraints,
@@ -506,15 +506,19 @@ extension View {
     }
 }
 
+/// The bottom line: a pill for each thing it says. What the mouse does or the tool wants at the left, what is known of the part
+/// (what is picked, whether it fits the bed, its weight) at the right.
 struct StatusBar: View {
     let model: DocumentModel
 
     var body: some View {
-        HStack(spacing: DS.Spacing.space5) {
-            if model.pendingTool == .pattern { patternPicker }
-            message
-                .lineLimit(1)
-                .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: DS.Spacing.space3) {
+            if model.pendingTool == .pattern { patternPicker.statusPill() }
+            if !saysNothing { message.lineLimit(1).statusPill().layoutPriority(1) }  // the first to be cut short in a narrow window
+            Spacer(minLength: 0)
+            #if os(macOS)
+            BedVerdictPill(model: model).layoutPriority(2)
+            #endif
             Group {
                 if !model.selection.isEmpty, model.workspace != .mold, model.workspace != .split { Text("\(model.selection.count) selected") }
                 if let ai = model.aiActivity { Label("AI is editing the model · \(ai)", systemImage: "sparkles").foregroundStyle(.tint) }
@@ -537,24 +541,24 @@ struct StatusBar: View {
                     if model.stressRunning || model.motion.running { ProgressView().controlSize(.small) }
                     Text(model.testMode == .motion ? MotionToolbar.statusText(model) : StrengthToolbar.statusText(model)).foregroundStyle(.secondary)
                     #endif
-                } else if model.workspace == .print {
-                    Text(PrintToolbar.statusText(model)).foregroundStyle(.secondary)
-                        .help("The shown bodies' estimated weight, with \(PrintCheckPanel.settingsText(of: model)). A slicer's number can differ by a fifth.")
-                } else if model.result != nil {
-                    if let grams = model.filamentGrams() {
-                        Text("about \(PrintCheckPanel.gramsText(grams)) of \(model.filamentLabel)")
-                            .foregroundStyle(.secondary)
-                            .help("The shown bodies' estimated weight, with \(PrintCheckPanel.settingsText(of: model)). A slicer's number can differ by a fifth.")
-                    }
+                } else if model.workspace == .print || model.result != nil && !model.printBodies.isEmpty {
+                    // The same words everywhere, so Design can't say another weight than Print.
+                    Text(PrintToolbar.statusText(model)).foregroundStyle(.secondary).help(PrintToolbar.statusHelp(model))
                 }
             }
             .lineLimit(1)
             .fixedSize()
+            .statusPill()  // on a Group: each of them gets its own
+            .layoutPriority(3)
         }
-        .font(.callout)
-        .padding(.horizontal, DS.Spacing.space5)
         .frame(height: DS.ControlHeight.large)
-        .panelMaterial(in: .capsule)
+    }
+
+    /// Whether the hint has no words now, as in Print and Test before there is a body: no empty pill then.
+    private var saysNothing: Bool {
+        if model.workspace == .split { return model.splitStatusText.isEmpty }
+        if model.workspace == .mold { return model.moldStatusText.isEmpty }
+        return model.idleHint.isEmpty && model.sketchSession == nil && !model.isPickingSketchPlane && model.pendingTool == nil && model.hovered == nil
     }
 
     /// The Pattern tool's choices: what to repeat, and whether the next click picks that or the axis.
@@ -590,12 +594,12 @@ struct StatusBar: View {
             Text(verbatim: Hint.toolText("\(tool.rawValue): \(prompt) · Esc to cancel"))
         } else if model.holeMoveStart != nil || model.hovered == .moveHandle {
             Text(model.previewInvalid ? "The hole doesn't fit there · let go to keep it where it was"
-                                      : "Drag the orange dot to move the hole · it snaps to the face's centre lines")
+                                      : "Drag the dot to move the hole · it snaps to the face's centre lines")
                 .foregroundStyle(model.previewInvalid ? Color.red : Color.secondary)
         } else if let h = model.dragHandle, model.hovered == nil || model.hovered?.kind == .handle {
             Text(model.previewInvalid ? "That size doesn't fit · the previous one is kept"
                                       : model.selectedHole != nil
-                                        ? "Drag the orange dot to move the hole, or an arrow to change its depth or diameter · Tab moves between the fields"
+                                        ? "Drag the dot to move the hole, or an arrow to change its depth or diameter · Tab moves between the fields"
                                         : model.manipulatedFeature != nil
                                         ? "Drag an arrow, square or ring dot · or type the \(h.label.lowercased()) in the field"
                                         : h.dial != nil && model.selectedIsDraft
@@ -607,10 +611,10 @@ struct StatusBar: View {
                                         : h.dial != nil
                                         ? "Drag the dot round the arc to taper the sides, or click it and type the angle · negative narrows, positive widens"
                                         : model.selectedIsTwist
-                                        ? "Drag the orange arrow to change the length, or type it in the field next to it · the dot at the far end sets the turn"
+                                        ? "Drag the arrow to change the length, or type it in the field next to it · the dot at the far end sets the turn"
                                         : model.showsDial
-                                        ? "Drag the orange arrow to change the \(h.label.lowercased()), or type it in the field next to it · the dot on the arc tapers the sides"
-                                        : "Drag the orange arrow to change the \(h.label.lowercased()), or type it in the field next to it")
+                                        ? "Drag the arrow to change the \(h.label.lowercased()), or type it in the field next to it · the dot on the arc tapers the sides"
+                                        : "Drag the arrow to change the \(h.label.lowercased()), or type it in the field next to it")
                 .foregroundStyle(model.previewInvalid ? Color.red : Color.secondary)
         } else if !model.selectedProfiles.isEmpty, model.hovered == nil {
             hintText("Press E to extrude the selected profile\(model.selectedProfiles.count == 1 ? "" : "s"), or pick another tool")
@@ -624,7 +628,61 @@ struct StatusBar: View {
     }
 }
 
+private extension View {
+    /// One pill of the bottom line, in the material of the toolbar's groups.
+    func statusPill() -> some View {
+        font(.callout)
+            .padding(.horizontal, DS.Spacing.space5)
+            .frame(height: DS.ControlHeight.large)
+            .floatingMaterial(in: .capsule)
+    }
+}
+
+#if os(macOS)
+/// Whether the part fits the printer's bed and the room it leaves, while the bed is shown.
+private struct BedVerdictPill: View {
+    let model: DocumentModel
+    /// Read so that the words follow the printer chosen, also between two with the same bed.
+    @AppStorage(Preferences.printer) private var printerID = Preferences.defaultPrinterID
+
+    var body: some View {
+        let _ = printerID
+        if let verdict = model.bedVerdict {
+            Label(verdict.text, systemImage: verdict.fits ? "checkmark.circle" : "exclamationmark.triangle")
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .foregroundStyle(verdict.fits ? Color.secondary : Color.red)
+                .help(verdict.text)
+                .statusPill()
+        }
+    }
+}
+#endif
+
 // MARK: - Sidebar
+
+/// The parameters with their header: the Versions menu, and buttons for a folder and a parameter. In Design and in Print.
+struct ParametersPanel: View {
+    @Bindable var model: DocumentModel
+
+    var body: some View {
+        SidebarPanel(title: "Parameters", open: $model.parametersOpen, accessory: {
+            HStack(spacing: 2) {
+                VersionsMenu(model: model)
+                HeaderIconButton(systemImage: "folder.badge.plus", help: "Add a folder") {
+                    model.parametersOpen = true
+                    model.pendingParameterFolderRename = model.newParameterFolder()
+                }
+                HeaderIconButton(systemImage: "plus", help: "Add a parameter") {
+                    model.parametersOpen = true  // show the new one
+                    model.addParameterToName()
+                }
+            }
+        }) {
+            ParametersList(model: model)
+        }
+    }
+}
 
 /// The left column: the browser and the parameters, two glass panels that each fold up to their header. The
 /// panel that stays open takes the room the other gives up, and the heights animate together.
@@ -668,21 +726,7 @@ struct Sidebar: View {
                 .frame(height: h.browser)
                 .tutorialSpot("browser", cornerRadius: DS.Radius.window, outset: 0, filled: false)
                 divider(room: max(geo.size.height - Panel.inset, 1), browserHeight: h.browser)
-                SidebarPanel(title: "Parameters", open: $model.parametersOpen, accessory: {
-                    HStack(spacing: 2) {
-                        VersionsMenu(model: model)
-                        HeaderIconButton(systemImage: "folder.badge.plus", help: "Add a folder") {
-                            model.parametersOpen = true
-                            model.pendingParameterFolderRename = model.newParameterFolder()
-                        }
-                        HeaderIconButton(systemImage: "plus", help: "Add a parameter") {
-                            model.parametersOpen = true  // show the new one
-                            model.addParameterToName()
-                        }
-                    }
-                }) {
-                    ParametersList(model: model)
-                }
+                ParametersPanel(model: model)
                 .frame(height: h.parameters)
                 .tutorialSpot("parameters", cornerRadius: DS.Radius.window, outset: 0, filled: false)
                 Spacer(minLength: 0)
@@ -834,6 +878,7 @@ struct ParametersList: View {
     @State private var selection: String?
     /// The parameter whose value field has the keyboard.
     @State private var focused: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The folder being named in place, and the folders the user has closed.
     @State private var renamingFolder: String?
@@ -877,7 +922,8 @@ struct ParametersList: View {
         tag.hasPrefix(Self.folderTag) ? String(tag.dropFirst(Self.folderTag.count)) : nil
     }
 
-    private func row(_ p: Parameter) -> some View {
+    /// `lit`: the parameters that shape what is picked.
+    private func row(_ p: Parameter, _ lit: Set<String>) -> some View {
         ParameterRow(model: model, parameter: p, selected: false,
                          active: focused == p.name || renaming == p.name, renaming: renamingBinding(p.name),
                          valueFocused: focusBinding(p.name), tabbed: { moveFocus(from: p.name, backwards: $0) },
@@ -898,29 +944,39 @@ struct ParametersList: View {
                     Divider()
                     Button("Delete", role: .destructive) { model.askThenRemoveParameter(p.name) }
                 }
-                .listRowBackground(Color.clear)
+                .listRowBackground(SelectedRowBackground(on: false, highlighted: lit.contains(p.name)))
     }
 
     var body: some View {
+        let lit = model.pickedParameters
         VStack(spacing: 0) {
             if !model.document.parameters.isEmpty { searchField }
-            list
+            ScrollViewReader { proxy in
+                list(lit)
+                    .onChange(of: lit) {
+                        // Below the fold it would light up unseen. Not while one is being typed in: its row would move away.
+                        guard focused == nil, renaming == nil, let first = model.document.parameters.first(where: { lit.contains($0.name) }) else { return }
+                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { proxy.scrollTo(first.id) }
+                    }
+            }
         }
+        .onChange(of: focused ?? renaming) { model.focusedParameter = focused ?? renaming }
+        .onDisappear { model.focusedParameter = nil }
     }
 
-    private var list: some View {
+    private func list(_ lit: Set<String>) -> some View {
         List(selection: $selection) {
             if query.trimmingCharacters(in: .whitespaces).isEmpty {
                 ForEach(model.document.parameterSubfolders(of: nil)) { folder in
                     ParameterFolderNode(model: model, folder: folder, closed: $closedFolders, renaming: $renamingFolder,
-                                        selected: selection, row: row, drop: drop)
+                                        selected: selection, lit: lit, row: { row($0, lit) }, drop: drop)
                 }
                 ForEach(model.document.parameters.filter { model.document.parameterFolder(of: $0.name) == nil }) { p in
-                    row(p).panelRowInsets()
+                    row(p, lit).panelRowInsets()
                 }
             } else {
                 let found = Self.matching(model.document.parameters, query: query)
-                ForEach(found) { p in row(p).panelRowInsets() }
+                ForEach(found) { p in row(p, lit).panelRowInsets() }
                 if found.isEmpty {
                     Text("No parameter matches “\(query)”")
                         .font(.caption).foregroundStyle(.secondary)
@@ -1031,6 +1087,8 @@ struct ParameterFolderNode<Row: View>: View {
     @Binding var closed: Set<String>
     @Binding var renaming: String?
     let selected: String?
+    /// The parameters that shape what is picked: a closed folder lights up for the ones inside it.
+    let lit: Set<String>
     let row: (Parameter) -> Row
     let drop: ([BrowserDrag], String?) -> Bool
 
@@ -1043,7 +1101,7 @@ struct ParameterFolderNode<Row: View>: View {
         DisclosureGroup(isExpanded: expanded) {
             ForEach(model.document.parameterSubfolders(of: folder.id)) { child in
                 ParameterFolderNode(model: model, folder: child, closed: $closed, renaming: $renaming,
-                                    selected: selected, row: row, drop: drop)
+                                    selected: selected, lit: lit, row: row, drop: drop)
             }
             ForEach(model.document.parameters.filter { model.document.parameterFolder(of: $0.name) == folder.id }) { row($0) }
         } label: {
@@ -1060,6 +1118,8 @@ struct ParameterFolderNode<Row: View>: View {
             }
             .draggable(BrowserDrag(folder: folder.id))
             .browserDropDestination { drop($0, folder.id) }
+            .listRowBackground(SelectedRowBackground(on: false, highlighted: closed.contains(folder.id)
+                && !lit.isDisjoint(with: model.document.parameterNames(inTree: folder.id))))
         }
         .panelRowInsets()
         .tag("folder:" + folder.id)
@@ -1280,6 +1340,7 @@ struct BrowserList: View {
         if let b = model.bodies.first(where: { $0.id == id }) {
             BrowserRow(name: b.name, hidden: model.isHidden(b.id), selected: currentTags.contains(Self.bodyTag + b.id),
                        toggle: { model.setHidden([b.id], !model.isHidden(b.id)) },
+                       reference: model.isReference(b.id) && !model.document.isBoltPart(b.id),
                        locked: model.isLocked(b.id), toggleLock: { model.setLocked([b.id], !model.isLocked(b.id)) },
                        renaming: renamingBinding(b.id), rename: { model.renameBody(b.id, to: $0) }) {
                 Image(systemName: "cylinder")
@@ -1428,7 +1489,7 @@ struct BrowserList: View {
         Button("Move or Rotate Body") { model.move(bodies: [id]) }.disabled(model.isLocked(id))
         Button("Scale Body") { model.scale(bodies: [id]) }.disabled(model.isLocked(id))
         Button("Rename Body") { renaming = id }
-        Button(DesignTool.separateTitle) { model.splitIntoParts(bodies: [id]) }.disabled(model.isLocked(id))
+        Button(DesignTool.separateTitle) { model.splitIntoParts(bodies: [id]) }.disabled(model.isLocked(id) || !model.hasLooseParts(id))
         Button("Colour & Filament…") { model.openAppearance(for: id) }
         Toggle("For Reference Only", isOn: Binding(get: { model.isReference(id) }, set: { model.setReference([id], $0) }))
             .disabled(model.document.isBoltPart(id))
@@ -1487,12 +1548,15 @@ struct BrowserList: View {
             Button("Move or Rotate Bodies") { model.move(bodies: free) }.disabled(free.isEmpty)
             Button("Scale Bodies") { model.scale(bodies: free) }.disabled(free.isEmpty)
             Button("Colour & Filament…") { model.openAppearance(for: free) }.disabled(free.isEmpty)
-            Button(DesignTool.separateTitle) { model.splitIntoParts(bodies: free) }.disabled(free.isEmpty)
+            Button(DesignTool.separateTitle) { model.splitIntoParts(bodies: free) }.disabled(!free.contains(where: model.hasLooseParts))
             Divider()
             Button("Hide Bodies") { model.setHidden(list, true) }
             Button("Show Bodies") { model.setHidden(list, false) }
             Button("Lock Bodies") { model.setLocked(list, true) }
             Button("Unlock Bodies") { model.setLocked(list, false) }
+            Toggle("For Reference Only", isOn: Binding(get: { list.allSatisfy(model.isReference) }, set: { model.setReference(list, $0) }))
+                .disabled(list.allSatisfy(model.document.isBoltPart))
+                .help(DocumentModel.referenceHelp(bolt: list.allSatisfy(model.document.isBoltPart)))
             moveMenu(list)
             Menu("Export Bodies") {
                 Button("STL…") { model.export(bodies: list, format: .stl) }
@@ -1634,6 +1698,8 @@ struct BrowserRow<Icon: View>: View {
     /// On the accent colour (`SelectedRowBackground`).
     var selected = false
     let toggle: () -> Void
+    /// A body marked For Reference Only, which the row says.
+    var reference = false
     /// Whether it is locked, and the padlock's action; nil for what can't be locked (planes, canvases).
     var locked: Bool?
     var toggleLock: (() -> Void)?
@@ -1650,7 +1716,11 @@ struct BrowserRow<Icon: View>: View {
                 Text(name)
             }
             Spacer(minLength: DS.Spacing.labelGap)
-            RowEndButtons(locked: locked, toggleLock: toggleLock, hidden: hidden, toggleHidden: toggle)
+            if reference, !renaming {
+                Text("Reference").font(.subheadline).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                    .help("For reference only: never printed or exported. Right-click to change it")
+            }
+            RowEndButtons(locked: locked,toggleLock: toggleLock, hidden: hidden, toggleHidden: toggle)
         }
         .rowInk(hidden: hidden, selected: selected)
     }
@@ -2079,6 +2149,7 @@ struct ParameterRow: View {
     private func beginScrub() {
         let q = model.result?.parameters.values[parameter.name]?.value ?? 0
         scrub = Scrub(value: parameter.unit == .angle ? q * 180 / .pi : q, unit: parameter.unit)
+        model.focusedParameter = parameter.name
     }
 
     private func moveScrub(by dx: CGFloat, _ flags: NSEvent.ModifierFlags) {
@@ -2093,6 +2164,7 @@ struct ParameterRow: View {
     private func endScrub() {
         guard let s = scrub else { return }
         scrub = nil
+        if !valueFocused { model.focusedParameter = nil }
         if s.expression == parameter.expression { model.cancelParameterPreview() }  // drop the preview
         else { model.setParameter(parameter.name, expression: s.expression) }
     }
@@ -2170,7 +2242,7 @@ struct ParameterRow: View {
                 .font(.caption)
                 .help("This size is a guess. You are told before you export or open the part in Bambu Studio")
             }
-            let users = model.document.features(using: parameter.name).map(\.name)
+            let users = model.document.users(ofParameter: parameter.name)
             Text(users.isEmpty ? "Not used yet · type \(parameter.name) in any size field" : "Used by \(users.joined(separator: ", "))")
                 .font(.caption)
                 .foregroundStyle(.secondary)

@@ -22,6 +22,10 @@ struct FaceInfo: Encodable, Equatable {
     var radius: Double?
     var boundsMin: [Double]
     var boundsMax: [Double]
+    /// A flat face's own frame: where its u = v = 0 is, and which way u and v run. Positions given as u and v are measured in it.
+    var origin: [Double]?
+    var uAxis: [Double]?
+    var vAxis: [Double]?
 }
 
 struct EdgeInfo: Encodable, Equatable {
@@ -115,11 +119,13 @@ extension CADService {
         body.faceNames.prefix(limit).compactMap { name in
             guard let m = try? body.measure(.face(name)) else { return nil }
             let direction = m.direction
+            let frame = m.geometry == .plane ? try? body.faceFrame(name) : nil
             return FaceInfo(
                 id: AIEntityRef.face(FaceRef(body: bodyID, face: name)).string, shape: shape(m.geometry), area: m.size,
                 facing: m.geometry == .plane ? direction.flatMap(facing) : nil, direction: direction.map(vec),
                 center: vec(m.centroid), radius: [.cylinder, .cone, .sphere, .torus].contains(m.geometry) ? m.radius : nil,
-                boundsMin: vec(m.bounds.min), boundsMax: vec(m.bounds.max))
+                boundsMin: vec(m.bounds.min), boundsMax: vec(m.bounds.max),
+                origin: frame.map { vec($0.origin) }, uAxis: frame.map { vec($0.xAxis) }, vAxis: frame.map { vec($0.yAxis) })
         }
     }
 
@@ -243,7 +249,7 @@ extension CADService {
         let image = try await ViewportSnapshot.render(model, direction: direction, azimuth: azimuth, elevation: elevation, width: width, height: height,
                                                       axes: axes, options: options)
         return ViewportImageResult(documentID: id, revision: model.documentRevision, direction: direction, image: image,
-                                   bodies: options.only.map { only in model.meshes.map(\.id).filter(only.contains) } ?? model.visibleMeshes.map(\.id),
+                                   bodies: options.only.map { only in model.meshes.map(\.id).filter(only.contains) } ?? ViewportSnapshot.shown(model).map(\.id),
                                    sketches: options.sketches)
     }
 }

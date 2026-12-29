@@ -196,6 +196,8 @@ struct WorkspaceSidebar<Accessory: View, Items: View>: View {
     let model: DocumentModel
     /// The list's title; nil leaves the bodies alone in the column.
     let title: String?
+    /// The design's parameters under the bodies, to change a size here.
+    var parameters = false
     /// A line under a body's name.
     let detail: (BodyResult) -> String?
     @ViewBuilder let accessory: () -> Accessory
@@ -213,6 +215,10 @@ struct WorkspaceSidebar<Accessory: View, Items: View>: View {
                 WorkspaceBodies(model: model, detail: detail)
             }
             .frame(maxHeight: bodiesOpen ? .infinity : PanelTouch.headerHeight)
+            if parameters {
+                ParametersPanel(model: model)
+                    .frame(maxHeight: model.parametersOpen ? .infinity : PanelTouch.headerHeight)
+            }
         }
         .frame(width: Panel.sidebarWidth)
         .frame(maxHeight: .infinity, alignment: .top)
@@ -248,6 +254,10 @@ private struct WorkspaceBodies: View {
                     HeaderIconButton(systemImage: hidden ? "eye.slash" : "eye", help: hidden ? "Show \(body.name)" : "Hide \(body.name)") {
                         model.setHidden([body.id], !hidden)
                     }
+                }
+                .contextMenu {
+                    Toggle("For Reference Only", isOn: Binding(get: { model.isReference(body.id) }, set: { model.setReference([body.id], $0) }))
+                        .disabled(model.document.isBoltPart(body.id))
                 }
             }
             .listStyle(.sidebar)

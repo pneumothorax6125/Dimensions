@@ -21,6 +21,12 @@ if [ ! -d "$SRC" ]; then
   git clone --depth 1 --branch "$OCCT_TAG" https://github.com/Open-Cascade-SAS/OCCT.git "$SRC"
 fi
 
+# Dimensions' changes to OCCT (scripts/occt-patches): a slanted extrude of some round shapes took minutes. Applied once; a
+# source that has them already is left alone.
+for patch in "$ROOT"/scripts/occt-patches/*.patch; do
+  if git -C "$SRC" apply --check "$patch" 2>/dev/null; then git -C "$SRC" apply "$patch"; fi
+done
+
 EXTRA=()
 if [ "$(uname)" = "Darwin" ]; then
   EXTRA+=(-DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0)

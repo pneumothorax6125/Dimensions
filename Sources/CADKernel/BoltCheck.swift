@@ -190,11 +190,13 @@ public enum BoltCheck {
 
         // How the head sits. What it lies on is a thin slice of the parts just under it.
         let wide = (flat ? head.width : underHead ? size.washerDiameter : head.width) / 2
-        let slice = flat ? try axis.cylinder(2 * wide + 1.5, 0.05, seat, "check.seat") : try axis.cylinder(2 * wide, seat + 0.02, seat + 0.22, "check.seat")
-        let under = try parts.reduce(0) { try $0 + pieces($1.body, slice, axis).reduce(0) { $0 + $1.volume } }
+        func filled(_ slice: KBody) throws -> Double { try parts.reduce(0) { try $0 + pieces($1.body, slice, axis).reduce(0) { $0 + $1.volume } } }
+        let under = try filled(flat ? axis.cylinder(2 * wide + 1.5, 0.05, seat, "check.seat") : axis.cylinder(2 * wide, seat + 0.02, seat + 0.22, "check.seat"))
         // A quarter of the ring round the hole; for a flat head anything beside its cone.
-        let enough = flat ? 0.5 : 0.25 * 0.2 * .pi * (wide * wide - size.clearance * size.clearance / 4)
-        if under < enough {
+        let ring = Double.pi * (wide * wide - size.clearance * size.clearance / 4), enough = flat ? 0.5 : 0.25 * 0.2 * ring
+        // Its rim may rest on the cone at the bottom of a drilled recess, which is thin right under it and gets thicker further down.
+        let onCone = try !flat && under < enough && under > enough / 4 && filled(axis.cylinder(2 * wide, seat + 0.02, seat + 0.72, "check.cone")) >= 0.25 * 0.7 * ring
+        if under < enough, !onCone {
             say(.headLoose, "The head of \(fit.name) doesn't rest on anything.", "Put it on a face of the part, or in a hole that is narrower than its head.")
         } else {
             let surface = try surface(axis, radius: max(head.across(info.made.head) / 2, underHead ? size.washerDiameter / 2 : 0) + 1.2, seat: seat, top: top, parts)
@@ -309,12 +311,19 @@ public enum BoltCheck {
     /// The surface round the head: how deep the parts' top is on a ring just outside it, in the middle of what is found all round. Nil when
     /// there is nothing there.
     private static func surface(_ axis: BoltBuilder.Axis, radius: Double, seat: Double, top: Double, _ parts: [BodyResult]) throws -> Double? {
-        let below = seat + 0.2, probe = try axis.cylinder(2 * radius + 0.8, top - 20, below, "check.surface")
+        // From beyond everything there is: a screw may sit deep in the part.
+        let highest = parts.compactMap(\.body.bounds).flatMap { b in
+            (0..<8).map { k in
+                -simd_dot(SIMD3(k & 1 == 0 ? b.min.x : b.max.x, k & 2 == 0 ? b.min.y : b.max.y, k & 4 == 0 ? b.min.z : b.max.z) - axis.o, axis.n)
+            }
+        }.min() ?? top
+        let below = seat + 0.2, probe = try axis.cylinder(2 * radius + 0.8, min(highest, top) - 1, below, "check.surface")
         guard let pb = probe.bounds else { return nil }
         let y = simd_cross(axis.n, axis.x)
         // Off the round numbers, so no line runs along an edge.
         let spots = (0..<16).map { k in let a = (Double(k) + 0.37) * .pi / 8; return SIMD2(radius * cos(a), radius * sin(a)) }
-        var levels = [Double?](repeating: nil, count: spots.count)
+        // Where there is solid at each spot, as stretches of depth.
+        var solid = [[(lo: Double, hi: Double)]](repeating: [], count: spots.count)
         for part in parts {
             guard let b = part.body.bounds, (0..<3).allSatisfy({ b.min[$0] < pb.max[$0] && pb.min[$0] < b.max[$0] }) else { continue }
             let common = try part.body.boolean(probe, SK_COMMON)
@@ -334,14 +343,18 @@ public enum BoltCheck {
                     if f >= 0, g >= 0, f + g <= 1 { hits[i].append(a.z + f * u.z + g * v.z) }
                 }
             }
-            // The solid that comes up from below the seat, not a roof over it.
             for i in spots.indices {
                 let up = hits[i].sorted(by: >)
-                guard up.count > 1, up[0] > below - 0.05 else { continue }
-                levels[i] = min(levels[i] ?? .infinity, up[1])
+                for k in stride(from: 0, to: up.count - 1, by: 2) { solid[i].append((up[k + 1], up[k])) }
             }
         }
-        let found = levels.compactMap { $0 }.sorted()
+        // The solid that comes up from below the seat, not a roof over it, and on through the pieces that lie on it: the recess for a head
+        // may go through several.
+        let found = solid.compactMap { stretches -> Double? in
+            guard var level = stretches.filter({ $0.hi > below - 0.05 }).map(\.lo).min() else { return nil }
+            for s in stretches.sorted(by: { $0.hi > $1.hi }) where s.lo < level && s.hi >= level - 0.05 { level = s.lo }
+            return level
+        }.sorted()
         // The deeper of the two in the middle: a wall beside the head is not the surface it stands on.
         return found.count >= 4 ? found[found.count / 2] : nil
     }

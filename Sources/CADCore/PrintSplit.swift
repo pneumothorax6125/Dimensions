@@ -26,6 +26,11 @@ public struct PrinterPreset: Identifiable, Hashable, Sendable {
     public static let defaultID = "bambu-256"
 
     public var title: String { "\(maker) \(name)" }
+
+    /// Whether a printer, by the name its maker's slicer gives it ("Bambu Lab P2S"), is one of the models of this row.
+    public func includes(_ machine: String) -> Bool {
+        name.components(separatedBy: " · ").contains { "\(maker) \($0)" == machine.replacingOccurrences(of: "X1 Carbon", with: "X1C") }
+    }
     public var sizeText: String { "\(Self.number(volume.x)) × \(Self.number(volume.y)) × \(Self.number(volume.z)) mm" }
 
     static func number(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v) }

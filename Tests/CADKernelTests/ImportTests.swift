@@ -75,6 +75,14 @@ import Testing
         return try Data(contentsOf: url)
     }
 
+    /// Binary: 50 bytes a triangle, where text takes about 250.
+    @Test func anSTLIsWrittenCompact() throws {
+        let data = try stlData(try KBody.primitive(.sphere(diameter: 20), on: .xy, featureID: "s"))
+        let triangles = try #require(KBody.stlTriangleCount(data))
+        #expect(triangles > 100 && data.count == 84 + 50 * triangles, "\(data.count) bytes for \(triangles) triangles")
+        #expect(!data.starts(with: Data("solid".utf8)), "a reader takes that for a text file")
+    }
+
     @Test func anSTLBoxComesBackWithItsSixFaces() throws {
         let data = try stlData(try KBody.primitive(.box(width: 20, length: 10, height: 5), on: .xy, featureID: "b"))
         #expect(KBody.looksLikeSTL(data))

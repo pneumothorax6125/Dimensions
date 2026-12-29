@@ -130,4 +130,27 @@ import simd
         let (_, huge) = try drafted("80 deg")
         #expect(huge.errors["d"] != nil, "\(huge.errors)")
     }
+
+    /// Leaned in past the end of a short side, an extrude used to come out inside out: the wrong volume, and no error.
+    @Test func aTaperThatUsesUpAShortSideIsRefused() throws {
+        // 20 × 10, 24 mm tall, with one corner cut off by `cut` mm each way.
+        func leaned(_ angle: Double, cut: Double) -> RegenResult {
+            var s = Sketch()
+            let corners: [(Double, Double)] = [(0, 0), (20, 0), (20, 10 - cut), (20 - cut, 10), (0, 10)]
+            let p = corners.map { s.addPoint($0.0, $0.1) }
+            for i in p.indices { _ = s.addLine(p[i], p[(i + 1) % p.count]) }
+            var e = ExtrudeFeature(sketch: "sk", profiles: [ProfileRef(curves: [], hintU: 10, hintV: 5)], extent: .distance("24 mm"))
+            e.taper = "\(angle) deg"
+            var d = CADDocument()
+            d.features = [Feature(id: "sk", name: "Sketch1", .sketch(SketchFeature(plane: .xy, sketch: s))), Feature(id: "e", name: "Extrude1", .extrude(e))]
+            return Regenerator.regenerate(d)
+        }
+        #expect(leaned(-4, cut: 0.5).errors["e"]?.contains("shortest side would shrink to nothing") == true, "\(leaned(-4, cut: 0.5).errors)")
+        // The whole 10 mm is used up at 15° (6.4 mm from each side).
+        #expect(leaned(-15, cut: 3).errors["e"] != nil)
+        for (angle, cut) in [(-4.0, 5.0), (4, 0.5), (-1, 1)] {
+            let r = leaned(angle, cut: cut)
+            #expect(r.errors.isEmpty && r.body("e")?.isValid == true, "\(angle)°, \(cut) mm: \(r.errors)")
+        }
+    }
 }

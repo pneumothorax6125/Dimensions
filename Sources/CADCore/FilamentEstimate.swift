@@ -1,6 +1,6 @@
 // About how much filament a body takes to print, from its volume and its surface area: a slicer prints the outside as solid walls
-// and skins and fills the inside sparsely. The walls are taken as a 1 mm solid layer under the whole surface (two or three lines
-// plus the top and bottom layers come close to that), and the inside as 15 % infill. A guide for ordering and budgeting, not a slice:
+// and skins and fills the inside sparsely. The walls are taken as a solid layer just under 1 mm thick below the whole surface (two
+// lines, or the top and bottom layers, come close to that), and the inside as 15 % infill. A guide for ordering and budgeting, not a slice:
 // a slicer's own number can be off from it by a fifth either way.
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -10,10 +10,12 @@ public enum FilamentEstimate {
     /// PLA's density (g/cm³). PETG is about 1.27, ABS 1.04.
     public static let plaDensity = 1.24
     /// How thick the solid outside is taken to be (mm), and how full the inside (0 to 1).
-    public static let shellThickness = 1.0
+    /// Two lines of a 0.4 mm nozzle are 0.87 mm, and the top and bottom layers come to 0.6 to 1 mm. (Taken as 1 mm it was 7 to 15 % over
+    /// real slices.)
+    public static let shellThickness = 0.87
     public static let infill = 0.15
 
-    /// How many walls the 1 mm of solid outside stands for: each wall more or less adds or takes away half a millimetre.
+    /// How many walls that solid outside stands for: each wall more or less adds or takes away half of it.
     public static let walls = 2
 
     /// The plastic a body takes (mm³): its solid outside, then the sparse inside.

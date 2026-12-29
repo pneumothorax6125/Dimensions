@@ -21,7 +21,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ThirdParty/occt
-          key: occt-${{ runner.os }}-${{ hashFiles('scripts/build-occt.sh') }}
+          key: occt-${{ runner.os }}-${{ hashFiles('scripts/build-occt.sh', 'scripts/occt-patches/*') }}
       - name: Build OpenCASCADE
         if: steps.occt.outputs.cache-hit != 'true'
         run: |
@@ -32,7 +32,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ThirdParty/occt
-          key: occt-${{ runner.os }}-${{ hashFiles('scripts/build-occt.sh') }}
+          key: occt-${{ runner.os }}-${{ hashFiles('scripts/build-occt.sh', 'scripts/occt-patches/*') }}
       - name: Kernel tests
         run: scripts/test-kernel.sh
 
@@ -49,7 +49,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ThirdParty/occt
-          key: occt-${{ runner.os }}-${{ hashFiles('scripts/build-occt.sh') }}
+          key: occt-${{ runner.os }}-${{ hashFiles('scripts/build-occt.sh', 'scripts/occt-patches/*') }}
       - name: Build OpenCASCADE
         if: steps.occt.outputs.cache-hit != 'true'
         run: |
@@ -60,7 +60,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ThirdParty/occt
-          key: occt-${{ runner.os }}-${{ hashFiles('scripts/build-occt.sh') }}
+          key: occt-${{ runner.os }}-${{ hashFiles('scripts/build-occt.sh', 'scripts/occt-patches/*') }}
       - name: Restore Netgen
         id: netgen
         uses: actions/cache/restore@v4

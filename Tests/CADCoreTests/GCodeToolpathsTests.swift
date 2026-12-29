@@ -125,7 +125,8 @@ import Testing
         #expect(GCodeToolpaths.Feature(name: "Bridge") == .bridge)
         #expect(GCodeToolpaths.Feature(name: "Gap infill") == .gapInfill)
         #expect(GCodeToolpaths.Feature(name: "Support") == .support)
-        #expect(GCodeToolpaths.Feature(name: "Support interface") == .support)
+        #expect(GCodeToolpaths.Feature(name: "Support interface") == .supportInterface)
+        #expect(GCodeToolpaths.Feature(name: "Prime tower") == .primeTower)
         #expect(GCodeToolpaths.Feature(name: "Floating vertical shell") == .other)
         #expect(GCodeToolpaths.Feature(name: "Custom") == .other)
     }

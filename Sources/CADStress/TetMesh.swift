@@ -69,7 +69,7 @@ extension VolumeMesher {
         // A regular tetrahedron with edge h holds h³ / (6√2).
         let estimate = Int(abs(held) / (0.1178 * size * size * size))
         if estimate > maxElements { throw StressError.tooDetailed(estimated: estimate) }
-        let raw = try tetrahedra(of: surface, maxSize: size, minSize: size / 20, refine: refine, ticket: ticket)
+        let raw = try tetrahedra(of: surface, maxSize: size, minSize: min(size / 20, (refine.map(\.size).min() ?? size) / 2), refine: refine, ticket: ticket)
         // Netgen can give up on part of a volume and still answer OK; a mesh that does not fill its own surface is a failure.
         // Its surface, not the part's: Netgen's triangles cut across curves, a percent or so on a coarse round part, and that
         // is no failure.

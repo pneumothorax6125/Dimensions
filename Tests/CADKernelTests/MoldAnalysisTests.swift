@@ -55,6 +55,77 @@ import simd
         }
     }
 
+    /// A dome (leaning sides, so nothing lets go but upwards), hollow and open at the bottom: 40 at the foot, 30 at the top, 3 mm walls.
+    private func shell(ledge: Bool = false, closed: Bool = false) throws -> KBody {
+        func cone(_ z: Double, _ r0: Double, _ r1: Double, _ h: Double, _ id: String) throws -> KBody {
+            try MoldBuilder.cone(base: SIMD3(0, 0, z), dir: SIMD3(0, 0, 1), r0: r0, r1: r1, h: h, id: id)
+        }
+        var inside = try cone(closed ? 3 : 0, 17, 12, 17, "in")
+        // A groove round the inside, which holds the core.
+        if ledge { inside = try inside.boolean(try MoldBuilder.rod(from: SIMD3(0, 0, 8), dir: SIMD3(0, 0, 1), diameter: 33, length: 4, id: "groove"), SK_FUSE) }
+        return try cone(0, 20, 15, 20 + (closed ? 3 : 0), "out").boolean(inside, SK_CUT)
+    }
+
+    /// The mold's inside of a hollow shell belongs to the lower half: the shell was refused, as caught over a third of its surface.
+    @Test func aHollowShellIsCastRoundACore() throws {
+        let part = try shell()
+        for (offset, seam) in [("-10 mm", 0.0), ("-6 mm", 4.0)] {
+            let m = MoldBuilder.build(MoldSetup(id: "m", name: "M", body: "out", parting: .middle(.z), partingOffset: offset, casting: .resin), part: part, in: RegenResult())
+            if seam > 0 {  // the leaning outside below the seam catches now, and only that
+                #expect(!m.isBuilt && m.analysis?.undercutFaces.count == 1, "\(m.analysis?.undercutFaces ?? [])")
+                continue
+            }
+            #expect(m.isBuilt, "\(m.error ?? "")")
+            #expect(m.analysis?.undercutArea ?? 1 < 1, "\(m.analysis?.undercutFaces ?? [])")
+            let low = try #require(m.behind), high = try #require(m.front)
+            #expect(!low.hasLooseParts && !high.hasLooseParts, "each half is one piece")
+            // The core stands up to the shell's ceiling, 17 mm above the seam.
+            #expect(abs((low.exactBounds?.max.z ?? 0) - 17) < 1e-3, "\(String(describing: low.exactBounds))")
+            // The cavity holds the shell, the pour hole aside.
+            #expect(m.cavityVolume > part.volume && m.cavityVolume < part.volume * 1.25, "\(m.cavityVolume) \(part.volume)")
+        }
+    }
+
+    /// A mouse: a hollow top with a slot through its roof and a notch for the cable in its rim. The inside hangs on the upper half through
+    /// the slot, and still has to come from below.
+    @Test func aShellWithOpeningsIsCastRoundACoreToo() throws {
+        func box(_ x: Double, _ z: Double, _ size: SIMD3<Double>) throws -> KBody {
+            try KBody.primitive(.box(width: size.x, length: size.y, height: size.z), on: Frame(origin: SIMD3(x, 0, z), normal: SIMD3(0, 0, 1), xAxis: SIMD3(1, 0, 0)), featureID: "slot")
+        }
+        let part = try shell().boolean(try box(0, 10, SIMD3(12, 5, 20)), SK_CUT).boolean(try box(18, -1, SIMD3(10, 5, 4)), SK_CUT)
+        let m = MoldBuilder.build(MoldSetup(id: "m", name: "M", body: "out", parting: .middle(.z), partingOffset: "-10 mm", casting: .resin), part: part, in: RegenResult())
+        #expect(m.isBuilt, "\(m.error ?? "")")
+        #expect(m.analysis?.undercutArea ?? 100 < 1, "\(m.analysis?.undercutFaces ?? [])")
+        let low = try #require(m.behind), high = try #require(m.front)
+        #expect(low.isValid && high.isValid && !low.hasLooseParts && !high.hasLooseParts, "each half is one sound piece")
+        #expect(abs((low.exactBounds?.max.z ?? 0) - 17) < 1e-3, "the core stands up to the ceiling: \(String(describing: low.exactBounds))")
+        #expect(m.cavityVolume > part.volume && m.cavityVolume < part.volume * 1.25, "\(m.cavityVolume) \(part.volume)")
+        #expect((try low.boolean(high, SK_COMMON)).volume < 1e-3, "the halves are not in each other's way")
+        #expect(m.warnings.contains { $0.contains("openings") }, "\(m.warnings)")
+    }
+
+    @Test func aGrooveInsideAShellStillCatches() throws {
+        let m = MoldBuilder.build(MoldSetup(id: "m", name: "M", body: "out", parting: .middle(.z), partingOffset: "-10 mm", casting: .resin), part: try shell(ledge: true), in: RegenResult())
+        #expect(!m.isBuilt && m.analysis?.hasUndercuts == true, "\(m.error ?? "built")")
+    }
+
+    @Test func aClosedHollowIsSaidToFillUp() throws {
+        let part = try shell(closed: true)
+        let m = MoldBuilder.build(MoldSetup(id: "m", name: "M", body: "out", parting: .middle(.z)), part: part, in: RegenResult())
+        #expect(m.isBuilt, "\(m.error ?? "")")
+        #expect(m.warnings.contains { $0.contains("closed hollow") }, "\(m.warnings)")
+        #expect(m.pieces.allSatisfy { !$0.body.hasLooseParts }, "no loose lump in the middle")
+    }
+
+    /// A face that lies in the seam lets go of the half it looks at.
+    @Test func aFaceInTheSeamDoesNotCatch() throws {
+        let (body, _) = try discAndStem()
+        let a = MoldAnalysis.analyse(try body.tessellate(), partingPoint: SIMD3(0, 0, 5), normal: SIMD3(0, 0, 1))
+        #expect(!a.hasUndercuts, "\(a.undercutFaces)")
+        let turned = MoldAnalysis.analyse(try body.tessellate(), partingPoint: SIMD3(0, 0, 5), normal: SIMD3(0, 0, -1))
+        #expect(!turned.hasUndercuts, "\(turned.undercutFaces)")
+    }
+
     @Test func siliconeOnlyWarnsAboutAnUndercut() throws {
         let (body, r) = try discAndStem()
         let m = MoldBuilder.build(MoldSetup(id: "m", name: "M", body: "disc", parting: .middle(.z)), part: body, in: r)
@@ -103,14 +174,36 @@ import simd
         #expect(MoldVents.suggest(try box.tessellate(), up: SIMD3(0, 0, 1), gate: SIMD3(0, 0, 20), gateRadius: 4).isEmpty, "a flat top is one peak")
     }
 
-    @Test func theBestAxisLeavesNoUndercutWhereOneExists() throws {
+    /// Halfway up, the top of a foot with a post on it catches, so the app opened such a part sideways, or up and down through the post. It
+    /// lets go of all of it with the seam at the foot.
+    @Test func theSeamGoesWhereNothingCatches() throws {
         let (body, _) = try discAndStem()
-        let bounds = try #require(body.bounds)
-        // Across Z the disc's top hangs back; across X or Y nothing does.
-        let axis = MoldAnalysis.bestAxis(try body.tessellate(), bounds: bounds)
-        #expect(axis != .z, "\(axis)")
-        // A plain box takes its shortest side.
+        let mesh = try body.tessellate(), bounds = try #require(body.exactBounds)
+        let middle = (bounds.min + bounds.max) / 2
+        let up = MoldAnalysis.bestOffset(mesh, across: .z, bounds: bounds)
+        #expect(MoldAnalysis.analyse(mesh, partingPoint: middle, normal: SIMD3(0, 0, 1)).hasUndercuts, "through the middle the disc's top catches")
+        #expect(!MoldAnalysis.analyse(mesh, partingPoint: middle + SIMD3(0, 0, up.offset), normal: SIMD3(0, 0, 1)).hasUndercuts, "\(up)")
+        #expect(up.offset < 0 && middle.z + up.offset > bounds.min.z + 0.5, "in the disc: \(up)")
+        let best = MoldAnalysis.bestSeam(mesh, bounds: bounds)
+        #expect(!MoldAnalysis.analyse(mesh, partingPoint: middle + best.axis.vector * best.offset, normal: best.axis.vector).hasUndercuts, "\(best)")
+        // A plain box takes its shortest side, through the middle.
         let box = try KBody.primitive(.box(width: 30, length: 20, height: 10), on: .xy, featureID: "b")
-        #expect(MoldAnalysis.bestAxis(try box.tessellate(), bounds: try #require(box.bounds)) == .z)
+        let plain = MoldAnalysis.bestSeam(try box.tessellate(), bounds: try #require(box.exactBounds))
+        #expect(plain.axis == .z && plain.offset == 0, "\(plain)")
+        // So does a ball, whichever way it opens.
+        let ball = try KBody.primitive(.sphere(diameter: 40), on: .xy, featureID: "s")
+        #expect(abs(MoldAnalysis.bestSeam(try ball.tessellate(), bounds: try #require(ball.exactBounds)).offset) < 0.5)
+    }
+
+    /// The quick box of a body with rounded edges is bigger than the body: a mold with 10 mm walls got 12.5 mm ones, and said so.
+    @Test func theMoldIsTheBodyAndItsWalls() throws {
+        let plate = try KBody.primitive(.box(width: 60, length: 40, height: 20), on: .xy, featureID: "b")
+        let edges = plate.edgeNames.filter { $0.contains("side") || $0.contains("|") }
+        let round = try plate.fillet(edges: Array(edges.prefix(12)), radius: 5, featureID: "f")
+        let box = try #require(round.exactBounds)
+        #expect(simd_distance(box.max - box.min, SIMD3(60, 40, 20)) < 0.01, "\(box)")
+        let result = MoldBuilder.build(MoldSetup(name: "M", body: "b", parting: .middle(.z)), part: round, in: RegenResult())
+        #expect(result.error == nil, "\(result.error ?? "")")
+        #expect(simd_distance(result.blockSize, SIMD3(80, 60, 40)) < 0.01, "\(result.blockSize)")
     }
 }

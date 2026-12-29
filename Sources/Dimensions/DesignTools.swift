@@ -847,14 +847,14 @@ extension DocumentModel {
         return true
     }
 
+    /// Whether a body is several loose pieces, so there is something to separate.
+    func hasLooseParts(_ id: FeatureID) -> Bool { result?.body(id)?.hasLooseParts == true }
+
     /// Splits each of these bodies into the separate solids it is made of (a body that is really several loose
     /// pieces). Says so, and changes nothing, when none of them has more than one.
     func splitIntoParts(bodies ids: [FeatureID]) {
         let ids = ids.filter { id in !isLocked(id) }
-        let many = ids.filter { id in
-            guard let body = result?.body(id), let parts = try? body.splitIntoParts(featureID: "probe") else { return false }
-            return parts.count > 1
-        }
+        let many = ids.filter(hasLooseParts)
         guard !many.isEmpty else {
             alert = AlertInfo(title: "No loose pieces",
                               message: ids.count > 1 ? "None of these bodies is made of loose pieces." : "This body is all in one piece, so there is nothing to separate.")

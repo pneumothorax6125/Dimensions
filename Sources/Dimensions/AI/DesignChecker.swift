@@ -28,7 +28,8 @@ struct DesignCheckResult: Encodable, Equatable {
     /// What was checked against.
     var bed: [Double]
     var minWall: Double
-    /// About how much PLA the shown bodies take at 15 % infill (g): for ordering and budgeting, a slicer may differ by a fifth.
+    /// What printing the shown bodies takes (g): as Bambu Studio sliced them, when it has and nothing changed since, else a rough weight of
+    /// the bodies alone, without supports and what filament changes throw away.
     var filamentGrams: Double? = nil
 }
 
@@ -208,8 +209,8 @@ enum DesignChecker {
             let lo = base.map(\.lo).reduce(SIMD3(repeating: .infinity)) { simd_min($0, $1) }
             let hi = base.map(\.hi).reduce(SIMD3(repeating: -.infinity)) { simd_max($0, $1) }
             let narrow = min(hi.x - lo.x, hi.y - lo.y)
-            let tall = narrow > 0 && height > 6 * narrow
-            guard area < 100 || tall else { continue }
+            let tall = narrow > 0 && height > PrintLayout.mostTallness * narrow
+            guard area < PrintLayout.smallestFoot || tall else { continue }
             let why = tall ? "it is \(num(height)) mm tall on a base \(num(narrow)) mm across (more than 6 to 1)"
                            : "it stands on only \(num(area)) mm² (\(sizeWords(area))) and is \(num(height)) mm tall"
             out.append(DesignFinding(severity: "warning", code: "SMALL_FOOTPRINT",
@@ -258,7 +259,7 @@ enum DesignChecker {
         for b in bodies where b.min.count == 3 && !b.undersides.isEmpty {
             func hanging(flipped: Bool) -> (area: Double, faces: [String]) {
                 var found: [(id: String, area: Double)] = []
-                for u in b.undersides where !sideways.contains(u.id) {
+                for u in b.undersides where !sideways.contains(u.id) && !u.isUprightThread(flipped: flipped) {
                     let h = u.hanging(bed: flipped ? b.max[2] : b.min[2], clear: 2 * layer, flipped: flipped)
                     // A strip a line or two wide holds on to the layer beside it.
                     if h.height < 2 * layer, h.area < 1.5 * u.length { continue }
@@ -496,7 +497,7 @@ extension DesignChecker {
         // The tight box (what the Measure tool shows), not the quick padded one.
         let bounds = (try? body.measure(.body))?.bounds ?? body.bounds
         let rounds = body.faceNames.prefix(300).compactMap { name -> Round? in
-            guard (try? body.measure(.face(name)))?.geometry == .cylinder, let c = try? body.faceCylinder(name),
+            guard (try? body.measure(.face(name)))?.geometry == .cylinder, let c = try? body.faceCylinder(name, anyEnd: true),
                   simd_length(c.direction) > 0 else { return nil }
             return Round(id: AIEntityRef.face(FaceRef(body: id, face: name)).string, body: id, start: c.start,
                          axis: simd_normalize(c.direction), radius: c.radius, length: c.length, isHole: c.isHole,
@@ -504,7 +505,9 @@ extension DesignChecker {
         }
         let faces = CADService.faceInfos(of: body, bodyID: id)
         let flat = Set(faces.filter { $0.shape == "plane" && $0.area > 2 }.map(\.id))
-        return BodyData(id: id, valid: body.isValid,
+        // The kernel is content with sides that only meet along a line; a printer isn't.
+        let sound = body.isValid && mesh.map { StressRun.surface(from: $0).surface.pinch == nil } ?? true
+        return BodyData(id: id, valid: sound,
                         min: bounds.map { [$0.min.x, $0.min.y, $0.min.z] } ?? [], max: bounds.map { [$0.max.x, $0.max.y, $0.max.z] } ?? [],
                         faces: faces, rounds: rounds,
                         undersides: mesh.map { Underside.read($0, body: id, pose: pose, flats: flat) } ?? [], filament: filament,
@@ -523,7 +526,24 @@ extension CADService {
         let wall = minWall ?? DesignChecker.minWall(line: model.printLineWidth)
         guard wall > 0.1, wall < 20 else { throw AIError(.invalidArguments, "min_wall must be between 0.1 and 20 mm.") }
         await model.rebuilt()
-        let data = DesignChecker.bodyData(of: model)
+        let bolts = await model.boltFits()
+        return checked(model, id: id, bolts: bolts, bedSize: bedSize, wall: wall)
+    }
+
+    /// The work of `checkDesign`, in a function that never waits: with the two in one, the optimised build (Swift 6.4) handed the task's
+    /// memory back in the wrong order, wrote over the memory every empty array shares, and the app crashed.
+    @inline(never) private func checked(_ model: DocumentModel, id: String, bolts: [BoltFit], bedSize: [Double], wall: Double) -> DesignCheckResult {
+        // Each body is judged the way Print lays it, so the two never say different things; how bodies fit together where they are drawn.
+        let drawn = DesignChecker.bodyData(of: model), own = model.ownBodies, volumeOfBed = SIMD3(bedSize[0], bedSize[1], bedSize[2])
+        let laid = try? PrintLayout.laid(own.map(\.body), bed: volumeOfBed, downs: own.map(model.pickedDown), groups: model.printGroups(own))
+        let data = laid.map { laid in
+            zip(own, laid).map { b, l in
+                DesignChecker.bodyData(id: b.id, l.body, mesh: model.meshes.first { $0.id == b.id }?.mesh, pose: l.pose, filament: model.filamentLine(of: b.id))
+            }
+        } ?? drawn
+        let laidOut = laid.map { laid in
+            DesignChecker.LaidOut(drawn: drawn, sizes: Dictionary(zip(own.map(\.id), laid.map { BedFit.footprint(of: $0.size, turnedBy: model.printTurn) }), uniquingKeysWith: { a, _ in a }))
+        }
         let doc = model.document
         let errors = doc.features.compactMap { f in model.result?.errors[f.id].map { (f.name, $0) } }
         var fixed: [String] = []
@@ -532,15 +552,24 @@ extension CADService {
                 if let text = spec.read(f.kind), !DocumentModel.isParametric(text) { fixed.append("\(f.name).\(spec.name)") }
             }
         }
-        let findings = DesignChecker.check(bodies: data, errors: errors.map { (feature: $0.0, message: $0.1) }, parameterCount: doc.parameters.count, fixedSizes: fixed,
+        var findings = DesignChecker.check(bodies: data, laidOut: laidOut, errors: errors.map { (feature: $0.0, message: $0.1) }, parameterCount: doc.parameters.count, fixedSizes: fixed,
                                            featureCount: doc.features.count, bed: bedSize, minWall: wall, line: model.printLineWidth, fit: model.fitClearance,
-                                           layer: model.printLayerHeight, bolts: await model.boltFits())
+                                           layer: model.printLayerHeight, names: Dictionary(model.bodies.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
+                                           bolts: bolts)
+        // Said for every body that isn't printed as it is drawn, or the findings would seem to be about another side.
+        for (b, l) in zip(own, laid ?? []) {
+            let way = PrintWay(l.pose)
+            guard way != .asDrawn, let size = b.body.bounds.map({ $0.max - $0.min }) else { continue }
+            let needed = !BedFit(size: size, volume: volumeOfBed).fits && BedFit(size: l.size, volume: volumeOfBed).fits
+            findings.append(DesignFinding(severity: "note", code: needed ? "NEEDS_ROTATING" : "PRINT_ORIENTATION",
+                                          message: "\(b.name) is checked \(way.words)" + (needed ? ": as drawn it does not fit the bed." : ", the side Print puts down."), about: [b.id]))
+        }
         let errorsN = findings.filter { $0.severity == "error" }.count, warnings = findings.filter { $0.severity == "warning" }.count
         let notes = findings.filter { $0.severity == "note" }.count
         let summary = findings.isEmpty ? "No problems found." : [errorsN > 0 ? "\(errorsN) error\(errorsN == 1 ? "" : "s")" : nil, warnings > 0 ? "\(warnings) warning\(warnings == 1 ? "" : "s")" : nil,
                                                               notes > 0 ? "\(notes) note\(notes == 1 ? "" : "s")" : nil].compactMap { $0 }.joined(separator: ", ")
         return DesignCheckResult(documentId: id, revision: model.documentRevision, summary: summary, findings: findings, bed: bedSize, minWall: wall,
-                                 filamentGrams: model.filamentGrams().map { ($0 * 10).rounded() / 10 })
+                                 filamentGrams: model.printGrams.map { ($0 * 10).rounded() / 10 })
     }
 
     func designGuide(topic: String?) throws -> JSONValue {

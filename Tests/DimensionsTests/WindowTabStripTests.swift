@@ -161,3 +161,14 @@ extension KeyWindowTests {
         }
     }
 }
+
+@MainActor @Suite struct TabPillTests {
+    /// The app went down when parts closed while the strip was being drawn: the last pill looked for a neighbour that was gone.
+    @Test func aPillDrawnAfterItsNeighbourClosedDoesNotCrash() {
+        func tab(_ id: Int, selected: Bool = false) -> WindowChrome.Tab { .init(id: id, title: "\(id)", fileURL: nil, selected: selected) }
+        #expect(!WindowTabStrip.divided(tab(3), at: 2, in: [tab(1, selected: true)]))
+        #expect(WindowTabStrip.divided(tab(3), at: 2, in: [tab(1, selected: true), tab(2), tab(3)]))
+        #expect(!WindowTabStrip.divided(tab(2), at: 1, in: [tab(1, selected: true), tab(2), tab(3)]))
+        #expect(!WindowTabStrip.divided(tab(1), at: 0, in: [tab(1)]))
+    }
+}

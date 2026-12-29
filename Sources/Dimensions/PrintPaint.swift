@@ -302,7 +302,7 @@ extension DocumentModel {
 
     /// The changes in Bambu Studio's own slice. Nil until it is there.
     var slicedColorChanges: ColorCost? {
-        guard case .ready(let e) = printEstimator.status, let changes = e.filamentChanges else { return nil }
+        guard let e = currentEstimate, let changes = e.filamentChanges else { return nil }
         return ColorCost(changes: changes, grams: e.purgedGrams)
     }
 
@@ -502,9 +502,11 @@ struct PrintSpecialRows: View {
             .help("One wall that winds up without a seam, with a solid bottom and no top. Draw the vase solid")
         if chosen.vase == true {
             if let problem = model.vaseProblem {
-                PanelMessage(problem)
+                PanelMessage(problem + " Until then it is printed the normal way, and the numbers here are for that.") {
+                    Button("Turn Vase Off") { model.setPrintChoice("Vase") { $0.vase = nil } }
+                }
             } else {
-                Text("Turn on Spiral vase in Bambu Studio too (Others ▸ Special mode). It is a setting for the whole plate, so the file can't bring it along.")
+                Text("The numbers here are for a vase: one wall, no infill and no supports. Turn on Spiral vase in Bambu Studio too (Others ▸ Special mode). It is a setting for the whole plate, so the file can't bring it along.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }

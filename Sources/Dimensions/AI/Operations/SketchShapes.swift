@@ -26,9 +26,11 @@ enum SketchShape: Sendable {
     case spline(id: String?, points: [SketchPoint2], closed: Bool)
     case arc(id: String?, from: SketchPoint2, through: SketchPoint2, to: SketchPoint2)
     case text(id: String?, text: String, at: SketchPoint2, height: String, font: String?, angle: String?, centered: Bool)
+    case gear(id: String?, center: SketchPoint2, teeth: String, module: String, pressureAngle: String, backlash: String, bore: String)
 
     var typeName: String {
         switch self {
+        case .gear: return "gear"
         case .rectangle: return "rectangle"
         case .circle: return "circle"
         case .polygon: return "polygon"
@@ -43,12 +45,14 @@ enum SketchShape: Sendable {
     var requestedID: String? {
         switch self {
         case .rectangle(let id, _, _, _, _, _), .circle(let id, _, _, _), .polygon(let id, _, _, _, _), .line(let id, _, _),
-             .polyline(let id, _, _), .spline(let id, _, _), .arc(let id, _, _, _), .text(let id, _, _, _, _, _, _): return id
+             .polyline(let id, _, _), .spline(let id, _, _), .arc(let id, _, _, _), .text(let id, _, _, _, _, _, _),
+             .gear(let id, _, _, _, _, _, _): return id
         }
     }
 
     var idPrefix: String {
         switch self {
+        case .gear: return "gear"
         case .rectangle: return "rect"
         case .circle: return "circle"
         case .polygon: return "polygon"
@@ -89,6 +93,7 @@ enum SketchBuilder {
         for t in sk.texts { ids.insert(t.id) }
         for d in sk.dimensions { ids.insert(d.id) }
         for c in sk.constraints { ids.insert(c.id) }
+        for g in sk.gears { ids.insert(g.id) }
         return ids
     }
 
@@ -119,6 +124,11 @@ enum SketchBuilder {
 
     static func point(_ p: SketchPoint2, _ field: String, _ values: ParameterValues) throws -> SIMD2<Double> {
         SIMD2(try value(p.x, "\(field).x", values), try value(p.y, "\(field).y", values))
+    }
+
+    /// A position written with a parameter, which then has to follow it.
+    static func usesParameters(_ p: SketchPoint2) -> Bool {
+        [p.x, p.y].contains { (try? Expressions.parse($0))?.references.isEmpty == false }
     }
 
     /// The size of a distance from the origin, as an expression: the coordinate itself when it is not negative, its magnitude when it is
@@ -250,8 +260,12 @@ enum SketchBuilder {
             guard simd_length(b - a) > 1e-9 else { throw AIError(.invalidValue, "The line has no length: from and to are the same point.") }
             let pa = sk.addPoint(a.x, a.y), pb = sk.addPoint(b.x, b.y)
             sk.addLine(pa, pb, id: id)
-            addAlignment(id, a, b, in: &sk)
             result.curves = [id]
+            if usesParameters(from) || usesParameters(to) {
+                result.dimensions = place(pa, at: from, value: a, name: "\(id).p1", in: &sk) + place(pb, at: to, value: b, name: "\(id).p2", in: &sk)
+            } else {
+                addAlignment(id, a, b, in: &sk)
+            }
 
         case .polyline(_, let points, let closed):
             guard points.count >= (closed ? 3 : 2) else {
@@ -262,8 +276,7 @@ enum SketchBuilder {
             // A path written with parameters keeps following them: each corner is pinned by two named dimensions from the origin
             // ("<id>.p1.x", "<id>.p1.y"), so changing a parameter moves it. Those pins fix the path completely, so it gets no
             // horizontal or vertical constraints on top. A path of plain numbers stays as before: free, with its square sides kept square.
-            func usesParameters(_ text: String) -> Bool { (try? Expressions.parse(text))?.references.isEmpty == false }
-            let parametric = points.contains { usesParameters($0.x) || usesParameters($0.y) }
+            let parametric = points.contains(where: usesParameters)
             let count = closed ? ids.count : ids.count - 1
             for i in 0..<count {
                 let j = (i + 1) % ids.count
@@ -315,6 +328,14 @@ enum SketchBuilder {
             let startID = sk.addPoint(start.x, start.y), endID = sk.addPoint(end.x, end.y)
             sk.addArc(center: centreID, start: startID, end: endID, id: id)
             result.curves = [id]
+            if [from, through, to].contains(where: usesParameters) {
+                // Its ends and a point it goes through are pinned, like the corners of a path: together they fix the arc.
+                let middle = sk.addPoint(m.x, m.y)
+                sk.constrain(.pointOnCurve(point: middle, curve: id))
+                let ends = counterClockwise ? (startID, endID) : (endID, startID)
+                result.dimensions = place(ends.0, at: from, value: a, name: "\(id).p1", in: &sk)
+                    + place(middle, at: through, value: m, name: "\(id).p2", in: &sk) + place(ends.1, at: to, value: b, name: "\(id).p3", in: &sk)
+            }
 
         case .text(_, let text, let at, let heightText, let font, let angleText, let centered):
             let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -342,6 +363,21 @@ enum SketchBuilder {
             sk.dimension(.horizontalDistance("origin", pointID), magnitude(AIValues.number(origin.x) + " mm", origin.x), id: "\(id).x")
             sk.dimension(.verticalDistance("origin", pointID), magnitude(AIValues.number(origin.y) + " mm", origin.y), id: "\(id).y")
             result.dimensions = ["\(id).x", "\(id).y", "\(id).height"]
+
+        case .gear(_, let center, let teeth, let module, let pressureAngle, let backlash, let bore):
+            let c = try point(center, "center", values)
+            // On the origin it turns about the origin itself, as the Gear tool does; elsewhere its centre is pinned like a circle's.
+            let atOrigin = simd_length(c) < 1e-9 && !usesParameters(center)
+            let centerID = atOrigin ? "origin" : sk.addPoint(c.x, c.y)
+            do {
+                try sk.addGear(SketchGearDef(id: id, center: centerID, ownsCenter: !atOrigin, teeth: teeth, module: module, pressureAngle: pressureAngle,
+                                             backlash: backlash, bore: bore), values)
+            } catch {
+                throw AIError(.invalidValue, "The gear can't be made: \((error as? GearError)?.message ?? (error as? ExpressionError)?.message ?? "\(error)").",
+                              reason: "teeth is a whole number, module the size of the teeth in mm; the teeth reach module × (teeth / 2 + 1) from the middle.")
+            }
+            result.dimensions = FeatureFields.gearFields.map { "\(id).\($0.name)" }
+            if !atOrigin { result.dimensions += place(centerID, at: center, value: c, name: id, in: &sk) }
         }
         try checkSolves(&sk, values, shape: "\(shape.typeName) \(id)")
         return result
@@ -442,7 +478,7 @@ enum SketchBuilder {
         func sq(_ p: SIMD2<Double>) -> Double { p.x * p.x + p.y * p.y }
         let ux = (sq(a) * (m.y - b.y) + sq(m) * (b.y - a.y) + sq(b) * (a.y - m.y)) / d
         let uy = (sq(a) * (b.x - m.x) + sq(m) * (a.x - b.x) + sq(b) * (m.x - a.x)) / d
-        let cross = (m.x - a.x) * (b.y - a.y) - (m.y - a.y) * (b.x - a.x)  // > 0: a, m, b turn clockwise round the middle, as seen from the arc
-        return (SIMD2(ux, uy), cross < 0)
+        let cross = (m.x - a.x) * (b.y - a.y) - (m.y - a.y) * (b.x - a.x)  // > 0: from a over m to b is a turn to the left
+        return (SIMD2(ux, uy), cross > 0)
     }
 }

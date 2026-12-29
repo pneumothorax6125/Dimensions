@@ -22,7 +22,7 @@ struct CreateRibOperation: AIOperation {
     func apply(to doc: inout CADDocument, context: OperationContext) throws -> OperationOutcome {
         try CADService.refuseRolledBack(doc)
         let (sketch, curves) = try AIChecks.curves(path, field: "path", context)
-        try AIChecks.requireBody(for: .join, target: target, in: doc)
+        try AIChecks.requireBody(for: .join, target: target, in: doc, context)
         let value = try AIValues.evaluate(thickness, kind: .length, field: "thickness", positive: true, values: context.values)
         let featureID = try AIValues.newFeatureID(id, in: doc)
         let featureName = name?.trimmingCharacters(in: .whitespaces).nonEmpty ?? doc.nextName("Rib")
@@ -50,7 +50,7 @@ struct CreatePipeOperation: AIOperation {
     func apply(to doc: inout CADDocument, context: OperationContext) throws -> OperationOutcome {
         try CADService.refuseRolledBack(doc)
         let (sketch, curves) = try AIChecks.curves(path, field: "path", context)
-        try AIChecks.requireBody(for: operation, target: target, in: doc)
+        try AIChecks.requireBody(for: operation, target: target, in: doc, context)
         let outer = try AIValues.evaluate(diameter, kind: .length, field: "diameter", positive: true, values: context.values)
         if let wall {
             let w = try AIValues.evaluate(wall, kind: .length, field: "wall", positive: true, values: context.values)

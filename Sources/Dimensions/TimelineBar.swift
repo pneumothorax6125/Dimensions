@@ -210,6 +210,11 @@ struct TimelineBar: View {
                         .font(.system(size: 9))
                         .foregroundStyle(.red)
                         .offset(x: 2, y: 2)
+                } else if model.flaws.values.contains(f.id) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.orange)
+                        .offset(x: 2, y: 2)
                 }
             }
             .hoverFill(in: RoundedRectangle(cornerRadius: DS.Radius.md, style: .continuous))

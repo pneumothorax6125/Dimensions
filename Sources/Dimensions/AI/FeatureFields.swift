@@ -68,6 +68,18 @@ enum FeatureFields {
                         kind = .sketch(s)
                     })
             }
+            for g in sf.sketch.gears {
+                out += gearFields.map { field in
+                    FieldSpec(
+                        name: "\(g.id).\(field.name)", unit: field.unit, positive: field.positive,
+                        read: { kind in if case .sketch(let s) = kind { return s.sketch.gears.first { $0.id == g.id }?[keyPath: field.path] } else { return nil } },
+                        write: { kind, text in
+                            guard case .sketch(var s) = kind, let i = s.sketch.gears.firstIndex(where: { $0.id == g.id }) else { return }
+                            s.sketch.gears[i][keyPath: field.path] = text
+                            kind = .sketch(s)
+                        })
+                }
+            }
             return out
         case .extrude(let e):
             var out: [FieldSpec] = []
@@ -152,6 +164,13 @@ enum FeatureFields {
             return out
         case .thread(let t):
             var out: [FieldSpec] = []
+            if t.standard == .custom, !t.isMixed {
+                for (name, path) in [("diameter", \ThreadFeature.diameter), ("pitch", \ThreadFeature.pitch)] as [(String, WritableKeyPath<ThreadFeature, String?>)] {
+                    out.append(FieldSpec(name: name, unit: .length, positive: true,
+                                         read: { if case .thread(let x) = $0 { return x[keyPath: path] } else { return nil } },
+                                         write: { kind, text in if case .thread(var x) = kind { x[keyPath: path] = text; kind = .thread(x) } }))
+                }
+            }
             if t.length != nil {
                 out.append(FieldSpec(name: "length", unit: .length, positive: true,
                                      read: { if case .thread(let x) = $0 { return x.length } else { return nil } },
@@ -238,13 +257,60 @@ enum FeatureFields {
                           write: { kind, text in if case .image(var x) = kind { x[keyPath: path] = text; kind = .image(x) } })
             }
             return [image("u", .length, false, \.u), image("v", .length, false, \.v), image("width", .length, true, \.width), image("angle", .angle, false, \.angle)]
+        case .snapLid:
+            func lid(_ name: String, _ positive: Bool, _ path: WritableKeyPath<SnapLidFeature, String>) -> FieldSpec {
+                FieldSpec(name: name, unit: .length, positive: positive,
+                          read: { if case .snapLid(let x) = $0 { return x[keyPath: path] } else { return nil } },
+                          write: { kind, text in if case .snapLid(var x) = kind { x[keyPath: path] = text; kind = .snapLid(x) } })
+            }
+            return [lid("clearance", false, \.clearance), lid("thickness", true, \.thickness), lid("depth", true, \.depth), lid("wall", true, \.wall), lid("snap", false, \.snap)]
+        case .hinge:
+            func hinge(_ name: String, _ positive: Bool, _ path: WritableKeyPath<HingeFeature, String>) -> FieldSpec {
+                FieldSpec(name: name, unit: .length, positive: positive,
+                          read: { if case .hinge(let x) = $0 { return x[keyPath: path] } else { return nil } },
+                          write: { kind, text in if case .hinge(var x) = kind { x[keyPath: path] = text; kind = .hinge(x) } })
+            }
+            return [hinge("position", false, \.position), hinge("diameter", true, \.diameter), hinge("pin_diameter", true, \.pin),
+                    hinge("knuckle_length", true, \.knuckle), hinge("clearance", true, \.gap)]
+        case .screwPost(let p):
+            func post(_ name: String, _ positive: Bool, _ path: WritableKeyPath<ScrewPostFeature, String>) -> FieldSpec {
+                FieldSpec(name: name, unit: .length, positive: positive,
+                          read: { if case .screwPost(let x) = $0 { return x[keyPath: path] } else { return nil } },
+                          write: { kind, text in if case .screwPost(var x) = kind { x[keyPath: path] = text; kind = .screwPost(x) } })
+            }
+            let height = p.height == nil ? post("below_rim", false, \.below)
+                : FieldSpec(name: "height", unit: .length, positive: true,
+                            read: { if case .screwPost(let x) = $0 { return x.height } else { return nil } },
+                            write: { kind, text in if case .screwPost(var x) = kind { x.height = text; kind = .screwPost(x) } })
+            return [post("u", false, \.u), post("v", false, \.v), post("diameter", true, \.diameter), height, post("hole_diameter", true, \.hole), post("hole_depth", true, \.depth)]
+        case .bolt(let b):
+            guard !b.inHole else { return [] }
+            return ([("u", \.u), ("v", \.v)] as [(String, WritableKeyPath<BoltFeature, String>)]).map { name, path in
+                FieldSpec(name: name, unit: .length, positive: false,
+                          read: { if case .bolt(let x) = $0 { return x[keyPath: path] } else { return nil } },
+                          write: { kind, text in if case .bolt(var x) = kind { x[keyPath: path] = text; kind = .bolt(x) } })
+            }
+        case .printShape(let s):
+            func shape(_ name: String, _ positive: Bool, _ path: WritableKeyPath<PrintShapeFeature, String>) -> FieldSpec {
+                FieldSpec(name: name, unit: .length, positive: positive,
+                          read: { if case .printShape(let x) = $0 { return x[keyPath: path] } else { return nil } },
+                          write: { kind, text in if case .printShape(var x) = kind { x[keyPath: path] = text; kind = .printShape(x) } })
+            }
+            return (s.hasPlace ? [shape("u", false, \.u), shape("v", false, \.v)] : [])
+                + PrintShapeFeature.sizes(of: s.style).map { shape(FeatureDescriber.snake($0.field.rawValue), false, \.[$0.field]) }
         default:
             return []
         }
     }
 
+    /// A gear's sizes, by the names an assistant uses ("<id>.teeth").
+    static let gearFields: [(name: String, unit: UnitKind, positive: Bool, path: WritableKeyPath<SketchGearDef, String> & Sendable)] = [
+        ("teeth", .none, true, \.teeth), ("module", .length, true, \.module), ("pressure_angle", .angle, true, \.pressureAngle),
+        ("backlash", .length, false, \.backlash), ("bore", .length, false, \.bore),
+    ]
+
     /// For the message when a feature can't be changed.
-    static let supportedTypes = "Box, Cylinder, Sphere, Torus and Coil (their sizes), Sketch (its dimensions and text heights), Extrude (distance, taper), Fillet and Chamfer (size, second), Hole (diameter, depth, position…), Shell (thickness), Revolve (angle), Pattern (count, spacing), Thread (length, tolerance), Draft (angle), Plane (offset, angle), Move (distances, turns), Scale (factor), Rib (thickness), Twist Sweep (distance, angles, curve, shifts), Pipe (diameter, wall), Project (height) and Canvas image (u, v, width, angle)"
+    static let supportedTypes = "Box, Cylinder, Sphere, Torus and Coil (their sizes), Sketch (its dimensions and text heights), Extrude (distance, taper), Fillet and Chamfer (size, second), Hole (diameter, depth, position…), Shell (thickness), Revolve (angle), Pattern (count, spacing), Thread (length, tolerance), Draft (angle), Plane (offset, angle), Move (distances, turns), Scale (factor), Rib (thickness), Twist Sweep (distance, angles, curve, shifts), Pipe (diameter, wall), Project (height), Canvas image (u, v, width, angle), Snap Lid, Hinge, Screw Post, Print Shape (their sizes) and a Bolt on a face (u, v)"
 
     private static func size(_ name: String, _ path: WritableKeyPath<PrimitiveFeature, String>, unit: UnitKind = .length) -> FieldSpec {
         primitive(name, unit, true, path)

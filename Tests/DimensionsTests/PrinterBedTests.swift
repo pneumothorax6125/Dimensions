@@ -22,30 +22,56 @@ import Testing
     @Test func nothingIsDrawnUntilItIsTurnedOn() async throws {
         let model = try await box("20 mm")
         #expect(model.sketchOverlay().bed.isEmpty)
-        #expect(!model.dimensionLabels().contains { $0.id == "printer-bed" })
+        #expect(model.bedVerdict == nil)
     }
 
     @Test func aSmallPartStandsInTheMiddleOfTheBed() async throws {
         let model = try await box("20 mm")
         model.showPrinterBed = true
         let o = model.sketchOverlay()
-        #expect(o.bed.count == 4, "the bed's outline only: no uprights, no lines round the top")
+        #expect(o.bed.count == 12, "the plate's edge only, with its two tabs: no uprights, no lines round the top")
         #expect(o.bed.allSatisfy { $0.az == $0.bz && $0.az == o.bed[0].az }, "all on the plate")
         #expect(!o.bedTooBig)
         let b = try #require(model.sceneBounds)
         let xs = o.bed.flatMap { [$0.ax, $0.bx] }, zs = o.bed.flatMap { [$0.az, $0.bz] }
         #expect(abs((xs.min()! + xs.max()!) / 2 - (b.min.x + b.max.x) / 2) < 0.01, "centred under the part")
         #expect(abs(zs.min()! - b.min.z) < 0.01, "the part stands on the bed")
-        let label = try #require(model.dimensionLabels().first { $0.id == "printer-bed" })
-        #expect(label.text.hasPrefix("Fits the "))
+        #expect(model.bedVerdict?.text.hasPrefix("Fits the ") == true && model.bedVerdict?.fits == true)
+        #expect(model.dimensionLabels().isEmpty, "said in the status bar, not over the part")
     }
 
-    /// The bed plate is filled, so it stands out from the grid: two triangles over the bed's whole outline, at the part's foot.
+    /// Like the sheet of a real printer: a tab at the front and the back, narrower at its outer edge, outside the area that is printed on.
+    @Test func thePlateHasATabAtTheFrontAndTheBack() {
+        let size = SIMD2<Float>(256, 256), edge = BedPlate.outline(size)
+        for (tab, side) in [(edge.filter { $0.y < 0 }, Float(0)), (edge.filter { $0.y > 256 }, Float(256))] {
+            let foot = edge.filter { $0.y == side && $0.x > 0 && $0.x < 256 }
+            #expect(tab.count == 2 && foot.count == 2, "a trapezium: \(edge)")
+            #expect(abs(tab[0].x - tab[1].x) < abs(foot[0].x - foot[1].x), "narrower further out")
+            #expect(abs(tab[0].x + tab[1].x - 256) < 0.01, "in the middle of the side")
+        }
+        #expect(edge.allSatisfy { $0.x >= 0 && $0.x <= 256 }, "none at the sides, where the next plate is")
+    }
+
+    @Test func theGridStaysOnThePlate() async throws {
+        let size = SIMD2<Float>(256, 180), grid = BedPlate.grid(size)
+        #expect(!grid.faint.isEmpty && grid.strong.count >= 4 + 2, "the border and the lines through the middle at least")
+        for (a, b) in grid.faint + grid.strong {
+            #expect(min(a.x, b.x) >= 0 && max(a.x, b.x) <= 256 && min(a.y, b.y) >= 0 && max(a.y, b.y) <= 180)
+        }
+        #expect(BedPlate.grid(SIMD2(5000, 5000)).faint.count < 250, "a huge bed gets bigger squares")
+        let model = try await box("20 mm")
+        model.setWorkspace(.print)
+        let o = model.sketchOverlay()
+        #expect(!o.bedGrid.isEmpty && !o.bedGridStrong.isEmpty)
+        #expect((o.bedGrid + o.bedGridStrong).allSatisfy { $0.az == 0 && $0.bz == 0 }, "flat on the plate")
+    }
+
+    /// The bed plate is filled, so it stands out from the grid: over the plate's whole outline, at the part's foot.
     @Test func theBedPlateIsFilled() async throws {
         let model = try await box("20 mm")
         model.showPrinterBed = true
         let o = model.sketchOverlay()
-        #expect(o.bedPlate.count == 6, "two triangles")
+        #expect(o.bedPlate.count == 18, "two triangles, and two for each tab")
         let b = try #require(model.sceneBounds)
         #expect(o.bedPlate.allSatisfy { abs($0.pz - b.min.z) < 0.01 }, "flat, under the part")
         let outline = o.bed.flatMap { [$0.ax, $0.bx] }
@@ -74,7 +100,7 @@ import Testing
         model.showBedTop = false
         let o = model.sketchOverlay()
         #expect(o.bedTop.isEmpty)
-        #expect(o.bedPlate.count == 6 && !o.bed.isEmpty, "the plate and its outline stay")
+        #expect(o.bedPlate.count == 18 && !o.bed.isEmpty, "the plate and its outline stay")
         #expect(UserDefaults.standard.bool(forKey: Preferences.hideBedTop), "remembered")
         #expect(!DocumentModel(document: CADDocument()).showBedTop, "a new window keeps it off")
         model.showBedTop = true
@@ -90,7 +116,8 @@ import Testing
         #expect(o.bedTop.count == 6, "two triangles")
         let plate = try #require(o.bedPlate.first).pz
         #expect(o.bedTop.allSatisfy { abs($0.pz - plate - Float(Preferences.printerVolume.z)) < 0.01 }, "at the printer's height")
-        #expect(Set(o.bedTop.map(\.px)) == Set(o.bedPlate.map(\.px)) && Set(o.bedTop.map(\.py)) == Set(o.bedPlate.map(\.py)))
+        #expect(Set(o.bedTop.map(\.px)) == Set(o.bedPlate.prefix(6).map(\.px)) && Set(o.bedTop.map(\.py)) == Set(o.bedPlate.prefix(6).map(\.py)),
+                "over the area that is printed on, not the tabs")
         #expect(Renderer.bedTopFill == SIMD4(0.5, 0.5, 0.5, 0.18), "mid grey at 18 %")
     }
 
@@ -101,7 +128,7 @@ import Testing
         let overlay = model.sketchOverlay()
         let b = try #require(model.sceneBounds)
         let xs = overlay.bed.flatMap { [$0.ax, $0.bx] }, ys = overlay.bed.flatMap { [$0.ay, $0.by] }
-        let spot = SIMD3((xs.min()! + xs.max()!) / 2, ys.min()! + 15, b.min.z)  // on the plate, in front of the part
+        let spot = SIMD3((xs.min()! + xs.max()!) / 2 + 5, ys.min()! + 27, b.min.z)  // on the plate, in front of the part, between the grid's lines
         let above = try await Self.brightness(of: spot, model: model, pitch: 1.4)
         let low = try await Self.brightness(of: spot, model: model, pitch: 0.35)
         #expect(low > above + 3 * 8, "lighter at a low angle: from above \(above), low \(low)")
@@ -193,7 +220,7 @@ import Testing
             return bytes[i..<i + 3].reduce(0) { $0 + Int($1) }
         }
         let xs = overlay.bed.flatMap { [$0.ax, $0.bx] }, ys = overlay.bed.flatMap { [$0.ay, $0.by] }
-        let onPlate = SIMD3(xs.min()! + 10, ys.min()! + 10, b.min.z)
+        let onPlate = SIMD3(xs.min()! + 13, ys.min()! + 27, b.min.z)
         // Beside the bed is the viewport's own floor; the plate is much darker than it, whichever the theme.
         let offBed = SIMD3(xs.min()! - 25, ys.min()! + 10, b.min.z)
         #expect(brightness(onPlate) + 3 * 5 < brightness(offBed),
@@ -209,10 +236,10 @@ import Testing
         model.setWorkspace(.design)  // an empty part opens on Start
         model.togglePrinterBed()
         let o = model.sketchOverlay()
-        #expect(o.bed.count == 4 && !o.bedTooBig)
+        #expect(o.bed.count == 12 && !o.bedTooBig)
         let xs = o.bed.flatMap { [$0.ax, $0.bx] }, ys = o.bed.flatMap { [$0.ay, $0.by] }
         #expect(abs((xs.min() ?? 9) + (xs.max() ?? 9)) < 0.01 && abs((ys.min() ?? 9) + (ys.max() ?? 9)) < 0.01, "round the origin")
-        #expect(model.dimensionLabels().first { $0.id == "printer-bed" }?.text.hasPrefix("Bed of the ") == true)
+        #expect(model.bedVerdict?.text.hasPrefix("Bed of the ") == true)
         model.setWorkspace(.test)
         #expect(model.sketchOverlay().bed.isEmpty)
     }
@@ -233,8 +260,7 @@ import Testing
         let model = try await box("1000 mm")
         model.showPrinterBed = true
         #expect(model.sketchOverlay().bedTooBig)
-        let label = try #require(model.dimensionLabels().first { $0.id == "printer-bed" })
-        #expect(label.text.hasPrefix("Too big for the "))
+        #expect(model.bedVerdict?.text.hasPrefix("Too big for the ") == true && model.bedVerdict?.fits == false)
     }
 }
 

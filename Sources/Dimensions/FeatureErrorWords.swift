@@ -16,11 +16,21 @@ enum FeatureErrorWords {
             return "The \(lost) this step used are gone after an earlier change. "
                 + (canPickAgain ? "Click Pick Again and choose them." : "Undo that change, or delete this step and make it again.")
         }
+        if noCorner(raw) { return "There is no corner here to round or bevel: the sides already run smoothly into each other. Pick an edge where two sides meet at a corner." }
         if lower.contains("size too large") { return "That size is too big for the faces beside it. Try a smaller one." }
         if lower.contains("opencascade failed") || lower.contains("invalid solid") || lower.hasPrefix("kernel: ") {
             return "This shape couldn't be made at this size. Try a slightly smaller or larger value."
         }
         return raw.prefix(1).uppercased() + raw.dropFirst()
+    }
+
+    /// Whether a fillet or chamfer was given smooth edges alone, which no size helps.
+    nonisolated static func noCorner(_ raw: String) -> Bool { raw.contains("there is no corner at these edges") }
+
+    /// For a fillet or chamfer that was tried down to `smallest` and never built: a smaller size is no advice then.
+    nonisolated static func noSizeFits(_ smallest: String) -> String {
+        "Even \(smallest) doesn't work on this edge, so a smaller size won't help. It may run into another round next to it: "
+            + "try making this one before that one."
     }
 
     /// Whether the error means the step's picked edges or faces are gone.
@@ -108,6 +118,15 @@ extension DocumentModel {
         selection = []
         selectedFeature = id
         return true
+    }
+
+    /// The edges a fillet or chamfer has nothing to do at (KBody.smoothEdges), as the view's picks, in ascending order: while such
+    /// a tool runs the pointer passes over them, to the corner beside them.
+    func smoothEdgePicks() -> [UInt32] {
+        guard let bodies = result?.bodies else { return [] }
+        return meshes.flatMap { m in
+            (bodies.first { $0.id == m.id }?.body.smoothEdges ?? []).map { PickID(body: m.index, edge: $0).raw }
+        }.sorted()
     }
 
     /// The edges picked in the view, as the kernel names them.

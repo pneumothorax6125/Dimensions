@@ -144,7 +144,7 @@ extension DocumentModel {
         guard let scene = printScene, var grams = filamentGrams() else { return nil }
         // Sliced, it is the slicer's weight, as Print's panel says it.
         var sliced = false
-        if case .ready(let e) = estimate ?? printEstimator.status { grams = e.grams; sliced = true }
+        if case .ready(let e) = estimate ?? estimateStatus { grams = e.grams; sliced = true }
         let single = printBodies.count == 1, count = printBodies.first.map { document.printPlan.count(of: $0.id) } ?? 1
         let quantity = quantity ?? (single ? count : 1)
         if single { grams /= Double(count) }
@@ -196,7 +196,7 @@ struct OrderPanel: View {
                 fact("Print settings", order.settings)
                 fact("Weight", order.weight)
                 Text((!model.document.printChoices.isEmpty ? "The settings are the ones chosen for this part." : order.settingsKnown ? "The settings are Bambu Studio's." : "Bambu Studio couldn't be read, so these are the usual settings.")
-                    + (order.sliced ? " The weight is from slicing it, supports included." : " The weight is an estimate: a slicer's can differ by a fifth, and supports come on top."))
+                    + (order.sliced ? " The weight is from slicing it, supports included." : " The weight is a rough one of the parts alone: supports and what is thrown away for colour changes come on top."))
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Button(copied ? "Copied" : "Copy as Text") {

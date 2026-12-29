@@ -146,9 +146,11 @@ struct SketchOverlay {
     var measure: [SegmentInstance] = []    // the Measure tool's line between two pieces, drawn over the bodies
     var measurePoints: [SegmentInstance] = []  // and its ends (zero-length)
     var section: [SegmentInstance] = []    // the border of the section analysis's cutting plane
-    var bed: [SegmentInstance] = []        // Show Printer Bed: the bed's outline and the build volume's edges
+    var bed: [SegmentInstance] = []        // Show Printer Bed: the plate's edge all round, with its tabs (BedPlate)
+    var bedGrid: [SegmentInstance] = []    // the grid on it
+    var bedGridStrong: [SegmentInstance] = []  // its stronger lines, and the border of the area that is printed on
     var bedTooBig = false                  // the part does not fit it: drawn in the invalid colour
-    var bedPlate: [FaceVertex] = []        // the bed's plate, filled (ViewportPalette.bedNear, bedFar): two triangles
+    var bedPlate: [FaceVertex] = []        // the bed's plate, filled (ViewportPalette.bedNear, bedFar)
     var bedTop: [FaceVertex] = []          // the build volume's top, a faint layer (Renderer.bedTopFill): two triangles
     var handleInvalid = false               // the previewed size can't be built
     var fullyConstrained = false
@@ -285,6 +287,9 @@ struct ViewportPalette: Equatable {
     /// The printer bed's plate, at 90 %: a grey at its front edge that lightens subtly toward the back.
     var bedNear = SIMD4<Float>(0.06, 0.06, 0.06, 0.9)
     var bedFar = SIMD4<Float>(0.24, 0.24, 0.24, 0.9)
+    /// The grid on the plate, over whatever light it catches: lighter than a dark plate, darker than a light one.
+    var bedGrid: SIMD4<Float> { bedNear.x < 0.5 ? SIMD4(1, 1, 1, 0.13) : SIMD4(0, 0, 0, 0.12) }
+    var bedGridStrong: SIMD4<Float> { bedNear.x < 0.5 ? SIMD4(1, 1, 1, 0.28) : SIMD4(0, 0, 0, 0.26) }
     /// The studio look: what the background turns to at its upper edge, and how dark the shadow on the ground gets.
     var backgroundTop: SIMD4<Float> { background.x < 0.5 ? SIMD4(0.215, 0.23, 0.265, 1) : SIMD4(0.80, 0.84, 0.895, 1) }
     var groundShadow: Float { background.x < 0.5 ? 0.5 : 0.26 }
@@ -477,6 +482,9 @@ final class Renderer {
     private let wholeFacePipeline: MTLRenderPipelineState
     /// Glass: the faces blended over what is behind them, after the floor.
     private let glassPipeline: MTLRenderPipelineState
+    /// The supports in Print: lit like a body, without an ID, so a click goes to what is behind them. The second one can be cut open.
+    private let supportPipeline: MTLRenderPipelineState
+    private let cutSupportPipeline: MTLRenderPipelineState
     private let printFacePipeline: MTLRenderPipelineState
     /// The beads of a real slice (see BeadMesh): solid over the body's smooth face, which they give way to where they lie too near
     /// together to draw (see beadCoverage in the shader); solid without that face under them; and, for a translucent filament,
@@ -520,6 +528,10 @@ final class Renderer {
     var regionsPickableNow = false
     /// False where only faces can be used (a strength test): a click on a body's edge goes to the face beside it.
     var edgesPickable = true
+    /// How far (in points) from a body edge the pointer still picks it.
+    var edgeReach = Renderer.sharedEdgeReach
+    /// Edges the pointer passes over, sorted: the ones the running tool can't use (a smooth seam has no corner to round).
+    var skippedEdges: [UInt32] = []
     /// How wide (in points) a finished sketch's line is for clicking and hovering; 0: only as wide as it is drawn.
     var curvePickWidth = Renderer.sharedCurvePickWidth
     /// Where a click may also be meant for the profile beside the line, and where only a line will do (Rib, Pipe).
@@ -804,9 +816,28 @@ final class Renderer {
     var bodyRoughness: [Float] = []
     /// Each body's opacity in the normal view (1 solid), in the same order. Less than 1 draws it blended over what is behind it.
     var bodyOpacity: [Float] = []
+    /// Which bodies are there for reference only, in the same order: the print looks draw them plain, without layer lines.
+    var notPrinted: [Bool] = []
     /// Each body's beads from a real slice (PrintedModel), in the same order; nil = none yet. The Render view's printed look
     /// draws them in place of the body's faces, and the drawn print look where there are none.
     var printedBeads: [PrintedBeads?] = []
+    /// The supports Bambu Studio puts under the bodies (Print); nil: none, or not shown.
+    var supports: SupportMesh? {
+        didSet {
+            guard supports != oldValue else { return }
+            guard let shell = supports?.shell else { supportBuffers = nil; return }
+            var corners: [FaceVertex] = []
+            corners.reserveCapacity(shell.positions.count / 3)
+            for i in stride(from: 0, to: shell.positions.count - 2, by: 3) {
+                corners.append(FaceVertex(px: shell.positions[i], py: shell.positions[i + 1], pz: shell.positions[i + 2],
+                                          nx: shell.normals[i], ny: shell.normals[i + 1], nz: shell.normals[i + 2], id: 0))
+            }
+            supportBuffers = makeBuffer(corners).flatMap { v in makeBuffer(shell.indices).map { (v, $0, shell.indices.count) } }
+        }
+    }
+    private var supportBuffers: (vertices: MTLBuffer, indices: MTLBuffer, count: Int)?
+    /// The green Bambu Studio's preview has for them too.
+    static let supportColor = SIMD4<Float>(0.33, 0.74, 0.42, 1)
     /// The colours each body changes to on the way up, in the same order: only while the printed look shows.
     var colorBands: [ColorBands?] = []
     /// Where depth of field is sharp, in the world; nil = the middle of the part.
@@ -1001,6 +1032,7 @@ final class Renderer {
         var measurePoints: MTLBuffer?, measurePointCount = 0
         var section: MTLBuffer?, sectionCount = 0
         var bed: MTLBuffer?, bedCount = 0, bedTooBig = false
+        var bedGrid: MTLBuffer?, bedGridCount = 0, bedGridStrong: MTLBuffer?, bedGridStrongCount = 0
         var bedPlate: MTLBuffer?, bedPlateCount = 0
         var bedTop: MTLBuffer?, bedTopCount = 0
         var handleInvalid = false
@@ -1063,9 +1095,12 @@ final class Renderer {
     static let colorFormat = MTLPixelFormat.bgra8Unorm
     /// How wide (in points) a construction plane's side is for clicking and hovering.
     static let edgePickWidth: Float = 5
-    /// How wide (in points) a body edge is for clicking and hovering; it is drawn 0.8 wide, so most
-    /// of the band is unseen. Wide enough to hit without aiming, narrow enough to leave small faces pickable.
-    static let bodyEdgePickWidth: Float = 12
+    /// How wide (in points) the line of a body edge is in the ID buffer: enough that it has no holes. How far off it may be
+    /// clicked is `edgeReach`.
+    static let bodyEdgePickWidth: Float = 1.5
+    /// How far (in points) the pointer may be from a body edge and still pick it: enough to hit it without aiming, and farther
+    /// for a tool that is after edges (Fillet, Chamfer). A narrow face keeps its middle (see pickNear).
+    static let sharedEdgeReach: Float = 6, wantedEdgeReach: Float = 10
     /// A selected body edge, in the body's highlight colour (blue unless the body has a colour of its own).
     static let selectedEdgeWidth: Float = 4
     /// Depth, and a stencil that marks where the section analysis's cut face shows, so the edges behind it stay hidden.
@@ -1128,6 +1163,8 @@ final class Renderer {
             facePipeline = try pipeline("faceVertex", "faceFragment")
             wholeFacePipeline = try pipeline("faceVertex", "wholeFaceFragment")
             glassPipeline = try pipeline("faceVertex", "faceFragment", blend: true, writesID: false)
+            supportPipeline = try pipeline("faceVertex", "wholeFaceFragment", writesID: false)
+            cutSupportPipeline = try pipeline("faceVertex", "faceFragment", writesID: false)
             printFacePipeline = try pipeline("printFaceVertex", "printFaceFragment")
             beadPipeline = try pipeline("beadVertex", "beadFragment")
             beadPlainPipeline = try pipeline("beadVertex", "beadPlainFragment")
@@ -1144,7 +1181,7 @@ final class Renderer {
             fadePipeline = try pipeline("segmentVertex", "segmentFragment", blend: true, writesID: false)
             fadeShapePipeline = try pipeline("segmentVertex", "segmentFragment", blend: true)
             fadeShapeDecorationPipeline = try pipeline("segmentVertex", "segmentFragment", blend: true, writesID: false)
-            if samples > 1, let kernel = library.makeFunction(name: "pickSample") {
+            if let kernel = library.makeFunction(name: samples > 1 ? "pickSample" : "pickSingle") {
                 pickSamplePipeline = try device.makeComputePipelineState(function: kernel)
             }
             pickBandPipeline = try pipeline("segmentVertex", "segmentFragment", writesColor: false)
@@ -1395,6 +1432,8 @@ final class Renderer {
         g.snap = makeBuffer(o.snap); g.snapCount = o.snap.count
         g.section = makeBuffer(o.section); g.sectionCount = o.section.count
         g.bed = makeBuffer(o.bed); g.bedCount = o.bed.count; g.bedTooBig = o.bedTooBig
+        g.bedGrid = makeBuffer(o.bedGrid); g.bedGridCount = o.bedGrid.count
+        g.bedGridStrong = makeBuffer(o.bedGridStrong); g.bedGridStrongCount = o.bedGridStrong.count
         g.bedPlate = makeBuffer(o.bedPlate); g.bedPlateCount = o.bedPlate.count
         g.bedTop = makeBuffer(o.bedTop); g.bedTopCount = o.bedTop.count
         g.measure = makeBuffer(o.measure); g.measureCount = o.measure.count
@@ -2192,6 +2231,11 @@ final class Renderer {
                                               indexBuffer: piece.buffer, indexBufferOffset: piece.start * 4)
                 }
             }
+            // Without them here they would be shaded for what lies behind them.
+            if let s = supportBuffers {
+                enc.setVertexBuffer(s.vertices, offset: 0, index: 0)
+                enc.drawIndexedPrimitives(type: .triangle, indexCount: s.count, indexType: .uint32, indexBuffer: s.indices, indexBufferOffset: 0)
+            }
             if let floor, !camera.isBelowGround {
                 var params = floorParams(floor)
                 enc.setRenderPipelineState(occlusionFloorPipeline)
@@ -2783,7 +2827,8 @@ final class Renderer {
                 guard b.faces != nil, b.indices != nil, !isStressed(i) else { continue }
                 // The print look's own triangles go only to its own pipelines; the other passes (shadow, reflection, the ids under
                 // the finished picture) take the plain faces. A body with beads draws them instead.
-                if printing && !wireframe && !(beaded[i] && !faces) && (pipeline === printFacePipeline || pipeline === sectionPrintPipeline) {
+                let plain = printing && notPrinted[safe: i] == true
+                if printing && !plain && !wireframe && !(beaded[i] && !faces) && (pipeline === printFacePipeline || pipeline === sectionPrintPipeline) {
                     if glassOnly { continue }
                     if b.printFaces == nil, b.printVertexCount == 0 { makePrintFaces(of: i) }
                     guard let printFaces = bodies[i].printFaces else { continue }
@@ -2795,6 +2840,7 @@ final class Renderer {
                         let t = tint(of: run, body: tints[i])
                         var params = DrawParams(color: t.face, hoverColor: t.faceHover, selectColor: t.faceSelected,
                                                 thickness: 0, depthBias: 0, pickable: 1, style: capsOnly ? DrawStyle.capsOnly : 0,
+                                                radius: capsOnly ? Float(i) : 0,  // which part: how its cut face is hatched
                                                 material: materials[i], roughness: materialsShown ? bodyRoughness[safe: i] ?? -1 : -1)
                         enc.setFragmentBytes(&params, length: MemoryLayout<DrawParams>.stride, index: 3)
                         enc.drawPrimitives(type: .triangle, vertexStart: run.start, vertexCount: run.count)
@@ -2811,6 +2857,10 @@ final class Renderer {
                     // Solid beads are lit only where their depth, drawn first (`drawBeadDepth`), says they show: the depth is
                     // tested but not written again, so the GPU drops the hidden ones before lighting them.
                     let solidBead = own === self.beadPipeline || own === beadPlainPipeline
+                    // The print pipelines take triangles of their own, which a body that isn't printed has none of.
+                    if own == nil, plain, pipeline === printFacePipeline || pipeline === sectionPrintPipeline {
+                        own = pipeline === sectionPrintPipeline ? sectionFacePipeline : wholeFacePipeline
+                    }
                     if let own {
                         enc.setRenderPipelineState(own)
                         enc.setVertexBuffer(piece.beside, offset: 0, index: 5)
@@ -2827,6 +2877,7 @@ final class Renderer {
                                      thickness: 0, depthBias: 0, pickable: 1, style: DrawStyle.flat)
                         : DrawParams(color: t.face, hoverColor: t.faceHover, selectColor: t.faceSelected,
                                      thickness: 0, depthBias: 0, pickable: 1, style: (capsOnly ? DrawStyle.capsOnly : 0) | glassSide,
+                                     radius: capsOnly ? Float(i) : 0,
                                      material: piece.material, roughness: piece.roughness)
                     // The shader reads a see-through body's opacity from here. A solid is drawn in two layers (its far wall, then its near wall),
                     // each blended with this alpha, so each takes 1 - sqrt(1 - opacity): what lies behind then shows through by exactly
@@ -2987,6 +3038,14 @@ final class Renderer {
             let pipeline = printing ? (cutting ? sectionPrintPipeline : printFacePipeline) : (cutting ? sectionFacePipeline : sectioning ? facePipeline : wholeFacePipeline)
             if style.isShaded { drawBeadDepth() }
             drawFaces(pipeline, wireframe: !style.isShaded)
+            if style.isShaded, let s = supportBuffers {
+                let c = Self.supportColor
+                var params = DrawParams(color: c, hoverColor: c, selectColor: c, thickness: 0, depthBias: 0, pickable: 0)
+                enc.setRenderPipelineState(sectioning ? cutSupportPipeline : supportPipeline)
+                enc.setVertexBuffer(s.vertices, offset: 0, index: 0)
+                enc.setFragmentBytes(&params, length: MemoryLayout<DrawParams>.stride, index: 3)
+                enc.drawIndexedPrimitives(type: .triangle, indexCount: s.count, indexType: .uint32, indexBuffer: s.indices, indexBufferOffset: 0)
+            }
             if studioShadow, let made = groundShadow {
                 var params = FloorParams(centerHalf: made.floor, lit: .zero, backdrop: .zero, shadowed: SIMD4(0, 0, 0, palette.groundShadow))
                 enc.setRenderPipelineState(groundShadowPipeline)
@@ -3152,6 +3211,15 @@ final class Renderer {
             enc.setVertexBytes(&plateParams, length: MemoryLayout<DrawParams>.stride, index: 3)
             enc.setFragmentBytes(&plateParams, length: MemoryLayout<DrawParams>.stride, index: 3)
             enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: overlay.bedPlateCount)
+            // Its grid, just over it. Seen almost edge-on the lines would pile up, so it fades as the floor's grid does.
+            let opacity = Self.groundGridOpacity(forward: camera.forward)
+            func grid(_ buffer: MTLBuffer?, _ count: Int, _ color: SIMD4<Float>) {
+                let c = SIMD4(color.x, color.y, color.z, color.w * opacity)
+                segments(buffer, count, DrawParams(color: c, hoverColor: c, selectColor: c, thickness: 1 * scale, depthBias: 0.0003, pickable: 0),
+                         pipeline: fadePipeline)
+            }
+            grid(overlay.bedGrid, overlay.bedGridCount, p.bedGrid)
+            grid(overlay.bedGridStrong, overlay.bedGridStrongCount, p.bedGridStrong)
             enc.setDepthStencilState(depthState)
         }
         // And the build volume's top: a faint grey layer, as high as the printer prints (View ▸ Build Volume Top).
@@ -3213,8 +3281,8 @@ final class Renderer {
         // Wireframe: the faces now, in the ID buffer and depth only, so they can still be picked
         // without hiding the grid or the planes drawn above. The edges then draw over everything.
         if style == .wireframe { drawFaces(faceIDPipeline, wireframe: true) }
-        // First an unseen, wider band around each edge, in the ID buffer only (no depth either, so
-        // it hides nothing): a click or hover a few pixels off an edge still finds it.
+        // First each edge's unseen line, in the ID buffer only (no depth either, so it hides nothing), also where the
+        // style draws none: a click or hover a few points off an edge looks for it (pickNear).
         enc.setDepthStencilState(cuttingShaded ? noWriteCutState : noWriteDepthState)
         for b in bodies where edgesPickable {
             segments(b.segments, b.segmentCount,
@@ -3411,7 +3479,7 @@ final class Renderer {
         keptIDs = pass.colorAttachments[1].storeAction == .store ? (ObjectIdentifier(view), camera.pose, edgesPickable, curvePickWidth) : nil
         if let pick = pickRequest, let idTexture,
            pick.x >= 0, pick.y >= 0, pick.x < idTexture.width, pick.y < idTexture.height {
-            readPick(pick, from: idTexture, in: cmd)
+            readPick(pick, from: idTexture, in: cmd, scale: view.pixelScale)
             pickRequest = nil
         }
         if captureHandler != nil || rawCaptureHandler != nil {
@@ -3453,16 +3521,28 @@ final class Renderer {
 // MARK: - picking
 
 extension Renderer {
-    /// Reads the ID under a pixel from the picture's IDs and hands it to `onPick`.
-    fileprivate func readPick(_ pick: SIMD2<Int>, from ids: MTLTexture, in cmd: MTLCommandBuffer) {
+    /// As in the shaders.
+    private struct PickParams {
+        var pixel: SIMD2<UInt32>
+        var reach: UInt32
+        var skipCount: UInt32
+    }
+
+    /// Reads what a pixel picks from the picture's IDs (what is under it, or a body edge near it) and hands it to `onPick`.
+    /// `scale`: the picture's pixels to a point.
+    fileprivate func readPick(_ pick: SIMD2<Int>, from ids: MTLTexture, in cmd: MTLCommandBuffer, scale: Float) {
         // Its own buffer: several can be on their way at once.
         guard let into = device.makeBuffer(length: 16, options: .storageModeShared) else { return }
-        if let kernel = pickSamplePipeline, let compute = cmd.makeComputeCommandEncoder() {
-            var pixel = SIMD2<UInt32>(UInt32(pick.x), UInt32(pick.y))
+        let skip = skippedEdges.isEmpty ? [0] : skippedEdges
+        if let kernel = pickSamplePipeline, let skipBuffer = device.makeBuffer(bytes: skip, length: skip.count * MemoryLayout<UInt32>.stride),
+           let compute = cmd.makeComputeCommandEncoder() {
+            var params = PickParams(pixel: SIMD2(UInt32(pick.x), UInt32(pick.y)),
+                                    reach: edgesPickable ? UInt32((edgeReach * scale).rounded()) : 0, skipCount: UInt32(skippedEdges.count))
             compute.setComputePipelineState(kernel)
             compute.setTexture(ids, index: 0)
-            compute.setBytes(&pixel, length: MemoryLayout<SIMD2<UInt32>>.stride, index: 0)
+            compute.setBytes(&params, length: MemoryLayout<PickParams>.stride, index: 0)
             compute.setBuffer(into, offset: 0, index: 1)
+            compute.setBuffer(skipBuffer, offset: 0, index: 2)
             compute.dispatchThreads(MTLSize(width: 1, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
             compute.endEncoding()
         } else if let blit = cmd.makeBlitCommandEncoder() {
@@ -3491,7 +3571,7 @@ extension Renderer {
               kept.curves == curvePickWidth, pickRequest == nil,
               let idTexture, idTexture.width == Int(view.drawableSize.width), idTexture.height == Int(view.drawableSize.height),
               pick.x >= 0, pick.y >= 0, pick.x < idTexture.width, pick.y < idTexture.height, let cmd = queue.makeCommandBuffer() else { return false }
-        readPick(pick, from: idTexture, in: cmd)
+        readPick(pick, from: idTexture, in: cmd, scale: view.pixelScale)
         cmd.commit()
         return true
     }
@@ -3636,7 +3716,7 @@ extension Renderer {
     private func tracedPieces(_ pieces: [[FacePiece]], printing: Bool, look: RenderSettings) -> [PathTracer.Piece] {
         let room = max(sceneBounds.map { simd_length($0.max - $0.min) } ?? 100, 20) * 1.2
         var out: [PathTracer.Piece] = []
-        for bodyPieces in pieces {
+        for (body, bodyPieces) in pieces.enumerated() {
             for piece in bodyPieces where piece.count >= 3 {
                 let shown = SIMD3(piece.tint.face.x, piece.tint.face.y, piece.tint.face.z)
                 let bead = piece.beside != nil
@@ -3660,7 +3740,7 @@ extension Renderer {
                                              roughness: own ?? 0.85 + (0.12 - 0.85) * Float(look.finish))
                 }
                 traced.opacity = piece.opacity
-                traced.printed = printing && !bead
+                traced.printed = printing && !bead && notPrinted[safe: body] != true
                 out.append(PathTracer.Piece(vertices: piece.vertices, indices: piece.buffer, start: piece.start, count: piece.count, look: traced))
             }
         }

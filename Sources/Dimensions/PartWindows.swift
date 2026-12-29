@@ -438,9 +438,15 @@ struct WindowTabStrip: View {
         HStack(spacing: TabStripLayout.spacing) {
             ForEach(Array(chrome.tabs.enumerated()), id: \.element.id) { i, tab in
                 TabPill(tab: tab, index: i, chrome: chrome, layout: layout, raised: raised,
-                        divided: i > 0 && !tab.selected && !chrome.tabs[i - 1].selected)
+                        divided: Self.divided(tab, at: i, in: chrome.tabs))
             }
         }
+    }
+
+    /// Whether a faint line stands before the pill: not beside the raised one. While parts close a pill can still be drawn at the place it
+    /// had, in a list that is shorter by now.
+    static func divided(_ tab: WindowChrome.Tab, at i: Int, in tabs: [WindowChrome.Tab]) -> Bool {
+        i > 0 && i <= tabs.count && !tab.selected && !tabs[i - 1].selected
     }
 }
 

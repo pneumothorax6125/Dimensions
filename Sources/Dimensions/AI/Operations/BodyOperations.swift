@@ -38,9 +38,10 @@ enum AIChecks {
         return (ref, body)
     }
 
-    static func requireBody(for operation: BodyOperation, target: FeatureID?, in doc: CADDocument) throws {
+    static func requireBody(for operation: BodyOperation, target: FeatureID?, in doc: CADDocument, _ context: OperationContext) throws {
         if let target {
-            guard doc.features.contains(where: { $0.id == target && $0.createsBody }) else {
+            // (A piece Split made is a body too, though no feature has its id.)
+            guard context.built.body(target) != nil || doc.features.contains(where: { $0.id == target && $0.createsBody }) else {
                 throw AIError(.invalidArguments, "target \"\(target)\" is not a body.", reason: "Use the id of a body from get_document.")
             }
         }
@@ -55,10 +56,7 @@ enum AIChecks {
 
 struct CreateHoleOperation: AIOperation {
     let face: String
-    /// A point in the part's coordinates [x, y, z] (mm); the hole goes where it meets the face.
-    let at: [Double]?
-    let u: String?
-    let v: String?
+    let place: AIPlace
     let kind: HoleKind
     let diameter: String
     /// Nil: through the whole body.
@@ -91,22 +89,8 @@ struct CreateHoleOperation: AIOperation {
         if let depth { _ = try AIValues.evaluate(depth, kind: .length, field: "depth", positive: true, values: values) }
 
         // Where: a world point, or u and v in the face's own frame, or the middle of the face.
-        var uText = u, vText = v
-        if let at {
-            guard at.count == 3, at.allSatisfy(\.isFinite) else {
-                throw AIError(.invalidArguments, "at must be a point [x, y, z] in mm.", reason: "For example [10, 5, 20]. It is projected onto the face.")
-            }
-            guard u == nil, v == nil else { throw AIError(.invalidArguments, "Send at, or u and v, not both.") }
-            let p = SIMD3(at[0], at[1], at[2]) - frame.origin
-            uText = AIValues.number(simd_dot(p, frame.xAxis)) + " mm"
-            vText = AIValues.number(simd_dot(p, frame.yAxis)) + " mm"
-        } else if u == nil && v == nil {
-            let p = ((try? body.faceOutlineCenter(ref.face)) ?? frame.origin) - frame.origin
-            uText = AIValues.number(simd_dot(p, frame.xAxis)) + " mm"
-            vText = AIValues.number(simd_dot(p, frame.yAxis)) + " mm"
-        }
-        let uValue = try AIValues.evaluate(uText ?? "0", kind: .length, field: "u", positive: false, values: values)
-        let vValue = try AIValues.evaluate(vText ?? "0", kind: .length, field: "v", positive: false, values: values)
+        let spot = try self.place.resolve(on: frame, middle: try? body.faceOutlineCenter(ref.face), values: values)
+        let uValue = spot.now.x, vValue = spot.now.y
         let place = frame.point(uValue, vValue)
         if let bounds = try? body.measure(.face(ref.face)).bounds {
             let slack = 1e-3
@@ -117,7 +101,8 @@ struct CreateHoleOperation: AIOperation {
             }
         }
 
-        var hole = HoleFeature(face: ref, u: uText ?? "0 mm", v: vText ?? "0 mm", kind: kind, diameter: diameter, depth: depth)
+        var hole = HoleFeature(face: ref, u: spot.u, v: spot.v, kind: kind, diameter: diameter, depth: depth)
+        hole.fromPart = spot.fromPart
         hole.screw = screw
         hole.hardware = sizedBy
         if let tipAngle {
@@ -457,7 +442,7 @@ struct CreateRevolveOperation: AIOperation {
             }
             axisRef = .line(curve)
         }
-        try AIChecks.requireBody(for: operation, target: target, in: doc)
+        try AIChecks.requireBody(for: operation, target: target, in: doc, context)
         let featureID = try AIValues.newFeatureID(id, in: doc)
         let featureName = name?.trimmingCharacters(in: .whitespaces).nonEmpty ?? doc.nextName("Revolve")
         doc.addFeature(Feature(id: featureID, name: featureName,

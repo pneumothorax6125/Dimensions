@@ -20,6 +20,11 @@ if [ ! -d "$SRC" ]; then
   git clone --depth 1 --branch "$OCCT_TAG" https://github.com/Open-Cascade-SAS/OCCT.git "$SRC"
 fi
 
+# The same changes as build-occt.sh makes; the two share the source.
+for patch in "$ROOT"/scripts/occt-patches/*.patch; do
+  if git -C "$SRC" apply --check "$patch" 2>/dev/null; then git -C "$SRC" apply "$patch"; fi
+done
+
 build_one() {
   local sdk="$1"
   local build="$ROOT/.build-occt/build-ios-$sdk-$OCCT_TAG"

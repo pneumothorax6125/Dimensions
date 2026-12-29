@@ -7,7 +7,7 @@ import simd
 import SwiftUI
 
 enum StandardView: String, CaseIterable, Identifiable {
-    case top, front, right, home
+    case top, front, right, home, back, left, bottom
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -15,14 +15,9 @@ enum StandardView: String, CaseIterable, Identifiable {
         case .front: return "Front"
         case .right: return "Right"
         case .home: return "Home (Isometric)"
-        }
-    }
-    var shortcut: KeyboardShortcut {
-        switch self {
-        case .top: return KeyboardShortcut("1")
-        case .front: return KeyboardShortcut("2")
-        case .right: return KeyboardShortcut("3")
-        case .home: return KeyboardShortcut("4")
+        case .back: return "Back"
+        case .left: return "Left"
+        case .bottom: return "Bottom"
         }
     }
 }
@@ -268,6 +263,9 @@ struct Camera {
         case .front: pitch = 0; yaw = -.pi / 2
         case .right: pitch = 0; yaw = 0
         case .home: pitch = 0.55; yaw = -.pi / 3
+        case .back: pitch = 0; yaw = .pi / 2
+        case .left: pitch = 0; yaw = .pi
+        case .bottom: pitch = -.pi / 2; yaw = -.pi / 2
         }
     }
 

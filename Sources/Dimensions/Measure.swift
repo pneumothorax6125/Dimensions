@@ -314,7 +314,7 @@ extension DocumentModel {
         for (t, body) in zip(targets, bodies) {
             guard let m = try? body?.measure(t.piece) else { return nil }
             // The body's name too when it can't be told from the picture which one it is.
-            let name = meshes.first { $0.id == t.body }?.name
+            let name: String? = bodyName(t.body)
             let kind = MeasureReport.kind(m)
             let named = t.piece == .body || meshes.count > 1
             pieces.append(MeasuredPiece(title: named ? [kind, name].compactMap { $0 }.joined(separator: " · ") : kind,

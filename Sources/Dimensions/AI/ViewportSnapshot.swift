@@ -118,6 +118,9 @@ enum ViewportSnapshot {
         return any ? (lo, hi) : nil
     }
 
+    /// The bodies in a picture of the whole part: put together, even while the user has them laid out on the print bed.
+    static func shown(_ model: DocumentModel) -> [BodyMesh] { model.workspace == .print ? model.partMeshes : model.visibleMeshes }
+
     static func render(_ model: DocumentModel, direction: SnapshotDirection, azimuth: Double? = nil, elevation: Double? = nil,
                        width: Int = 1024, height: Int = 768, axes: Bool = true, options: SnapshotOptions = SnapshotOptions()) async throws -> SnapshotImage {
         await acquire()
@@ -129,7 +132,7 @@ enum ViewportSnapshot {
                 throw AIError(.featureNotFound, "only: \"\(missing)\" is not a body of the part.", reason: "The bodies are: \(model.meshes.map(\.id).joined(separator: ", ")).")
             }
         } else {
-            meshes = model.visibleMeshes
+            meshes = shown(model)
         }
         if let amount = options.explode, meshes.count > 1 { meshes = ExplodedView.apart(meshes, amount: amount, fasteners: model.fastenerWays) }
         var sketchResults: [SketchResult] = []

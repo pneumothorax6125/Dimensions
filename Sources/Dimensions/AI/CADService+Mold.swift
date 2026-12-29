@@ -172,7 +172,8 @@ extension CADService {
                 throw AIError(.featureNotFound, "There is no body with the id \(bodyID).", reason: ids.isEmpty ? "The part has no bodies yet." : "The bodies are: \(ids).")
             }
             let name = try a.string("name") ?? "\(model.bodies.first { $0.id == bodyID }?.name ?? "Body") mold"
-            setup = MoldSetup(name: name, body: bodyID, parting: Self.defaultParting(of: model.result?.body(bodyID), mesh: model.meshes.first { $0.id == bodyID }?.mesh))
+            let seam = model.bestSeam(of: bodyID)
+            setup = MoldSetup(name: name, body: bodyID, parting: seam.parting, partingOffset: seam.offset)
             creating = true
         }
         try Self.apply(a, to: &setup, in: model)
@@ -206,13 +207,6 @@ extension CADService {
         return MoldChangeResult(documentId: id, revision: model.documentRevision, message: message, mold: info)
     }
 
-    /// The parting plane a new mold starts with: the axis with the least undercut, as in the Mold workspace.
-    private static func defaultParting(of body: KBody?, mesh: Mesh?) -> MoldParting {
-        let ext = body?.bounds.map { $0.max - $0.min } ?? SIMD3(1, 1, 1)
-        if let mesh, let bounds = body?.bounds { return .middle(MoldAnalysis.bestAxis(mesh, bounds: bounds)) }
-        return .middle(ext.x <= ext.y && ext.x <= ext.z ? .x : ext.y <= ext.z ? .y : .z)
-    }
-
     private static func point(_ v: JSONValue, _ field: String) throws -> MoldPoint {
         guard let list = v.array, list.count == 3, let x = list[0].number, let y = list[1].number, let z = list[2].number,
               [x, y, z].allSatisfy(\.isFinite) else {
@@ -237,6 +231,7 @@ extension CADService {
         if let v = try a.quantity("printed_wall", kind: .length) { m.shell = v }
         if let name = try a.string("name"), !name.isEmpty { m.name = name }
         if let parting = try a.string("parting") {
+            m.partingOffset = "0 mm"  // how far the seam was moved was about the way it opened before
             switch parting.lowercased() {
             case "x", "y", "z": m.parting = .middle(MoldAxis(rawValue: parting.lowercased())!)
             case "xy": m.parting = .plane(.xy)
@@ -333,7 +328,7 @@ extension CADService {
         while fm.fileExists(atPath: url.path) { url = directory.appendingPathComponent("\(base) \(n).\(format)"); n += 1 }
         let kernelBodies = placed.map(\.body)
         let named = placed.map { (name: $0.name, body: $0.body, color: model.document.bodyColors[$0.id], faceColors: [String: BodyColor]()) }
-        let target = url, choices = model.document.printChoices
+        let target = url, choices = model.document.printChoices.withoutVase
         do {
             try await Task.detached(priority: .userInitiated) {
                 switch kind {

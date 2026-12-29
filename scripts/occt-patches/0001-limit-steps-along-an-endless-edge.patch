@@ -1,0 +1,15 @@
+diff --git a/src/ModelingAlgorithms/TKGeomAlgo/IntStart/IntStart_SearchOnBoundaries.gxx b/src/ModelingAlgorithms/TKGeomAlgo/IntStart/IntStart_SearchOnBoundaries.gxx
+index 98fd09e6..e4bee123 100644
+--- a/src/ModelingAlgorithms/TKGeomAlgo/IntStart/IntStart_SearchOnBoundaries.gxx
++++ b/src/ModelingAlgorithms/TKGeomAlgo/IntStart/IntStart_SearchOnBoundaries.gxx
+@@ -637,6 +637,10 @@ static void BoundedArc(const TheArc&                    A,
+               para   = (std::abs(para) < 1.e9) ? para : ((para >= 0.) ? 1.e9 : -1.e9);
+ 
+               int aNbNodes = RealToInt(std::ceil((parap1 - para) / aTol));
++              // Dimensions: on an endless boundary (the line of a cone) this was up to 2^31 steps, minutes
++              // for one edge. A point off the minimum is made precise by math_BrentMinimum below.
++              if (aNbNodes > 1000000)
++                aNbNodes = 1000000;
+ 
+               double aVal    = RealLast();
+               double aValMax = 0.;

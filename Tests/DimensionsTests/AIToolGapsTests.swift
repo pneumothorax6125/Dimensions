@@ -61,6 +61,22 @@ import Testing
         #expect(throws: AIError.self) { _ = try AIOperationParser.parse(tool: "create_hole", arguments: ["document_id": "d", "face": "face:b/b.end", "preset": "m9-mystery"]) }
     }
 
+    /// The presets that go right through (screw clearances, socket and flat heads, bearings) were all refused: "tip_angle only applies to a
+    /// blind hole", which nobody had sent.
+    @Test func everyHolePresetDrills() async throws {
+        let t = await open()
+        _ = try await t.service.batch(documentID: t.id, expectedRevision: nil, label: nil, [
+            try AIOperationParser.parse(tool: "create_box", arguments: ["document_id": .string(t.id), "width": 60, "length": 60, "height": 20, "id": "box"]),
+        ])
+        for preset in HolePreset.all {
+            let made = try await t.service.batch(documentID: t.id, expectedRevision: nil, label: nil, [
+                try AIOperationParser.parse(tool: "create_hole", arguments: ["document_id": .string(t.id), "face": "face:box/box.top", "preset": .string(preset.id)]),
+            ])
+            #expect(made.bodies.first.map { $0.volume < 71_995 } == true, "\(preset.id)")
+            _ = try await t.service.undo(documentID: t.id, expectedRevision: nil)
+        }
+    }
+
     @Test func versionsSwitchTheSizesAndRebuild() async throws {
         let t = await open()
         _ = try await t.service.batch(documentID: t.id, expectedRevision: nil, label: nil, [

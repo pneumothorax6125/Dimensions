@@ -147,7 +147,7 @@ extension DocumentModel {
         var post: ScrewPostFeature, parameters: [Parameter] = []
         if let last {
             post = last
-            post.face = face; post.u = u; post.v = v
+            post.face = face; post.u = u; post.v = v; post.fromPart = nil
         } else {
             let size = BoltSize.named("M3")!, sizes = ScrewPostFeature.sizes(for: size)
             let names = document.freeParameterNames(["PostThickness", inBox ? "PostBelowRim" : "PostHeight", "PostScrewHole", "PostHoleDepth"])
@@ -165,8 +165,8 @@ extension DocumentModel {
     }
 
     /// The hole this screw cuts its thread in: the Bolt Fit Test's, else the usual one.
-    private static func postHole(_ size: BoltSize) -> Double { size.tuned(Preferences.boltTestResults[size.name]?.tuning).pilot }
-    private static func postHoleNote(_ size: BoltSize) -> String { "The hole in the screw posts that an \(size.name) screw cuts its thread into" }
+    static func postHole(_ size: BoltSize) -> Double { size.tuned(Preferences.boltTestResults[size.name]?.tuning).pilot }
+    static func postHoleNote(_ size: BoltSize) -> String { "The hole in the screw posts that an \(size.name) screw cuts its thread into" }
 
     /// Another screw for a post: its width and hole change to suit. Posts that share their parameters change together.
     func setPostScrew(_ id: FeatureID, _ size: BoltSize) {
@@ -202,9 +202,10 @@ extension DocumentModel {
     /// How far above a post's foot the rim of its box is; nil when it doesn't stand in one.
     func postRimHeight(_ id: FeatureID) -> Double? {
         guard var r = result, case .screwPost(let p)? = document.features.first(where: { $0.id == id })?.kind,
-              let u = try? parameterValues.value(of: p.u, kind: .length), let v = try? parameterValues.value(of: p.v, kind: .length) else { return nil }
-        if let before = r.featureInputs[id]?[p.face.body], let i = r.bodies.firstIndex(where: { $0.id == p.face.body }) { r.bodies[i].body = before }
-        return Regenerator.rimHeight(over: p.face, u: u, v: v, in: r)
+              let i = r.bodies.firstIndex(where: { $0.id == p.face.body }) else { return nil }
+        if let before = r.featureInputs[id]?[p.face.body] { r.bodies[i].body = before }
+        guard let at = try? Regenerator.place(of: p, on: r.bodies[i].body, parameterValues) else { return nil }
+        return Regenerator.rimHeight(over: p.face, u: at.x, v: at.y, in: r)
     }
 }
 

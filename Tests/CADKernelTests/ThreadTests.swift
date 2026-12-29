@@ -2,6 +2,7 @@
 // Copyright © 2026 Atle Mo
 // SPDX-License-Identifier: GPL-3.0-or-later
 @testable import CADCore
+import CKernel
 import Foundation
 import Testing
 @testable import CADKernel
@@ -327,6 +328,39 @@ import Testing
         let first = drilled - (try #require(single.body("b"))).volume
         let total = drilled - body.volume
         #expect(first > 0 && abs(total - 2 * first) / (2 * first) < 0.02, "one hole \(first), both \(total)")
+    }
+
+    /// How much of a screw and of the nut it is drawn in is in the same place, mm3. The screw starts `from` mm below the nut.
+    private func bite(from: Double, flipped: Bool = false, leftHanded: Bool = false, linedUp: Bool = true) throws -> Double {
+        let (features, wall) = try Self.drilledBlock("16")
+        let base = Feature(id: "p", name: "p", .plane(PlaneFeature(base: .xy, offset: "\(-from) mm")))
+        func cut(_ id: FeatureID, _ face: FaceRef, _ gap: String?, _ flipped: Bool) -> Feature {
+            var t = ThreadFeature(face: face, standard: .metric, size: "M16x2", flipped: flipped, leftHanded: leftHanded, tolerance: gap, toleranceUnit: .distance)
+            t.linedUp = linedUp
+            return Feature(id: id, name: id, .thread(t))
+        }
+        let r = try NewFeatureTests.regen(features + [base, Self.cylinder("c", d: "16", h: "40", on: .plane("p")), cut("nut", wall, "0.4 mm", false),
+                                                      cut("screw", FaceRef(body: "c", face: "c.side"), nil, flipped)])
+        #expect(r.errors.isEmpty, "\(r.errors)")
+        let nut = try #require(r.body("b")), screw = try #require(r.body("c"))
+        #expect(nut.isValid && screw.isValid)
+        return try nut.boolean(screw, SK_COMMON).volume
+    }
+
+    /// A screw and a nut threaded one after the other fit each other, wherever along the axis each starts and from whichever end.
+    @Test(arguments: [(5.0, false, false), (7.3, false, false), (7.3, true, false), (6.1, false, true), (11.77, true, true)])
+    func aScrewDrawnInItsNutFitsIt(from: Double, flipped: Bool, leftHanded: Bool) throws {
+        let volume = try bite(from: from, flipped: flipped, leftHanded: leftHanded)
+        #expect(volume < 0.05, "\(volume) mm³ of the screw is in the nut")
+    }
+
+    /// Threads from before start where they did: each on its own.
+    @Test func anOldThreadStaysWhereItWas() throws {
+        #expect(try bite(from: 7.3, linedUp: false) > 20)
+        let face = FaceRef(body: "b", face: "b.side")
+        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(ThreadFeature(face: face))) as? [String: Any])
+        #expect(json.removeValue(forKey: "linedUp") as? Bool == true)
+        #expect(try JSONDecoder().decode(ThreadFeature.self, from: JSONSerialization.data(withJSONObject: json)).linedUp == false)
     }
 
     @Test func threadsFromBeforeSeveralFacesStillOpen() throws {

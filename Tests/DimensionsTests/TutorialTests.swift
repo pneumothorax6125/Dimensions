@@ -278,7 +278,7 @@ import simd
         let extrude = try #require(TutorialFacts(model).baseExtrude)
         let step = try #require(guide.current(in: model))
         #expect(step.id == "extrude-base" && model.selectedFeature == extrude.id)
-        #expect(step.hint(model)?.text.contains("beside the orange arrow") == true)
+        #expect(step.hint(model)?.text.contains("beside the arrow") == true)
         // The user clicks away: the arrow goes, and the Extrude tool has no profile left to pick.
         model.selectedFeature = nil
         model.clearSelection()

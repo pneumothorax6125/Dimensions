@@ -53,7 +53,8 @@ import simd
         let side = try #require(c.sides.first { $0.title == "Front" }), before = model.document.features
         model.putDown(try #require(side.face), of: "a")
         let after = try #require(model.sideComparison(of: "a"))
-        #expect(after.now?.title == "Front" && after.now?.margin != nil, "the numbers stay when only the side changes")
+        #expect(after.now?.face == side.face && after.now?.margin != nil, "the numbers stay when only the side changes")
+        #expect(after.now?.title == "Bottom", "what lies on the bed is the bottom, whichever way it was drawn")
         #expect(after.warning == nil && model.document.features == before)
         #expect(model.stressStale, "the test itself has to be run again")
     }
@@ -75,7 +76,7 @@ import simd
         ]))
         try await settle(model)
         let c = try #require(model.sideComparison(of: "a"))
-        let bottom = try #require(c.sides.first { $0.title == "Bottom" }), top = try #require(c.sides.first { $0.title == "Top" })
+        let bottom = try #require(c.sides.first { $0.down.z < -0.99 }), top = try #require(c.sides.first { $0.down.z > 0.99 })
         #expect(abs(bottom.hanging - 600) < 1 && abs(bottom.contact - 200) < 1, "\(bottom)")
         #expect(top.hanging < 1 && abs(top.contact - 800) < 1 && abs(top.height - 24) < 0.01, "\(top)")
         #expect(SideCompare.best(c.sides) == top)
@@ -128,11 +129,26 @@ import simd
         #expect(simd_distance(pose.turn.act(lean.down), SIMD3(0, 0, -1)) < 1e-5)
         #expect(model.printScene?.way(of: "a") == .leaning)
         let now = try #require(model.sideComparison(of: "a")?.now)
-        #expect(now.leans && now.title == lean.title && now.hanging < 1)
+        #expect(now.leans && now.face == lean.face && now.hanging < 1)
         let back = try JSONDecoder().decode(CADDocument.self, from: JSONEncoder().encode(model.document))
         #expect(back.printDown == model.document.printDown)
         model.clearPickedSides()
         #expect(model.document.printDown.isEmpty)
+    }
+
+    /// A part drawn lying and printed standing on its end was said to lie on its back, while it stood upright on the bed.
+    @Test func sidesAreNamedAsThePartLiesOnTheBed() async throws {
+        var d = CADDocument(features: [Feature(id: "a", name: "Bar", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "10 mm", length: "50 mm", height: "10 mm")))])
+        d.printDown = ["a": "a.back"]
+        let model = DocumentModel(document: d)
+        try await settle(model)
+        let c = try #require(model.sideComparison(of: "a"))
+        #expect(c.now?.face == "a.back" && c.now?.title == "Bottom" && abs((c.now?.height ?? 0) - 50) < 0.01, "\(String(describing: c.now))")
+        #expect(c.sides.first { $0.face == "a.front" }?.title == "Top", "the other end is on top")
+        #expect(Set(c.sides.map(\.title)).count == 6, "\(c.sides.map(\.title))")
+        let names = c.sides.map(\.title)
+        model.setPrintTurn(20)
+        #expect(model.sideComparison(of: "a")?.sides.map(\.title) == names, "a small turn on the bed changes no names")
     }
 
     @Test func aLeanIsKeptAsText() {

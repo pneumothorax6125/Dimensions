@@ -348,6 +348,8 @@ final class DocumentModel {
     @ObservationIgnored var printSceneCache: PrintScene?
     /// The one on the plate being dragged, by its place in the scene, and how far (PrintPlanTool.swift).
     var plateDrag: PlateDrag?
+    /// Print draws the supports Bambu Studio puts under the part.
+    var showSupports = true
     /// Print ▸ Arrange is on: dragging a body moves it over the plate instead of turning the view.
     var arrangingPlate = false
     @ObservationIgnored var fastenerWaysCache: (key: [ObjectIdentifier], value: [FeatureID: SIMD3<Double>])?
@@ -400,12 +402,18 @@ final class DocumentModel {
     /// Where the faces of a mark or the Strength bar sit, as of a scene revision.
     @ObservationIgnored var strengthAnchorCache: [[FaceRef]: (revision: Int, anchor: (point: SIMD3<Double>, normal: SIMD3<Double>))] = [:]
     /// The faces the last asked test's part stands on (see deskFaces), as of a scene revision.
-    @ObservationIgnored var deskFacesCache: (revision: Int, test: StressSetup, references: Set<FeatureID>, faces: [FaceRef])?
+    @ObservationIgnored var deskFacesCache: (revision: Int, test: StressSetup, taken: [FeatureID], faces: [FaceRef], edges: Bool)?
     /// The print settings the strength test goes by: Bambu Studio's.
     @ObservationIgnored var printSettings: () -> BambuStudioProcess? = { Preferences.bambuStudioProcess }
     /// What the part is really printed with: those, with the settings chosen for this part over them. The weight, the strength, the
     /// layers, the order summary and the printed look all go by this one.
-    var printProcess: BambuStudioProcess? { .effective(printSettings(), document.printChoices) }
+    var printProcess: BambuStudioProcess? {
+        #if os(macOS)
+        .effective(printSettings(), printedChoices)
+        #else
+        .effective(printSettings(), document.printChoices)
+        #endif
+    }
     /// The layer height the part is printed at (0.2 mm when nothing says).
     var printLayerHeight: Double { printProcess.map(\.layerHeight).flatMap { $0 > 0.04 && $0 < 1 ? $0 : nil } ?? 0.2 }
     /// How wide a line of plastic is (mm): as Bambu Studio lays it, else what the nozzle picked under Layers lays.
@@ -716,7 +724,10 @@ final class DocumentModel {
     /// (see `Regenerator.regenerate(progressiveThreads:)`). Quick threads aren't worth a flicker.
     @ObservationIgnored var progressiveThreads: TimeInterval = 0.4
     /// What earlier rebuilds left after each feature, so the next one starts at the first change.
-    @ObservationIgnored private let regenCache = RegenCache()
+    @ObservationIgnored let regenCache = RegenCache()
+    /// Bodies whose shape has a flaw the kernel's own check finds, and the step that brought it in.
+    private(set) var flaws: [FeatureID: FeatureID] = [:]
+    @ObservationIgnored private var flawsKnown = false
     @ObservationIgnored private let meshCache = MeshCache()
 
     init(document: CADDocument = CADDocument()) {
@@ -731,6 +742,8 @@ final class DocumentModel {
         var doc = document
         change(&doc)
         guard doc != document else { return }
+        // Before a change moves a sketch: which of two areas with the same outline an older reference means.
+        if let result, !isRegenerating { Regenerator.learnSides(&doc, from: result) }
         replace(with: doc, actionName: actionName)
     }
 
@@ -955,6 +968,7 @@ final class DocumentModel {
     }
 
     var browserHighlights: Set<FeatureID> {
+        if let shaped = shapedByFocusedParameter { return shaped.ids }
         var ids = Set<FeatureID>()
         for pick in selection {
             switch pick.kind {
@@ -977,8 +991,11 @@ final class DocumentModel {
         if motionOpen, let frame = motion.frame, motionPositions != nil { return frame.filter { motionShows($0.id) } }
         if let step = shownMotionStep { return motionShownMeshes(step) }  // Test ▸ Motion: the part as it stands at the step shown
         #endif
-        return meshes.filter { !document.hidden.contains($0.id) }
+        return partMeshes
     }
+
+    /// The visible bodies as the part has them, whatever the workspace makes of them.
+    var partMeshes: [BodyMesh] { meshes.filter { !document.hidden.contains($0.id) } }
 
     /// Bodies for the browser, in creation order.
     /// The bodies, with the names given to them (renaming a body needs no rebuild).
@@ -1133,6 +1150,8 @@ final class DocumentModel {
     var pendingParameterFolderRename: String?
     /// A parameter just made with +, whose name the Parameters list opens for typing.
     var pendingParameterRename: String?
+    /// The parameter being typed in, renamed or dragged: what it shapes lights up (see `shapedByFocusedParameter`).
+    var focusedParameter: String?
 
     /// Makes a folder (inside `parent`, or at the top), with these items in it, and returns its id.
     @discardableResult
@@ -1862,6 +1881,11 @@ final class DocumentModel {
                 }
                 let meshes = meshCache.meshes(for: r.bodies, quick: dragged)
                 await self.finishRegen(r, meshes, generation: gen, fit: fit, previewFeature: previewFeature)
+                // Looked at once the part is on screen, so that nobody waits for it.
+                if !dragged, previewFeature == nil {
+                    let flaws = Regenerator.flaws(in: snapshot, built: r)
+                    await self.noteFlaws(flaws, generation: gen)
+                }
             }
         }
         if regenRunning { queuedRegen = job } else { job() }
@@ -1869,8 +1893,8 @@ final class DocumentModel {
 
     /// Takes out a feature that was just created and does not build, and says why. `rebuilt` is the rebuild that
     /// showed it failing (its errors are read for the reason); the rebuild without the feature follows.
-    func dropFailedNewFeature(_ id: FeatureID, rebuilt r: RegenResult) {
-        let name = featureName(id), reason = plainReason(id, r)
+    func dropFailedNewFeature(_ id: FeatureID, rebuilt r: RegenResult, because said: String? = nil) {
+        let name = featureName(id), reason = said ?? plainReason(id, r)
         cancelNewFeature()
         alert = AlertInfo(title: "\(name) could not be made", message: reason)
     }
@@ -2018,6 +2042,19 @@ final class DocumentModel {
         resumeRebuildWaiters()
     }
 
+    /// Takes up the flaws found in the part now on screen, and says so when a change brought one in: such a body looks right, but
+    /// may not print, export or take another step.
+    private func noteFlaws(_ found: [FeatureID: FeatureID], generation gen: Int) {
+        guard gen == appliedGeneration else { return }  // the part has changed since
+        let new = Set(found.keys).subtracting(flaws.keys)
+        flaws = found
+        guard flawsKnown else { flawsKnown = true; return }  // it was in the part when it was opened
+        guard let body = new.sorted().first, let step = found[body], alert == nil else { return }
+        alert = AlertInfo(title: "\(bodyName(body)) has a flaw in its shape",
+                          message: "It comes from \(featureName(step)) at the sizes the part has now, and it may not print or export right. "
+                            + "Undo the last change, or give \(featureName(step)) a slightly different size.")
+    }
+
     /// Whether no rebuild is running or waiting.
     var isRebuildIdle: Bool { !regenRunning && queuedRegen == nil }
 
@@ -2058,12 +2095,14 @@ final class DocumentModel {
         if previewFeature == nil, final, takeBackSize(r) { return }  // the last good part stays on screen
         if previewFeature == nil, final, newFeatureUnbuilt, let id = newFeature {
             newFeatureUnbuilt = false
-            if r.errors[id] != nil {
+            if let error = r.errors[id] {
                 // A new fillet or chamfer starts at a size that may be too big for these edges: take the largest of
-                // half, a quarter... that builds, and leave its handle to change it.
-                if shrinkNewEdgeFeature(id) || turnNewDraft(id, failed: r) { return }
+                // half, a quarter... that builds, and leave its handle to change it. (Where there is no corner no size will do.)
+                let smallest = newFeatureShrink.flatMap { $0.id == id ? $0.size * pow(0.5, Double($0.halvings)) : nil }
+                if !FeatureErrorWords.noCorner(error), shrinkNewEdgeFeature(id) || turnNewDraft(id, failed: r) { return }
                 // A tool that fails leaves nothing in the timeline: the feature goes, the model stays as it was.
-                dropFailedNewFeature(id, rebuilt: newDraftTurned?.id == id ? newDraftTurned!.first : r)
+                dropFailedNewFeature(id, rebuilt: newDraftTurned?.id == id ? newDraftTurned!.first : r,
+                                     because: smallest.map { FeatureErrorWords.noSizeFits(UnitKind.length.format($0)) })
                 return
             }
         }
@@ -2367,6 +2406,9 @@ final class DocumentModel {
     /// A session for drawing in a new sketch or one opened again, able to ask where its plane cuts a body (Intersect).
     private func newSession(_ id: FeatureID, _ frame: Frame, _ sketch: Sketch) -> SketchSession {
         let session = SketchSession(featureID: id, frame: frame, sketch: sketch, parameters: parameterValues)
+        // Gears that mesh share their tooth size and play: the next one starts as the last one drawn in this part.
+        let sketches = document.features.compactMap { f in if case .sketch(let s) = f.kind { return s.sketch } else { return nil } }
+        if let last = sketch.gears.last ?? sketches.last(where: { !$0.gears.isEmpty })?.gears.last { session.startGears(like: last) }
         session.sectionsOf = { [weak self] body in
             guard let self, let session = self.sketchSession, let b = self.result?.body(body) else { return [] }
             return Regenerator.sectionSnaps(of: b, id: body, frame: session.frame)
@@ -2766,8 +2808,7 @@ final class DocumentModel {
         let id = sketchSlots[pick.sketchSlot - 1]
         guard let r = result?.sketches[id], pick.element < r.regions.count else { return nil }
         let region = r.regions[pick.element]
-        return (id, region, ProfileRef(curves: region.tags.split(separator: ",").map(String.init),
-                                       hintU: region.sample.x, hintV: region.sample.y))
+        return (id, region, Regenerator.reference(to: region, in: r))
     }
 
     /// What a click on a profile stands for. A letter of a text stands for the whole text, so a text is hovered, selected
@@ -2877,7 +2918,6 @@ final class DocumentModel {
         if pendingTool == .measure { return measureLabels() }
         if pendingTool == .planeAlongPath { return pathPlaneLabels() }
         if sectionActive { return sectionLabels() }
-        if printerBedShown { return bedLabels() }
         return []  // the drag handle's size is an editable field; see the viewport
     }
 
@@ -2889,6 +2929,7 @@ final class DocumentModel {
         if let session = sketchSession {
             return (session.selection + session.dimensionPicks).compactMap { session.pickID(for: $0)?.raw }
         }
+        if pendingTool == nil, let shaped = shapedByFocusedParameter { return shaped.picks }
         guard picksWholeBodies else {
             return selection.map(\.raw) + threadHighlight + (patternAxisPick.map { [$0.raw] } ?? []) + strengthPeekHighlight
         }
@@ -3439,9 +3480,9 @@ final class DocumentModel {
         switch f.kind {
         case .hole(let hole): return (id, hole)
         // A bolt with a hole of its own moves over its face the same way; one in a hole there already stays in it.
-        case .bolt(let b) where !b.inHole: return (id, HoleFeature(face: b.face, u: b.u, v: b.v))
-        case .screwPost(let p): return (id, HoleFeature(face: p.face, u: p.u, v: p.v))
-        case .printShape(let p) where p.hasPlace: return (id, HoleFeature(face: p.face, u: p.u, v: p.v))
+        case .bolt(let b) where !b.inHole: return (id, Self.spot(b))
+        case .screwPost(let p): return (id, Self.spot(p))
+        case .printShape(let p) where p.hasPlace: return (id, Self.spot(p))
         default: return nil
         }
     }
@@ -3538,12 +3579,20 @@ final class DocumentModel {
         guard let i = doc.index(of: id) else { return }
         let u = formatDimension(uv.x, kind: .length), v = formatDimension(uv.y, kind: .length)
         switch doc.features[i].kind {
-        case .hole(var h): h.u = u; h.v = v; doc.features[i].kind = .hole(h)
-        case .bolt(var b): b.u = u; b.v = v; doc.features[i].kind = .bolt(b)
-        case .screwPost(var p): p.u = u; p.v = v; doc.features[i].kind = .screwPost(p)
-        case .printShape(var p): p.u = u; p.v = v; doc.features[i].kind = .printShape(p)
+        // (Put there by hand, it is measured on the face from now on.)
+        case .hole(var h): h.u = u; h.v = v; h.fromPart = nil; doc.features[i].kind = .hole(h)
+        case .bolt(var b): b.u = u; b.v = v; b.fromPart = nil; doc.features[i].kind = .bolt(b)
+        case .screwPost(var p): p.u = u; p.v = v; p.fromPart = nil; doc.features[i].kind = .screwPost(p)
+        case .printShape(var p): p.u = u; p.v = v; p.fromPart = nil; doc.features[i].kind = .printShape(p)
         default: break
         }
+    }
+
+    /// Where a step stands on its face, as the hole the move dot works with.
+    private static func spot(_ f: some PlacedOnFace) -> HoleFeature {
+        var hole = HoleFeature(face: f.face, u: f.u, v: f.v)
+        hole.fromPart = f.fromPart
+        return hole
     }
 
     /// Moves each coordinate onto the centre's when it's within `tolerance` of it: the point lands on
@@ -4363,7 +4412,7 @@ final class DocumentModel {
             case .threeMF:
                 try ThreeMF.write(zip(bodies, kernel).map { b, body in
                     (name: b.name, body: body, color: document.bodyColors[b.id], faceColors: faceColors(of: b.id))
-                }, to: url, choices: document.printChoices, spots: solidSpots(of: bodies.map(\.id), poses: poses), ids: bodies.map(\.id))
+                }, to: url, choices: printedChoices(for: bodies.map(\.id)), spots: solidSpots(of: bodies.map(\.id), poses: poses), ids: bodies.map(\.id))
             }
             return true
         } catch {

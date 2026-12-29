@@ -71,7 +71,7 @@ import Testing
         let gear = try #require(s.activeGear)
         #expect(s.sketch.gears == [gear] && gear.ownsCenter)
         #expect(s.sketch.point(gear.center)?.position == SIMD2(10, 5))
-        #expect(generatedCurves(s) == 128)
+        #expect(generatedCurves(s) == 160)
         #expect(s.clicks.isEmpty && s.gearActive == gear.id)
         // Nothing drawn by hand: the only free point is the centre.
         #expect(s.sketch.points.filter { !$0.fixed }.map(\.id) == [gear.center])
@@ -115,9 +115,9 @@ import Testing
     @Test func escTakesBackWhatTheFieldsDid() throws {
         let s = placed(teeth: "20")
         s.setTyped(.teeth, "8")
-        #expect(generatedCurves(s) < 160)
+        #expect(generatedCurves(s) < 200)
         s.clearTyped()  // Esc in a field
-        #expect(try #require(s.activeGear).spec(s.parameters).teeth == 20 && generatedCurves(s) == 160)
+        #expect(try #require(s.activeGear).spec(s.parameters).teeth == 20 && generatedCurves(s) == 200)
     }
 
     @Test func leavingTheToolKeepsWhatWasTyped() throws {
@@ -159,6 +159,22 @@ import Testing
         #expect(abs((lines[0].map(\.x).max() ?? 0) - (30 + 16.5)) < 0.01)
         _ = click(s, 30, 0)
         #expect(s.previewPolylines().isEmpty, "the placed gear is shown instead")
+    }
+
+    /// Gears that mesh have the same tooth size and play: a gear in a new sketch starts with those of the last one.
+    @Test func aGearInANewSketchStartsLikeTheLastOne() throws {
+        let model = DocumentModel()
+        model.beginSketch(on: .xy)
+        let first = try #require(model.sketchSession)
+        first.setTool(.gear)
+        first.setTyped(.module, "2.5"); first.setTyped(.backlash, "0.3"); first.setTyped(.teeth, "15")
+        model.commitSketch(click(first, 0, 0))
+        model.finishSketch()
+        #expect(model.document.features.count == 1)
+        model.beginSketch(on: .xy)
+        let second = try #require(model.sketchSession)
+        second.setTool(.gear)
+        #expect(second.liveValue(.module) == 2.5 && second.liveValue(.backlash) == 0.3 && second.liveValue(.teeth) == 15)
     }
 
     @Test func aGearIsNotBuriedInMarksAndLabels() throws {

@@ -132,8 +132,8 @@ struct MoldToolbar: View {
                 MoldGroup(title: "Seam") {
                     ForEach(MoldAxis.allCases, id: \.self) { axis in
                         AxisButton(label: axis.rawValue.uppercased(), active: mold.parting == .middle(axis),
-                                   help: "Open the mold into \(axis.halvesWords), through the middle of the body") {
-                            model.updateMold(mold.id, "Change Seam") { $0.parting = .middle(axis); $0.partingOffset = "0 mm" }
+                                   help: "Open the mold into \(axis.halvesWords), where the least of the body catches") {
+                            model.setMoldSeam(mold.id, .middle(axis))
                         }
                     }
                 }
@@ -291,9 +291,10 @@ private struct MoldBodyList: View {
     let model: DocumentModel
 
     var body: some View {
-        let bodies = model.workableBodies
+        let bodies = model.makeableBodies
         if bodies.isEmpty {
-            PanelEmpty(title: "No bodies yet", text: "Draw a sketch and extrude it, or add a box.")
+            PanelEmpty(title: model.bodies.isEmpty ? "No bodies yet" : "Nothing to mold",
+                       text: model.bodies.isEmpty ? "Draw a sketch and extrude it, or add a box." : DocumentModel.onlyReferencesToMake)
         } else {
             List {
                 ForEach(bodies) { body in
@@ -353,7 +354,7 @@ private struct MoldInspector: View {
                 Section("Seam · where the mold opens") {
                     Picker("Opens", selection: Binding(get: { partingTag(mold.parting) }, set: { tag in
                         if let choice = model.moldPartingChoices.first(where: { partingTag($0.parting) == tag }) {
-                            model.updateMold(mold.id, "Change Seam") { $0.parting = choice.parting }
+                            model.setMoldSeam(mold.id, choice.parting)
                         }
                     })) {
                         ForEach(model.moldPartingChoices, id: \.title) { Text($0.title).tag(partingTag($0.parting)) }

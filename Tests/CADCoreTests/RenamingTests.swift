@@ -35,6 +35,26 @@ import Testing
         #expect(ParameterEvaluator.evaluate(d.parameters).values["p2"]?.value == 6)
     }
 
+    /// A gear's sizes, an offset's and a pattern's are uses like any other: they follow a new name, take the value of a deleted size, and
+    /// are named as users of it.
+    @Test func gearsOffsetsAndPatternsInASketchCount() throws {
+        var sketch = Sketch()
+        sketch.gears = [SketchGearDef(id: "g", teeth: "Teeth", module: "Tooth * 2", bore: "Bore")]
+        sketch.offsets = [SketchOffsetDef(id: "o", sources: [], expression: "Gap")]
+        sketch.patterns = [SketchPatternDef(id: "p", sources: [], countX: "Across", spacingX: "Gap * 3")]
+        var doc = CADDocument()
+        doc.parameters = [Parameter("Teeth", "20", unit: .none), Parameter("Tooth", "1 mm"), Parameter("Bore", "5 mm"), Parameter("Gap", "2 mm"),
+                          Parameter("Across", "4", unit: .none)]
+        doc.features = [Feature(id: "s", name: "Outline", .sketch(SketchFeature(plane: .xy, sketch: sketch)))]
+        for name in ["Teeth", "Tooth", "Bore", "Gap", "Across"] { #expect(doc.users(ofParameter: name) == ["Outline"], "\(name)") }
+        try doc.renameParameter("Tooth", to: "ToothSize")
+        try doc.renameParameter("Gap", to: "Space")
+        doc.removeParameter("Bore", putting: "5 mm")
+        guard case .sketch(let f) = doc.features[0].kind else { Issue.record("no sketch"); return }
+        #expect(f.sketch.gears[0].module == "ToothSize * 2" && f.sketch.gears[0].bore == "5 mm")
+        #expect(f.sketch.offsets[0].expression == "Space" && f.sketch.patterns[0].spacingX == "Space * 3")
+    }
+
     @Test func badNamesAreRefused() {
         var d = CADDocument(parameters: [Parameter("p1", "5 mm"), Parameter("p2", "1 mm")])
         #expect(throws: RenameError.self) { try d.renameParameter("p1", to: "p2") }

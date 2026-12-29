@@ -45,6 +45,18 @@ extension Feature.Kind {
         case .sketch(var f):
             for i in f.sketch.dimensions.indices { f.sketch.dimensions[i].expression = change(f.sketch.dimensions[i].expression) }
             for i in f.sketch.texts.indices { f.sketch.texts[i].height = change(f.sketch.texts[i].height) }
+            for i in f.sketch.gears.indices { f.sketch.gears[i].mapExpressions(change) }
+            for i in f.sketch.offsets.indices { f.sketch.offsets[i].expression = change(f.sketch.offsets[i].expression) }
+            for i in f.sketch.patterns.indices {
+                var p = f.sketch.patterns[i]
+                // Only the sizes of the kind it is: the other kind's are the ones it would start with.
+                if p.kind == .rectangular {
+                    p.countX = change(p.countX); p.spacingX = change(p.spacingX); p.countY = change(p.countY); p.spacingY = change(p.spacingY)
+                } else {
+                    p.count = change(p.count); p.angle = change(p.angle)
+                }
+                f.sketch.patterns[i] = p
+            }
             self = .sketch(f)
         case .extrude(var f):
             switch f.extent {

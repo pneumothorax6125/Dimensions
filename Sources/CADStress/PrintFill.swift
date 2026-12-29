@@ -44,6 +44,39 @@ public struct PrintFill: Sendable, Equatable {
     /// infill's lines, and a point load pressing a thin top through.
     public var core: Double { isSolid ? 1 : max(infill * infill, 1e-4) }
 
+    /// The infill's lines lie over each other in every layer (a grid, triangles, a honeycomb) and grow into upright walls. Pulled the
+    /// way the print is built up those walls only stretch, so they carry with all of the density, not its square, and slid along that
+    /// way with half of it: Gibson and Ashby's honeycomb along its cells (E = density · Es exactly, G at most density / 2 · Gs for a
+    /// square one). Patterns that wander or cross from layer to layer (gyroid, cubic, lines) keep the square.
+    public var uprightInfill = false
+
+    /// The ways straight infill walls run on the bed, in degrees from the bed's X: Bambu Studio's grid at 45° and across. Pulled along one of
+    /// them that family of walls only stretches too, and carries with its own share of the density (half, for a grid's two). Between them the
+    /// walls fold, which `core` stands for. Empty for a pattern with no walls running straight through (a honeycomb).
+    public var infillLines: [Double] = [45, 135]
+
+    /// What upright infill walls add to the inside's stiffness over `core`; nil when they add nothing.
+    public struct Ribs: Sendable {
+        /// The way the print is built up.
+        var up: SIMD3<Double>
+        /// Shares of solid plastic's stiffness, over `core`: pulled along `up`, and slid along it.
+        var pull: Double, slide: Double
+        /// The ways the walls run, and each family's share over `core`, pulled along itself.
+        var lines: [SIMD3<Double>], along: Double
+        /// `core`, to tell the skin's part of an element's moments from the inside's.
+        var core: Double
+    }
+
+    /// `up`: the way the print is built up. The part lies on the bed as the shortest turn brings it there, which is how Print lays it.
+    public func ribs(up: SIMD3<Double>) -> Ribs? {
+        guard uprightInfill, !isSolid, infill > core else { return nil }
+        let up = simd_normalize(up), z = SIMD3<Double>(0, 0, 1)
+        let back = up.z < -0.999_999 ? simd_quatd(angle: .pi, axis: SIMD3(1, 0, 0)) : simd_quatd(from: z, to: up)
+        let lines = infillLines.map { back.act(SIMD3(cos($0 * .pi / 180), sin($0 * .pi / 180), 0)) }
+        return Ribs(up: up, pull: infill - core, slide: max(infill / 2 - core, 0), lines: lines,
+                    along: max(infill / Double(max(lines.count, 1)) - core, 0), core: core)
+    }
+
     /// How deep the skin is, mm, square to a face with this normal, printed with `up` up.
     func skin(_ normal: SIMD3<Double>, up: SIMD3<Double>) -> Double {
         let rise = simd_dot(normal, up)
@@ -166,7 +199,30 @@ extension Tet10Element {
     /// PrintFill). The strain runs straight between the corners (the edges' middles are true middles), B = Σ λi Bi, so
     /// K = V Σij Mij Biᵀ D Bj, exactly.
     static func stiffness(_ x: [SIMD3<Double>], _ m: PrintMaterial, moments: simd_double4x4) -> [Double] {
-        let d = dMatrix(m)
+        stiffness(x, dMatrix(m), moments: moments)
+    }
+
+    /// The same with the infill's upright walls: what they add works only in the inside, the part of the element the skin leaves.
+    static func stiffness(_ x: [SIMD3<Double>], _ m: PrintMaterial, moments: simd_double4x4, ribs: PrintFill.Ribs) -> [Double] {
+        let inside = (PrintFill.solidMoments - moments) * (1 / (1 - ribs.core))
+        return zip(stiffness(x, dMatrix(m), moments: moments), stiffness(x, dMatrix(m, ribs: ribs), moments: inside)).map { $0 + $1 }
+    }
+
+    /// The elasticity matrix of walls standing along `ribs.up`: they stretch and slide that way, and each family stretches along itself.
+    static func dMatrix(_ m: PrintMaterial, ribs: PrintFill.Ribs) -> [Double] {
+        let n = ribs.up, side = simd_normalize(simd_cross(n, abs(n.x) < 0.9 ? SIMD3(1, 0, 0) : SIMD3(0, 1, 0))), other = simd_cross(n, side)
+        let shear = m.youngsModulus / (2 * (1 + m.poisson))
+        // Each as (the strain it takes, how stiff): along n, and sliding of n against each side. Order as in bMatrix.
+        func slid(_ t: SIMD3<Double>) -> [Double] {
+            [2 * n.x * t.x, 2 * n.y * t.y, 2 * n.z * t.z, n.x * t.y + n.y * t.x, n.y * t.z + n.z * t.y, n.z * t.x + n.x * t.z]
+        }
+        func pulled(_ t: SIMD3<Double>) -> [Double] { [t.x * t.x, t.y * t.y, t.z * t.z, t.x * t.y, t.y * t.z, t.z * t.x] }
+        let ways = [(pulled(n), ribs.pull * m.youngsModulus), (slid(side), ribs.slide * shear), (slid(other), ribs.slide * shear)]
+            + ribs.lines.map { (pulled($0), ribs.along * m.youngsModulus) }
+        return (0..<36).map { k in ways.reduce(0) { $0 + $1.1 * $1.0[k / 6] * $1.0[k % 6] } }
+    }
+
+    private static func stiffness(_ x: [SIMD3<Double>], _ d: [Double], moments: simd_double4x4) -> [Double] {
         var b: [[Double]] = [], db: [[Double]] = [], volume = 0.0
         for i in 0..<4 {
             let (grad, detJ) = gradients(x, at: nodeCoordinates[i])

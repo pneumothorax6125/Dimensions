@@ -6,7 +6,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
 
-public struct PrintShapeFeature: Codable, Hashable, Sendable {
+public struct PrintShapeFeature: Codable, Hashable, Sendable, PlacedOnFace {
     public enum Style: String, Codable, CaseIterable, Sendable {
         case teardrop, bridge, grip, honeycomb, lattice, livingHinge, ball, socket, nutPocket
         // Mounts: what holds the part to something bought, or two parts together (PrintMounts.swift).
@@ -57,7 +57,7 @@ public struct PrintShapeFeature: Codable, Hashable, Sendable {
             self.field = field; self.title = title; self.parameter = parameter; self.note = note
         }
     }
-    public enum Field: String, Sendable { case size, depth, gap, margin }
+    public enum Field: String, Sendable, CaseIterable { case size, depth, gap, margin }
 
     public var style: Style
     /// The face it is made on: the wall of the hole (teardrop, nutPocket), the ledge (bridge), or the face it goes on.
@@ -67,6 +67,7 @@ public struct PrintShapeFeature: Codable, Hashable, Sendable {
     /// Where on the face (livingHinge, ball, socket).
     public var u: String
     public var v: String
+    public var fromPart: Bool?
     public var size: String
     public var depth: String
     public var gap: String

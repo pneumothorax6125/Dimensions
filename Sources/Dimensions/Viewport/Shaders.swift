@@ -1613,7 +1613,12 @@ enum Shaders {
         float3 up = abs(n.z) < 0.9 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0);
         float3 ux = normalize(cross(up, n));
         float3 vx = cross(n, ux);
-        float k = (dot(hit, ux) + dot(hit, vx)) / (max(pixel, 1e-6) * 7.0 * 1.41421356);
+        // Each part has a tint of its own, and its lines lean the other way from the part before it, as on a drawing (p.radius: which
+        // part it is). The first is pink.
+        const uint part = uint(max(p.radius, 0.0) + 0.5);
+        const float3 tints[6] = { float3(1.0, 0.78, 0.92), float3(0.72, 0.88, 1.0), float3(1.0, 0.88, 0.62),
+                                  float3(0.74, 0.95, 0.76), float3(0.86, 0.79, 1.0), float3(1.0, 0.77, 0.68) };
+        float k = (dot(hit, ux) + (part % 2 == 0 ? 1.0 : -1.0) * dot(hit, vx)) / (max(pixel, 1e-6) * 7.0 * 1.41421356);
         float hatch = 1.0 - smoothstep(0.35, 1.2, abs(k - round(k)) / max(fwidth(k), 1e-5));
 
         bool cut = dot(normal, dir) > 0.0 && nd < -1e-4;
@@ -1626,8 +1631,9 @@ enum Shaders {
             return o;
         }
         if (cut) {
-            float3 fill = mix(p.color.rgb, float3(1.0, 0.78, 0.92), 0.7);
-            o.color = float4(mix(fill, float3(0.2, 0.06, 0.18), hatch * 0.75), 1.0);
+            float3 tint = tints[part % 6];
+            float3 line = part % 6 == 0 ? float3(0.2, 0.06, 0.18) : tint * tint * tint * 0.22;
+            o.color = float4(mix(mix(p.color.rgb, tint, 0.7), line, hatch * 0.75), 1.0);
             return o;
         }
         FragOut f = shadeFace(normal, world, id, print, ring, u, sel, p, envMap, envLUT);
@@ -1774,12 +1780,85 @@ enum Shaders {
         float2 uv;
     };
 
-    // Reads one sample of a multisampled ID buffer (a copy can't, and the integers can't be resolved).
+    // What the pointer picks: the thing under it, or a body's edge near it. The lines of the edges are in the ID buffer only as
+    // wide as they are seen, so the search round the pointer reaches as far over a face that comes toward the eye as over one
+    // that falls away, and into an inside corner.
+    struct PickParams {
+        uint2 pixel;
+        uint reach;      // how far an edge may be, in pixels; 0: only what is under the pointer
+        uint skipCount;  // edges passed over (sorted), because the tool that is running can't use them
+    };
+    // One sample of a multisampled buffer (a copy can't read it, and the integers can't be resolved).
+    static uint idAt(texture2d_ms<uint, access::read> ids, uint2 p) {
+        uint4 v = ids.read(p, 0);
+        return v.x | (v.y << 8) | (v.z << 16) | (v.w << 24);
+    }
+    static uint idAt(texture2d<uint, access::read> ids, uint2 p) {
+        uint4 v = ids.read(p);
+        return v.x | (v.y << 8) | (v.z << 16) | (v.w << 24);
+    }
+    static bool isSkipped(uint id, constant uint* skip, uint n) {
+        uint lo = 0, hi = n;
+        while (lo < hi) {
+            uint mid = (lo + hi) / 2;
+            if (skip[mid] < id) lo = mid + 1; else hi = mid;
+        }
+        return lo < n && skip[lo] == id;
+    }
+    template <typename IDs>
+    static uint pickNear(IDs ids, constant PickParams& p, constant uint* skip) {
+        const uint edgeBit = 0x80000000u;
+        const uint under = idAt(ids, p.pixel);
+        const bool onEdge = (under & edgeBit) != 0, onFace = under != 0 && (under >> 30) == 0;
+        const bool onPlane = (under >> 24) == 0x71u;  // the fill of an origin or construction plane
+        // A sketch's line, point or profile, a handle or a plane's side is meant as it is.
+        if (p.reach == 0 || !(under == 0 || onEdge || onFace || onPlane)) return under;
+        const bool onSkipped = onEdge && isSkipped(under, skip, p.skipCount);
+        if (onEdge && !onSkipped) return under;
+        const int2 size = int2(ids.get_width(), ids.get_height()), at = int2(p.pixel);
+        const int reach = int(p.reach);
+        int bestEdge = reach * reach + 1, bestFace = reach * reach + 1;
+        uint edge = 0, face = onSkipped ? 0u : under;
+        int2 toEdge = 0;
+        for (int y = -reach; y <= reach; y++) {
+            for (int x = -reach; x <= reach; x++) {
+                const int d = x * x + y * y;
+                const int2 q = at + int2(x, y);
+                if (d >= max(bestEdge, onSkipped ? bestFace : 0) || any(q < 0) || any(q >= size)) continue;
+                const uint v = idAt(ids, uint2(q));
+                if ((v & edgeBit) != 0) {
+                    if (d < bestEdge && !isSkipped(v, skip, p.skipCount)) { bestEdge = d; edge = v; toEdge = int2(x, y); }
+                } else if (onSkipped && d < bestFace && v != 0 && (v >> 30) == 0) {
+                    bestFace = d;
+                    face = v;
+                }
+            }
+        }
+        if (edge == 0) return face;
+        // A narrow face keeps its middle third: there another edge is nearly as close on the opposite side.
+        if (onFace || onSkipped) {
+            const float d = sqrt(float(bestEdge));
+            const float2 away = -float2(toEdge) / d;
+            for (float s = 1.0; s < d * 2.0; s += 1.0) {
+                const int2 q = at + int2(round(away * s));
+                if (any(q < 0) || any(q >= size)) break;
+                const uint v = idAt(ids, uint2(q));
+                if ((v & edgeBit) != 0 && !isSkipped(v, skip, p.skipCount)) return face;
+            }
+        }
+        return edge;
+    }
     kernel void pickSample(texture2d_ms<uint, access::read> ids [[texture(0)]],
-                           constant uint2& pixel [[buffer(0)]],
-                           device uint* result [[buffer(1)]]) {
-        uint4 v = ids.read(pixel, 0);
-        result[0] = v.x | (v.y << 8) | (v.z << 16) | (v.w << 24);
+                           constant PickParams& p [[buffer(0)]],
+                           device uint* result [[buffer(1)]],
+                           constant uint* skip [[buffer(2)]]) {
+        result[0] = pickNear(ids, p, skip);
+    }
+    kernel void pickSingle(texture2d<uint, access::read> ids [[texture(0)]],
+                           constant PickParams& p [[buffer(0)]],
+                           device uint* result [[buffer(1)]],
+                           constant uint* skip [[buffer(2)]]) {
+        result[0] = pickNear(ids, p, skip);
     }
 
     vertex ImageOut imageVertex(uint vid [[vertex_id]],

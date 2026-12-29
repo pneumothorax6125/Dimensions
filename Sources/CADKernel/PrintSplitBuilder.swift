@@ -220,7 +220,7 @@ public enum PrintSplitBuilder {
         guard part.isValid else {
             throw SplitError(message: "The body is not a valid solid (an imported mesh with gaps, for one). Repair it in Design first.")
         }
-        guard let bounds = part.bounds, part.volume > 1e-6 else { throw SplitError(message: "The body is empty.") }
+        guard let bounds = part.exactBounds, part.volume > 1e-6 else { throw SplitError(message: "The body is empty.") }
         let ext = bounds.max - bounds.min
         out.bodySize = ext
         out.bodyVolume = part.volume
@@ -398,7 +398,7 @@ public enum PrintSplitBuilder {
         }
         for (k, i) in order.enumerated() {
             let body = cells[i].body
-            let b = body.bounds ?? (min: SIMD3<Double>.zero, max: SIMD3<Double>.zero)
+            let b = body.exactBounds ?? (min: SIMD3<Double>.zero, max: SIMD3<Double>.zero)
             let dims = b.max - b.min
             let fits = Self.fits(dims, in: usable, turn: setup.turn)
             out.pieces.append(PrintSplitPiece(id: setup.pieceID(k + 1), name: "\(setup.name) part \(k + 1)", body: body, cell: cells[i].index,
@@ -406,7 +406,7 @@ public enum PrintSplitBuilder {
         }
         out.dowels = dowels.enumerated().map { BodyResult(id: setup.dowelID($0.offset + 1), name: "\(setup.name) \(setup.looseName) \($0.offset + 1)", body: $0.element.body) }
 
-        let sizes = out.pieces.map(\.size) + dowels.map { $0.body.bounds.map { $0.max - $0.min } ?? .zero }
+        let sizes = out.pieces.map(\.size) + dowels.map { $0.body.exactBounds.map { $0.max - $0.min } ?? .zero }
         let ways = layoutOrientations(out.pieces, dowelSizes: Array(sizes.dropFirst(out.pieces.count)), setup: setup, counts: out.counts, in: usable)
         out.plates = pack(sizes.indices.map { turnedDims(sizes[$0], ways[$0]) }, in: usable, gap: 5).plates
 
@@ -515,13 +515,13 @@ public enum PrintSplitBuilder {
         let u = result.usableVolume
         var placed: [BodyResult] = []
         let parts = result.pieces.map(\.result) + result.dowels
-        let sizes = parts.map { part -> SIMD3<Double> in part.body.bounds.map { $0.max - $0.min } ?? .zero }
+        let sizes = parts.map { part -> SIMD3<Double> in part.body.exactBounds.map { $0.max - $0.min } ?? .zero }
         let ways = layoutOrientations(result.pieces, dowelSizes: Array(sizes.dropFirst(result.pieces.count)), setup: result.setup,
                                       counts: result.counts, in: u)
         let slots = pack(sizes.indices.map { turnedDims(sizes[$0], ways[$0]) }, in: u, gap: gap)
         let step = result.printerVolume.x + 30
         for (i, part) in parts.enumerated() {
-            guard let oriented = try? orient(part.body, ways[i]), let b = oriented.bounds,
+            guard let oriented = try? orient(part.body, ways[i]), let b = oriented.exactBounds,
                   let moved = try? oriented.translated(SIMD3(Double(slots.plate[i]) * step + slots.at[i].x, slots.at[i].y, 0) - b.min) else { continue }
             placed.append(BodyResult(id: part.id, name: part.name, body: moved))
         }
@@ -541,7 +541,30 @@ public enum PrintSplitBuilder {
             cursor.x += d.x + gap
             rowDepth = max(rowDepth, d.y)
         }
-        return (at, plate, current + 1)
+        guard current > 0, dims.count <= 80 else { return (at, plate, current + 1) }
+
+        // More than one plate: the biggest first, and each into the first plate with room for it, so that small parts go beside big ones.
+        var placed: [[(lo: SIMD2<Double>, hi: SIMD2<Double>)]] = [], tightAt = at, tightPlate = plate
+        for i in dims.indices.sorted(by: { (dims[$0].x * dims[$0].y, $1) > (dims[$1].x * dims[$1].y, $0) }) {
+            let size = SIMD2(dims[i].x, dims[i].y)
+            func spot(on there: [(lo: SIMD2<Double>, hi: SIMD2<Double>)]) -> SIMD2<Double>? {
+                let xs = [0] + there.map { $0.hi.x + gap }, ys = ([0] + there.map { $0.hi.y + gap }).sorted()
+                for y in ys where y == 0 || y + size.y <= volume.y {
+                    for x in xs.sorted() where x == 0 || x + size.x <= volume.x {
+                        let hi = SIMD2(x, y) + size
+                        if there.allSatisfy({ x >= $0.hi.x + gap - 1e-9 || hi.x <= $0.lo.x - gap + 1e-9 || y >= $0.hi.y + gap - 1e-9 || hi.y <= $0.lo.y - gap + 1e-9 }) {
+                            return SIMD2(x, y)
+                        }
+                    }
+                }
+                return nil
+            }
+            let found = placed.indices.lazy.compactMap { p in spot(on: placed[p]).map { (p, $0) } }.first ?? (placed.count, .zero)
+            if found.0 == placed.count { placed.append([]) }
+            placed[found.0].append((found.1, found.1 + size))
+            tightAt[i] = found.1; tightPlate[i] = found.0
+        }
+        return placed.count < current + 1 ? (tightAt, tightPlate, placed.count) : (at, plate, current + 1)
     }
 
     /// The six ways a box can stand (its dimensions permuted), each as the turns that make it.
@@ -595,7 +618,7 @@ public enum PrintSplitBuilder {
 
     /// The body stood in way `o` of the six, about its middle.
     static func orient(_ body: KBody, _ o: Int) throws -> KBody {
-        guard o != 0, let b = body.bounds else { return body }
+        guard o != 0, let b = body.exactBounds else { return body }
         var turned = body
         let centre = (b.min + b.max) / 2
         for t in turns[o] { turned = try turned.rotated(about: centre, axis: t.axis, angle: t.angle) }

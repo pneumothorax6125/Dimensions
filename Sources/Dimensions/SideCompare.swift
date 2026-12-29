@@ -46,7 +46,7 @@ struct SideChoice: Equatable, Identifiable {
     var down: SIMD3<Double>
     /// The flat face that lies on the bed, or the lean (`PrintLean.text`); nil: it lies on something round.
     var face: String?
-    /// "Bottom".
+    /// "Bottom", as it lies on the bed now (`SideCompare.asItLies`).
     var title: String
     /// mm² that hang in the air steeper than 45°, and that touch the bed.
     var hanging: Double
@@ -58,6 +58,8 @@ struct SideChoice: Equatable, Identifiable {
     /// How the face that has to look good comes out; nil: none is chosen.
     var finish: FaceFinish?
     var isNow = false
+    /// It stays standing while it prints (`PrintLayout.Side.steady`).
+    var steady = true
 
     var id: String { "\(title) \(face ?? "")" }
 
@@ -107,10 +109,21 @@ enum SideCompare {
     /// Less than this hanging in the air (mm²) prints without support.
     static func hangs(_ area: Double) -> Bool { area >= 20 }
 
-    /// Which side of the drawing a direction is.
+    /// Turns a direction of the body as drawn into the one it has as the body lies on the bed, so a side is called what it looks like in
+    /// Print: a part drawn lying and printed standing on its end has that end at the bottom, not at the back.
+    /// A turn on the bed counts to the nearest quarter. Leaning or on a slanted side, no side is square to the bed: the drawing's names stay.
+    static func asItLies(_ turn: simd_quatd, turnedOnBed degrees: Double) -> (SIMD3<Double>) -> SIMD3<Double> {
+        let down = turn.inverse.act(SIMD3<Double>(0, 0, -1))
+        guard names.contains(where: { simd_dot($0.0, down) > 0.999 }) else { return { $0 } }
+        let odd = degrees - (degrees / 90).rounded() * 90
+        let straight = simd_quatd(angle: -odd * .pi / 180, axis: SIMD3(0, 0, 1)) * turn
+        return { straight.act($0) }
+    }
+
+    /// Which side a direction is.
     static func title(_ d: SIMD3<Double>) -> String { names.first { simd_dot($0.0, d) > 0.999 }?.1 ?? "Slanted" }
 
-    /// Which edge of the drawing it leans on: "Front bottom edge".
+    /// Which edge it leans on: "Front bottom edge".
     static func edgeTitle(_ d: SIMD3<Double>) -> String {
         let two = names.filter { simd_dot($0.0, d) > 0.7 }.map(\.1)
         return two.count == 2 ? "\(two[0]) \(two[1].lowercased()) edge" : "Slanted edge"
@@ -124,7 +137,11 @@ enum SideCompare {
         var corners: [SIMD3<Double>] = []
         var triangles: [(a: Int, b: Int, c: Int, normal: SIMD3<Double>, area: Double, face: Int)] = []
 
+        /// How much of each face needs holding up when it hangs, as the automatic side counts it.
+        var weights: [Double] = []
+
         init(_ mesh: Mesh) {
+            weights = PrintLayout.hangingWeights(mesh)
             corners = stride(from: 0, to: mesh.positions.count - 2, by: 3).map {
                 SIMD3(Double(mesh.positions[$0]), Double(mesh.positions[$0 + 1]), Double(mesh.positions[$0 + 2]))
             }
@@ -147,7 +164,7 @@ enum SideCompare {
                 if min(along[t.a], along[t.b], along[t.c]) > level - 0.02 {
                     if facing > 0.999 { contact += t.area }
                 } else {
-                    hanging += t.area * facing  // as seen from below: what the supports have to fill
+                    hanging += weights[t.face] * t.area * facing  // as seen from below: what the supports have to fill
                 }
             }
             return (hanging, contact, level - top, level)
@@ -171,7 +188,9 @@ enum SideCompare {
         func key(_ s: SideChoice) -> [Double] {
             // From twice the load on, more strength is no reason to choose a side.
             let weak = s.margin.map { $0 < 2 && 1.25 * $0 < strongest } ?? false
-            return [s.fits ? 0 : 1, s.finish == .hanging ? 1 : 0, weak ? 1 : 0, hangs(s.hanging) ? s.hanging.rounded() : 0,
+            // The supports and the time height takes, as the automatic side weighs them; what leans needs supports whatever hangs.
+            let cost = PrintLayout.cost(hanging: s.hanging, height: s.height, contact: s.contact) + (s.leans ? 200 : 0)
+            return [s.fits ? 0 : 1, s.finish == .hanging ? 1 : 0, weak ? 1 : 0, s.steady || s.leans ? 0 : 1, cost.rounded(),
                     Double(s.finish?.rank ?? 0), -s.contact.rounded(), s.isNow ? 0 : 1]
         }
         return sides.min { key($0).lexicographicallyPrecedes(key($1)) }
@@ -188,8 +207,9 @@ extension DocumentModel {
                                     runs: runs.map { "\($0.id) \(stressRunNumbers[$0.id] ?? 0) \($0.longTerm)" })
         if let kept = sideComparisonCache, kept.key == key { return kept.value }
 
-        let skin = SideCompare.Skin(mesh), bed = Preferences.printerVolume
+        let skin = SideCompare.Skin(mesh), bed = Preferences.printerVolume, ways = PrintLayout.sides(of: body, bed: bed)
         let now = simd_normalize(pose.turn.inverse.act(SIMD3<Double>(0, 0, -1)))
+        let seen = SideCompare.asItLies(pose.turn, turnedOnBed: scene.key.turn)
         let good = document.printGoodFaces[id].flatMap { mesh.faceNames.firstIndex(of: $0) }
         let parts = runs.compactMap { test in stressOutcomes[test.id].flatMap { o in o.parts.first { $0.id == id }.map { (o, $0, test.longTerm) } } }
         func choice(_ down: SIMD3<Double>, _ face: String?) -> SideChoice {
@@ -205,8 +225,9 @@ extension DocumentModel {
                 return min(part.margin, across) * StressPanel.heldFraction(longTerm: longTerm, material: part.material)
             }
             let leans = face.flatMap(PrintLean.direction) != nil
-            return SideChoice(down: down, face: face, title: leans ? SideCompare.edgeTitle(down) : SideCompare.title(down), hanging: s.hanging, contact: s.contact, height: s.height,
-                              fits: fits, margin: margins.min(), finish: finish, isNow: simd_dot(down, now) > 0.9999)
+            return SideChoice(down: down, face: face, title: leans ? SideCompare.edgeTitle(seen(down)) : SideCompare.title(seen(down)), hanging: s.hanging, contact: s.contact, height: s.height,
+                              fits: fits, margin: margins.min(), finish: finish, isNow: simd_dot(down, now) > 0.9999,
+                              steady: ways.first { simd_dot($0.down, down) > 0.9999 }?.steady ?? true)
         }
 
         var flats: [(name: String, down: SIMD3<Double>, area: Double)] = []
@@ -344,7 +365,7 @@ struct SideComparePanel: View {
     private func row(_ s: SideChoice, best: Bool, body: FeatureID) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: DS.Spacing.space4) {
             VStack(alignment: .leading, spacing: DS.Spacing.space1) {
-                Text(s.way.prefix(1).uppercased() + s.way.dropFirst() + (s.isNow ? ", as now" : best ? ", the best" : "")).fontWeight(s.isNow || best ? .semibold : .regular)
+                Text(s.isNow ? "As it lies now" : s.way.prefix(1).uppercased() + s.way.dropFirst() + (best ? ", the best" : "")).fontWeight(s.isNow || best ? .semibold : .regular)
                 Text(Self.words(s)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)

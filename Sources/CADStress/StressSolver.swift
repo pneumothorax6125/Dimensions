@@ -15,6 +15,23 @@ public enum StressSolver {
             if stop?() == true { throw CancellationError() }
         }
         if let down = model.desk { return try solveStanding(model, down: down, progress: progress, stop: stop) }
+        if model.balanced {
+            var model = model
+            model.balanced = false
+            model.holds = try balancingHolds(model)
+            var result = try solve(model, progress: progress, stop: stop)
+            result.holdReactions = []; result.holdMoments = []
+            return result
+        }
+        return try solveContacts(model, progress: progress) { try solveOnce($0, progress: $1, stop: stop) }
+    }
+
+    /// The model solved as it stands: every contact pressing but where it has let go.
+    static func solveOnce(_ model: StressModel, progress: ((Double) -> Void)? = nil, stop: (() -> Bool)? = nil) throws -> StressResult {
+        func checkCancellation() throws {
+            try Task.checkCancellation()
+            if stop?() == true { throw CancellationError() }
+        }
         let mesh = model.mesh
         let n = mesh.nodes.count * 3
         guard !model.holds.isEmpty else { throw StressError.notHeld }
@@ -147,8 +164,8 @@ public enum StressSolver {
         let tieForces = tieLinks.map { range in
             var forces: [UInt32: SIMD3<Double>] = [:]
             for link in links[range] {
-                let stretch = link.reduce(0) { $0 + $1.c * all[$1.dof] }, dof = link[0].dof
-                forces[UInt32(dof / 3), default: .zero][dof % 3] -= penalty * stretch
+                let stretch = link.reduce(0) { $0 + $1.c * all[$1.dof] }, node = link[0].dof / 3
+                for (dof, c) in link where dof / 3 == node { forces[UInt32(node), default: .zero][dof % 3] -= penalty * c * stretch }
             }
             return forces
         }
@@ -160,6 +177,7 @@ public enum StressSolver {
                                   maxVonMises: nodeStress.map(\.vonMises).max() ?? 0)
         result.nodeReactions = nodeReactions
         result.tieForces = tieForces
+        result.work = zip(f, all).reduce(0) { $0 + $1.0 * $1.1 }
         return result
     }
 
@@ -237,10 +255,43 @@ public enum StressSolver {
             guard let best, best.d <= tie.gap else { continue }
             let l = best.l, t = tris[best.t]
             let shape = [l.x * (2 * l.x - 1), l.y * (2 * l.y - 1), l.z * (2 * l.z - 1), 4 * l.x * l.y, 4 * l.y * l.z, 4 * l.z * l.x]
+            // The node stands off the face by the clearance between them, so where the face tilts it is carried round with it: without that a
+            // nut and its bolt, tied as if they touched, were forced against each other by the tilt of what they are in.
+            let x = t.n.map { mesh.nodes[Int($0)] }
+            let off = p - zip(shape, x).reduce(SIMD3<Double>.zero) { $0 + $1.0 * $1.1 }
+            var lean: (slope: [SIMD3<Double>], normal: SIMD3<Double>, height: Double)?
+            if simd_length(off) > 1e-6 {
+                let along1 = [1 - 4 * l.x, 4 * l.y - 1, 0, 4 * (l.x - l.y), 4 * l.z, -4 * l.z]
+                let along2 = [1 - 4 * l.x, 0, 4 * l.z - 1, -4 * l.y, 4 * l.y, 4 * (l.x - l.z)]
+                let g1 = zip(along1, x).reduce(SIMD3<Double>.zero) { $0 + $1.0 * $1.1 }, g2 = zip(along2, x).reduce(SIMD3<Double>.zero) { $0 + $1.0 * $1.1 }
+                let across = simd_cross(g1, g2), size = simd_length_squared(across)
+                if size > 1e-18 {
+                    let d1 = simd_cross(g2, across) / size, d2 = simd_cross(across, g1) / size, normal = simd_normalize(across)
+                    lean = ((0..<6).map { along1[$0] * d1 + along2[$0] * d2 }, normal, simd_dot(off, normal))
+                }
+            }
+            /// How far the point the node stands off moves along `way`, by the triangle's nodes.
+            func carried(_ way: SIMD3<Double>) -> Link {
+                var out: Link = []
+                for j in 0..<6 {
+                    var c = shape[j] * way
+                    if let lean { c += simd_dot(off, lean.slope[j]) * way - lean.height * simd_dot(lean.slope[j], way) * lean.normal }
+                    for b in 0..<3 where abs(c[b]) > 1e-12 { out.append((Int(t.n[j]) * 3 + b, c[b])) }
+                }
+                return out
+            }
+            // A contact holds along one line only; a trace of hold every way keeps a part that is free there from being
+            // impossible to solve (it then moves absurdly far, which is noticed).
             for a in 0..<3 {
-                var link: Link = [(Int(node) * 3 + a, 1)]
-                for (j, s) in shape.enumerated() where abs(s) > 1e-12 { link.append((Int(t.n[j]) * 3 + a, -s)) }
-                links.append(link)
+                let c = tie.contact == nil ? 1 : slideHold
+                var way = SIMD3<Double>.zero
+                way[a] = 1
+                links.append([(Int(node) * 3 + a, c)] + (tie.contact == nil ? carried(way) : shape.enumerated().compactMap { j, s in
+                    abs(s) > 1e-12 ? (Int(t.n[j]) * 3 + a, s) : nil
+                }).map { ($0.0, -$0.1 * c) })
+            }
+            if let away = tie.contact?.away(at: p), !tie.apart.contains(node) {
+                links.append((0..<3).filter { abs(away[$0]) > 1e-12 }.map { (Int(node) * 3 + $0, away[$0]) } + carried(away).map { ($0.dof, -$0.c) })
             }
         }
         return links
@@ -277,7 +328,10 @@ public enum StressSolver {
             volume += abs(simd_dot(b - a, simd_cross(c - a, d - a))) / 6
         }
         let size = cbrt(volume / Double(mesh.elements.count) * 6 * 2.squareRoot())  // a regular tet's edge
-        return 1e4 * (model.materials.map(\.youngsModulus).max() ?? 0) * size
+        // Steel among plastic: between the two, so that a link is stiff to both and the sums keep their digits.
+        let moduli = model.materials.map(\.youngsModulus)
+        guard let stiffest = moduli.max(), let softest = moduli.min() else { return 0 }
+        return 1e4 * (stiffest > 20 * softest ? (stiffest * softest).squareRoot() : stiffest) * size
     }
 
     static func nodes(of hold: Hold, _ mesh: TetMesh) -> [UInt32] {
@@ -410,6 +464,18 @@ public enum StressSolver {
                     let g = geometry(tri)
                     spread(tri, traction: -mpa * g.normal, area: g.area)
                 }
+            case .torque(let faces, let moment, let axis):
+                let wanted = Set(faces)
+                let tris = mesh.boundary.filter { wanted.contains($0.face) }.map { tri in
+                    (tri: tri, area: geometry(tri).area, at: (0..<3).reduce(SIMD3<Double>.zero) { $0 + mesh.nodes[Int(tri.n[$1])] } / 3)
+                }
+                // About the faces' own middle, so that it only turns and pushes nowhere: a turn is the same about any line that way.
+                let middle = tris.reduce(SIMD3<Double>.zero) { $0 + $1.area * $1.at } / max(tris.reduce(0) { $0 + $1.area }, 1e-12)
+                let round = tris.map { (tri: $0.tri, area: $0.area, swing: simd_cross(axis, $0.at - middle)) }
+                // t = k (axis × r), with k such that the moments add up.
+                let sum = round.reduce(0) { $0 + $1.area * simd_length_squared($1.swing) }
+                guard sum > 1e-9 else { throw StressError.noLoad }
+                for r in round { spread(r.tri, traction: moment / sum * r.swing, area: r.area) }
             case .stiff(let faces, _, _, _):
                 // Its force goes on the plate (see solve); the faces only need to be there.
                 guard mesh.boundary.contains(where: { Set(faces).contains($0.face) }) else { throw StressError.noLoad }

@@ -81,14 +81,15 @@ extension DocumentModel {
             .action("Scale Body", symbol: DesignTool.scale.symbol) { self.selection = [pick]; self.run(.scale) },
             .action("Lay Face on Floor", symbol: DesignTool.layOnFloor.symbol, enabled: flat) { self.selection = [pick]; self.run(.layOnFloor) },
             .action("\(DesignTool.split.rawValue)…", symbol: DesignTool.split.symbol) { self.selection = [pick]; self.run(.split) },
-            .action(DesignTool.separateTitle, symbol: DesignTool.split.symbol) { self.splitIntoParts(bodies: [ref.body]) },
+            .action(DesignTool.separateTitle, symbol: DesignTool.split.symbol, enabled: hasLooseParts(ref.body)) { self.splitIntoParts(bodies: [ref.body]) },
             .action("Combine with Other Bodies…", symbol: "square.on.square.intersection.dashed") {
                 self.selection = [pick]
                 self.run(.combine)
             },
         ]
-        items.append(.action("Split to Print…", symbol: "puzzlepiece") { self.makeSplit(of: ref.body) })
-        items.append(.action("Make a Mold…", symbol: "square.split.2x1") { self.makeMold(of: ref.body) })
+        let made = !isReference(ref.body)
+        items.append(.action("Split to Print…", symbol: "puzzlepiece", enabled: made) { self.makeSplit(of: ref.body) })
+        items.append(.action("Make a Mold…", symbol: "square.split.2x1", enabled: made) { self.makeMold(of: ref.body) })
         items += ownerItems(featureMaking(face: ref.face), body: ref.body)
         return items
     }
@@ -160,6 +161,10 @@ extension DocumentModel {
         let bodyName = bodies.first { $0.id == body }?.name ?? "Body"
         items.append(.action("Colour & Filament…", symbol: "paintpalette") { self.openAppearance(for: body) })
         items.append(.action("Hide \(bodyName)", symbol: "eye.slash") { self.setHidden([body], true) })
+        if !document.isBoltPart(body) {  // bought, so always a reference
+            let on = isReference(body)
+            items.append(.action(on ? "Make Part of the Print" : "Make Reference Only", symbol: on ? "printer" : "bookmark") { self.setReference([body], !on) })
+        }
         items.append(.submenu("Export \(bodyName)", [
             .action("STL…") { self.export(bodies: [body], format: .stl) },
             .action("3MF…") { self.export(bodies: [body], format: .threeMF) },
@@ -251,6 +256,12 @@ extension DocumentModel {
             return
         }
         guard pendingTool == nil else { return }
+        // Only Design changes the design. Anywhere else a second click looks closer: in Test one opened the step that made the face, and the
+        // next number typed, meant for the weight, went into its size.
+        if workspace != .design {
+            if pick.kind == .face { zoomToFace(pick) }
+            return
+        }
         switch pick.kind {
         case .face:
             if let ref = faceRef(pick), let owner = featureMaking(face: ref.face) { editFeature(owner) } else { zoomToFace(pick) }
@@ -397,6 +408,9 @@ extension DocumentModel {
     /// What the user should know about a step that builds but does nothing; nil when it is fine.
     func warningText(of id: FeatureID) -> String? {
         if let note = result?.bolts[id]?.note, result?.errors[id] == nil { return note }
+        if let body = flaws.first(where: { $0.value == id })?.key {
+            return "\(bodyName(body)) has a flaw in its shape after this step, and may not print or export. A slightly different size usually mends it."
+        }
         guard result?.idleCuts.contains(id) == true, result?.errors[id] == nil,
               let feature = document.features.first(where: { $0.id == id }) else { return nil }
         if case .extrude = feature.kind { return "This cut doesn't reach any body. Flip its direction, or make it longer." }

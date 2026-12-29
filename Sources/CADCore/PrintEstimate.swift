@@ -12,10 +12,30 @@ public struct PrintEstimate: Equatable, Sendable {
     public var grams: Double
     public var supportGrams: Double
     public var plates: Int
+    /// What each plate takes, when there are several.
+    public var each: [Plate] = []
+    public struct Plate: Equatable, Sendable {
+        public var seconds: Double, grams: Double
+        public init(seconds: Double, grams: Double) { self.seconds = seconds; self.grams = grams }
+    }
     /// How often another filament is loaded once it prints. Nil when it was not counted.
     public var filamentChanges: Int?
     /// What is thrown away for the changes, the prime tower included.
     public var purgedGrams = 0.0
+    /// What Bambu Studio warns of, in its own words: a piece that hangs in the air without support.
+    public var warnings: [String] = []
+    /// The supports themselves, to be drawn.
+    public var supports: [PrintSupports] = []
+    /// The names of what was sliced, as the file has them. Empty when Bambu Studio didn't say.
+    public var objects: [String] = []
+
+    /// Which of the first `count` bodies ("Body 1", "Body 2"…) were not sliced: Bambu Studio leaves out what has no room on a plate, and
+    /// says nothing about it.
+    public func leftOut(of count: Int) -> [Int] {
+        guard !objects.isEmpty else { return [] }
+        let there = Set(objects.compactMap { $0.split(separator: " ").last.flatMap { Int($0) } })
+        return there.isEmpty ? [] : (0..<count).filter { !there.contains($0 + 1) }
+    }
 
     public init(seconds: Double, preparing: Double = 0, grams: Double, supportGrams: Double = 0, plates: Int = 1) {
         self.seconds = seconds; self.preparing = preparing; self.grams = grams; self.supportGrams = supportGrams; self.plates = plates
@@ -34,11 +54,19 @@ public struct PrintEstimate: Equatable, Sendable {
             seconds += total
             preparing += max(0, total - (plate["main_predication"] as? Double ?? total))
             self.grams += grams
+            if sliced.count > 1 { each.append(Plate(seconds: total, grams: grams)) }
             if let changes = plate["filament_change_times"] as? Int { filamentChanges = (filamentChanges ?? 0) + changes }
             // What does not end up in the part or its supports: pushed through for a change, or in the prime tower.
             if filaments.count > 1 { purgedGrams += filaments.reduce(0) { $0 + max(0, ($1["total_used_g"] as? Double ?? 0) - ($1["main_used_g"] as? Double ?? 0)) } }
+            objects += (plate["objects"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
             let gcode = folder.appendingPathComponent("plate_\(plate["id"] as? Int ?? n + 1).gcode")
-            if let paths = try? GCodeToolpaths(contentsOf: gcode) { supportGrams += grams * paths.supportShare }
+            if let paths = try? GCodeToolpaths(contentsOf: gcode) {
+                // Of what ends up in the parts and their supports: what is flushed for another colour is no support.
+                supportGrams += filaments.reduce(0) { $0 + ($1["main_used_g"] as? Double ?? $1["total_used_g"] as? Double ?? 0) } * paths.supportShare
+                supports += paths.supports(of: (plate["objects"] as? [[String: Any]] ?? []).compactMap(SlicedObject.init))
+            }
+            let warning = (plate["warning_message"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !warning.isEmpty, !warnings.contains(warning) { warnings.append(warning) }
         }
         guard seconds > 0, grams > 0 else { return nil }
     }
@@ -53,14 +81,14 @@ public struct PrintEstimate: Equatable, Sendable {
 }
 
 extension GCodeToolpaths {
-    /// How much of the plastic laid from the first layer on is support, 0 to 1.
+    /// How much of the plastic laid from the first layer on is support, 0 to 1. The prime tower is neither part nor support.
     public var supportShare: Double {
         var all = 0.0, support = 0.0
-        for i in 0..<count where layers[i] >= 0 {
+        for i in 0..<count where layers[i] >= 0 && features[i] != .primeTower {
             let d = SIMD3(points[6 * i + 3] - points[6 * i], points[6 * i + 4] - points[6 * i + 1], points[6 * i + 5] - points[6 * i + 2])
             let volume = Double((d * d).sum().squareRoot() * widths[i] * heights[i])
             all += volume
-            if features[i] == .support { support += volume }
+            if features[i].isSupport { support += volume }
         }
         return all > 0 ? support / all : 0
     }

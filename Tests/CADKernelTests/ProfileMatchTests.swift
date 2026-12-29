@@ -66,4 +66,49 @@ import Testing
         }
         #expect(Regenerator.regenerate(d).errors["e"]?.contains("no longer exists") == true)
     }
+
+    /// A Ø20 circle cut by a line down its middle, so both halves have the same curves. The halves in `pick` are extruded,
+    /// and then the whole sketch moves 40 mm. `sides`: picked as today, or as in a file from before a reference knew its side.
+    private func movedHalves(sides: Bool, _ pick: (KSketch.Region) -> Bool) throws -> CADDocument {
+        var s = Sketch()
+        let c = s.addPoint(0, 0), a = s.addPoint(0, -15), b = s.addPoint(0, 15)
+        s.curves.append(SketchCurve(id: "round", .circle(center: c, radius: 10)))
+        s.curves.append(SketchCurve(id: "line", .line(start: a, end: b)))
+        var d = CADDocument()
+        d.features = [Feature(id: "sk", name: "Sketch1", .sketch(SketchFeature(plane: .xy, sketch: s)))]
+        let built = try #require(Regenerator.regenerate(d).sketches["sk"])
+        #expect(built.regions.count == 2)
+        let refs = built.regions.filter(pick).map { r in
+            var ref = Regenerator.reference(to: r, in: built)
+            if !sides { ref.sides = nil }
+            return ref
+        }
+        d.features.append(Feature(id: "e", name: "Extrude1", .extrude(ExtrudeFeature(sketch: "sk", profiles: refs, extent: .distance("1 mm")))))
+        edit(&d) { s in for i in s.points.indices { s.points[i].x += 40 } }
+        return d
+    }
+
+    /// A lamp head lost half of its joint, without a word, when the arm in front of it got longer.
+    @Test(arguments: [true, false]) func bothHalvesOfACircleSurviveAMove(sides: Bool) throws {
+        let r = Regenerator.regenerate(try movedHalves(sides: sides) { _ in true })
+        #expect(r.errors.isEmpty, "\(r.errors)")
+        #expect(abs((r.body("e")?.volume ?? 0) - 100 * .pi) < 1e-3)
+    }
+
+    @Test func oneHalfStaysTheSameHalf() throws {
+        let right = Regenerator.regenerate(try movedHalves(sides: true) { $0.sample.x > 0 }).body("e")?.bounds
+        #expect(abs((right?.min.x ?? 0) - 40) < 1e-3 && abs((right?.max.x ?? 0) - 50) < 1e-3, "\(String(describing: right))")
+        let left = Regenerator.regenerate(try movedHalves(sides: true) { $0.sample.x < 0 }).body("e")?.bounds
+        #expect(abs((left?.min.x ?? 0) - 30) < 1e-3 && abs((left?.max.x ?? 0) - 40) < 1e-3, "\(String(describing: left))")
+    }
+
+    /// A file from before: what a reference means is written down while the sketch is still where it was picked.
+    @Test func anOldReferenceLearnsItsSide() throws {
+        var d = try movedHalves(sides: false) { $0.sample.x < 0 }
+        edit(&d) { s in for i in s.points.indices { s.points[i].x -= 40 } }
+        Regenerator.learnSides(&d, from: Regenerator.regenerate(d))
+        edit(&d) { s in for i in s.points.indices { s.points[i].x += 40 } }
+        let left = Regenerator.regenerate(d).body("e")?.bounds
+        #expect(abs((left?.max.x ?? 0) - 40) < 1e-3, "\(String(describing: left))")
+    }
 }

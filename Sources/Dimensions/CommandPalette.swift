@@ -149,6 +149,11 @@ extension DocumentModel {
             add("Test Piece", "Print", keywords: "fit spot tight loose clearance gap cut out small print try") { self.startFitPiece() }
         }
         #endif
+        let picked = pickedBodies.filter { !document.isBoltPart($0) }
+        if !picked.isEmpty {
+            let on = picked.allSatisfy(isReference)
+            add("For Reference Only", "Model", keywords: "mark real thing not printed ignore leave out", detail: state(on)) { self.setReference(picked, !on) }
+        }
         add("Split to Print…", "View", keywords: "cut pieces printer build volume too big large connectors dowel pin dovetail magnet") { self.startSplit() }
         add("Make a Mold…", "View", keywords: "cast silicone resin two part halves") { self.startMold() }
         add("Section Analysis", "View", keywords: "cut slice", detail: state(sectionActive)) { self.setSectionAnalysis(!self.sectionActive) }

@@ -118,7 +118,7 @@ struct InspectorView: View {
                             Button("Edit") { model.editFeature(body) }
                         }
                     }
-                    Button(DesignTool.separateTitle) { model.splitIntoParts(bodies: [body]) }
+                    Button(DesignTool.separateTitle) { model.splitIntoParts(bodies: [body]) }.disabled(!model.hasLooseParts(body))
                     Button(model.isHidden(body) ? "Show Body" : "Hide Body") { model.setHidden([body], !model.isHidden(body)) }
                     Toggle("For reference only", isOn: Binding(get: { model.isReference(body) }, set: { model.setReference([body], $0) }))
                         .disabled(model.document.isBoltPart(body))
@@ -136,10 +136,13 @@ struct InspectorView: View {
                     Button("Move or Rotate") { model.move(bodies: ids) }
                     Button("Scale") { model.scale(bodies: ids) }
                     Button("Colour & Filament…") { model.openAppearance(for: ids) }
-                    Button(DesignTool.separateTitle) { model.splitIntoParts(bodies: ids) }
+                    Button(DesignTool.separateTitle) { model.splitIntoParts(bodies: ids) }.disabled(!ids.contains(where: model.hasLooseParts))
                     Button(ids.allSatisfy(model.isHidden) ? "Show Bodies" : "Hide Bodies") {
                         model.setHidden(ids, !ids.allSatisfy(model.isHidden))
                     }
+                    Toggle("For reference only", isOn: Binding(get: { ids.allSatisfy(model.isReference) }, set: { model.setReference(ids, $0) }))
+                        .disabled(ids.allSatisfy(model.document.isBoltPart))
+                        .help(DocumentModel.referenceHelp(bolt: ids.allSatisfy(model.document.isBoltPart)))
                 }
             }
             .formStyle(.grouped)
@@ -634,7 +637,7 @@ struct EdgeInspector: View {
                     .foregroundStyle(.red)
                     .font(.caption)
             } else {
-                Text(!fillet && edges.mode != .equalDistance ? "Or drag the orange arrows in the viewport." : "Or drag the orange arrow in the viewport.").font(.caption).foregroundStyle(.secondary)
+                Text(!fillet && edges.mode != .equalDistance ? "Or drag the arrows in the viewport." : "Or drag the arrow in the viewport.").font(.caption).foregroundStyle(.secondary)
             }
         }
         let last = edges.edges.count + edges.faces.count == 1  // keep at least one thing to round

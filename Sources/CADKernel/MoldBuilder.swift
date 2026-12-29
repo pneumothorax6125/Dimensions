@@ -140,7 +140,7 @@ public enum MoldBuilder {
         guard part.isValid else {
             throw MoldError(message: "The body is not a valid solid (an imported mesh with gaps, for one). Repair it in Design first.")
         }
-        guard let bounds = part.bounds, part.volume > 1e-6 else { throw MoldError(message: "The body is empty.") }
+        guard let bounds = part.exactBounds, part.volume > 1e-6 else { throw MoldError(message: "The body is empty.") }
         let ext = bounds.max - bounds.min
         let centre = (bounds.min + bounds.max) / 2
         out.bodyVolume = part.volume
@@ -163,7 +163,9 @@ public enum MoldBuilder {
         point += normal * offset
         let axisIndex = MoldResult.axis(of: normal).index
         let planeCoordinate = point[axisIndex]
-        guard planeCoordinate > bounds.min[axisIndex] + 0.2, planeCoordinate < bounds.max[axisIndex] - 0.2 else {
+        // Right at the end of the body is fine too: a shell that opens there has its core on the other half.
+        let atTheEnd = min(abs(planeCoordinate - bounds.min[axisIndex]), abs(planeCoordinate - bounds.max[axisIndex])) < 1e-3
+        guard atTheEnd || (planeCoordinate > bounds.min[axisIndex] + 0.2 && planeCoordinate < bounds.max[axisIndex] - 0.2) else {
             throw MoldError(message: "The seam does not cut through the body.")
         }
         out.partingNormal = normal
@@ -183,8 +185,29 @@ public enum MoldBuilder {
             cross = (axis, axis.vector, centre[axis.index])
             out.crossPoint = centre; out.crossNormal = axis.vector
         }
+        /// The body is hollow with openings, and its inside goes to the other half (see `settleOpen`).
+        var openHollow = false
         if let mesh {
-            let analysis = MoldAnalysis.analyse(mesh, partingPoint: point, normal: normal, cross: cross.map { (centre, $0.normal) })
+            var analysis = MoldAnalysis.analyse(mesh, partingPoint: point, normal: normal, cross: cross.map { (centre, $0.normal) })
+            // The inside of a shell catches on the half it is in, but lets go of the other one, which gets a core there (see `settle`).
+            if analysis.hasUndercuts, !four, let fine = try? part.tessellate(),
+               let halves = try? makeBlock(centre: centre, size: ext + SIMD3(repeating: 2 * wall))
+                .split(planeThrough: point, normal: normal, featureID: "mold").map({ try $0.boolean(part, SK_CUT) }), halves.count == 2 {
+                func with(_ cores: [(body: KBody, on: Int)]) -> MoldAnalysis? {
+                    guard !cores.isEmpty else { return nil }
+                    return MoldAnalysis.analyse(fine, partingPoint: point, normal: normal, cores: cores.compactMap { core in
+                        (try? core.body.tessellate()).map { (mesh: $0, pull: core.on == 1 ? normal : -normal) }
+                    })
+                }
+                let settled = try settle(halves)
+                analysis = with(settled.cores) ?? analysis
+                if analysis.hasUndercuts, let open = try? settleOpen(settled.pieces, part: part, point: point, normal: normal),
+                   let better = with(settled.cores + open.cores), !better.hasUndercuts {
+                    analysis = better
+                    openHollow = true
+                    out.warnings.append("The halves meet in the openings of the body. Expect a thin skin of casting there, to trim off.")
+                }
+            }
             out.analysis = analysis
             let pct = String(format: "%.0f%%", analysis.undercutShare * 100)
             if analysis.hasUndercuts {
@@ -324,7 +347,7 @@ public enum MoldBuilder {
         let minimumRemoved = max(part.volume - overlap - part.volume * 0.002, part.volume * 0.5)
 
         /// What `attempt` made: the pieces, and the volume the keys added to some and took from others.
-        typealias Built = (pieces: [KBody], pegs: Double, sockets: Double)
+        typealias Built = (pieces: [KBody], pegs: Double, sockets: Double, sealed: Int)
 
         /// The block (or the block with the cavity) cut in two at the parting plane `p`, and in four when the mold has a second plane
         /// (each half cut at `p2`). Nil when the kernel did not give pieces.
@@ -400,8 +423,15 @@ public enum MoldBuilder {
                 for i in pieces.indices { pieces[i] = try pieces[i].boolean(part, SK_CUT) }
                 guard before - pieces.reduce(0, { $0 + $1.volume }) >= minimumRemoved else { return nil }
             }
+            var sealed = 0
+            if !four { (pieces, _, sealed) = try settle(pieces) }
+            if openHollow {
+                let open = try settleOpen(pieces, part: part, point: point, normal: normal)
+                guard !open.cores.isEmpty else { return nil }
+                pieces = open.pieces
+            }
             guard pieces.allSatisfy({ $0.isValid && !$0.isEmpty }) else { return nil }
-            return (pieces, pegVolume, socketVolume)
+            return (pieces, pegVolume, socketVolume, sealed)
         }
 
         // The usual order first, then the other one, each at the plane and then nudged (a plane exactly through a seam or a pole of a
@@ -415,6 +445,9 @@ public enum MoldBuilder {
         }
         guard let built else {
             throw MoldError(message: "The pieces could not be made with this seam. Move it a little, or choose another.")
+        }
+        if built.sealed > 0 {
+            out.warnings.append("The body has \(built.sealed == 1 ? "a closed hollow" : "\(built.sealed) closed hollows") inside that no mold can reach: the cast will be solid there.")
         }
         if used != 0 { out.warnings.append("The seam was moved \(String(format: "%.2f", abs(used))) mm: exactly there it gave a broken split.") }
 
@@ -452,6 +485,48 @@ public enum MoldBuilder {
         let least = scored.map(\.1.undercutArea).min() ?? 0
         let good = scored.filter { $0.1.undercutArea <= least + 0.005 * total }.map(\.0)
         return good.contains(longer) ? longer : (good.first ?? longer)
+    }
+
+    /// What the two halves come to when the body is hollow. The bit of a half inside a shell hangs on nothing: it goes to the other half, on
+    /// which it stands as a core (`on`: that half's place in the list). One that stands on neither lies in a closed hollow (`sealed`) and
+    /// is left out.
+    static func settle(_ halves: [KBody]) throws -> (pieces: [KBody], cores: [(body: KBody, on: Int)], sealed: Int) {
+        guard halves.count == 2 else { return (halves, [], 0) }
+        func size(_ b: KBody) -> Double { b.bounds.map { simd_length($0.max - $0.min) } ?? 0 }
+        let lumps = try halves.map { try $0.splitIntoParts(featureID: "mold").sorted { size($0) > size($1) } }
+        guard lumps.contains(where: { $0.count > 1 }) else { return (halves, [], 0) }
+        var pieces = zip(halves, lumps).map { $1.count > 1 ? $1[0] : $0 }
+        var cores: [(body: KBody, on: Int)] = [], sealed = 0
+        for i in 0..<2 {
+            for loose in lumps[i].dropFirst() {
+                let joined = try pieces[1 - i].boolean(loose, SK_FUSE)
+                if try joined.splitIntoParts(featureID: "mold").count == 1 { pieces[1 - i] = joined; cores.append((loose, 1 - i)) } else { sealed += 1 }
+            }
+        }
+        return (pieces, cores, sealed)
+    }
+
+    /// The same for a hollow with openings (a slot through its roof, a notch in its rim): the inside hangs on its own half through them, so
+    /// it is what lies straight under the ceiling that goes to the other half. `point` and `normal` are the seam's; the second half is
+    /// the one in front of it. No cores when there is no such hollow.
+    static func settleOpen(_ halves: [KBody], part: KBody, point: SIMD3<Double>, normal: SIMD3<Double>) throws -> (pieces: [KBody], cores: [(body: KBody, on: Int)]) {
+        guard halves.count == 2, let whole = part.bounds else { return (halves, []) }
+        let along = MoldResult.axis(of: normal).index, sides = [0, 1, 2].filter { $0 != along }
+        var pieces = halves, cores: [(body: KBody, on: Int)] = []
+        for i in 0..<2 {
+            guard let under = try? part.under(point: point, up: i == 1 ? normal : -normal) else { continue }
+            for lump in try pieces[i].boolean(under, SK_COMMON).splitIntoParts(featureID: "mold") where lump.volume > 1 {
+                // Inside a hollow, not what lies under an edge that sticks out all round: walls on three sides at least.
+                guard let box = lump.bounds else { continue }
+                let walls = sides.reduce(0) { $0 + (box.min[$1] > whole.min[$1] + 0.2 ? 1 : 0) + (box.max[$1] < whole.max[$1] - 0.2 ? 1 : 0) }
+                guard walls >= 3 else { continue }
+                let rest = try pieces[i].boolean(lump, SK_CUT), joined = try pieces[1 - i].boolean(lump, SK_FUSE)
+                guard rest.isValid, joined.isValid, !rest.hasLooseParts, !joined.hasLooseParts else { continue }
+                pieces[i] = rest; pieces[1 - i] = joined
+                cores.append((lump, 1 - i))
+            }
+        }
+        return (pieces, cores)
     }
 
     // MARK: building blocks
@@ -604,7 +679,7 @@ public enum MoldBuilder {
         var placed: [BodyResult] = []
         var cursor = 0.0
         for piece in result.pieces {  // each piece's parting face looks towards the other side of the plane
-            guard var body = try? turned(piece.body, from: piece.printUp ?? n * Double(-piece.side), to: SIMD3(0, 0, 1)), let b = body.bounds else { continue }
+            guard var body = try? turned(piece.body, from: piece.printUp ?? n * Double(-piece.side), to: SIMD3(0, 0, 1)), let b = body.exactBounds else { continue }
             guard let moved = try? body.translated(SIMD3(cursor - b.min.x, -b.min.y, -b.min.z)) else { continue }
             body = moved
             placed.append(BodyResult(id: piece.id, name: piece.name, body: body))

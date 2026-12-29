@@ -63,6 +63,12 @@ public struct PrintMaterial: Sendable, Equatable {
     public static let steelForTests = PrintMaterial(name: "Steel", youngsModulus: 210_000, poisson: 0.3, strength: 250, layerFactor: 1,
                                                     heldFraction: 1)
 
+    /// Plain steel, for what is bought and not printed: bolts, nuts, bearings, rods. 240 MPa is where the softest common bolts (class 4.6)
+    /// begin to stretch; most are stronger.
+    public static let steel = PrintMaterial(name: "steel", youngsModulus: 210_000, poisson: 0.3, strength: 240, layerFactor: 1, heldFraction: 1)
+    /// Steel's density, g/cm³.
+    public static let steelDensity = 7.85
+
     /// The material of a filament line ("PLA Basic", "PETG HF"); no line is PLA. TPU is `soft`. A plastic not in the
     /// table is taken for PLA, and says so.
     public static func forFilament(line: String?) -> PrintMaterial? {

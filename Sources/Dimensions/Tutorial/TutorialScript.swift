@@ -27,7 +27,7 @@ enum TutorialScript {
             let pick = touch ? "tap" : "click"
             return .next("The extrude is made, but its arrow is gone. \(away)Now \(pick) **\(name)** in the timeline at the bottom of the window to bring it back, type `\(size)` in the \(field) beside it and \(done).")
         }
-        return .next("Type `\(size)` in the \(field) beside the orange arrow, then \(done).")
+        return .next("Type `\(size)` in the \(field) beside the arrow, then \(done).")
     }
 
     static let steps: [TutorialStep] = [
@@ -121,7 +121,7 @@ enum TutorialScript {
     static let extrudeBase = TutorialStep(
         id: "extrude-base", chapter: .floor,
         title: "Pull it up",
-        text: "**Extrude** turns a flat profile into a solid. Click **Extrude**: it takes the rectangle, the only shape there is, and an orange arrow appears. To size it, type `wall` in the field beside it and press **Return**. The floor is as thick as the walls will be.",
+        text: "**Extrude** turns a flat profile into a solid. Click **Extrude**: it takes the rectangle, the only shape there is, and an arrow appears. To size it, type `wall` in the field beside it and press **Return**. The floor is as thick as the walls will be.",
         kind: .task(done: { model in
             guard let ex = TutorialFacts(model).baseExtrude, let size = ex.value.extent.size else { return false }
             return TutorialFacts.uses(size, "wall")
@@ -301,7 +301,7 @@ enum TutorialScript {
     static let extrudeWalls = TutorialStep(
         id: "extrude-walls", chapter: .walls,
         title: "Raise the walls",
-        text: "Click **Extrude**, then click the thin wall that is left round and between the sections: it lights up when the mouse is on it. Type `height` in the field beside the orange arrow. The walls join the floor, so the organizer is one piece.",
+        text: "Click **Extrude**, then click the thin wall that is left round and between the sections: it lights up when the mouse is on it. Type `height` in the field beside the arrow. The walls join the floor, so the organizer is one piece.",
         kind: .task(done: { model in
             let facts = TutorialFacts(model)
             guard let ex = facts.wallExtrude, ex.value.operation != .newBody, let size = ex.value.extent.size else { return false }

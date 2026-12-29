@@ -57,11 +57,12 @@ public struct HingeFeature: Codable, Hashable, Sendable {
 
 /// A round post on a flat face, with a hole down its middle that a screw cuts its own thread into. In an open box it can reach to just under
 /// the rim, however high the box is.
-public struct ScrewPostFeature: Codable, Hashable, Sendable {
+public struct ScrewPostFeature: Codable, Hashable, Sendable, PlacedOnFace {
     /// The face it stands on, and where on it its middle is.
     public var face: FaceRef
     public var u: String
     public var v: String
+    public var fromPart: Bool?
     /// The screw it is for: "M3".
     public var screw: String
     public var diameter: String

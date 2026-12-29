@@ -233,7 +233,7 @@ extension Regenerator {
             operation = .cut
 
         case .livingHinge:
-            let (frame, n) = try flat(), wide = try mm(f.size), web = try mm(f.depth), at = SIMD2(try mm(f.u), try mm(f.v))
+            let (frame, n) = try flat(), wide = try mm(f.size), web = try mm(f.depth), at = try place(of: f, on: body, r.parameters)
             guard wide >= 0.5, web >= 0.1 else { throw KernelError(message: "the strip has to be at least 0.5 mm wide and 0.1 mm thick") }
             guard let thick = thickness(of: body, under: name, at: frame.point(at.x, at.y)) else { throw KernelError(message: "there is no plate under this point to bend") }
             guard thick > web + 0.2 else { throw KernelError(message: "the plate is \(B.text(thick)) mm thick, and the strip has to be thinner than that") }
@@ -246,7 +246,7 @@ extension Regenerator {
             operation = .cut
 
         case .ball, .socket:
-            let (frame, n) = try flat(), at = frame.point(try mm(f.u), try mm(f.v)), ball = try mm(f.size)
+            let (frame, n) = try flat(), uv = try place(of: f, on: body, r.parameters), at = frame.point(uv.x, uv.y), ball = try mm(f.size)
             guard ball >= 4 else { throw KernelError(message: "a ball under 4 mm breaks off: make it bigger") }
             func rod(_ d: Double, _ from: Double, _ to: Double, _ id: String) throws -> KBody {
                 try KBody.primitive(.cylinder(diameter: d, height: to - from), on: Frame(origin: at + from * n, normal: n, xAxis: frame.xAxis), featureID: id)
@@ -295,8 +295,8 @@ extension Regenerator {
             operation = .cut
 
         default:  // the mounts
-            let frame = try flat().frame, sizes = r.parameters
-            (tool, operation) = try PrintMountBuilder(f, on: body, frame: frame, at: frame.point(mm(f.u), mm(f.v)), id: feature.id) { try sizes.value(of: f[$0], kind: .length) }.make()
+            let frame = try flat().frame, sizes = r.parameters, uv = try place(of: f, on: body, sizes)
+            (tool, operation) = try PrintMountBuilder(f, on: body, frame: frame, at: frame.point(uv.x, uv.y), id: feature.id) { try sizes.value(of: f[$0], kind: .length) }.make()
         }
         r.featureInputs[feature.id] = [f.face.body: body]
         try combine(tool, operation, target: f.face.body, feature, &r)

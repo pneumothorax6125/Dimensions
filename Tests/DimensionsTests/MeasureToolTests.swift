@@ -109,7 +109,7 @@ import simd
         model.toolClick(.measure, nil)
         model.toolClick(.measure, edge(model, cylinder, circle))
         m = try #require(model.measurement)
-        #expect(m.sections.first?.title == "Circular edge · Body3")
+        #expect(m.sections.first?.title == "Circular edge · Cyl")
         #expect(value(m, 0, "Diameter") == "10 mm" && value(m, 0, "Radius") == "5 mm")
         #expect(m.labels.map(\.text) == ["Ø 10 mm"])
     }

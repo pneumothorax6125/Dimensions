@@ -38,7 +38,7 @@ struct CreateSweepOperation: AIOperation {
             throw AIError(.invalidArguments, "The path and the profile are in the same sketch (\(sketchID)).",
                           reason: "Draw the profile in one sketch and the path in another: the profile on a plane square to the start of the path, the path on the plane it runs in.")
         }
-        try AIChecks.requireBody(for: operation, target: target, in: doc)
+        try AIChecks.requireBody(for: operation, target: target, in: doc, context)
         if let twist { _ = try AIValues.evaluate(twist, kind: .angle, field: "twist", positive: false, values: context.values) }
         let featureID = try AIValues.newFeatureID(id, in: doc)
         let featureName = name?.trimmingCharacters(in: .whitespaces).nonEmpty ?? doc.nextName("Sweep")
@@ -108,7 +108,7 @@ struct CreateLoftOperation: AIOperation {
             }
             along = CurveRef(sketch: pathSketch, curves: curves)
         }
-        try AIChecks.requireBody(for: operation, target: target, in: doc)
+        try AIChecks.requireBody(for: operation, target: target, in: doc, context)
         let featureID = try AIValues.newFeatureID(id, in: doc)
         let featureName = name?.trimmingCharacters(in: .whitespaces).nonEmpty ?? doc.nextName("Loft")
         doc.addFeature(Feature(id: featureID, name: featureName,
@@ -169,7 +169,7 @@ struct CreateTwistSweepOperation: AIOperation {
             _ = try AIValues.evaluate(pivot.x, kind: .length, field: "pivot.x", positive: false, values: v)
             _ = try AIValues.evaluate(pivot.y, kind: .length, field: "pivot.y", positive: false, values: v)
         }
-        try AIChecks.requireBody(for: operation, target: target, in: doc)
+        try AIChecks.requireBody(for: operation, target: target, in: doc, context)
         let featureID = try AIValues.newFeatureID(id, in: doc)
         let featureName = name?.trimmingCharacters(in: .whitespaces).nonEmpty ?? doc.nextName("Twist Sweep")
         doc.addFeature(Feature(id: featureID, name: featureName, .twistSweep(TwistSweepFeature(
@@ -186,6 +186,9 @@ struct CreateThreadOperation: AIOperation {
     let faces: [String]
     let standard: ThreadStandard
     let size: String
+    /// A thread of its own size (standard custom): its major diameter and pitch.
+    var diameter: String? = nil
+    var pitch: String? = nil
     let length: String?
     let flipped: Bool
     let leftHanded: Bool
@@ -203,9 +206,16 @@ struct CreateThreadOperation: AIOperation {
         guard !faces.isEmpty else {
             throw AIError(.invalidArguments, "faces is empty.", reason: "Pass the round face to thread: the outside of a shaft or the inside of a hole (get_body lists faces with shape \"cylinder\").")
         }
-        guard standard.size(size) != nil else {
+        if standard == .custom {
+            guard let diameter, let pitch else {
+                throw AIError(.invalidArguments, "A custom thread needs a diameter and a pitch.", reason: "Pass both, in mm: diameter 60, pitch 4.")
+            }
+            _ = try AIValues.evaluate(diameter, kind: .length, field: "diameter", positive: true, values: context.values)
+            _ = try AIValues.evaluate(pitch, kind: .length, field: "pitch", positive: true, values: context.values)
+        } else if standard.size(size) == nil {
             let names = standard.sizes.map(\.name).joined(separator: ", ")
-            throw AIError(.invalidArguments, "\(size) is not a size in \(standard.rawValue).", reason: "The sizes are: \(names).")
+            throw AIError(.invalidArguments, "\(size) is not a size in \(standard.rawValue).",
+                          reason: "The sizes are: \(names). For any other size leave size out and pass diameter and pitch.")
         }
         if let length { _ = try AIValues.evaluate(length, kind: .length, field: "length", positive: true, values: context.values) }
         if let tolerance {
@@ -224,12 +234,13 @@ struct CreateThreadOperation: AIOperation {
         let suggested = tolerance == nil ? ThreadFeature.suggestedTolerance(hole: firstIsHole, fit: doc.fitClearance(of: refs[0].body)) : nil
         let feature = ThreadFeature(face: refs[0], moreFaces: Array(refs.dropFirst()), standard: standard, size: size, length: length, flipped: flipped,
                                     leftHanded: leftHanded, tolerance: tolerance ?? suggested?.tolerance,
-                                    toleranceUnit: suggested?.unit ?? toleranceUnit)
+                                    toleranceUnit: suggested?.unit ?? toleranceUnit, diameter: diameter, pitch: pitch)
+        let kind = standard == .custom ? "a \(diameter ?? "") thread with a pitch of \(pitch ?? "")" : "\(size) (\(standard.rawValue)) thread"
         let featureID = try AIValues.newFeatureID(id, in: doc)
         let featureName = name?.trimmingCharacters(in: .whitespaces).nonEmpty ?? doc.nextName("Thread")
         doc.addFeature(Feature(id: featureID, name: featureName, .thread(feature)))
         return OperationOutcome(featureID: featureID,
-                                message: "Created \(featureName): \(size) (\(standard.rawValue)) thread on \(refs.count) face\(refs.count == 1 ? "" : "s")" + (length.map { ", \($0) long" } ?? "") + ".")
+                                message: "Created \(featureName): \(kind) on \(refs.count) face\(refs.count == 1 ? "" : "s")" + (length.map { ", \($0) long" } ?? "") + ".")
     }
 }
 
@@ -396,7 +407,9 @@ struct CreateMoveOperation: AIOperation {
         var total = 0.0
         for (field, text) in [("dx", dx), ("dy", dy), ("dz", dz)] { total += abs(try AIValues.evaluate(text, kind: .length, field: field, positive: false, values: context.values)) }
         for (field, text) in [("rx", rx), ("ry", ry), ("rz", rz)] { total += abs(try AIValues.evaluate(text, kind: .angle, field: field, positive: false, values: context.values)) }
-        guard total > 1e-12 else {
+        // A distance that is a parameter's may well be 0 now: a drawer made shut, a lid not yet turned.
+        let follows = [dx, dy, dz, rx, ry, rz].contains { (try? Expressions.parse($0))?.references.isEmpty == false }
+        guard total > 1e-12 || follows else {
             throw AIError(.invalidArguments, "Every distance and angle is zero: nothing would move.", reason: "Send dx, dy, dz (mm) and/or rx, ry, rz (degrees).")
         }
         let featureID = try AIValues.newFeatureID(id, in: doc)

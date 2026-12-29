@@ -13,7 +13,7 @@ struct TestSidebar: View {
 
     var body: some View {
         WorkspaceSidebar(model: model, title: model.testMode == .strength && !model.bodies.isEmpty ? "Tests" : nil,
-                         detail: { model.filamentLine(of: $0.id) ?? "PLA, unless you choose another" }) {
+                         detail: { model.isReference($0.id) ? "Only a reference" : model.filamentLine(of: $0.id) ?? "PLA, unless you choose another" }) {
             HeaderIconButton(systemImage: "plus", help: "Add a test") { model.newStressTest() }
         } items: {
             StrengthTestList(model: model)
@@ -154,7 +154,8 @@ private struct StrengthForm: View {
             ForEach(Array(test.pushes.enumerated()), id: \.offset) { _, push in
                 facesRow(icon: StrengthWeight.icon(of: push.direction), color: StrengthMarkView.pushColor,
                          text: StrengthWeight.words(push.amount, push.unit),
-                         value: "\(StressPanel.title(of: push.direction)), \(StrengthWeight.title(of: push.spread).lowercased())", faces: push.faces)
+                         value: StressPanel.title(of: push.direction)
+                             + (push.turns || push.direction == .squeeze ? "" : ", \(StrengthWeight.title(of: push.spread).lowercased())"), faces: push.faces)
             }
             if let total = StressPanel.totalLine(test.pushes) { Text(total).foregroundStyle(.secondary) }
             Toggle("Stays on for a long time", isOn: bind(test, \.longTerm, "Weight Stays On", "Short Push"))
@@ -169,7 +170,7 @@ private struct StrengthForm: View {
                 facesRow(icon: "lock.fill", color: StrengthMarkView.heldColor, text: "Stands on the desk", value: "", faces: desk)
             }
             if test.held.isEmpty {
-                Text(StressPanel.fixedLine(test, onDesk: !desk.isEmpty)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(StressPanel.fixedLine(test, onDesk: !desk.isEmpty || model.standsOnEdges(test))).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if !test.held.isEmpty || test.tape {
                 Toggle("With double-sided tape (VHB)", isOn: bind(test, \.tape, "Held by Tape", "Held Fast"))
@@ -290,7 +291,7 @@ private struct FixRows: View {
                 }
             }
             if !fixes.tried.contains(where: { $0.margin.map { StressFix.helps($0, over: fixes.now) } ?? false }) {
-                Text(StressPanel.nothingHelpsLine)
+                Text(StressPanel.nothingHelpsLine(inCorner: model.stressOutcome?.weakestInCorner == true))
             }
             Text(StressPanel.fixEstimateLine).font(.caption).foregroundStyle(.secondary)
         }
@@ -359,6 +360,7 @@ private struct StrengthResult: View {
         if test.tape { out += StressPanel.tapeLines(o, longTerm: test.longTerm).filter { !$0.ok }.map(\.text) }
         out += o.pulledApart.map { StressPanel.pulledApartLine($0.a, $0.b) }
         if o.bendsTooFar { out.append(StressPanel.bendsTooFarLine) }
+        if let line = StressPanel.neededLine(o, test) { out.append(line) }
         return out
     }
 
@@ -369,7 +371,9 @@ private struct StrengthResult: View {
         if let w = o.weakest {
             out.append(StressPanel.printWayLine(up: w.layersUp))
             if let line = StressPanel.heldLine(heldStress: w.heldStress, awayStress: w.material.strength / w.margin) { out.append(line) }
+            if let line = StressPanel.cornerLine(cornerStress: w.cornerStress, awayStress: w.material.strength / w.margin) { out.append(line) }
         }
+        out += StressPanel.jointLines(o)
         if o.threadsStraight { out.append(StressPanel.straightThreadsLine) }
         if let fill = o.fill { out.append(StressPanel.infillLine(fill, known: o.fillKnown)) }
         return out

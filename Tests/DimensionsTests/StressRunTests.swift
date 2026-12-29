@@ -103,6 +103,33 @@ import CKernel
         #expect(margins.allSatisfy { abs($0 - beam) < 0.12 * beam }, "\(margins) against \(beam)")
     }
 
+    /// A wall hook lying on its back pulls the plate's infill along the way it is built up. Bambu Studio's usual infill, a grid, is
+    /// upright walls: pulled that way it carries with all of its 15 %, where the test counted 2 % and said a sound hook may break.
+    @Test func gridInfillPulledUpwardsCarriesWithAllOfIt() throws {
+        let body = try KBody.primitive(.box(width: 20, length: 20, height: 40), on: .xy, featureID: "bar")
+        let m = try body.tessellate()
+        func face(atZ z: Double) -> String {
+            let t = (0..<m.triangleFace.count).first { t in
+                (0..<3).allSatisfy { k in abs(Double(m.positions[Int(m.indices[3 * t + k]) * 3 + 2]) - z) < 1e-4 }
+            }!
+            return m.faceNames[Int(m.triangleFace[t])]
+        }
+        let setup = StressSetup(body: "bar", held: [FaceRef(body: "bar", face: face(atZ: 0))],
+                                pushes: [StressPush(faces: [FaceRef(body: "bar", face: face(atZ: 40))], amount: 100, unit: .newtons, direction: .up)])
+        let o = try StressRun.run(setup, bodies: [(BodyResult(id: "bar", name: "bar", body: body), "PLA Basic")],
+                                  layersUp: ["bar": SIMD3(0, 0, 1)], bed: SIMD3(180, 180, 180), fill: PrintFill(nil))
+        // How fast it stretches along its middle, away from the ends (the line of best fit through the nodes there).
+        let middle = o.mesh.nodes.indices.filter { (12...28).contains(o.mesh.nodes[$0].z) }
+        let z = middle.map { o.mesh.nodes[$0].z }, u = middle.map { o.result.displacement[$0].z }, n = Double(middle.count)
+        let (mz, mu) = (z.reduce(0, +) / n, u.reduce(0, +) / n)
+        let strain = zip(z, u).reduce(0) { $0 + ($1.0 - mz) * ($1.1 - mu) } / z.reduce(0) { $0 + ($1 - mz) * ($1 - mz) }
+        // Two walls of 0.42 mm round it and 15 % inside: F / (E A share).
+        let inside = 18.32 * 18.32 / 400, share = 1 - inside + 0.15 * inside
+        let formula = 100 / (2580 * 400 * share)
+        print("VERIFY infill pulled upwards: formula \(formula), solver \(strain)")
+        #expect(abs(strain - formula) < 0.05 * formula)
+    }
+
     /// TPU gives an answer about bending: right by the beam formula while it bends little, and owning up when it bends a lot.
     @Test func tpuBendsByTheFormulaAndSaysWhenItCantTell() throws {
         let (body, held, pushed) = try Self.bar(60, 10, 10)
@@ -430,14 +457,37 @@ import CKernel
         #expect(throws: StressError.looseBody("Upper")) { try StressRun.run(setup, bodies: [(lower, nil), (upper, nil)]) }
     }
 
-    /// Faces 0.15 mm apart (a printed clearance) do not touch: they are not glued.
+    /// Two blocks joined where they only meet edge to edge can't be meshed at any detail. The panel said "set Detail to Coarse", which never
+    /// helped, and Print called the shape fine.
+    @Test @MainActor func aBodyThatOnlyTouchesItselfAlongALineIsNamed() throws {
+        func box(_ x: Double, _ y: Double) throws -> KBody {
+            try KBody.primitive(.box(width: 20, length: 20, height: 20), on: .xy, featureID: "b\(Int(x))").translated(SIMD3(x, y, 0))
+        }
+        let edgeToEdge = try box(0, 0).boolean(try box(20, 20), SK_FUSE)
+        let overlapping = try box(0, 0).boolean(try box(19, 19), SK_FUSE)
+        #expect(try StressRun.surface(of: edgeToEdge).surface.pinch != nil)
+        #expect(try StressRun.surface(of: overlapping).surface.pinch == nil)
+        #expect(try StressRun.surface(of: try Self.bar(100, 10, 10).body).surface.pinch == nil)
+
+        let body = BodyResult(id: "b", name: "Holder", body: edgeToEdge)
+        let setup = StressSetup(body: "b", held: [try Self.face(body) { $0.z < 1e-4 }],
+                                pushes: [StressPush(faces: [try Self.face(body) { $0.z > 20 - 1e-4 }], amount: 1, unit: .kilograms, direction: .down)])
+        #expect(throws: StressError.touchesItself("Holder")) { try StressRun.run(setup, bodies: [(body, nil)]) }
+        #expect(!StressPanel.message(for: StressError.touchesItself("Holder")).contains("Coarse"))
+        #expect(!DesignChecker.bodyData(id: "b", edgeToEdge, mesh: try edgeToEdge.tessellate()).valid)
+        #expect(DesignChecker.bodyData(id: "b", overlapping, mesh: try overlapping.tessellate()).valid)
+    }
+
+    /// Faces 0.15 mm apart (a printed clearance) are not glued: pushed down the upper block comes to rest on the lower one, pulled up it is loose.
     @Test func aClearanceGapIsNotGlued() throws {
         let lower = try Self.block("lower", SIMD3(20, 20, 20), at: .zero)
         let upper = try Self.block("upper", SIMD3(20, 20, 20), at: SIMD3(0, 0, 20.15))
-        let setup = StressSetup(body: "lower", held: [try Self.face(lower) { $0.z < 1e-4 }],
-                                pushes: [StressPush(faces: [try Self.face(upper) { $0.z > 40.15 - 1e-4 }], amount: 1,
-                                                    unit: .kilograms, direction: .down)])
-        #expect(throws: StressError.looseBody("Upper")) { try StressRun.run(setup, bodies: [(lower, nil), (upper, nil)]) }
+        func setup(_ direction: StressPush.Direction) throws -> StressSetup {
+            StressSetup(body: "lower", held: [try Self.face(lower) { $0.z < 1e-4 }],
+                        pushes: [StressPush(faces: [try Self.face(upper) { $0.z > 40.15 - 1e-4 }], amount: 1, unit: .kilograms, direction: direction)])
+        }
+        #expect(try StressRun.run(setup(.down), bodies: [(lower, nil), (upper, nil)]).glued == 0)
+        #expect(throws: StressError.self) { try StressRun.run(setup(.up), bodies: [(lower, nil), (upper, nil)]) }
     }
 
     /// A body nobody named, glued to the tested one, joins the test (it may be what breaks); one apart stays out.

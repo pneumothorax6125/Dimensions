@@ -89,13 +89,85 @@ struct BedFit: Equatable {
 }
 
 #if os(macOS)
+/// The plate as it is drawn: the area that is printed on, with a grid, and a tab to lift it by at the front and the back, like the
+/// spring steel sheet of a real printer. Nothing is printed on the tabs.
+enum BedPlate {
+    /// The grid's squares, mm, and every how many a stronger line comes.
+    static let square: Float = 10
+    static let strongEvery = 5
+
+    /// How far the tabs stick out.
+    static func tab(_ size: SIMD2<Float>) -> Float { min(14, 0.08 * min(size.x, size.y)) }
+
+    /// A tab's corners at the front, left to right: at the plate's edge, twice further out where it is narrower, and at the edge again.
+    private static func frontTab(_ size: SIMD2<Float>) -> [SIMD2<Float>] {
+        let out = tab(size), from = 0.28 * size.x, to = 0.72 * size.x
+        return [SIMD2(from, 0), SIMD2(from + out, -out), SIMD2(to - out, -out), SIMD2(to, 0)]
+    }
+    /// The same at the back, right to left.
+    private static func backTab(_ size: SIMD2<Float>) -> [SIMD2<Float>] { frontTab(size).map { size - $0 } }
+
+    /// The plate's edge all round, from its front left corner.
+    static func outline(_ size: SIMD2<Float>) -> [SIMD2<Float>] {
+        [SIMD2(0, 0)] + frontTab(size) + [SIMD2(size.x, 0), size] + backTab(size) + [SIMD2(0, size.y)]
+    }
+
+    /// The area that is printed on, as two triangles.
+    static func area(_ size: SIMD2<Float>) -> [SIMD2<Float>] {
+        fan([SIMD2(0, 0), SIMD2(size.x, 0), size, SIMD2(0, size.y)])
+    }
+
+    /// The plate with its tabs, as triangles.
+    static func plate(_ size: SIMD2<Float>) -> [SIMD2<Float>] { area(size) + fan(frontTab(size)) + fan(backTab(size)) }
+
+    private static func fan(_ c: [SIMD2<Float>]) -> [SIMD2<Float>] { [c[0], c[1], c[2], c[0], c[2], c[3]] }
+
+    /// The grid's lines, from the middle out, with the border of the area that is printed on among the strong ones. A bed too big for
+    /// the squares gets bigger ones.
+    static func grid(_ size: SIMD2<Float>) -> (faint: [(SIMD2<Float>, SIMD2<Float>)], strong: [(SIMD2<Float>, SIMD2<Float>)]) {
+        var step = square
+        while max(size.x, size.y) / step > 100 { step *= 10 }
+        var faint: [(SIMD2<Float>, SIMD2<Float>)] = [], strong = faint
+        func across(_ length: Float, _ line: (Float) -> (SIMD2<Float>, SIMD2<Float>)) {
+            let most = Int((length / 2 / step).rounded(.down))
+            for i in -most...most {
+                let at = length / 2 + Float(i) * step
+                guard at > 0.01, at < length - 0.01 else { continue }
+                if i % strongEvery == 0 { strong.append(line(at)) } else { faint.append(line(at)) }
+            }
+            strong += [line(0), line(length)]
+        }
+        across(size.x) { (SIMD2($0, 0), SIMD2($0, size.y)) }
+        across(size.y) { (SIMD2(0, $0), SIMD2(size.x, $0)) }
+        return (faint, strong)
+    }
+
+    /// Adds the plate, and the top of the build volume if `top`. `place`: where a point of the bed is in the view, from its front left corner.
+    static func add(to o: inout SketchOverlay, volume: SIMD3<Float>, top: Bool, place: (SIMD3<Float>) -> SIMD3<Float>) {
+        let size = SIMD2(volume.x, volume.y)
+        func line(_ from: SIMD2<Float>, _ to: SIMD2<Float>) -> SegmentInstance {
+            let a = place(SIMD3(from, 0)), b = place(SIMD3(to, 0))
+            return SegmentInstance(ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, id: 0)
+        }
+        func filled(_ corners: [SIMD2<Float>], _ z: Float) -> [FaceVertex] {
+            corners.map { place(SIMD3($0, z)) }.map { FaceVertex(px: $0.x, py: $0.y, pz: $0.z, nx: 0, ny: 0, nz: 1, id: 0) }
+        }
+        let edge = outline(size), lines = grid(size)
+        for i in edge.indices { o.bed.append(line(edge[i], edge[(i + 1) % edge.count])) }
+        o.bedGrid += lines.faint.map { line($0.0, $0.1) }
+        o.bedGridStrong += lines.strong.map { line($0.0, $0.1) }
+        o.bedPlate += filled(plate(size), 0)
+        if top { o.bedTop += filled(area(size), volume.z) }
+    }
+}
+
 extension DocumentModel {
     /// View ▸ Show Printer Bed. Turned on, the whole bed comes into view: it is far bigger than most parts, and round one that
     /// fills the view nothing of it would show. A sketch being drawn keeps its view.
     func togglePrinterBed() {
         showPrinterBed.toggle()
         guard showPrinterBed, workspace != .print, sketchSession == nil, let (_, _, lo, hi, middle) = bedPlacement else { return }
-        let corners = [SIMD3(lo.x, lo.y, lo.z), SIMD3(hi.x, lo.y, lo.z), SIMD3(hi.x, hi.y, lo.z), SIMD3(lo.x, hi.y, lo.z)].map { bedPoint($0, about: middle) }
+        let corners = BedPlate.outline(SIMD2(hi.x - lo.x, hi.y - lo.y)).map { bedPoint(lo + SIMD3($0, 0), about: middle) }
         let part = explodedSceneBounds.map { [$0.min, $0.max] } ?? []
         send(.fit(min: (corners + part).reduce(corners[0], simd_min), max: (corners + part).reduce(corners[0], simd_max)))
     }
@@ -200,23 +272,11 @@ extension DocumentModel {
         return angle == 0 ? "It fits as it is: no turn needed." : "Turned \(AIValues.number(angle))°: now it fits."
     }
 
-    /// The bed's outline under the part and the build volume's twelve edges, for the viewport.
+    /// The plate under the part and the build volume's top, a faint layer with no lines up to it, for the viewport.
     func addBedOverlay(to o: inout SketchOverlay) {
         if workspace == .print { return addPrintBeds(to: &o) }
         guard let (_, fits, lo, hi, middle) = bedPlacement else { return }
-        func corner(_ i: Int, _ z: Float) -> SIMD3<Float> {
-            bedPoint(SIMD3(i == 0 || i == 3 ? lo.x : hi.x, i < 2 ? lo.y : hi.y, z), about: middle)
-        }
-        func line(_ a: SIMD3<Float>, _ b: SIMD3<Float>) {
-            o.bed.append(SegmentInstance(ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, id: 0))
-        }
-        // The plate's outline; the build volume's top is a faint layer of its own, with no lines up to it.
-        for i in 0..<4 { line(corner(i, lo.z), corner((i + 1) % 4, lo.z)) }
-        func quad(_ z: Float) -> [FaceVertex] {
-            [0, 1, 2, 0, 2, 3].map { corner($0, z) }.map { FaceVertex(px: $0.x, py: $0.y, pz: $0.z, nx: 0, ny: 0, nz: 1, id: 0) }
-        }
-        o.bedPlate = quad(lo.z)
-        if showBedTop { o.bedTop = quad(hi.z) }
+        BedPlate.add(to: &o, volume: hi - lo, top: showBedTop) { bedPoint(lo + $0, about: middle) }
         o.bedTooBig = !fits
     }
 
@@ -226,18 +286,7 @@ extension DocumentModel {
         let v = SIMD3<Float>(scene.key.bed)
         for plate in 0..<scene.plates.count {
             let at = PrintLayout.corner(ofPlate: plate, bed: scene.key.bed)
-            func corner(_ i: Int, _ z: Float) -> SIMD3<Float> {
-                SIMD3(Float(at.x) + (i == 0 || i == 3 ? 0 : v.x), Float(at.y) + (i < 2 ? 0 : v.y), z)
-            }
-            for i in 0..<4 {
-                let a = corner(i, 0), b = corner((i + 1) % 4, 0)
-                o.bed.append(SegmentInstance(ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, id: 0))
-            }
-            func quad(_ z: Float) -> [FaceVertex] {
-                [0, 1, 2, 0, 2, 3].map { corner($0, z) }.map { FaceVertex(px: $0.x, py: $0.y, pz: $0.z, nx: 0, ny: 0, nz: 1, id: 0) }
-            }
-            o.bedPlate += quad(0)
-            if showBedTop { o.bedTop += quad(v.z) }
+            BedPlate.add(to: &o, volume: v, top: showBedTop) { $0 + SIMD3(Float(at.x), Float(at.y), 0) }
         }
         o.bedTooBig = !printFit(scene).fits
     }
@@ -246,22 +295,11 @@ extension DocumentModel {
         BedFit.text(sizes: scene.placedSizes, volume: scene.key.bed, plates: scene.plates.count, printer: Preferences.printerTitle)
     }
 
-    /// Whether the part fits and the room left, at the bed's front edge.
-    func bedLabels() -> [DimensionLabel] {
-        if workspace == .print {
-            guard let scene = printScene else { return [] }
-            var label = DimensionLabel(id: "printer-bed", world: SIMD3(Float(scene.key.bed.x) / 2, 0, 0), text: printFit(scene).text, editing: false)
-            label.passesClicks = true
-            label.outward = SIMD3(0, -1, 0)
-            return [label]
-        }
-        guard let (text, _, lo, hi, middle) = bedPlacement else { return [] }
-        var label = DimensionLabel(id: "printer-bed", world: bedPoint(SIMD3((lo.x + hi.x) / 2, lo.y, lo.z), about: middle),
-                                   text: text, editing: false)
-        label.passesClicks = true
-        let a = Float(-printTurn * .pi / 180)
-        label.outward = SIMD3(sin(a), -cos(a), 0)
-        return [label]
+    /// Whether the part fits and the room left, while the bed is shown: the status bar says it in a pill of its own.
+    var bedVerdict: (text: String, fits: Bool)? {
+        guard sketchSession == nil else { return nil }
+        if workspace == .print { return printScene.map(printFit) }
+        return bedPlacement.map { ($0.text, $0.fits) }
     }
 }
 #endif

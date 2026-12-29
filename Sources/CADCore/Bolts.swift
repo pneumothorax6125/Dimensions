@@ -166,10 +166,11 @@ public enum PocketFit: String, Codable, Hashable, Sendable, CaseIterable {
 
 /// A bolt, with an optional nut and washers, and the hole and nut pocket it needs. On a flat face at (u, v) it cuts its hole through every
 /// part it passes; in a hole there already (`inHole`, `face` the hole's round wall) the hole stays as it is.
-public struct BoltFeature: Codable, Hashable, Sendable {
+public struct BoltFeature: Codable, Hashable, Sendable, PlacedOnFace {
     public var face: FaceRef
     public var u: String
     public var v: String
+    public var fromPart: Bool?
     public var inHole: Bool
     /// In a hole: the head is at the other end.
     public var flipped: Bool

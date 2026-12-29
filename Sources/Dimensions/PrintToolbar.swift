@@ -127,13 +127,28 @@ struct PrintToolbar: View {
          }]
     }
 
-    /// The status bar's words in Print: what the shown bodies weigh, and cost, in their filament.
+    /// The status bar's words, in every workspace: what printing the shown bodies takes, and costs, in their filament. Sliced as they are
+    /// now, it is the slicer's weight, as in Print's panel. Else it is the bodies alone, and says so: with supports and filament changes a
+    /// print can take many times that.
     static func statusText(_ model: DocumentModel, estimate: PrintEstimator.Status? = nil) -> String {
-        guard var grams = model.filamentGrams() else { return "Nothing to print yet" }
-        // Sliced, it is the slicer's weight, as in the panel above: with filament changes that can be many times the rough one.
-        if case .ready(let e) = estimate ?? model.printEstimator.status { grams = e.grams }
-        return "About \(PrintCheckPanel.gramsText(grams)) of \(model.filamentLabel)"
-            + (PrintCheckPanel.costText(grams).map { ", \($0)" } ?? "")
+        guard let own = model.filamentGrams() else { return "Nothing to print yet" }
+        func words(_ grams: Double, _ filament: String) -> String {
+            "About \(PrintCheckPanel.gramsText(grams)) of \(filament)" + (PrintCheckPanel.costText(grams).map { ", \($0)" } ?? "")
+        }
+        switch estimate ?? model.estimateStatus {
+        case .ready(let e): return words(e.grams, model.weighedFilament)
+        case .working: return "Slicing…"
+        case .idle, .failed: return words(own, model.filamentLabel) + ", parts only"
+        }
+    }
+
+    static func statusHelp(_ model: DocumentModel) -> String {
+        switch model.estimateStatus {
+        case .ready: "All the filament the print takes, supports and colour changes included, as Bambu Studio sliced it"
+        case .working: "Bambu Studio is slicing the part to say how long it takes and what it weighs"
+        case .idle, .failed: "A rough weight of the parts alone, with \(PrintCheckPanel.settingsText(of: model)). Supports and what is thrown away for colour changes come on top. "
+            + "Print has Bambu Studio work out the whole"
+        }
     }
 }
 

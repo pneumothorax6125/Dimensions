@@ -99,6 +99,22 @@ import simd
         #expect(MotionCheck.isClear(rest) && MotionCheck.tightLine(rest) == nil, "\(MotionCheck.tightLine(rest) ?? "nil")")
     }
 
+    /// A lid resting on its shoulder touches it until it is lifted: what counts is the room round the neck on the way up.
+    @Test(arguments: [("10.6 mm", nil), ("10.2 mm", "0.1 mm")]) func aLidLeavingItsSeatIsJudgedByTheRoomItSlidesIn(hole: String, said: String?) throws {
+        var d = CADDocument()
+        d.parameters = [Parameter("Lift", "0 mm")]
+        d.features = [block("jar", "Jar", w: "30 mm", l: "30 mm", height: "10 mm"),
+                      block("neck", "Neck", height: "30 mm"),
+                      Feature(id: "one", name: "Combine1", .combine(CombineFeature(target: "jar", tools: ["neck"], operation: .join))),
+                      block("lid", "Lid", w: "30 mm", l: "30 mm", height: "10 mm"), block("hole", "Hole", w: hole, l: hole, height: "10 mm"),
+                      Feature(id: "cut", name: "Combine2", .combine(CombineFeature(target: "lid", tools: ["hole"], operation: .cut))),
+                      Feature(id: "on", name: "Move1", .move(MoveFeature(bodies: ["lid"], dz: "10 mm + Lift")))]
+        let o = try MotionCheck.run(d, parameter: "Lift", from: "0", to: "8", steps: 4, pairs: [])
+        #expect(!o.clashes && !o.moved.isEmpty)
+        if let said { #expect(MotionCheck.tightLine(o)?.contains(said) == true, "\(MotionCheck.tightLine(o) ?? "nil")") }
+        else { #expect(MotionCheck.isClear(o), "\(MotionCheck.verdict(o)) \(MotionCheck.tightLine(o) ?? "")") }
+    }
+
     /// With everything else hidden there is nothing to bump into, which is not the same as clear.
     @Test func nothingToCompareIsNotClear() throws {
         var doc = button()

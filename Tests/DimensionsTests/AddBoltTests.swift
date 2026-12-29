@@ -117,6 +117,83 @@ import simd
         #expect(made.inHole && made.size == "M5", "\(face): \(made)")
     }
 
+    /// Two pieces that lie on each other, b (10 mm) under c (20 mm), with holes through the middle: `low` in b, and in c a wide one 8 mm up
+    /// from below and a narrow one right through.
+    /// `tip`: how pointed the bottom of the wide one is.
+    private func pieces(low: Double, wide: Double?, narrow: Double, tip: String = "0 deg") async throws -> DocumentModel {
+        let top = Feature(id: "c", name: "Top", .primitive(PrimitiveFeature(kind: .box, plane: .face(FaceRef(body: "b", face: "b.top")), u: "20 mm", v: "20 mm",
+                                                                            width: "40 mm", length: "40 mm", height: "20 mm")))
+        let bare = try await open([block(), top])
+        // Each face measures from a corner of its own.
+        func hole(_ id: String, in body: String, _ face: String, _ diameter: Double, _ depth: String?) throws -> Feature {
+            let frame = try #require(bare.result?.body(body)).faceFrame("\(body).\(face)"), off = SIMD3(0, 0, frame.origin.z) - frame.origin
+            var h = HoleFeature(face: FaceRef(body: body, face: "\(body).\(face)"), u: "\(simd_dot(off, frame.xAxis)) mm", v: "\(simd_dot(off, frame.yAxis)) mm")
+            h.diameter = "\(diameter) mm"; h.depth = depth; h.tipAngle = tip
+            return Feature(id: id, name: id, .hole(h))
+        }
+        var features = [block(), top, try hole("s", in: "c", "top", narrow, "20 mm")]
+        if let wide { features.append(try hole("r2", in: "c", "bottom", wide, "8 mm")) }
+        features.append(try hole("r1", in: "b", "bottom", low, "10 mm"))
+        let model = try await open(features)
+        try #require(model.result?.errors.isEmpty == true && model.bodies.count == 2, "\(model.result?.errors ?? [:])")
+        // What the test is about is there: each hole in the middle, in its own piece.
+        func widths(_ id: String) throws -> [Double] {
+            let body = try #require(model.result?.body(id))
+            let holes = body.faceNames.compactMap { try? body.faceCylinder($0) }.filter { $0.isHole && abs($0.start.x) < 0.01 && abs($0.start.y) < 0.01 }
+            return holes.map { (200 * $0.radius).rounded() / 100 }.sorted()
+        }
+        let expected: [Double] = ([narrow] + (wide.map { [$0] } ?? [])).map { (100 * $0).rounded() / 100 }
+        let inB = try widths("b"), inC = try widths("c")
+        try #require(inB == [(100 * low).rounded() / 100] && inC == expected, "\(inB) \(inC)")
+        return model
+    }
+
+    /// Every size, with its head's recess in one piece and its screw hole in the next, and with the recess going on into the next. A base
+    /// split in two between an M3's recess and its hole got M6 bolts, which stuck out.
+    @Test(arguments: BoltSize.all, [false, true]) func everySizeIsFoundThroughARecessInAnotherPiece(size: BoltSize, goesOn: Bool) async throws {
+        let head = try #require(size.heads[.socket])
+        for (room, tip) in [(0.5, 0.0), (1.0, 0), (0.5, 118)] {
+            let model = try await pieces(low: head.width + room, wide: goesOn ? head.width + room : nil, narrow: size.clearance, tip: "\(tip) deg")
+            try await click(model, x: 0, y: 0, up: true, on: nil)
+            let (id, made) = try bolt(model)
+            #expect(model.errorText(of: id) == nil && made.inHole && made.size == size.name && made.face.body == "c", "\(size.name): \(made)")
+            // The head lies on the ledge, inside the recess, or on the cone at its bottom, where that is as wide as the head.
+            let ledge = goesOn ? 18.0 : 10.0, cone = goesOn && tip > 0 ? room / 2 / tan(tip / 2 * .pi / 180) : 0
+            let z = try #require(model.result?.body(id)?.bounds), above = z.min.z - (ledge - head.height)
+            // And the Inspector says how far in it is, not that it stands on the ledge.
+            let fit = try #require(await model.boltFits().first), stands = try #require(fit.stands)
+            #expect(abs(stands + z.min.z) < 0.05, "\(size.name): \(fit.headWords ?? "")")
+            // The print check has nothing to say about where the app itself put it.
+            let wrong = fit.issues.filter { $0.code != .short }
+            #expect(wrong.isEmpty, "\(size.name) \(goesOn) \(tip): \(wrong.map(\.message))")
+            #expect(abs(above - cone) < 0.05,"\(size.name): from \(z.min.z) to \(z.max.z), flipped \(made.flipped), cover \(made.throughCover ?? false)")
+        }
+    }
+
+    /// A lid the bolt goes through on a part it cuts into: the lid's hole is no recess, and says the size, from either side.
+    @Test(arguments: BoltSize.all) func aLidsHoleIsNotTakenForARecess(size: BoltSize) async throws {
+        for (up, narrow) in [(true, size.pilot), (false, size.pilot), (true, size.clearance), (false, size.clearance)] {
+            let model = try await pieces(low: size.clearance, wide: nil, narrow: narrow)
+            try await click(model, x: 0, y: 0, up: up, on: nil)
+            let (id, made) = try bolt(model)
+            #expect(model.errorText(of: id) == nil && made.size == size.name && made.face.body == (up ? "b" : "c"), "\(size.name) \(up) \(narrow): \(made)")
+        }
+    }
+
+    /// A second click on the same hole put a second bolt inside the first.
+    @Test func aHoleTakesOneBoltFromEachEnd() async throws {
+        let model = try await open([block("40 mm"), try hole("m3-clearance")])
+        func bolts() -> Int { model.document.features.filter { if case .bolt = $0.kind { true } else { false } }.count }
+        try await click(model, x: 0, y: 0, on: nil)
+        #expect(bolts() == 1 && model.alert == nil)
+        try await click(model, x: 0, y: 0, on: nil)
+        #expect(bolts() == 1 && model.alert?.title == "There is a bolt in this hole already", "\(model.alert?.title ?? "")")
+        model.alert = nil
+        model.cancelTool()
+        try await click(model, x: 0, y: 0, up: true, on: nil)
+        #expect(bolts() == 2 && model.alert == nil, "the other end is free")
+    }
+
     @Test func aHoleNoBoltFitsSaysSo() async throws {
         var h = HoleFeature(face: FaceRef(body: "b", face: "b.top"), u: "20 mm", v: "20 mm")
         h.diameter = "20 mm"; h.depth = nil

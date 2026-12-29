@@ -42,6 +42,31 @@ import simd
         #expect(abs(bend / formula - 1) < 0.05)
     }
 
+    /// A grid's lines lie at 45° on the bed. A bar lying along one family of them is stretched by its walls and by that family's half of the
+    /// infill, where the test counted 2 % and so called a hook printed on its side weaker than one on its back.
+    @Test func aGridCarriesAlongItsLines() throws {
+        let size = SIMD3<Double>(80, 20, 20)
+        var fill = PrintFill(wallLoops: 2, lineWidth: 0.42, top: 0.84, bottom: 0.84, infill: 0.3)
+        fill.uprightInfill = true
+        /// How far its end moves, pulled along itself, lying at this angle on the bed.
+        func stretch(at degrees: Double) throws -> Double {
+            var model = try beam(size, mesh: 6, fill: nil)
+            let turn = simd_quatd(angle: degrees * .pi / 180, axis: Self.up)
+            model.mesh.nodes = model.mesh.nodes.map { turn.act($0) }
+            guard case .force(let faces, _, _) = model.pushes[0] else { Issue.record("no force"); return 0 }
+            model.pushes = [.force(faces: faces, total: turn.act(SIMD3(1000, 0, 0)))]
+            model.fill = fill.moments(model.mesh, up: Self.up)
+            model.ribs = fill.ribs(up: Self.up).map { [0: $0] } ?? [:]
+            return try StressSolver.solve(model).maxDisplacement
+        }
+        let inside = 18.32 * 18.32 / 400, share = 1 - inside + 0.15 * inside
+        let formula = 1000 * 80 / (PrintMaterial.steelForTests.youngsModulus * 400 * share)
+        let along = try stretch(at: 45), across = try stretch(at: 0)
+        print("GRID along its lines: formula \(formula), solver \(along); between them \(across)")
+        #expect(abs(along / formula - 1) < 0.05)
+        #expect(across > 1.05 * along, "pulled between its lines a grid folds")
+    }
+
     /// Less infill bends more, and any print bends more than the solid part.
     @Test func lessInfillBendsMore() throws {
         let size = SIMD3<Double>(80, 20, 16)

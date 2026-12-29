@@ -101,19 +101,23 @@ enum BoltBuilder {
         var out: [Span] = []
         for b in bodies {
             guard let bb = b.body.bounds, overlaps(bb, pb) else { continue }
-            let common = try b.body.boolean(probe, SK_COMMON)
-            guard !common.isEmpty else { continue }
-            for piece in (try? common.splitIntoParts(featureID: "probe")) ?? [common] {
-                let mesh = try piece.tessellate()
-                var span = Span(body: b.id, lo: .infinity, hi: -.infinity, points: [])
-                for i in stride(from: 0, to: mesh.positions.count - 2, by: 3) {
-                    let p = SIMD3(Double(mesh.positions[i]), Double(mesh.positions[i + 1]), Double(mesh.positions[i + 2])) - axis.o
-                    let d = -simd_dot(p, axis.n)
-                    span.lo = min(span.lo, d); span.hi = max(span.hi, d)
-                    span.points.append((d, simd_length(p + axis.n * d)))
+            // Remembered with the body: while another part of the design moves, this one is asked the same again and again.
+            let found = try b.body.memoized("spans \(axis.o) \(axis.n) \(radius)") { () throws -> [Span] in
+                let common = try b.body.boolean(probe, SK_COMMON)
+                guard !common.isEmpty else { return [] }
+                return try ((try? common.splitIntoParts(featureID: "probe")) ?? [common]).compactMap { piece in
+                    let mesh = try piece.tessellate()
+                    var span = Span(body: b.id, lo: .infinity, hi: -.infinity, points: [])
+                    for i in stride(from: 0, to: mesh.positions.count - 2, by: 3) {
+                        let p = SIMD3(Double(mesh.positions[i]), Double(mesh.positions[i + 1]), Double(mesh.positions[i + 2])) - axis.o
+                        let d = -simd_dot(p, axis.n)
+                        span.lo = min(span.lo, d); span.hi = max(span.hi, d)
+                        span.points.append((d, simd_length(p + axis.n * d)))
+                    }
+                    return span.hi - span.lo > 0.05 ? span : nil
                 }
-                if span.hi - span.lo > 0.05 { out.append(span) }
             }
+            out += found.map { Span(body: b.id, lo: $0.lo, hi: $0.hi, points: $0.points) }
         }
         return out.sorted { $0.lo < $1.lo }
     }
@@ -148,8 +152,8 @@ enum BoltBuilder {
 
     static func faceSite(_ f: BoltFeature, _ size: BoltSize, reach: Double, _ bodies: [BodyResult], _ r: RegenResult) throws -> Site {
         guard let body = r.body(f.face.body) else { throw KernelError(message: "the body with the bolt's face is missing") }
-        let u = try r.parameters.value(of: f.u, kind: .length), v = try r.parameters.value(of: f.v, kind: .length)
-        let frame = try body.holeFrame(f.face.face, u: u, v: v, reach: 0).frame
+        let at = try Regenerator.place(of: f, on: body, r.parameters)
+        let frame = try body.holeFrame(f.face.face, u: at.x, v: at.y, reach: 0).frame
         let axis = Axis(o: frame.origin, n: simd_normalize(frame.normal), x: simd_normalize(frame.xAxis))
         let found = stack(try spans(axis, radius: size.clearance / 2, bodies), from: 0, gap: stackGap, reach: reach)
         guard let first = found.first, first.lo < 0.05 else { throw KernelError(message: "the bolt's middle is off the face, so there is nothing for it to go into") }
@@ -270,6 +274,14 @@ extension Regenerator {
             seat = sink + (head.width - d) / 2
         } else {
             seat = site.top + sink
+            // Where a drill's point left a cone at the bottom of the recess, or its rim is bevelled, the head rests higher, where that gets
+            // too narrow for it. Anything steeper than 45 degrees is a wall beside the head.
+            let wide = (washer > 0 ? size.washerDiameter : head.across(f.head)) / 2
+            if let hole = site.hole, !drills, wide > hole {
+                let first = site.stack[0]
+                let rest = try BoltBuilder.spans(axis, radius: wide, parts.filter { $0.id == first.body }).first { $0.lo <= seat + 0.01 && $0.hi > seat + 0.01 }?.lo
+                if let rest, rest < seat - 0.01, seat - rest <= wide - hole + 0.01 { seat = rest }
+            }
             under = seat - washer
         }
         if drills, flat || recess != nil {

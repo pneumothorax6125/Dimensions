@@ -11,10 +11,10 @@ public struct GCodeToolpaths: Equatable, Sendable {
     /// What a bead is part of, from the slicer's feature comment. Only the outside ones show on a printed part.
     public enum Feature: UInt8, Sendable, CaseIterable {
         case outerWall, innerWall, overhangWall, topSurface, bottomSurface, sparseInfill, internalSolidInfill, ironing, bridge,
-             gapInfill, support, other
+             gapInfill, support, other, supportInterface, primeTower
 
-        /// The feature for a name as the slicer writes it ("Outer wall"); a name not listed here (skirt, brim, prime tower,
-        /// the printer's own start code) is `other`.
+        /// The feature for a name as the slicer writes it ("Outer wall"); a name not listed here (skirt, brim, the printer's
+        /// own start code) is `other`.
         public init(name: some StringProtocol) {
             let n = name.trimmingCharacters(in: .whitespaces).lowercased()
             switch n {
@@ -28,9 +28,14 @@ public struct GCodeToolpaths: Equatable, Sendable {
             case "ironing": self = .ironing
             case "bridge": self = .bridge
             case "gap infill": self = .gapInfill
+            case "support interface": self = .supportInterface
+            case "prime tower": self = .primeTower
             default: self = n.hasPrefix("support") ? .support : .other
             }
         }
+
+        /// Broken off after the print.
+        public var isSupport: Bool { self == .support || self == .supportInterface }
     }
 
     /// Six floats per segment: the start's x, y, z, then the end's x, y, z, in the printer's bed coordinates (mm).
@@ -42,6 +47,8 @@ public struct GCodeToolpaths: Equatable, Sendable {
     public private(set) var features: [Feature] = []
     /// The layer each segment is in, from 0. Moves before the first layer (the printer's purge line) are layer -1.
     public private(set) var layers: [Int32] = []
+    /// Which object on the plate each segment is laid for, supports included, by the slicer's own number; -1 when it doesn't say.
+    public private(set) var objects: [Int32] = []
     /// The top of each layer (mm), by layer index.
     public private(set) var layerZ: [Float] = []
 
@@ -90,13 +97,18 @@ public struct GCodeToolpaths: Equatable, Sendable {
     /// Only the segments of the given features; the layers stay as they were.
     public func filtered(_ keep: Set<Feature>) -> GCodeToolpaths {
         var out = GCodeToolpaths()
-        out.layerZ = layerZ
-        for i in 0..<count where keep.contains(features[i]) {
-            out.points.append(contentsOf: points[6 * i ..< 6 * i + 6])
-            out.widths.append(widths[i]); out.heights.append(heights[i])
-            out.features.append(features[i]); out.layers.append(layers[i])
-        }
+        out.take(from: self) { keep.contains(features[$0]) }
         return out
+    }
+
+    /// Adds the segments of `other` that are wanted, and has its layers.
+    mutating func take(from other: GCodeToolpaths, where wanted: (Int) -> Bool) {
+        layerZ = other.layerZ
+        for i in 0..<other.count where wanted(i) {
+            points.append(contentsOf: other.points[6 * i ..< 6 * i + 6])
+            widths.append(other.widths[i]); heights.append(other.heights[i])
+            features.append(other.features[i]); layers.append(other.layers[i]); objects.append(other.objects[i])
+        }
     }
 
     /// The same beads with some segments cut into shorter ones that follow on from each other: by segment, how far along it each cut
@@ -112,7 +124,7 @@ public struct GCodeToolpaths: Equatable, Sendable {
             for to in (cuts[i] ?? []).map({ a + (b - a) * $0 }) + [b] {
                 out.points.append(contentsOf: [from.x, from.y, from.z, to.x, to.y, to.z])
                 out.widths.append(widths[i]); out.heights.append(heights[i])
-                out.features.append(features[i]); out.layers.append(layers[i])
+                out.features.append(features[i]); out.layers.append(layers[i]); out.objects.append(objects[i])
                 from = to
             }
         }
@@ -139,7 +151,7 @@ public struct GCodeToolpaths: Equatable, Sendable {
     }
 
     /// The features that belong to the part itself: everything but the printer's own lines (purge line, skirt, brim) and supports.
-    static func isPart(_ f: Feature) -> Bool { f != .other && f != .support }
+    static func isPart(_ f: Feature) -> Bool { f != .other && f != .primeTower && !f.isSupport }
 
     /// How far to move the beads so they lie on the model they were sliced from, whose box is `modelMin`…`modelMax`. Bambu Studio
     /// centres the part on the bed and stands it on the bed, so the G-code is in bed coordinates. The part's own beads (no purge
@@ -164,7 +176,7 @@ public struct GCodeToolpaths: Equatable, Sendable {
     /// Another slice's beads added after these, its layers after these layers (a body sliced piece by piece).
     public mutating func append(_ other: GCodeToolpaths) {
         let base = Int32(layerZ.count)
-        points += other.points; widths += other.widths; heights += other.heights; features += other.features
+        points += other.points; widths += other.widths; heights += other.heights; features += other.features; objects += other.objects
         layers += other.layers.map { $0 < 0 ? $0 : $0 + base }
         layerZ += other.layerZ
     }
@@ -185,13 +197,14 @@ public struct GCodeToolpaths: Equatable, Sendable {
 
     private mutating func reserve(_ n: Int) {
         points.reserveCapacity(6 * n); widths.reserveCapacity(n); heights.reserveCapacity(n)
-        features.reserveCapacity(n); layers.reserveCapacity(n)
+        features.reserveCapacity(n); layers.reserveCapacity(n); objects.reserveCapacity(n)
     }
 
-    fileprivate mutating func append(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ feature: Feature, _ width: Float, _ height: Float, _ layer: Int32) {
+    fileprivate mutating func append(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ feature: Feature, _ width: Float, _ height: Float, _ layer: Int32,
+                                     _ object: Int32) {
         points.append(Float(a.x)); points.append(Float(a.y)); points.append(Float(a.z))
         points.append(Float(b.x)); points.append(Float(b.y)); points.append(Float(b.z))
-        widths.append(width); heights.append(height); features.append(feature); layers.append(layer)
+        widths.append(width); heights.append(height); features.append(feature); layers.append(layer); objects.append(object)
     }
 
     fileprivate mutating func beginLayer(z: Double) { layerZ.append(Float(z)) }
@@ -210,6 +223,7 @@ private struct Parser {
     var width: Float = 0
     var height: Float = 0
     var layer: Int32 = -1
+    var object: Int32 = -1
 
     /// How far a chord of a linearised arc may stray from the true arc (mm): well under a bead's width.
     static let arcTolerance = 0.01
@@ -270,6 +284,9 @@ private struct Parser {
         } else if let v = Self.value(b, s, end, "LINE_WIDTH:") ?? Self.value(b, s, end, "WIDTH:") {
             var k = v
             if let w = Self.number(b, &k, end) { width = Float(w) }
+        } else if let v = Self.value(b, s, end, "OBJECT_ID:") {
+            var k = v
+            object = Int32(clamping: Self.integer(b, &k, end))
         }
     }
 
@@ -326,7 +343,7 @@ private struct Parser {
                 if code >= 2, let i, let j {
                     arc(to: target, center: SIMD2(position.x + i, position.y + j), clockwise: code == 2)
                 } else {
-                    out.append(position, target, feature, width, height, layer)
+                    out.append(position, target, feature, width, height, layer, object)
                 }
             }
             position = target
@@ -357,7 +374,7 @@ private struct Parser {
             let a = a0 + sweep * t
             // The last point is the move's own end, exactly, so the next move starts where this one stops.
             let to = s == n ? target : SIMD3(c.x + r * cos(a), c.y + r * sin(a), position.z + (target.z - position.z) * t)
-            out.append(from, to, feature, width, height, layer)
+            out.append(from, to, feature, width, height, layer, object)
             from = to
         }
     }

@@ -98,8 +98,9 @@ struct FeatureDescriber {
             if let depth = f.depth { out["depth"] = length(depth) } else { out["depth"] = .text("through_all") }
             out["tip_angle"] = angle(f.tipAngle)
             if f.kind != .simple {
-                out["head_diameter"] = length(f.headDiameter); out["head_depth"] = length(f.headDepth)
-                if f.kind == .countersink { out["head_angle"] = angle(f.headAngle) }
+                out["head_diameter"] = length(f.headDiameter)
+                // How deep a countersink goes follows from its width and angle: it has no depth of its own.
+                if f.kind == .countersink { out["head_angle"] = angle(f.headAngle) } else { out["head_depth"] = length(f.headDepth) }
             }
         case .bolt(let f):
             out["size"] = .text(f.size); out["head"] = .text(f.head.rawValue); out["face"] = faces([f.face])
@@ -251,7 +252,10 @@ struct FeatureDescriber {
     }
 
     /// "New Body" → "new_body".
-    static func snake(_ s: String) -> String { s.lowercased().replacingOccurrences(of: " ", with: "_") }
+    /// "Two Sides" and "twoSides" alike: "two_sides".
+    static func snake(_ s: String) -> String {
+        s.replacingOccurrences(of: "([a-z0-9])([A-Z])", with: "$1_$2", options: .regularExpression).lowercased().replacingOccurrences(of: " ", with: "_")
+    }
 
     // MARK: sketches
 

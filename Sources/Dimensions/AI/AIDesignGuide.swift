@@ -33,7 +33,7 @@ enum AIDesignGuide {
 
         1. Build and check the body first (a valid solid; an imported mesh with gaps is refused). Make it the way it will be cast: the pour \
         direction is "up" (+z by default), so stand the body the way it should be filled.
-        2. create_mold with body_id. It parts the mold across the body's shortest side through the middle, adds a gate where the body is \
+        2. create_mold with body_id. It parts the mold where the least of the body catches, adds a gate where the body is \
         highest along "pour", cone keys in the corners (one is bigger, so the halves only go together one way) and a 10 mm wall. Change what \
         does not fit with mold_id: parting ("x", "y", "z", "xy", "xz", "yz" or a construction plane's id; planes that lean are refused), \
         parting_offset, pour, wall, gate_diameter, gate_point [x, y, z], vents [[x, y, z], …] (replaces the list), vent_diameter, keys, \
@@ -51,6 +51,10 @@ enum AIDesignGuide {
         (parting "x", "y" or "z"), cut it in four (pieces 4), or change the body so nothing hangs back. A face parallel to the pull (no_draft_percent) is fine in \
         silicone; in resin lean such faces 1 to 2 degrees with create_draft. auto_vents: true puts a vent at each lobe the gate does not \
         reach (peaks only: the ceiling under an overhang needs a vent you place yourself).
+
+        A hollow shell that is open on one side: put the seam at its rim (a parting plane there). What would be left loose inside it becomes a core \
+        on the other half, so the inside does not catch, unless a rib or groove across the pull holds it. A closed hollow can not be cast; it fills up, \
+        and the mold says so. Cores are made in a two-piece mold only.
 
         Four pieces: pieces 4 cuts each half again across a second plane through the middle of the body (cross: "auto" picks one that \
         holds the pour direction, or name "x", "y" or "z"). Each piece is then pulled out sideways as well as away, so a groove or a hook that \
@@ -153,6 +157,9 @@ enum AIDesignGuide {
             id: "snap_fit_lid", title: "Rounded box with a snap-fit lid (verified recipe)",
             summary: "A box and a lid that clicks shut, printable without supports. Also the plain friction-fit lid.",
             body: """
+            The short way, for any box with one flat open rim: create_snap_lid with the box's body id. It makes the lid, the bead and the groove in \
+            one step, with parameters for the sizes. Build it by hand, as below, only when the lid has to be shaped another way.
+
             Design: the base is a rounded block, hollowed from the top. The lid is a plate with a skirt that plugs into the base with \
             "clr" clearance per side. A bead (a small ring) on the skirt snaps into a matching groove in the base's inner wall. Both \
             bodies sit in their assembled positions (base z 0…base_h, lid on top), which is what the batch below makes. Sizes here are an \
@@ -227,6 +234,9 @@ enum AIDesignGuide {
             id: "screw_post_case", title: "A case with screw posts and a screwed-on lid (verified recipe)",
             summary: "Enclosures for electronics: a box with four posts for M3 screws, and a flat lid held by them.",
             body: """
+            The short way: create_screw_post on the inside floor, once for each post (it reaches up to just under the rim and follows the box), then \
+            create_bolt in a post's hole, which also drills the lid over it. Build it by hand, as below, when the posts have to be another shape.
+
             Design: a rounded box hollowed from the top, four cylindrical posts standing on its floor in the corners, each with a pilot hole \
             for a self-tapping M3 screw, and a flat lid that rests on the rim with a clearance hole over each post. The posts sit \
             "post_off" in from the outside (their circle overlaps the walls a little, which fuses them to the wall as well as the floor). The \
@@ -264,6 +274,9 @@ enum AIDesignGuide {
             gap is left everywhere they face each other. The gap is the number to tune: 0.3 for a good printer and a small part, 0.4 usual, \
             0.5 for a rough or hot printer. Too small and the parts fuse; too big and they rattle. Always make the gap a parameter ("clr" round a pin or \
             axis, "gap" between faces along it).
+
+            The short way, for two parts side by side with a small gap between them: create_hinge on the flat side of one that faces the other. It \
+            makes the knuckles and the pin on both, with parameters for the sizes. A strip that bends is create_print_shape "living_hinge".
 
             The recipe is a pin hinge with three knuckles along Y. Leaf A has the two outer knuckles and the pin through all three (the \
             pin is fused to them); leaf B is the middle knuckle with a bore that clears the pin by "clr", and a gap of "gap" separates the \
@@ -375,7 +388,10 @@ enum AIDesignGuide {
         Magnets: hole the magnet's diameter + 2 × fit_clearance (the magnet presets do this), 0.2 mm deeper; leave at least 0.4 mm of floor between magnet and \
         the outside, or print a pause so it can be placed.
         A countersunk head: kind "countersink", head_diameter 2 × the screw, head_angle 90.
-        Use create_hole on a flat face for these, with at = [x, y, z] (a point of the face) or none for the middle; several holes: one \
+        For parts held by a bolt use create_bolt: it picks the length that is sold, drills every part it goes through, and sinks the head or the nut \
+        if asked. Mounts for fans, motors, circuit boards, tripods and keyholes: create_print_shape.
+        Use create_hole on a flat face for these, with at = [x, y, z] (a point of the face) or none for the middle. Written with parameters \
+        ("width / 2 - 8"), the point follows them; several holes: one \
         create_hole each, or one hole and create_pattern of its body. Put holes in BEFORE rounding the edges they meet. A hole through a wall that is \
         2 mm thick needs no support if its axis is vertical; a horizontal hole over 6 mm should be a teardrop or have a chamfered top.
         Screw posts for a case: see the topic "screw_post_case" (a verified recipe: posts, pilot holes and a lid with matching holes).
@@ -388,9 +404,10 @@ enum AIDesignGuide {
         Use create_thread on a cylindrical face (get_body shape "cylinder"): outside of a shaft or inside of a hole. Add threads \
         last (they are slow to build). Size the shaft or hole first; the thread tool resizes the face to the thread.
         Printable sizes: M8 and larger in coarse pitch (M8x1.25, M10x1.5, M12x1.75…) print reliably; M6 is marginal; below M5 do not print \
-        threads, use a screw into a hole instead. For a lid on a jar use a coarse thread, 20 mm or more across, 3–4 turns.
+        threads, use a screw into a hole instead. For a lid on a jar use a coarse thread, 20 mm or more across, 3–4 turns: pass diameter \
+        and pitch (4 mm, say) instead of a size, the same on the neck and in the lid. Draw the two on the same axis: they line up.
         Tolerance: model the OUTER part (bolt) at 0; the INNER part (nut, hole) is made 2 × fit_clearance larger across \
-        (tolerance_unit "distance"), which create_thread does by itself on a hole when no tolerance is given. A distance, not a \
+        (tolerance_unit "mm"), which create_thread does by itself on a hole when no tolerance is given. A distance, not a \
         percentage: 3 % is a whole millimetre a side on a 70 mm jar lid and too little on an M10. For a tighter thread give a \
         smaller distance (fit_clearance alone).
         Print the thread axis vertical. Start with a 0.5–1 mm chamfer at the thread's end so it starts.

@@ -64,7 +64,9 @@ import Testing
         #expect(abs(area - expected) < 0.01, "\(area) vs \(expected)")
         let r = Regenerator.regenerate(extruded(d, ref))
         #expect(r.errors.isEmpty, "\(r.errors)")
-        #expect(abs(try #require(r.body("e")).volume - expected * 5) < 0.1)
+        let volume = try #require(r.body("e")).volume
+        // Smooth outlines are measured from a fine mesh: within a ten-thousandth.
+        #expect(abs(volume - expected * 5) < expected * 5 * 1e-4, "\(volume) vs \(expected * 5)")
     }
 
     @Test func theSolidFollowsTheGearWhenItsValuesChange() throws {
@@ -80,7 +82,7 @@ import Testing
             #expect(r.errors.isEmpty, "\(teeth) teeth, module \(module): \(r.errors)")
             let spec = try sf.sketch.gears[0].spec(ParameterValues())
             let expected = try outlineArea(spec) - Double.pi * 9
-            #expect(abs(try #require(r.body("e")).volume - expected * 5) < 0.1, "\(teeth) teeth, module \(module)")
+            #expect(abs(try #require(r.body("e")).volume - expected * 5) < expected * 5 * 1e-4, "\(teeth) teeth, module \(module)")
         }
     }
 

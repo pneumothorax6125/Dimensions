@@ -1,8 +1,8 @@
 // Laying bodies out for printing: each one turned onto the side that needs the least support, set down on the bed (z = 0), and
 // placed side by side so that none overlap. Used when exporting for a slicer; the part itself is not changed.
-// The choice of side reads the flat faces only, like the design check: a face tipped more than 45° from upright that is not on the
-// bed needs support. Of the six square-on ways to stand, the one that fits the printer, needs the least support and stands on the
-// most flat area wins; on a tie the body stays as modelled.
+// The choice of side reads the body's surface: what is tipped more than 45° from upright and not on the bed needs support. Of the ways to
+// stand (square-on, or on a big flat face), one that fits the printer and stands steadily wins, then the least support and height;
+// when there is little in it the body stays as modelled.
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
@@ -31,7 +31,35 @@ public enum PrintLayout {
         public var contact: Double
         /// Whether the body stood this way fits the printer.
         public var fits: Bool
+        /// How high it stands, mm.
+        public var height = 0.0
+        /// It stays standing while it prints: enough plastic (and low supports) on the bed, a foot not much narrower than it is tall, and
+        /// its middle over it.
+        public var steady = true
+        /// The way it is drawn.
+        public var asModelled = false
+
+        public init(down: SIMD3<Double>, overhang: Double, contact: Double, fits: Bool, height: Double = 0, steady: Bool = true, asModelled: Bool = false) {
+            self.down = down; self.overhang = overhang; self.contact = contact; self.fits = fits
+            self.height = height; self.steady = steady; self.asModelled = asModelled
+        }
+
+        /// What the way costs: the area supports have to fill, and the time height takes. Turning a part from how it is drawn has to be
+        /// worth something too.
+        var cost: Double { PrintLayout.cost(hanging: overhang, height: height, contact: contact) + (asModelled ? 0 : 30) }
     }
+
+    /// What a way to stand costs, in mm² of support: what hangs (next to nothing needs none), the time height takes, less a little for a
+    /// broad foot, which holds on to the bed.
+    public static func cost(hanging: Double, height: Double, contact: Double) -> Double {
+        (hanging < 20 ? 0 : hanging) + 3 * height - 0.03 * contact
+    }
+
+    /// A foot under this area (mm²), or this many times narrower than the part is tall, comes loose or wobbles. The print check warns by the
+    /// same two numbers.
+    public static let smallestFoot = 100.0, mostTallness = 6.0
+    /// Supports up to this tall (mm) steady a part; taller ones wobble along with it.
+    static let lowSupport = 30.0
 
     /// The six ways down, as modelled first.
     public static let downs: [SIMD3<Double>] = [SIMD3(0, 0, -1), SIMD3(0, 0, 1), SIMD3(-1, 0, 0), SIMD3(1, 0, 0), SIMD3(0, -1, 0), SIMD3(0, 1, 0)]
@@ -47,39 +75,115 @@ public enum PrintLayout {
         }
     }
 
-    /// The six ways to stand, as modelled first.
-    public static func sides(flats: [Flat], min lo: SIMD3<Double>, max hi: SIMD3<Double>, bed: SIMD3<Double>) -> [Side] {
-        downs.map { d in
-            let i = d.x != 0 ? 0 : d.y != 0 ? 1 : 2
-            let s = d[i]
-            // How far along `down` a point is: the bed is where the body goes furthest.
-            let bedLevel = s > 0 ? hi[i] : -lo[i]
-            var overhang = 0.0, contact = 0.0
-            for f in flats {
-                let facing = s * f.normal[i]
-                let nearest = s > 0 ? f.lo[i] : -f.hi[i]  // the face's point least far along `down`
-                let onBed = nearest >= bedLevel - 0.01
-                if onBed, facing > 0.999 { contact += f.area }
-                if !onBed, facing > 0.72, f.area > 2 { overhang += f.area }  // steeper than 45°: a 45° chamfer prints without support
+    /// The ways a body can stand, as modelled first: square-on, and on each of its big flat faces however they lie (an arm drawn at a slant
+    /// lies flat all the same). Read off its surface, so that a round underside counts as well as a flat one.
+    public static func sides(of body: KBody, bed: SIMD3<Double>) -> [Side] {
+        guard let mesh = try? body.tessellate(), !mesh.indices.isEmpty else { return [] }
+        let p = stride(from: 0, to: mesh.positions.count - 2, by: 3).map {
+            SIMD3(Double(mesh.positions[$0]), Double(mesh.positions[$0 + 1]), Double(mesh.positions[$0 + 2]))
+        }
+        struct Triangle { var a: Int, b: Int, c: Int, normal: SIMD3<Double>, area: Double, weight: Double }
+        let weight = hangingWeights(mesh)
+        var triangles: [Triangle] = [], middle = SIMD3<Double>.zero, volume = 0.0
+        for t in 0..<mesh.indices.count / 3 {
+            let i = (0..<3).map { Int(mesh.indices[3 * t + $0]) }
+            let (a, b, c) = (p[i[0]], p[i[1]], p[i[2]]), n = simd_cross(b - a, c - a), twice = simd_length(n)
+            guard twice > 1e-9 else { continue }
+            triangles.append(Triangle(a: i[0], b: i[1], c: i[2], normal: n / twice, area: twice / 2, weight: weight[Int(mesh.triangleFace[t])]))
+            let v = simd_dot(a, simd_cross(b, c)) / 6
+            volume += v
+            middle += v * (a + b + c) / 4
+        }
+        middle = abs(volume) > 1e-9 ? middle / volume : p.reduce(.zero, +) / Double(max(p.count, 1))
+
+        var ways = downs
+        let flat = flats(of: body), biggest = flat.map(\.area).max() ?? 0
+        for f in flat.sorted(by: { $0.area > $1.area }).prefix(12) where f.area >= 0.1 * biggest {
+            let d = simd_normalize(f.normal)
+            if !ways.contains(where: { simd_dot($0, d) > 0.9999 }) { ways.append(d) }
+        }
+        return ways.enumerated().map { n, down in
+            let along = p.map { simd_dot($0, down) }
+            let level = along.max() ?? 0, height = level - (along.min() ?? 0)
+            var hanging = 0.0, contact = 0.0, held = 0.0, foot: [SIMD3<Double>] = []
+            for t in triangles {
+                let facing = simd_dot(t.normal, down)
+                guard facing > 0.72 else { continue }  // steeper than 45°: a 45° chamfer prints without support
+                if min(along[t.a], along[t.b], along[t.c]) > level - 0.02 {
+                    if facing > 0.999 { contact += t.area; foot += [p[t.a], p[t.b], p[t.c]] }
+                } else {
+                    hanging += t.weight * t.area * facing
+                    // Low supports under a flat face hold the part up as a foot does: a deck with a lip under it lies on them all over.
+                    // (Under a round one they don't: a shaft still stands on its end.)
+                    if t.weight == 1, facing > 0.99999, min(along[t.a], along[t.b], along[t.c]) > level - lowSupport { held += t.area * facing; foot += [p[t.a], p[t.b], p[t.c]] }
+                }
             }
-            let size = hi - lo
-            let height = size[i]
-            let foot = [0, 1, 2].filter { $0 != i }.map { size[$0] }
+            let x = simd_normalize(simd_cross(down, abs(down.x) < 0.9 ? SIMD3(1, 0, 0) : SIMD3(0, 1, 0))), y = simd_cross(down, x)
+            var narrow = foot.isEmpty ? 0 : Double.infinity, over = !foot.isEmpty
+            for k in 0..<12 where !foot.isEmpty {
+                let a = Double(k) * .pi / 12, way = cos(a) * x + sin(a) * y, at = simd_dot(middle, way)
+                var lo = Double.infinity, hi = -Double.infinity
+                for q in foot { let v = simd_dot(q, way); lo = min(lo, v); hi = max(hi, v) }
+                narrow = min(narrow, hi - lo)
+                if at < lo || at > hi { over = false }
+            }
+            let steady = over && (height <= 10 || (contact + held >= smallestFoot && height <= mostTallness * narrow))
+            // The room it takes, turned as the export turns it.
+            let turned = simd_quatd(from: down, to: SIMD3(0, 0, -1)), flat = p.map { turned.act($0) }
+            let size = flat.reduce(SIMD3(repeating: -Double.infinity), simd_max) - flat.reduce(SIMD3(repeating: Double.infinity), simd_min)
             let fits = height <= bed.z + 1e-3
-                && ((foot[0] <= bed.x + 1e-3 && foot[1] <= bed.y + 1e-3) || (foot[1] <= bed.x + 1e-3 && foot[0] <= bed.y + 1e-3))
-            return Side(down: d, overhang: overhang, contact: contact, fits: fits)
+                && ((size.x <= bed.x + 1e-3 && size.y <= bed.y + 1e-3) || (size.y <= bed.x + 1e-3 && size.x <= bed.y + 1e-3))
+            return Side(down: down, overhang: hanging, contact: contact, fits: fits, height: height, steady: steady, asModelled: n == 0)
         }
     }
 
-    /// The best of the six ways: fits the printer, least support (to the square millimetre), most area on the bed, as modelled.
-    /// Lying on a round side counts as no support, as only flat faces are read, but there it rolls. So that is out when another way stands
-    /// flat with hardly anything over the air, like a round box with only a narrow groove in its wall.
+    /// How much of each face counts when it hangs in the air, 0 to 1, by its place in the mesh's `faceNames`. The roof of a small hole or a
+    /// screw's countersink bridges, so it takes no support. A strip a line or two wide (the side of a thread, a small round) mostly holds on
+    /// to the layer beside it.
+    public static func hangingWeights(_ mesh: Mesh) -> [Double] {
+        struct Face { var area = 0.0, middle = SIMD3<Double>.zero, lo = SIMD3(repeating: Double.infinity), hi = SIMD3(repeating: -Double.infinity), inward = 0.0, rim: [SIMD2<UInt32>: Int] = [:] }
+        var faces = [Face](repeating: Face(), count: mesh.faceNames.count)
+        func point(_ i: UInt32) -> SIMD3<Double> {
+            let k = 3 * Int(i)
+            return SIMD3(Double(mesh.positions[k]), Double(mesh.positions[k + 1]), Double(mesh.positions[k + 2]))
+        }
+        func each(_ body: (Int, [UInt32], [SIMD3<Double>], SIMD3<Double>) -> Void) {
+            for t in 0..<mesh.indices.count / 3 {
+                let i = (0..<3).map { mesh.indices[3 * t + $0] }, q = i.map(point)
+                body(Int(mesh.triangleFace[t]), i, q, simd_cross(q[1] - q[0], q[2] - q[0]) / 2)
+            }
+        }
+        each { f, i, q, n in
+            let area = simd_length(n)
+            faces[f].area += area
+            faces[f].middle += area * (q[0] + q[1] + q[2]) / 3
+            for k in 0..<3 {
+                faces[f].lo = simd_min(faces[f].lo, q[k]); faces[f].hi = simd_max(faces[f].hi, q[k])
+                faces[f].rim[SIMD2(min(i[k], i[(k + 1) % 3]), max(i[k], i[(k + 1) % 3])), default: 0] += 1
+            }
+        }
+        for f in faces.indices where faces[f].area > 0 { faces[f].middle /= faces[f].area }
+        // A hole's wall looks at its own middle, a peg's away from it, and a flat face does neither.
+        each { f, _, q, n in faces[f].inward -= simd_dot(n, (q[0] + q[1] + q[2]) / 3 - faces[f].middle) }
+        return faces.map { f in
+            guard f.area > 0 else { return 1 }
+            let size = f.hi - f.lo, middling = size.x + size.y + size.z - size.min() - size.max()
+            if middling <= 10.5, f.inward > 0.05 * f.area * middling { return 0 }
+            let rim = f.rim.reduce(0.0) { $0 + ($1.value == 1 ? simd_distance(point($1.key.x), point($1.key.y)) : 0) }
+            return rim > 0 && 2 * f.area / rim < 2.5 ? 0.2 : 1
+        }
+    }
+
+    /// The best of the ways: it fits the printer, has something to stand on and stays standing, and then costs least in supports and height.
+    /// Lying on a round side, or standing on a tip, it rolls or falls over: a way with next to nothing flat on the bed is out when another one
+    /// has something to stand on, whatever support that takes.
     public static func best(_ sides: [Side]) -> Side {
-        let stands = sides.contains { $0.fits && $0.contact >= 1 && $0.overhang <= 0.2 * $0.contact }
-        return sides.enumerated().filter { !stands || $0.element.contact >= 1 }.min { a, b in
+        let most = sides.filter(\.fits).map(\.contact).max() ?? 0, least = max(1, 0.02 * most)
+        return sides.enumerated().filter { most < 1 || $0.element.contact >= least }.min { a, b in
             if a.element.fits != b.element.fits { return a.element.fits }
-            let oa = a.element.overhang.rounded(), ob = b.element.overhang.rounded()
-            if oa != ob { return oa < ob }
+            if a.element.steady != b.element.steady { return a.element.steady }
+            let ca = a.element.cost.rounded(), cb = b.element.cost.rounded()
+            if ca != cb { return ca < cb }
             if abs(a.element.contact - b.element.contact) > 0.5 { return a.element.contact > b.element.contact }
             return a.offset < b.offset
         }!.element
@@ -87,8 +191,8 @@ public enum PrintLayout {
 
     /// The direction (as modelled) that is best put down on the bed.
     public static func bestDown(of body: KBody, bed: SIMD3<Double>) -> SIMD3<Double> {
-        guard let b = tightBounds(body) else { return downs[0] }
-        return best(sides(flats: flats(of: body), min: b.min, max: b.max, bed: bed)).down
+        let ways = sides(of: body, bed: bed)
+        return ways.isEmpty ? downs[0] : best(ways).down
     }
 
     /// The turn that brings `down` to point at the bed (−z): an axis and an angle in radians, or nil for none.
@@ -100,7 +204,8 @@ public enum PrintLayout {
         case SIMD3(-1, 0, 0): return (y, -.pi / 2)
         case SIMD3(0, 1, 0): return (x, -.pi / 2)
         case SIMD3(0, -1, 0): return (x, .pi / 2)
-        default: return nil
+        case SIMD3(0, 0, -1): return nil
+        default: return Regenerator.turnToFaceDown(d)
         }
     }
 
@@ -132,46 +237,56 @@ public enum PrintLayout {
 
     /// A body where it prints, and the move that put it there.
     public struct Laid: Sendable {
-        public var body: KBody
-        public var pose = Pose()
+        public private(set) var body: KBody
+        public private(set) var pose = Pose()
+        /// The tight box round it. Measured when the body is made or turned, and kept: the view asks for it on every frame, and
+        /// measuring a body with curved faces takes longer than a frame has.
+        public private(set) var box: (min: SIMD3<Double>, max: SIMD3<Double>)?
 
-        public init(_ body: KBody) { self.body = body }
+        public init(_ body: KBody) { self.body = body; box = tightBounds(body) }
 
-        /// The tight box round it.
-        public var box: (min: SIMD3<Double>, max: SIMD3<Double>)? { tightBounds(body) }
         /// Its tight box's size, mm.
         public var size: SIMD3<Double> { box.map { $0.max - $0.min } ?? .zero }
 
         mutating func rotate(about centre: SIMD3<Double>, axis: SIMD3<Double>, angle: Double) throws {
             body = try body.rotated(about: centre, axis: axis, angle: angle)
             pose = pose.turned(about: centre, axis: axis, angle: angle)
+            box = tightBounds(body)
         }
 
         mutating func translate(_ d: SIMD3<Double>) throws {
             body = try body.translated(d)
             pose = pose.shifted(d)
+            box = box.map { ($0.min + d, $0.max + d) }
         }
+    }
+
+    /// The box round several laid bodies.
+    static func box(of laid: [Laid]) -> (min: SIMD3<Double>, max: SIMD3<Double>)? {
+        laid.compactMap(\.box).reduce(nil) { all, b in all.map { (simd_min($0.min, b.min), simd_max($0.max, b.max)) } ?? b }
     }
 
     /// The body turned onto its best side and set down on the bed (its lowest point at z = 0). Where it sits across the bed is kept.
     /// `down`: the direction (in the body as modelled) the user put on the bed instead of the best one, which need not be square-on.
     public static func laid(_ body: KBody, bed: SIMD3<Double>, down: SIMD3<Double>? = nil) throws -> Laid {
-        var out = Laid(body)
+        try laid(Laid(body), bed: bed, down: down)
+    }
+
+    private static func laid(_ start: Laid, bed: SIMD3<Double>, down: SIMD3<Double>?) throws -> Laid {
+        var out = start
         if let down {
-            if let b = tightBounds(body), let t = Regenerator.turnToFaceDown(down) {
+            if let b = start.box, let t = Regenerator.turnToFaceDown(down) {
                 try out.rotate(about: (b.min + b.max) / 2, axis: t.axis, angle: t.angle)
             }
-        } else if let b = tightBounds(body), let t = turn(bringingDown: bestDown(of: body, bed: bed)) {
-            try out.rotate(about: (b.min + b.max) / 2, axis: t.axis, angle: t.angle)
-            // A turn by a right angle the other way round than expected would leave the chosen side on top: check, and turn back over.
-            if let c = tightBounds(out.body) {
-                let ways = sides(flats: flats(of: out.body), min: c.min, max: c.max, bed: bed)
-                if ways[0].overhang.rounded() > best(ways).overhang.rounded() {
-                    try out.rotate(about: (c.min + c.max) / 2, axis: t.axis, angle: .pi)
-                }
+        } else if let b = start.box {
+            let side = bestDown(of: start.body, bed: bed)
+            if let t = turn(bringingDown: side) {
+                try out.rotate(about: (b.min + b.max) / 2, axis: t.axis, angle: t.angle)
+                // Turned the other way round than meant, the chosen side is on top: turn it back over.
+                if out.pose.turn.act(side).z > 0.9, let c = out.box { try out.rotate(about: (c.min + c.max) / 2, axis: t.axis, angle: .pi) }
             }
         }
-        if let b = tightBounds(out.body) { try out.translate(SIMD3(0, 0, -b.min.z)) }
+        if let b = out.box { try out.translate(SIMD3(0, 0, -b.min.z)) }
         return out
     }
 
@@ -207,13 +322,13 @@ public enum PrintLayout {
         var out = bodies.map { Laid($0) }
         for group in groups ?? bodies.indices.map({ [$0] }) {
             if group.count == 1 {
-                out[group[0]] = try laid(bodies[group[0]], bed: bed, down: down(group[0]))
+                out[group[0]] = try laid(out[group[0]], bed: bed, down: down(group[0]))
                 continue
             }
-            if let picked = group.lazy.compactMap(down).first, let b = tightBounds(group.map { bodies[$0] }), let t = Regenerator.turnToFaceDown(picked) {
+            if let picked = group.lazy.compactMap(down).first, let b = box(of: group.map { out[$0] }), let t = Regenerator.turnToFaceDown(picked) {
                 for i in group { try out[i].rotate(about: (b.min + b.max) / 2, axis: t.axis, angle: t.angle) }
             }
-            if let b = tightBounds(group.map { out[$0].body }) { for i in group { try out[i].translate(SIMD3(0, 0, -b.min.z)) } }
+            if let b = box(of: group.map { out[$0] }) { for i in group { try out[i].translate(SIMD3(0, 0, -b.min.z)) } }
         }
         return out
     }
@@ -237,7 +352,7 @@ public enum PrintLayout {
     public static func plates(_ flat: [Laid], bed: SIMD3<Double>, turn: Double = 0, groups: [[Int]]? = nil, places: [PrintPlace?] = []) throws -> Plates {
         var bodies = flat
         let groups = groups ?? bodies.indices.map { [$0] }
-        func box(_ group: [Int]) -> (min: SIMD3<Double>, max: SIMD3<Double>)? { tightBounds(group.map { bodies[$0].body }) }
+        func box(_ group: [Int]) -> (min: SIMD3<Double>, max: SIMD3<Double>)? { PrintLayout.box(of: group.map { bodies[$0] }) }
         for group in groups {
             func turnFlat(by angle: Double) throws {
                 guard let b = box(group) else { return }
@@ -278,11 +393,6 @@ public enum PrintLayout {
             }
         }
         return Plates(bodies: bodies, plate: plates, count: taken + packed.plates)
-    }
-
-    /// The tight box round several bodies.
-    static func tightBounds(_ bodies: [KBody]) -> (min: SIMD3<Double>, max: SIMD3<Double>)? {
-        bodies.compactMap { tightBounds($0) }.reduce(nil) { all, b in all.map { (simd_min($0.min, b.min), simd_max($0.max, b.max)) } ?? b }
     }
 
     /// The tight box round the body (what Measure shows), or the quick one if that fails.

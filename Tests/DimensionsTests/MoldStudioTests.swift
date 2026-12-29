@@ -187,7 +187,8 @@ import Testing
         }
     }
 
-    @Test func aNewMoldStartsOnTheAxisWithoutAnUndercut() async throws {
+    /// A disc with a stem comes out of a mold that opens at the disc, up and down; halfway up the disc's own top would catch.
+    @Test func aNewMoldOpensWhereNothingCatches() async throws {
         try await withMoldEnabled {
             var d = CADDocument()
             d.features = [
@@ -198,9 +199,15 @@ import Testing
             Self.made.append(model)
             try await settle(model)
             model.makeMold(of: "disc")
-            #expect(model.document.molds.first?.parting != .middle(.z), "\(String(describing: model.document.molds.first?.parting))")
+            let mold = try #require(model.document.molds.first)
+            #expect(mold.parting == .middle(.z))
+            let height = 15 + (try #require(Double(mold.partingOffset.dropLast(3))))  // "-11 mm" from the middle of 30
+            #expect(height > 0 && height < 6, "through the disc: \(mold.partingOffset)")
             try await settleMolds(model)
             #expect(model.activeMoldResult?.analysis?.hasUndercuts == false)
+            // Turned to another side by hand, the seam is where that side catches least, not where the last one was moved to.
+            model.setMoldSeam(mold.id, .middle(.x))
+            #expect(model.document.molds.first?.partingOffset == "0 mm")
         }
     }
 
@@ -356,7 +363,7 @@ import Testing
             try await settle(model)
             model.makeMold(of: "disc")
             let id = try #require(model.activeMold?.id)
-            model.updateMold(id, "Parting") { $0.parting = .middle(.z); $0.casting = .resin }
+            model.updateMold(id, "Parting") { $0.parting = .middle(.z); $0.partingOffset = "0 mm"; $0.casting = .resin }
             for _ in 0..<2000 where model.moldBuilding || model.moldResults[id]?.error == nil { try await Task.sleep(for: .milliseconds(5)) }
             let r = try #require(model.moldResults[id])
             #expect(r.error?.contains("can not be released") == true, "\(r.error ?? "")")

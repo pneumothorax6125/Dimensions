@@ -66,7 +66,7 @@ import simd
         #expect(model.document.printTurn == 180)
     }
 
-    private func bedLabel(_ model: DocumentModel) throws -> String { try #require(model.bedLabels().first).text }
+    private func bedLabel(_ model: DocumentModel) throws -> String { try #require(model.bedVerdict).text }
 
     /// DIM-45: outside Print the label measured one box round everything, so two small parts far apart were "too big".
     @Test func theBedLabelJudgesPartsOneByOne() async throws {

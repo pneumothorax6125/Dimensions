@@ -8,8 +8,8 @@ import Foundation
 extension DocumentModel {
     func featureName(_ id: FeatureID) -> String { document.features.first { $0.id == id }?.name ?? "missing" }
 
-    /// A body as the browser lists it.
-    func bodyName(_ id: FeatureID) -> String { meshes.first { $0.id == id }?.name ?? featureName(id) }
+    /// A body as the browser lists it. (A new name needs no rebuild, so what was built last can still have the old one.)
+    func bodyName(_ id: FeatureID) -> String { document.bodyNames[id] ?? meshes.first { $0.id == id }?.name ?? featureName(id) }
 
     /// The part's name: its file's, without the ending, else the one it was given before it had a file.
     var partName: String { fileURL?.deletingPathExtension().lastPathComponent ?? unsavedName ?? "Untitled" }

@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static int failures = 0;
 #define CHECK(cond, ...)                                              \
@@ -264,6 +265,22 @@ int main(void) {
     SKHandle hp = sk_sketch_region_profile(hs, hr);
     SKHandle plate = sk_extrude_tapered(&hp, 1, 0, 0, 1, 4, 0, -a, "TH");
     CHECK(plate != 0, "plate with a hole tapers\n");
+    // The headphone stand's saddle, arcs that meet at corners: leaning its sides took OCCT minutes (scripts/occt-patches).
+    SKHandle ss = sk_sketch_new(XY);
+    sk_sketch_add_line(ss, "under", -60, 166, 60, 166);
+    sk_sketch_add_circle(ss, "dome", 0, 173, 75);
+    sk_sketch_add_circle(ss, "right", 87.2, 166.5, 58.2);
+    sk_sketch_add_circle(ss, "left", -87.2, 166.5, 58.2);
+    int sn = sk_sketch_build_regions(ss), sr = -1;
+    for (int i = 0; i < sn; i++)
+      if (sk_sketch_region_contains(ss, i, 0, 209.9)) sr = i;
+    CHECK(sr >= 0, "saddle region\n");
+    SKHandle sp = sk_sketch_region_profile(ss, sr);
+    clock_t began = clock();
+    SKHandle saddle = sk_extrude_tapered(&sp, 1, 0, 0, 1, 24, 24, 4 * M_PI / 180, "TS");
+    double took = (double)(clock() - began) / CLOCKS_PER_SEC;
+    CHECK(saddle && NEAR(sk_body_volume(saddle), 322911.0, 1), "saddle volume %g\n", saddle ? sk_body_volume(saddle) : 0);
+    CHECK(took < 10, "the saddle took %.1f s\n", took);
     print_names(in);
   }
 

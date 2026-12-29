@@ -30,7 +30,7 @@ extension DocumentModel {
     /// The scene of the Mold workspace: the body (ghosted), the two halves, and a marker at the gate and each vent. While a spot is being
     /// picked, or in the Check view, the halves are left out: only the body and the markers.
     var moldShownMeshes: [BodyMesh] {
-        if choosingWorkspaceBody { return meshes.filter { !document.hidden.contains($0.id) } }  // every body, to click the one to mold
+        if choosingWorkspaceBody { return meshes.filter { !document.hidden.contains($0.id) && !isReference($0.id) } }  // every body there is to make, to click the one to mold
         guard let id = activeMold?.id else { return [] }
         // The halves are on their way: the body alone until they land.
         guard let set = moldMeshSets[id] else { return meshes.filter { $0.id == activeMold?.body }.map { BodyMesh(index: 0, id: $0.id, name: $0.name, mesh: $0.mesh) } }
@@ -127,7 +127,7 @@ extension DocumentModel {
 
     /// What the status bar says in the Mold workspace: what a click does while a spot is being picked, else where things stand.
     var moldStatusText: String {
-        if choosingWorkspaceBody { return bodies.isEmpty ? "This part has no body yet" : "Click the body you want to make a mold of" }
+        if choosingWorkspaceBody { return bodies.isEmpty ? "This part has no body yet" : makeableBodies.isEmpty ? "Every body here is for reference only" : "Click the body you want to make a mold of" }
         switch moldPicking {
         case .vent?: return "Click on the body where an air vent goes (the top of a pocket the air would be trapped in) · Esc when done"
         case .gate?: return activeMold?.kind == .plaster ? "Click on the body where the slip goes in · Esc to cancel"
@@ -290,18 +290,36 @@ extension DocumentModel {
 
     // MARK: changing molds
 
-    /// Makes a mold around a body and goes to the Mold workspace. The parting plane starts across the axis that leaves the least
-    /// undercut (the shortest side among equals) and the mold is poured from above.
+    /// The seam a new mold of a body starts with: where the least of it catches (the shortest side among equals).
+    func bestSeam(of bodyID: FeatureID) -> (parting: MoldParting, offset: String) {
+        guard let mesh = meshes.first(where: { $0.id == bodyID })?.mesh, let bounds = result?.body(bodyID)?.exactBounds else { return (.middle(.z), "0 mm") }
+        let seam = MoldAnalysis.bestSeam(mesh, bounds: bounds)
+        return (.middle(seam.axis), Self.seamText(seam.offset))
+    }
+
+    /// How far a seam is moved as the field shows it: "-11.5 mm".
+    nonisolated static func seamText(_ mm: Double) -> String { PrintSplitBuilder.text(mm) }
+
+    /// Opens a mold another way. Across an axis the seam goes where the least catches; how far it was moved before was about the other way.
+    func setMoldSeam(_ id: String, _ parting: MoldParting) {
+        guard let mold = document.molds.first(where: { $0.id == id }) else { return }
+        var offset = "0 mm"
+        if case .middle(let axis) = parting, let mesh = meshes.first(where: { $0.id == mold.body })?.mesh, let bounds = result?.body(mold.body)?.exactBounds {
+            offset = Self.seamText(MoldAnalysis.bestOffset(mesh, across: axis, bounds: bounds).offset)
+        }
+        updateMold(id, "Change Seam") { $0.parting = parting; $0.partingOffset = offset }
+    }
+
+    /// Makes a mold around a body and goes to the Mold workspace. The seam goes where the least of the body catches, and the mold is poured
+    /// from above.
     func makeMold(of bodyID: FeatureID) {
-        guard let body = result?.body(bodyID) else { return }
-        let ext = body.bounds.map { $0.max - $0.min } ?? SIMD3(1, 1, 1)
-        var axis: MoldAxis = ext.x <= ext.y && ext.x <= ext.z ? .x : ext.y <= ext.z ? .y : .z
-        if let mesh = meshes.first(where: { $0.id == bodyID })?.mesh, let bounds = body.bounds { axis = MoldAnalysis.bestAxis(mesh, bounds: bounds) }
+        guard result?.body(bodyID) != nil else { return }
+        let seam = bestSeam(of: bodyID)
         let name = bodies.first { $0.id == bodyID }?.name ?? "Body"
         let taken = Set(document.molds.map(\.name))
         var title = "\(name) mold", n = 2
         while taken.contains(title) { title = "\(name) mold \(n)"; n += 1 }
-        let setup = MoldSetup(name: title, body: bodyID, parting: .middle(axis))
+        let setup = MoldSetup(name: title, body: bodyID, parting: seam.parting, partingOffset: seam.offset)
         choosingWorkspaceBody = false
         mutate("Make Mold") { $0.molds.append(setup) }
         activeMoldID = setup.id
@@ -316,7 +334,7 @@ extension DocumentModel {
     /// Make a Mold… from the palette: with one body there is nothing to choose, so the mold is made; with more the Mold workspace opens
     /// on its list of bodies. A mold already made for the part is shown instead of making a second one by accident.
     func startMold() {
-        if document.molds.isEmpty, let only = onlyBody {
+        if document.molds.isEmpty, let only = onlyMakeableBody {
             makeMold(of: only.id)
         } else {
             setWorkspace(.mold)

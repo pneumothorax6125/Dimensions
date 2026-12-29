@@ -70,14 +70,18 @@ struct PrintScene {
 }
 
 extension DocumentModel {
+    /// What `printScene` is made from, without laying anything out. Nil when there is nothing to print.
+    var printSceneKey: PrintScene.Key? {
+        let bodies = printBodies, plan = document.printPlan
+        guard !bodies.isEmpty else { return nil }
+        return PrintScene.Key(bodies: bodies.map { ObjectIdentifier($0.body) }, ids: bodies.map(\.id), bed: Preferences.printerVolume, turn: printTurn,
+                              downs: bodies.map(pickedDown), copies: bodies.map { plan.count(of: $0.id) }, places: bodies.map { plan.places[$0.id] ?? [] })
+    }
+
     /// The shown bodies as they print. Nil when there is nothing to print, or a body can't be turned.
     var printScene: PrintScene? {
-        let bodies = printBodies
-        guard !bodies.isEmpty else { return nil }
-        let bed = Preferences.printerVolume
-        let plan = document.printPlan
-        let key = PrintScene.Key(bodies: bodies.map { ObjectIdentifier($0.body) }, ids: bodies.map(\.id), bed: bed, turn: printTurn,
-                                 downs: bodies.map(pickedDown), copies: bodies.map { plan.count(of: $0.id) }, places: bodies.map { plan.places[$0.id] ?? [] })
+        guard let key = printSceneKey else { return nil }
+        let bodies = printBodies, bed = key.bed
         if let kept = printSceneCache, kept.key == key { return kept }
         // Turning it on the bed leaves each body on the side it was on: only the placing is done again.
         let same = printSceneCache.flatMap { $0.key.bodies == key.bodies && $0.key.bed == bed && $0.key.downs == key.downs ? $0.flat : nil }

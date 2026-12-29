@@ -40,6 +40,16 @@ import Testing
         }
     }
 
+    /// Such a body builds without an error, so the step that made it has to be named some other way.
+    @Test func theStepThatLeftTheFlawIsFound() throws {
+        var doc = try star()
+        doc.features.append(Feature(id: "box", name: "Box1", .primitive(PrimitiveFeature(kind: .box, plane: .xy, u: "200 mm"))))
+        let r = Regenerator.regenerate(doc)
+        #expect(r.errors.isEmpty && Regenerator.flaws(in: doc, built: r) == ["e4627c46": "e4627c46"])
+        doc.features.removeFirst(2)
+        #expect(Regenerator.flaws(in: doc, built: Regenerator.regenerate(doc)).isEmpty)
+    }
+
     @Test func aRoundOfTheOutlineWorksToo() throws {
         let doc = try star()
         var d = doc

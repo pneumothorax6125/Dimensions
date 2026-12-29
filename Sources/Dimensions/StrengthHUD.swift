@@ -19,6 +19,8 @@ struct StrengthMark: Identifiable, Equatable {
         case down(label: String)
         /// Two bodies in the same place.
         case clash(label: String, pair: MotionSetup.Pair)
+        /// Where the part gives way first: a ring right over the spot, seen through the part when it lies inside.
+        case weakest
     }
 
     var id: String
@@ -80,6 +82,11 @@ extension DocumentModel {
                                       point: a.point, normal: a.normal,
                                       direction: simd_length(f) > 0 ? simd_normalize(f) : SIMD3(0, 0, -1)))
         }
+        if let o = stressOutcome, !stressStale, let k = o.weakestNode, o.mesh.nodes.indices.contains(k) {
+            let bend = showStressBend ? StressView.bendScale(o) : 0
+            marks.append(StrengthMark(id: "weakest", kind: .weakest, faces: [], point: o.mesh.nodes[k] + bend * o.result.displacement[k],
+                                      normal: SIMD3(0, 0, 1)))
+        }
         if test.down != .minusZ || test.ownWeight, let top = topOfTest(test) {
             let words = test.ownWeight ? "Down · own weight" : "Down"
             marks.append(StrengthMark(id: "down", kind: .down(label: words), faces: [], point: top, normal: -test.down.vector,
@@ -119,6 +126,7 @@ extension DocumentModel {
     func pickMark(_ mark: StrengthMark) {
         switch mark.kind {
         case .clash(_, let pair): selectClash(pair)
+        case .weakest: showWeakestSpot()
         case .held, .desk, .push, .down: selectFaces(mark.faces)
         }
     }
@@ -168,8 +176,21 @@ enum StrengthPlacement {
 /// How a weight is said and set.
 enum StrengthWeight {
     static func words(_ amount: Double, _ unit: StressPush.Unit) -> String {
-        let n = number(amount, digits: 0...2)
-        return unit == .kilograms ? "\(n) kg" : "\(n) N"
+        "\(number(amount, digits: 0...(unit == .newtonMeters ? 3 : 2))) \(short(unit))"
+    }
+
+    static func short(_ unit: StressPush.Unit) -> String {
+        switch unit {
+        case .kilograms: "kg"
+        case .newtons: "N"
+        case .millimeters: "mm"
+        case .newtonMeters: "N·m"
+        }
+    }
+
+    /// The units a push that way can be given in.
+    static func units(for d: StressPush.Direction) -> [StressPush.Unit] {
+        d == .turn || d == .turnBack ? [.newtonMeters] : [.kilograms, .newtons, .millimeters]
     }
 
     /// A number as Strength writes it, whatever the language setting: a dot before the decimals and no thousands mark, so
@@ -187,6 +208,9 @@ enum StrengthWeight {
         case .minusX: "arrow.left"
         case .plusY: "arrow.up.right"
         case .minusY: "arrow.down.left"
+        case .squeeze: "arrow.right.and.line.vertical.and.arrow.left"
+        case .turn: "arrow.counterclockwise"
+        case .turnBack: "arrow.clockwise"
         }
     }
 
@@ -211,9 +235,10 @@ struct StrengthWeightControls: View {
                 .frame(width: 52)
                 .multilineTextAlignment(.trailing)
                 .help("How heavy, or how hard it pushes")
-            SegmentedPicker(selection: $unit, options: StressPush.Unit.allCases, compact: true) { $0 == .kilograms ? "kg" : "N" }
+            SegmentedPicker(selection: $unit, options: StrengthWeight.units(for: direction), compact: true) { StrengthWeight.short($0) }
                 .fixedSize()
-                .help("Kilograms (a weight) or newtons (a force)")
+                .help(direction == .turn || direction == .turnBack ? "Newton metres: a turning force. 1 N·m is about 1 kg at the end of a 10 cm handle"
+                      : "Kilograms (a weight), newtons (a force), or millimetres: how far these faces are pushed, like a clip bent aside")
             Picker("Direction", selection: $direction) {
                 ForEach(StressPush.Direction.allCases, id: \.self) { d in
                     Label(StressPanel.title(of: d), systemImage: StrengthWeight.icon(of: d)).tag(d)
@@ -221,15 +246,17 @@ struct StrengthWeightControls: View {
             }
             .labelsHidden()
             .fixedSize()
-            .help("Which way it pushes: Down is the way a weight hangs, whatever way the face points")
-            Picker("Spread", selection: $spread) {
-                ForEach(StressPush.Spread.allCases, id: \.self) { s in
-                    Label(StrengthWeight.title(of: s), systemImage: StrengthWeight.icon(of: s)).tag(s)
+            .help("Which way it pushes. Down is the way a weight hangs. Squeeze presses each picked face straight in, like a clamp. Turn twists a round face about its axis.")
+            if ![.squeeze, .turn, .turnBack].contains(direction) {
+                Picker("Spread", selection: $spread) {
+                    ForEach(StressPush.Spread.allCases, id: \.self) { s in
+                        Label(StrengthWeight.title(of: s), systemImage: StrengthWeight.icon(of: s)).tag(s)
+                    }
                 }
+                .labelsHidden()
+                .fixedSize()
+                .help(StrengthWeight.help(of: spread))
             }
-            .labelsHidden()
-            .fixedSize()
-            .help(StrengthWeight.help(of: spread))
         }
     }
 }
@@ -277,7 +304,7 @@ struct StrengthFaceBar: View {
                 StrengthWeightControls(
                     amount: Binding(get: { test.pushes[i].amount }, set: { v in model.editStressPush(i) { $0.amount = max(0, v) } }),
                     unit: Binding(get: { test.pushes[i].unit }, set: { v in model.editStressPush(i) { $0.say(in: v) } }),
-                    direction: Binding(get: { test.pushes[i].direction }, set: { v in model.editStressPush(i) { $0.direction = v } }),
+                    direction: Binding(get: { test.pushes[i].direction }, set: { v in model.editStressPush(i) { $0.aim(v) } }),
                     spread: Binding(get: { test.pushes[i].spread }, set: { v in model.editStressPush(i) { $0.spread = v } }))
                 if test.pushes[i].spread == .stiff {
                     HStack(spacing: DS.Spacing.space1) {
@@ -297,7 +324,7 @@ struct StrengthFaceBar: View {
             if pushing {
                 StrengthWeightControls(amount: $model.stressPushAmount,
                                        unit: Binding(get: { model.stressPushUnit }, set: { model.sayNextWeight(in: $0) }),
-                                       direction: $model.stressPushDirection, spread: spreadBinding(faces))
+                                       direction: Binding(get: { model.stressPushDirection }, set: { model.aimNextWeight($0) }), spread: spreadBinding(faces))
                 Button {
                     model.pushOnSelectedFaces(amount: model.stressPushAmount, unit: model.stressPushUnit,
                                               direction: model.stressPushDirection, spread: spreadBinding(faces).wrappedValue)
@@ -367,6 +394,12 @@ struct StrengthMarkView: View {
                     .background(Self.heldColor, in: .circle)
             case .desk: tag("On the desk", icon: "lock.fill", color: Self.heldColor)
             case .clash(let label, _): tag(label, icon: "burst.fill", color: .red)
+            case .weakest:
+                Circle().strokeBorder(.white, lineWidth: 4)
+                    .overlay { Circle().inset(by: 1).strokeBorder(.red, lineWidth: 2) }
+                    .frame(width: 26, height: 26)
+                    .contentShape(.circle)
+                    .accessibilityLabel("Weakest spot")
             case .push(_, let label, let spread):
                 HStack(spacing: 4) {
                     Image(systemName: "arrow.down")
@@ -414,6 +447,7 @@ struct StrengthMarkView: View {
         switch mark.kind {
         case .held: "Fixed here: these faces can't move. Click to pick them"
         case .desk: "Nothing is fixed, so the part is taken to stand on the desk on these faces. Fix other faces if it is held somewhere else"
+        case .weakest: "The weakest spot: it gives way here first. It may be inside the part. Click to look closer"
         case .clash: "Two bodies are in the same place here, this deep. Click to pick them"
         case .push(_, let label, let spread): "\(label), \(StrengthWeight.title(of: spread).lowercased()). Click to pick these faces and change it"
         case .down: "The way down when the part is in use: weights hang this way. Change it under Down when in use in the panel"

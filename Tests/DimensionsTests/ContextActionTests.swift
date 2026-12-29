@@ -36,7 +36,7 @@ import Testing
         let model = try await loaded(.demo())
         #expect(titles(model.contextItems(for: nil)).starts(with: ["New Sketch…", "Add Shape", "Fit All"]))
         let top = try face(model, "plate.end")
-        #expect(titles(model.contextItems(for: top)) == ["Sketch on Face", "Extrude Face", "Canvas (Reference Image)…", "Hole Here", "Thread…", "Fillet Face Edges", "Chamfer Face Edges", "Draft Face", "Measure", "Section Analysis at Face", "Move or Rotate Body", "Scale Body", "Lay Face on Floor", "Cut Body Apart…", "Separate Loose Pieces", "Combine with Other Bodies…", "Split to Print…", "Make a Mold…", "Edit Plate", "Colour & Filament…", "Hide Body1", "Export Body1"])
+        #expect(titles(model.contextItems(for: top)) == ["Sketch on Face", "Extrude Face", "Canvas (Reference Image)…", "Hole Here", "Thread…", "Fillet Face Edges", "Chamfer Face Edges", "Draft Face", "Measure", "Section Analysis at Face", "Move or Rotate Body", "Scale Body", "Lay Face on Floor", "Cut Body Apart…", "Separate Loose Pieces", "Combine with Other Bodies…", "Split to Print…", "Make a Mold…", "Edit Plate", "Colour & Filament…", "Hide Plate", "Make Reference Only", "Export Plate"])
         #expect(titles(model.contextItems(for: PickID(body: 0, edge: 0))).starts(with: ["Fillet", "Chamfer", "Measure"]))
         model.selectedFeature = "base"
         let s = try #require(model.sketchSlots.firstIndex(of: "base")) + 1
@@ -47,12 +47,24 @@ import Testing
         try await settle(model)
     }
 
+    /// "Separate Loose Pieces" was offered on every body, and then said there was nothing to separate.
+    @Test func separatingIsOnlyOfferedWhereThereAreLoosePieces() async throws {
+        var d = CADDocument()
+        let box = PrimitiveFeature(kind: .box, plane: .xy, width: "10 mm", length: "10 mm", height: "10 mm")
+        d.features = [Feature(id: "a", name: "Box1", .primitive(box)),
+                      Feature(id: "p", name: "Pattern1", .pattern(PatternFeature(kind: .linear, bodies: ["a"], axis: .x, count: "3", spacing: "15 mm", operation: .newBody)))]
+        let model = try await loaded(d)
+        #expect(model.result?.errors.isEmpty == true, "\(model.result?.errors ?? [:])")
+        #expect(!model.hasLooseParts("a"))
+        #expect(model.hasLooseParts("p"))
+    }
+
     @Test func bodyMenuOffersSTLThreeMFAndSTEPExport() async throws {
         let model = try await loaded(.demo())
         for pick in [try face(model, "plate.end"), PickID(body: 0, edge: 0)] {
             let items = model.contextItems(for: pick)
             guard case .submenu(let title, let children)? = items.last else { Issue.record("no export submenu in \(titles(items))"); return }
-            #expect(title == "Export Body1" && titles(children) == ["STL…", "3MF…", "STEP…"])
+            #expect(title == "Export Plate" && titles(children) == ["STL…", "3MF…", "STEP…"])
         }
         // Writing the picked body gives files other CAD programs can read back.
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -80,6 +92,18 @@ import Testing
         run(model.contextItems(for: nil), "Finish Sketch")
         #expect(model.sketchSession == nil)
         try await settle(model)
+    }
+
+    /// In Test it opened the step that made the face, and the next number typed, meant for the push, went into its size.
+    @Test func aDoubleClickOutsideDesignEditsNothing() async throws {
+        let model = try await loaded(.demo())
+        let fillet = try #require(model.meshes.first?.mesh.faceNames.firstIndex { $0.hasPrefix("corners.fillet") })
+        let before = model.document
+        for space in [Workspace.test, .print, .render] {
+            model.setWorkspace(space)
+            model.doubleClick(PickID(body: 0, face: fillet))
+            #expect(model.dragHandle == nil && model.sketchSession == nil && model.document.features == before.features, "\(space)")
+        }
     }
 
     @Test func doubleClickEditsTheFeatureThatMadeAFace() async throws {

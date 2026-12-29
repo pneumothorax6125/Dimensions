@@ -1,0 +1,53 @@
+// Not a test of its own: rebuilds a saved part with some sizes changed and says what every step leaves, to find the step that breaks it.
+// PART_PROBE=/path/part.dimensions PART_SET="Length=120 mm;Width=60 mm" swift test --filter PartProbe
+// Copyright © 2026 pneumothorax6125
+// SPDX-License-Identifier: GPL-3.0-or-later
+import CADCore
+import Foundation
+import Testing
+@testable import CADKernel
+@testable import Dimensions
+
+@Suite struct PartProbe {
+    static let environment = ProcessInfo.processInfo.environment
+    static var path: String? { environment["PART_PROBE"] }
+
+    @Test(.enabled(if: path != nil)) func run() throws {
+        var doc = try CADDocument.decode(Data(contentsOf: URL(fileURLWithPath: Self.path!)))
+        for change in (Self.environment["PART_SET"] ?? "").split(separator: ";") {
+            let sides = change.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            let at = try #require(doc.parameters.firstIndex { $0.name == sides[0] })
+            doc.parameters[at].expression = sides[1]
+        }
+        // PART_STEPS="a,b,c": only these steps, in this order.
+        if let steps = Self.environment["PART_STEPS"]?.split(separator: ",").map(String.init) {
+            doc.features = steps.compactMap { id in doc.features.first { $0.id == id } }
+        }
+        let cache = RegenCache()
+        for n in 1...doc.features.count {
+            doc.rollback = n
+            let r = Regenerator.regenerate(doc, cache: cache), f = doc.features[n - 1]
+            print("PROBE \(n) \(f.name) [\(f.id)] \(r.errors[f.id] ?? "ok") | "
+                + r.bodies.map { "\($0.id) \(String(format: "%.2f", $0.body.volume))\($0.body.isValid ? "" : " FAULTY")" }.joined(separator: ", "))
+            // PART_SIDES=1: the ways every finished body could stand on the bed, the chosen one first.
+            if Self.environment["PART_SIDES"] != nil, n == doc.features.count {
+                for b in r.bodies {
+                    let ways = PrintLayout.sides(of: b.body, bed: SIMD3(256, 256, 256))
+                    print("SIDE \(b.id) chosen \(PrintLayout.best(ways).down)")
+                    for w in ways {
+                        print("SIDE \(b.id) \(w.down) hanging \(Int(w.overhang)) contact \(Int(w.contact)) height \(Int(w.height)) steady \(w.steady) fits \(w.fits)")
+                    }
+                }
+            }
+            // PART_FACES=step id: the faces of every body after that step.
+            if Self.environment["PART_FACES"] == f.id {
+                for b in r.bodies {
+                    for name in b.body.faceNames {
+                        let m = try? b.body.measure(.face(name))
+                        print("FACE \(b.id) \(name) \(m.map { "\($0.geometry) area \($0.size) at \($0.centroid)" } ?? "?")")
+                    }
+                }
+            }
+        }
+    }
+}

@@ -306,5 +306,18 @@ import simd
         view.waiting(for: "Section Analysis")
         #expect(field.currentEditor() != nil, "a field clicked while the tool waits keeps the keyboard")
     }
+
+    /// K, for the Gear tool, went into the Parameters search box when a sketch was opened while the box had the keyboard.
+    @Test func anOpenedSketchTakesTheKeyboard() throws {
+        let model = DocumentModel()
+        #expect(ViewportView.waiting(in: model) == nil)
+        model.beginSketch(on: .xy)
+        let first = ViewportView.waiting(in: model)
+        #expect(first != nil)
+        model.finishSketch()
+        #expect(ViewportView.waiting(in: model) == nil)
+        model.beginSketch(on: .xz)
+        #expect(ViewportView.waiting(in: model) != nil && ViewportView.waiting(in: model) != first, "another sketch takes it again")
+    }
 }
 #endif

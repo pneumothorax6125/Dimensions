@@ -31,14 +31,18 @@ public struct BambuStudioProcess: Equatable, Sendable {
     public var wallLoops: Int
     /// How full the inside is printed (0 to 1, "sparse_infill_density"); nil when no profile in the chain says.
     public var infill: Double?
+    /// The infill's pattern, by Bambu Studio's name ("sparse_infill_pattern"); nil when no profile in the chain says.
+    public var infillPattern: String?
     /// How much solid plastic closes the top and the bottom (mm): the layers, or the least thickness asked for when that is more.
     /// Nil when no profile in the chain says.
     public var topShell: Double?
     public var bottomShell: Double?
 
     public init(name: String, layerHeight: Double, lineWidth: Double, topPattern: TopPattern = .monotonic,
-                seam: Seam = .aligned, wallLoops: Int = 2, infill: Double? = nil, topShell: Double? = nil, bottomShell: Double? = nil) {
+                seam: Seam = .aligned, wallLoops: Int = 2, infill: Double? = nil, infillPattern: String? = nil,
+                topShell: Double? = nil, bottomShell: Double? = nil) {
         self.infill = infill
+        self.infillPattern = infillPattern
         self.topShell = topShell
         self.bottomShell = bottomShell
         self.name = name
@@ -83,7 +87,8 @@ public struct BambuStudioProcess: Equatable, Sendable {
         return BambuStudioProcess(name: name, layerHeight: layer, lineWidth: width,
                                   topPattern: value("top_surface_pattern").flatMap(TopPattern.init(rawValue:)) ?? .monotonic,
                                   seam: value("seam_position").flatMap(Seam.init(rawValue:)) ?? .aligned, wallLoops: walls,
-                                  infill: value("sparse_infill_density").flatMap(share), topShell: shell("top"), bottomShell: shell("bottom"))
+                                  infill: value("sparse_infill_density").flatMap(share), infillPattern: value("sparse_infill_pattern"),
+                                  topShell: shell("top"), bottomShell: shell("bottom"))
     }
 
     /// "20%" (or "20") as 0.2; nil for anything else or out of 0...100.

@@ -8,17 +8,13 @@ import Foundation
 import SwiftUI
 
 extension DocumentModel {
-    /// What the shown bodies take: Bambu Studio's number once it has sliced them, else the app's estimate.
-    var printGrams: Double? {
-        if case .ready(let e) = printEstimator.status { return e.grams }
-        return filamentGrams()
-    }
+    /// What the shown bodies take: Bambu Studio's number once it has sliced them as they are now, else the app's estimate of the bodies alone.
+    var printGrams: Double? { currentEstimate?.grams ?? filamentGrams() }
 
     /// The print as the log would note it now.
     func logEntry(spool: String?) -> PrintLogEntry? {
         guard let grams = printGrams else { return nil }
-        var seconds: Double?
-        if case .ready(let e) = printEstimator.status { seconds = e.seconds }
+        let seconds = currentEstimate?.seconds
         var settings = [PrintCheckPanel.settingsText(infill: printProcess?.infill ?? FilamentEstimate.infill, walls: printProcess?.wallLoops ?? FilamentEstimate.walls, fromBambu: false)]
         if let layer = printProcess?.layerHeight { settings.append(String(format: "%g mm layers", layer)) }
         var e = PrintLogEntry(part: partName, printer: Preferences.printerTitle, filament: filamentLabel, grams: grams, seconds: seconds,
@@ -68,14 +64,15 @@ extension DocumentModel {
         guard var e = logEntry(spool: nil) else { return nil }
         e.part = name
         var onePlate = printBodies.count == 1 && document.printPlan.count(of: printBodies[0].id) == 1
-        if case .ready(let estimate) = printEstimator.status { onePlate = estimate.plates == 1 }
+        if let estimate = currentEstimate { onePlate = estimate.plates == 1 }
         if !onePlate { e.grams = 0; e.seconds = nil }
         return e
     }
 
     /// Whether the spools have enough for this print. Nil when none is of its filament, or it takes several filaments.
     func spoolLine(_ log: PrintLog) -> (text: String, enough: Bool)? {
-        guard let grams = printGrams, let spool = log.spools(of: filamentLabel, for: grams).first else { return nil }
+        // While it is being sliced nothing is said: the weight of the bodies alone could promise too much.
+        guard estimateStatus != .working, let grams = printGrams, let spool = log.spools(of: filamentLabel, for: grams).first else { return nil }
         let left = PrintCheckPanel.gramsText(spool.grams)
         return spool.grams >= grams ? ("\(left) of \(spool.title)", true)
             : ("Not enough left: the fullest spool, \(spool.title), has \(left) and this takes \(PrintCheckPanel.gramsText(grams)).", false)

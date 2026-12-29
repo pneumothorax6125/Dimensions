@@ -34,22 +34,89 @@ public struct MoldAnalysis: Sendable, Equatable {
     /// A face leaning this far (degrees) the wrong way is an undercut; less is the mesh's own roughness.
     public static let undercutDegrees = 1.0
 
-    /// The axis to part a body across, through the middle of its box: the one that leaves the least undercut, and among those that are about
+    /// Where to part a body: the axis, and how far (mm) from the middle of its box, that leave the least undercut. Among axes that are about
     /// as good (within half a per cent of the surface) the one with the shortest extent, so the halves meet over the body's biggest outline.
-    public static func bestAxis(_ mesh: Mesh, bounds: (min: SIMD3<Double>, max: SIMD3<Double>)) -> MoldAxis {
-        let centre = (bounds.min + bounds.max) / 2, ext = bounds.max - bounds.min
-        let scored = MoldAxis.allCases.map { axis in (axis, analyse(mesh, partingPoint: centre, normal: axis.vector)) }
-        let total = scored.map(\.1.totalArea).max() ?? 0
-        let least = scored.map(\.1.undercutArea).min() ?? 0
-        let good = scored.filter { $0.1.undercutArea <= least + 0.005 * total }
-        return good.min { ext[$0.0.index] < ext[$1.0.index] }?.0 ?? .z
+    public static func bestSeam(_ mesh: Mesh, bounds: (min: SIMD3<Double>, max: SIMD3<Double>)) -> (axis: MoldAxis, offset: Double) {
+        let ext = bounds.max - bounds.min
+        let scored = MoldAxis.allCases.map { axis in (axis: axis, spot: bestOffset(mesh, across: axis, bounds: bounds)) }
+        let least = scored.map(\.spot.undercut).min() ?? 0
+        let good = scored.filter { $0.spot.undercut <= least + 0.005 * $0.spot.total }
+        return good.min { ext[$0.axis.index] < ext[$1.axis.index] }.map { ($0.axis, $0.spot.offset) } ?? (.z, 0)
+    }
+
+    /// How far from the middle a seam across `axis` catches the least, with the area that still catches and the whole one. The middle where
+    /// that is about as good. A foot with a post on it opens at the foot, not halfway up, where the foot's own top would catch.
+    public static func bestOffset(_ mesh: Mesh, across axis: MoldAxis, bounds: (min: SIMD3<Double>, max: SIMD3<Double>))
+        -> (offset: Double, undercut: Double, total: Double) {
+        let k = axis.index, middle = (bounds.min[k] + bounds.max[k]) / 2, lean = sin(undercutDegrees * .pi / 180)
+        let p = mesh.positions
+        func point(_ i: UInt32) -> SIMD3<Double> { SIMD3(Double(p[Int(i) * 3]), Double(p[Int(i) * 3 + 1]), Double(p[Int(i) * 3 + 2])) }
+        // What looks up catches once the seam is above its lowest point, what looks down until the seam is above its highest.
+        var total = 0.0, catching = 0.0
+        var steps: [(at: Double, change: Double)] = []
+        for t in stride(from: 0, to: mesh.indices.count - 2, by: 3) {
+            let a = point(mesh.indices[t]), b = point(mesh.indices[t + 1]), c = point(mesh.indices[t + 2])
+            let outer = simd_cross(b - a, c - a), twice = simd_length(outer)
+            guard twice > 1e-12 else { continue }
+            total += twice / 2
+            if outer[k] > lean * twice {
+                steps.append((min(a[k], b[k], c[k]), twice / 2))
+            } else if outer[k] < -lean * twice {
+                steps.append((max(a[k], b[k], c[k]), -twice / 2)); catching += twice / 2
+            }
+        }
+        steps.sort { $0.at < $1.at }
+        // The seam has to cut through the body: 0.5 mm of it on each side at least.
+        let low = bounds.min[k] + 0.5, high = bounds.max[k] - 0.5
+        guard high > low else { return (0, catching, total) }
+        var stretches: [(from: Double, to: Double, catching: Double)] = []
+        var from = low
+        for s in steps {
+            let to = min(max(s.at, low), high)
+            if to - from > 1e-3 { stretches.append((from, to, catching)); from = to }
+            catching += s.change
+        }
+        if high - from > 1e-3 { stretches.append((from, high, catching)) }
+        let least = stretches.map(\.catching).min() ?? 0, enough = least + 0.005 * total
+        let here = stretches.first { middle >= $0.from && middle <= $0.to }?.catching ?? .infinity
+        if here <= enough { return (0, here, total) }
+        // Stretches as good as each other that touch are one. The nearest to the middle with room on both sides, else the longest.
+        var runs: [(from: Double, to: Double)] = []
+        for s in stretches where s.catching <= enough {
+            if let last = runs.last, s.from - last.to < 1e-6 { runs[runs.count - 1].to = s.to } else { runs.append((s.from, s.to)) }
+        }
+        func away(_ r: (from: Double, to: Double)) -> Double { max(r.from - middle, middle - r.to, 0) }
+        guard let run = runs.filter({ $0.to - $0.from >= 1 }).min(by: { away($0) < away($1) }) ?? runs.max(by: { $0.to - $0.from < $1.to - $1.from })
+        else { return (0, here, total) }
+        let room = min(1, (run.to - run.from) / 2)
+        let at = min(max(middle, run.from + room), run.to - room)
+        let rounded = ((at - middle) * 10).rounded() / 10
+        let offset = middle + rounded > run.from && middle + rounded < run.to ? rounded : at - middle
+        return (offset, least, total)
     }
 
     /// Reads a body's mesh against a parting plane (a point on it and its normal, along which the half in front is pulled). With a second
     /// plane (`cross`, a four-piece mold) each piece is pulled out away from both planes, in any direction between the two, so a face
-    /// that leans back against one pull can still let go sideways.
+    /// that leans back against one pull can still let go sideways. `cores`: bits of the mold inside a hollow body, beyond the plane but part
+    /// of the half before it, and the way they are pulled out.
     public static func analyse(_ mesh: Mesh, partingPoint: SIMD3<Double>, normal: SIMD3<Double>,
-                               cross: (point: SIMD3<Double>, normal: SIMD3<Double>)? = nil) -> MoldAnalysis {
+                               cross: (point: SIMD3<Double>, normal: SIMD3<Double>)? = nil,
+                               cores: [(mesh: Mesh, pull: SIMD3<Double>)] = []) -> MoldAnalysis {
+        let boxes = cores.map { core -> (lo: SIMD3<Double>, hi: SIMD3<Double>) in
+            let q = core.mesh.positions
+            return stride(from: 0, to: q.count - 2, by: 3).reduce((SIMD3(repeating: .infinity), SIMD3(repeating: -.infinity))) { box, i in
+                let c = SIMD3(Double(q[i]), Double(q[i + 1]), Double(q[i + 2]))
+                return (simd_min(box.0, c), simd_max(box.1, c))
+            }
+        }
+        /// The way the core that touches the surface here is pulled, if one does.
+        func core(at p: SIMD3<Double>, facing n: SIMD3<Double>) -> SIMD3<Double>? {
+            let out = p + n * 0.15  // clear of the surface as drawn
+            for (c, box) in zip(cores, boxes) where simd_reduce_min(simd_min(out - box.lo, box.hi - out)) >= 0 {
+                if MeshGap.turns(c.mesh, around: out) > 0.5 { return c.pull }
+            }
+            return nil
+        }
         var out = MoldAnalysis()
         let drafted = sin(draftDegrees * .pi / 180), wrong = -sin(undercutDegrees * .pi / 180)
         let n = simd_normalize(normal)
@@ -73,7 +140,11 @@ public struct MoldAnalysis: Sendable, Equatable {
                 if simd_length(average) > 1e-9 { normalHere = simd_normalize(average) }
             }
             let centroid = (a + b + c) / 3
-            let release = simd_dot(centroid - partingPoint, n) >= 0 ? n : -n  // the half this bit of surface sits in is pulled this way
+            let above = simd_dot(centroid - partingPoint, n)
+            var release = above >= 0 ? n : -n  // the half this bit of surface sits in is pulled this way
+            if abs(above) < 2e-3, abs(simd_dot(normalHere, n)) > 0.999 {
+                release = simd_dot(normalHere, n) > 0 ? n : -n  // it lies in the plane: the half it looks at lifts straight off it
+            } else if !cores.isEmpty, let pull = core(at: centroid, facing: outer / twice) { release = pull }
             var lean = simd_dot(normalHere, release)
             if let cross, let m {
                 let release2 = simd_dot(centroid - cross.point, m) >= 0 ? m : -m

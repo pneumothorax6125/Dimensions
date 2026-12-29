@@ -89,16 +89,17 @@ extension CADService {
         do {
             o = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
         } catch let error as MotionCheck.Failure { throw AIError(.invalidArguments, MotionCheck.message(for: error)) }
+        func at(_ step: Int) -> Double { Self.round(MotionCheck.shown(o.steps[step].value, o.unit)) }
         return MotionCheckResult(
             documentId: id, revision: revision, clear: MotionCheck.isClear(o), moved: o.moved.sorted(), verdict: MotionCheck.verdict(o),
             clashes: o.runs.map { run in
-                let at = o.steps[run.worst].clashes.first { $0.pair == run.pair }?.at ?? .zero
-                return .init(a: run.pair.a, b: run.pair.b, from: Self.round(o.steps[run.first].value), to: Self.round(o.steps[run.last].value),
-                             deepestAt: Self.round(o.steps[run.worst].value), depth: Self.round(run.depth),
-                             at: [at.x, at.y, at.z].map { Self.round($0) }, message: MotionCheck.line(run, o))
+                let place = o.steps[run.worst].clashes.first { $0.pair == run.pair }?.at ?? .zero
+                return .init(a: run.pair.a, b: run.pair.b, from: at(run.first), to: at(run.last),
+                             deepestAt: at(run.worst), depth: Self.round(run.depth),
+                             at: [place.x, place.y, place.z].map { Self.round($0) }, message: MotionCheck.line(run, o))
             },
             gaps: o.closest.map { c in
-                .init(a: c.gap.pair.a, b: c.gap.pair.b, distance: Self.round(c.gap.distance), value: Self.round(o.steps[c.step].value),
+                .init(a: c.gap.pair.a, b: c.gap.pair.b, distance: Self.round(c.gap.distance), value: at(c.step),
                       message: MotionCheck.gapLine(c.gap, at: o.steps[c.step].value, o))
             },
             steps: steps, notBuilt: MotionCheck.problemLine(o), hiddenNotChecked: MotionCheck.skippedLine(o), tooTight: MotionCheck.tightLine(o))

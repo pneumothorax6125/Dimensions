@@ -51,7 +51,8 @@ import Testing
         #expect(order.map { $0.defaultChord?.label } == ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5", "⌘6"])
         #expect(ShortcutCommand.workspace(.split).defaultChord == nil)
         #expect(order.allSatisfy(ShortcutCommand.all.contains), "listed in Settings ▸ Shortcuts")
-        #expect(StandardView.allCases.map { ShortcutCommand.view($0).defaultChord?.label } == ["⌥⌘1", "⌥⌘2", "⌥⌘3", "⌥⌘4"])
+        #expect(StandardView.allCases.map { ShortcutCommand.view($0).defaultChord?.label } == ["⌥⌘1", "⌥⌘2", "⌥⌘3", "⌥⌘4", "⌥⌘5", "⌥⌘6", "⌥⌘7"])
+        #expect(Set(StandardView.allCases.map(\.title)).isSuperset(of: ["Back", "Left", "Bottom"]))
     }
 
     /// Test was called Strength: a key given to it then still works.

@@ -71,7 +71,8 @@ enum HTTPRequestParser {
         guard let end = buffer.range(of: terminator) else {
             return buffer.count > maxHeaderBytes ? .invalid(.text(431, "The headers are too long.", closes: true)) : .incomplete(expectContinue: false)
         }
-        guard end.lowerBound <= maxHeaderBytes else { return .invalid(.text(431, "The headers are too long.", closes: true)) }
+        // Counted from where the buffer starts: what earlier requests on the connection used is cut off its front, and its indices go on from there.
+        guard buffer.distance(from: buffer.startIndex, to: end.lowerBound) <= maxHeaderBytes else { return .invalid(.text(431, "The headers are too long.", closes: true)) }
         guard let head = String(data: buffer[buffer.startIndex..<end.lowerBound], encoding: .utf8) else {
             return .invalid(.text(400, "The headers are not text.", closes: true))
         }

@@ -162,6 +162,14 @@ extension DocumentModel {
             guard let hole = round ?? ((try? body.faceCylinder(clicked.face)) != nil ? clicked : nil), (try? body.faceCylinder(hole.face))?.isHole == true else {
                 return refuse("Click the wall of a round hole.")
             }
+            if style == .nutPocket {
+                // The recess for a screw's head is not where the nut goes: that is round the screw's own hole.
+                if let screwHole = screwHole(behindRecess: hole) { return addPrintShape(style, on: screwHole) }
+                let wide = 2 * ((try? body.faceCylinder(hole.face))?.radius ?? 0)
+                guard let widest = BoltSize.all.map(\.nutWidth).max(), wide <= widest - 2 else {
+                    return refuse("The hole is \(formatDimension(wide, kind: .length)) across, so a nut would fall through it. The nuts here go from M2 to M8.")
+                }
+            }
             face = hole
         case .bridge:
             guard let ledge = Self.counterboreLedge(near: clicked.face, on: body) else {
@@ -201,12 +209,15 @@ extension DocumentModel {
     }
 
     /// The parameters the latest of these two halves was made with, for the sizes both have.
-    private func sizesInUse(for style: PrintShapeFeature.Style) -> [PrintShapeFeature.Field: String] {
+    private func sizesInUse(for style: PrintShapeFeature.Style) -> [PrintShapeFeature.Field: String] { Self.sizesInUse(for: style, in: document) }
+
+    /// `plain`: sizes that are plain numbers count too, as an assistant may have sent them.
+    static func sizesInUse(for style: PrintShapeFeature.Style, in document: CADDocument, plain: Bool = false) -> [PrintShapeFeature.Field: String] {
         guard let mate = style.mate else { return [:] }
         let known = Set(document.parameters.map(\.name)), names = Set(PrintShapeFeature.sizes(of: mate).map(\.parameter))
         let shared = PrintShapeFeature.sizes(of: style).map { $0 }.filter { names.contains($0.parameter) }
         let made = document.features.reversed().lazy.compactMap { f -> PrintShapeFeature? in
-            guard case .printShape(let s) = f.kind, s.style == style || s.style == mate, shared.allSatisfy({ known.contains(s[$0.field]) }) else { return nil }
+            guard case .printShape(let s) = f.kind, s.style == style || s.style == mate, plain || shared.allSatisfy({ known.contains(s[$0.field]) }) else { return nil }
             return s
         }.first
         guard let made else { return [:] }
@@ -231,13 +242,18 @@ extension DocumentModel {
 
     private func startingSizes(of style: PrintShapeFeature.Style, face: FaceRef, on body: KBody, at p: SIMD3<Double>)
         -> (values: [PrintShapeFeature.Field: Double], screw: String?) {
-        func tidy(_ v: Double) -> Double { (v * 100).rounded() / 100 }
         #if os(macOS)
         let layer = printLayerHeight, line = printLineWidth
         #else
         let layer = 0.2, line = 0.42
         #endif
-        let fit = fitClearance(of: face.body)
+        return Self.startingSizes(of: style, face: face, on: body, at: p, fit: fitClearance(of: face.body), layer: layer, line: line)
+    }
+
+    /// The sizes a shape starts with, for the button and for the AI's tool alike.
+    static func startingSizes(of style: PrintShapeFeature.Style, face: FaceRef, on body: KBody, at p: SIMD3<Double>, fit: Double, layer: Double, line: Double)
+        -> (values: [PrintShapeFeature.Field: Double], screw: String?) {
+        func tidy(_ v: Double) -> Double { (v * 100).rounded() / 100 }
         switch style {
         case .teardrop: return ([:], nil)
         case .bridge: return ([.depth: tidy(layer)], nil)
