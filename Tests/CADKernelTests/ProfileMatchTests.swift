@@ -58,6 +58,54 @@ import Testing
         #expect((result.body("e")?.bounds?.min.x ?? 0) > 99)
     }
 
+    /// Walls: an outline drawn inside the plate covers the picked point. The step stays on what still has the plate's own outline.
+    @Test func anOutlineDrawnInsideLeavesTheStepOnTheRim() throws {
+        var (d, _) = try plate()
+        edit(&d) { $0.addRectangle(2, 2, 38, 18) }
+        let result = Regenerator.regenerate(d)
+        #expect(result.errors.isEmpty, "\(result.errors)")
+        #expect(abs(try #require(result.body("e")).volume - (800 - 36 * 16) * 5) < 1e-6)
+    }
+
+    @Test func aLargeCircleDrawnInsideIsAHole() throws {
+        var (d, _) = try plate()
+        edit(&d) { s in
+            let c = s.addPoint(20, 10)
+            s.curves.append(SketchCurve(id: "cutout", .circle(center: c, radius: 8)))
+        }
+        let result = Regenerator.regenerate(d)
+        #expect(result.errors.isEmpty, "\(result.errors)")
+        #expect(abs(try #require(result.body("e")).volume - (800 - 64 * .pi) * 5) < 1e-3)
+    }
+
+    /// Of a disc in a plate, only the disc is extruded. A smaller circle drawn in it leaves two areas that have the disc's circle: the
+    /// one inside it is meant, not the plate around it.
+    @Test func aPickedDiscKeepsItsOwnSide() throws {
+        var (d, _) = try plate()
+        edit(&d) { s in s.curves.append(SketchCurve(id: "disc", .circle(center: s.addPoint(20, 10), radius: 8))) }
+        let built = try #require(Regenerator.regenerate(d).sketches["sk"])
+        let disc = try #require(built.regions.first { $0.tags == "disc" })
+        guard case .extrude(var e) = d.features[1].kind else { return }
+        e.profiles = [Regenerator.reference(to: disc, in: built)]
+        d.features[1].kind = .extrude(e)
+        edit(&d) { s in s.curves.append(SketchCurve(id: "bore", .circle(center: s.addPoint(20, 10), radius: 7))) }
+        let result = Regenerator.regenerate(d)
+        #expect(result.errors.isEmpty, "\(result.errors)")
+        #expect(abs(try #require(result.body("e")).volume - (64 - 49) * .pi * 5) < 1e-3)
+    }
+
+    /// A line right through the plate leaves two areas with as much of its outline: the picked point says which.
+    @Test func thePickedPointDecidesBetweenEqualHalves() throws {
+        var (d, _) = try plate()
+        edit(&d) { s in
+            let a = s.addPoint(25, -5), b = s.addPoint(25, 25)
+            s.curves.append(SketchCurve(id: "cut", .line(start: a, end: b)))
+        }
+        let result = Regenerator.regenerate(d)
+        #expect(result.errors.isEmpty, "\(result.errors)")
+        #expect(abs(try #require(result.body("e")).volume - 25 * 20 * 5) < 1e-6)
+    }
+
     @Test func somethingUnrelatedStillFails() throws {
         var (d, r) = try plate()
         edit(&d) { s in

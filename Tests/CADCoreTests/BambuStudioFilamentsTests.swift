@@ -36,6 +36,15 @@ import Testing
         #expect(BambuStudioFilaments.Finish(lineName: "PETG HF") == .basic)
     }
 
+    @Test func linesAreGroupedByPlasticWithLoneOnesUnderOther() {
+        let names = ["PLA Basic", "PVA", "PETG HF", "PLA-CF", "PET-CF", "PA6-GF", "PETG-CF", "PAHT-CF", "PLA Matte"]
+        let families = BambuStudioFilaments.families(of: names.map { .init(name: $0, finish: .basic, colors: []) })
+        #expect(families.map(\.name) == ["PLA", "PETG", "PA", "Other"])
+        #expect(families.map { $0.lines.map(\.name) } == [
+            ["PLA Basic", "PLA-CF", "PLA Matte"], ["PETG HF", "PETG-CF"], ["PA6-GF", "PAHT-CF"], ["PVA", "PET-CF"],
+        ])
+    }
+
     @Test func noBambuStudioMeansNoColours() {
         let nowhere = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         #expect(BambuStudioFilaments.read(from: nowhere).isEmpty)

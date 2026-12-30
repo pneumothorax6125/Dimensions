@@ -45,6 +45,12 @@ extension CADDocument {
 }
 
 extension DocumentModel {
+    /// Bodies a mould is made for that are counted as a print as well.
+    var castAndPrinted: [BodyResult] {
+        let cast = Set(document.molds.map(\.body))
+        return cast.isEmpty ? [] : printBodies.filter { cast.contains($0.id) }
+    }
+
     /// Said when bodies go into a file standing as modelled, though they print better another way up (which is how the strength
     /// test, if there is one, takes them to be printed); nil when they stand that way already.
     func standsAnotherWay(_ bodies: [BodyResult], format: ExportFormat) -> String? {

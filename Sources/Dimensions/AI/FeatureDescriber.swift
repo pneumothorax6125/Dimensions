@@ -107,6 +107,7 @@ struct FeatureDescriber {
             if !f.inHole { out["u"] = length(f.u); out["v"] = length(f.v) }
             if let l = f.length { out["length"] = length(l) } else { out["length"] = .text("automatic") }
             out["nut"] = .text(f.nut.map { Self.snake($0.rawValue) } ?? "none")
+            out["joint"] = .text(f.turns == true ? "turns" : "tight")
             out["bought"] = .text("the bolt, nut and washers are reference bodies: never printed or exported")
         case .snapLid(let f):
             out["rim"] = faces([f.rim])
@@ -135,6 +136,12 @@ struct FeatureDescriber {
             if let l = f.length { out["length"] = length(l) }
             out["flipped"] = .flag(f.flipped); out["left_handed"] = .flag(f.leftHanded)
             if let t = f.tolerance { out["tolerance"] = f.toleranceUnit == .percent ? number(t) : length(t) }
+            if f.starts > 1 { out["starts"] = .text("\(f.starts)") }
+            if f.trapezoid {
+                out["shape"] = .text("trapezoid")
+                if let a = f.flank { out["flank_angle"] = angle(a) }
+                if let d = f.depth { out["depth"] = length(d) }
+            }
         case .primitive(let f):
             out["kind"] = .text(f.kind.rawValue.lowercased())
             out["plane"] = plane(f.plane)

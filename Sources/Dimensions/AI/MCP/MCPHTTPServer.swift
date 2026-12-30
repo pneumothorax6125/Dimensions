@@ -21,7 +21,8 @@ final class MCPHTTPServer: @unchecked Sendable {
     init(handler: MCPHTTPHandler) { self.handler = handler }
 
     /// Starts listening on `port` (0: any free one) and returns the port it got. Throws if the port is taken.
-    func start(port: UInt16) async throws -> UInt16 {
+    /// `bound` is told it at once, before anyone is answered: whoever waits for the return may be on a busy main thread.
+    func start(port: UInt16, bound told: @escaping @Sendable (UInt16) -> Void = { _ in }) async throws -> UInt16 {
         let parameters = NWParameters.tcp
         guard let endpointPort = NWEndpoint.Port(rawValue: port) ?? Optional(NWEndpoint.Port.any) else {
             throw Failure.couldNotStart("bad port")
@@ -37,7 +38,11 @@ final class MCPHTTPServer: @unchecked Sendable {
             listener.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
-                    if once.first() { continuation.resume(returning: listener.port?.rawValue ?? port) }
+                    if once.first() {
+                        let got = listener.port?.rawValue ?? port
+                        told(got)
+                        continuation.resume(returning: got)
+                    }
                 case .failed(let error):
                     if once.first() { continuation.resume(throwing: Failure.couldNotStart("\(error)")) }
                     listener.cancel()

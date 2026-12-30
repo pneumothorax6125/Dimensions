@@ -135,14 +135,18 @@ bool sk_body_face_cylinder(SKHandle body, const char *faceName, bool flipped, bo
 /// sk_body_face_cylinder names. New faces: "<featureId>.thread", "<featureId>.thread.crest".
 /// `linedUp`: threads of one pitch and hand on the same axis share one helix, so a screw drawn in its nut fits it (threads
 /// from before this start at the face's own seam).
-SKHandle sk_thread(SKHandle body, const char *faceName, double majorDiameter, double pitch, double length, bool flipped,
-                   bool leftHanded, bool linedUp, const char *featureId);
-/// The same for several round faces of one body at once, each with its own diameter and pitch: one pass over the body
+///
+/// `starts`: how many ridges run side by side, `pitch` apart; one turn climbs starts × pitch. `shapes`: three numbers per face, the
+/// slope (radians, from square to the axis) and depth of a trapezoid thread and how much its major radius is larger than nominal,
+/// which is kept clear on the slopes too; a depth of 0 is the 60° shape.
+///
+/// Several round faces, which may be one, of one body at once, each with its own diameter and pitch: one pass over the body
 /// instead of one per face, which is much faster on a body that already has threads. The first face's new faces are named
 /// after the feature, the next ones "<featureId>.2", "<featureId>.3"... Fails (leaving it to the caller to thread the faces
 /// one at a time) if the threads would reach each other or any of them can't be made.
 SKHandle sk_thread_many(SKHandle body, int count, const char *const *faceNames, const double *majorDiameters,
-                        const double *pitches, double length, bool flipped, bool leftHanded, bool linedUp, const char *featureId);
+                        const double *pitches, double length, bool flipped, bool leftHanded, bool linedUp, int starts,
+                        const double *shapes, const char *featureId);
 
 /// A copy of a body moved by (dx, dy, dz), or turned by `angle` radians about the axis through
 /// (ox, oy, oz) along (ax, ay, az). Face and edge names are kept.
@@ -339,6 +343,7 @@ typedef struct SKMesh {
   uint32_t segmentCount;
   float *segments;         // 2 points (6 floats) per edge segment
   uint32_t *segmentEdge;   // edge index per segment
+  uint32_t openFace;       // number (from 1) of a face the triangles don't cover, 0 when the mesh is whole
 } SKMesh;
 
 /// Tessellates a body. linearDeflection in model units, angularDeflection in radians.

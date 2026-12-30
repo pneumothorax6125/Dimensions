@@ -12,20 +12,25 @@ extension CADDocument {
     /// Something bought that carries load: a part of an Add Bolt, or a body for reference only whose name says so ("608 bearing"). Any other
     /// reference body (the pencil in its stand) carries nothing.
     func isHardware(_ id: FeatureID, named name: String) -> Bool {
-        if isBoltPart(id) { return true }
-        guard isReference(id) else { return false }
-        // "SteelRod2" is "steel", "rod" and "2".
-        var words: [String] = [], word = ""
+        isBoltPart(id) || isReference(id) && Self.says(name, one: Self.steelWords)
+    }
+
+    /// A bought bearing, by its name: a shaft turns in it.
+    func isBearing(_ id: FeatureID, named name: String) -> Bool { !isBoltPart(id) && isReference(id) && Self.says(name, one: ["bearing", "608"]) }
+
+    /// Whether one of `words` is in a name, alone or with an s: "SteelRod2" is "steel", "rod" and "2".
+    private static func says(_ name: String, one words: Set<String>) -> Bool {
+        var found: [String] = [], word = ""
         for c in name {
             if !c.isLetter && !c.isNumber || c.isUppercase && !(word.last?.isUppercase ?? true) || c.isNumber != (word.last?.isNumber ?? c.isNumber) {
-                words.append(word); word = ""
+                found.append(word); word = ""
             }
             if c.isLetter || c.isNumber { word.append(c) }
         }
-        words.append(word)
-        return words.contains { w in
+        found.append(word)
+        return found.contains { w in
             let w = w.lowercased()
-            return Self.steelWords.contains(w) || Self.steelWords.contains(String(w.dropLast(w.hasSuffix("s") ? 1 : 0)))
+            return words.contains(w) || words.contains(String(w.dropLast(w.hasSuffix("s") ? 1 : 0)))
         }
     }
 }

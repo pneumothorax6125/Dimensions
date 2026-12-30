@@ -36,6 +36,12 @@ import Testing
         #expect(f?.severity == "note", "\(f?.message ?? "none")")
     }
 
+    /// Worked out, 1.2 mm is a hair less: "1.2 mm thick (less than 1.2 mm)".
+    @Test func aWallAsThickAsAskedForIsNotThin() {
+        #expect(!findings(pair(1.2 - 1e-9, axis: 0, wall: true)).contains { $0.code == "THIN_WALL" })
+        #expect(findings(pair(1.19, axis: 0, wall: true)).contains { $0.code == "THIN_WALL" })
+    }
+
     @Test func aLevelGapUnderALayerAndABitFusesButTheSameGapStandingUpDoesNot() {
         #expect(findings(pair(0.2, axis: 2, wall: false)).contains { $0.code == "NARROW_GAP" }, "0.2 mm between level faces fuses at 0.2 mm layers")
         #expect(!findings(pair(0.2, axis: 0, wall: false)).contains { $0.code == "NARROW_GAP" }, "0.2 mm standing up is a sliding gap")

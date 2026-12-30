@@ -92,6 +92,23 @@ import simd
         #expect(front.faceNames.contains { $0.hasPrefix("gate") }, "\(front.faceNames)")
     }
 
+    /// In a flat ring the casting goes round both ways and shuts the air in where it meets, across from the pour hole.
+    @Test func aRingNeedsAVentAcrossFromItsPourHole() throws {
+        func rod(_ d: Double, _ id: String) throws -> KBody { try KBody.primitive(.cylinder(diameter: d, height: 4), on: .xy, featureID: id) }
+        let part = try rod(180, "part").boolean(try rod(160, "eye"), SK_CUT)
+        let r = MoldBuilder.build(setup(), part: part, in: RegenResult())
+        #expect(r.isBuilt && r.warnings.contains { $0.contains("Air will be trapped") }, "\(r.error ?? "") \(r.warnings)")
+        let gate = try #require(r.gatePoint)
+        let vent = try #require(MoldVents.suggest(try part.tessellate(), up: SIMD3(0, 0, 1), gate: gate, gateRadius: 4).first)
+        #expect(simd_length(vent + SIMD3(gate.x, gate.y, -4)) < 6, "\(vent), across from \(gate)")
+        #expect(abs(simd_length(SIMD2(vent.x, vent.y)) - 85) < 3, "in the middle of the ring: \(vent)")
+        let vented = MoldBuilder.build(setup { $0.vents = [MoldPoint(vent.x, vent.y, vent.z)] }, part: part, in: RegenResult())
+        #expect(vented.isBuilt && !vented.warnings.contains { $0.contains("Air") }, "\(vented.error ?? "") \(vented.warnings)")
+        // A plate with a screw hole is no ring.
+        let plate = try rod(60, "part").boolean(try rod(8, "eye"), SK_CUT)
+        #expect(MoldVents.suggest(try plate.tessellate(), up: SIMD3(0, 0, 1), gate: SIMD3(20, 0, 4), gateRadius: 4).isEmpty)
+    }
+
     /// A stud on a plate, with the pour hole on the plate: the stud's top fills last and has no way out for the air.
     @Test func aTopTheAirCannotLeaveIsSaid() throws {
         let part = try box(40, 20, 10).boolean(try box(8, 8, 8, at: SIMD3(12, 0, 8)), SK_FUSE)

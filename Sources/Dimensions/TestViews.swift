@@ -105,7 +105,8 @@ private struct StrengthForm: View {
             if let test, model.stressTurn(test) != nil {
                 Section { turned(test) }
             } else if let why = test.flatMap({ model.stressFailure($0.id) }) {
-                Section { PanelMessage(why, tone: .bad) }
+                let gone = DocumentModel.goneFaces(of: test ?? StressSetup(body: ""), from: model.bodies)
+                Section { PanelMessage(why, tone: .bad) { if !gone.isEmpty { TakeOutGone(model: model, gone: gone) } } }
             } else if let o = model.stressOutcome, let test {
                 Section {
                     if model.stressStale {
@@ -151,13 +152,14 @@ private struct StrengthForm: View {
             if test.pushes.isEmpty {
                 Text("Click where the weight goes, then Push.").foregroundStyle(.secondary)
             }
-            ForEach(Array(test.pushes.enumerated()), id: \.offset) { _, push in
+            let pushes = model.workedOut(test).pushes
+            ForEach(Array(pushes.enumerated()), id: \.offset) { _, push in
                 facesRow(icon: StrengthWeight.icon(of: push.direction), color: StrengthMarkView.pushColor,
                          text: StrengthWeight.words(push.amount, push.unit),
                          value: StressPanel.title(of: push.direction)
                              + (push.turns || push.direction == .squeeze ? "" : ", \(StrengthWeight.title(of: push.spread).lowercased())"), faces: push.faces)
             }
-            if let total = StressPanel.totalLine(test.pushes) { Text(total).foregroundStyle(.secondary) }
+            if let total = StressPanel.totalLine(pushes) { Text(total).foregroundStyle(.secondary) }
             Toggle("Stays on for a long time", isOn: bind(test, \.longTerm, "Weight Stays On", "Short Push"))
                 .help("On for hooks, shelves, stands and holders: plastic under a weight that stays slowly sags and can give "
                     + "way, so the margin is judged more strictly. Off for a short push, like pressing a button.")
@@ -194,6 +196,12 @@ private struct StrengthForm: View {
                 if model.bodies.count > 1 || !test.glueTouching {
                     Toggle("Join bodies where they touch", isOn: bind(test, \.glueTouching, "Join Touching Bodies", "Keep Bodies Apart"))
                         .help("Faces of two bodies that touch are joined there, as tape, glue or a tight screw would, so force passes from one to the other")
+                }
+                if model.bodies.count > 1 {
+                    Picker("Grip between parts", selection: bind(test, \.friction, "Grip Between Parts", "Grip Between Parts")) {
+                        ForEach(StressPanel.grips(with: test.friction), id: \.friction) { Text($0.name).tag($0.friction) }
+                    }
+                    .help("How much friction may hold parts that only press on each other. The result is judged at half of it too: a joint that would slip then is said to.")
                 }
                 Picker("Detail", selection: bind(test, \.size, "Test Detail", "Test Detail")) {
                     Text("Coarse, quick").tag(MeshSizeChoice.coarse)
@@ -263,6 +271,17 @@ private struct StrengthFooter: View {
     }
 }
 
+/// Faces that are gone can't be clicked to take them out of the test, so this does it.
+private struct TakeOutGone: View {
+    let model: DocumentModel
+    let gone: [FaceRef]
+
+    var body: some View {
+        Button("Take Out What Is Gone") { model.takeOutGoneFaces(gone) }
+            .help("Take the weights and fixed faces that are gone out of this test, and run it again")
+    }
+}
+
 /// What was tried to make it hold, best first.
 private struct FixRows: View {
     let model: DocumentModel
@@ -312,6 +331,9 @@ private struct StrengthResult: View {
                                             longTerm: test.longTerm, material: o.material)
         VStack(alignment: .leading, spacing: DS.Spacing.space5) {
             PanelVerdict(words: answer.verdict, value: answer.value, tone: answer.tone, line: answer.line)
+            if !o.missing.isEmpty {
+                PanelMessage(model.lostLines(test, o.missing).joined(separator: "\n")) { TakeOutGone(model: model, gone: o.missing) }
+            }
             ForEach(warnings(o), id: \.self) { PanelMessage($0) }
             VStack(alignment: .leading, spacing: DS.Spacing.space3) {
                 Text(answer.advice).fixedSize(horizontal: false, vertical: true)
@@ -332,7 +354,7 @@ private struct StrengthResult: View {
                     .disabled(o.weakestNode == nil)
                     .help("Turn the view to where the part gives way first")
                 // Not for tape alone, which no filament or wall helps; and a TPU part's margin and a stiff one's don't compare.
-                if o.margin(longTerm: test.longTerm) < StressPanel.comfortable, !o.material.soft {
+                if o.safeMargin(longTerm: test.longTerm) < StressPanel.comfortable, !o.material.soft {
                     Button("What Would Fix It") { model.tryStressFixes() }
                         .disabled(model.stressRunning)
                         .help("Try another filament, more walls and another side down, and compare. The part isn't changed")
@@ -359,20 +381,29 @@ private struct StrengthResult: View {
         if let line = StressPanel.onlyJustStandsLine(o) { out.append(line) }
         if test.tape { out += StressPanel.tapeLines(o, longTerm: test.longTerm).filter { !$0.ok }.map(\.text) }
         out += o.pulledApart.map { StressPanel.pulledApartLine($0.a, $0.b) }
-        if o.bendsTooFar { out.append(StressPanel.bendsTooFarLine) }
-        if let line = StressPanel.neededLine(o, test) { out.append(line) }
+        if let line = StressPanel.unsteadyLine(o, longTerm: test.longTerm, face: o.check?.face.map { model.faceName($0) }) { out.append(line) }
+        if let line = StressPanel.frictionLine(o, allowed: test.friction) { out.append(line) }
+        out += StressPanel.untoldLines(o, longTerm: test.longTerm)
+        if let line = StressPanel.farBendLine(o, longTerm: test.longTerm) { out.append(line) }
+        if let line = StressPanel.neededLine(o, model.workedOut(test)) { out.append(line) }
         return out
     }
 
     private func details(_ o: StressOutcome, _ lines: (verdict: String, sentence: String, notes: [String])) -> [String] {
         var out = [lines.sentence + "."] + lines.notes.filter { $0 != StressPanel.bendsTooFarLine }
         if test.tape { out += StressPanel.tapeLines(o, longTerm: test.longTerm).filter(\.ok).map(\.text) }
+        out.append(StressPanel.checkLine(o))
+        if let line = StressPanel.foldingLine(o, longTerm: test.longTerm) { out.append(line) }
         out.append(StressPanel.bendLine(maxBend: o.result.maxDisplacement))
         if let w = o.weakest {
+            if let line = StressPanel.stretchLine(w.material, margin: w.margin) { out.append(line) }
             out.append(StressPanel.printWayLine(up: w.layersUp))
             if let line = StressPanel.heldLine(heldStress: w.heldStress, awayStress: w.material.strength / w.margin) { out.append(line) }
             if let line = StressPanel.cornerLine(cornerStress: w.cornerStress, awayStress: w.material.strength / w.margin) { out.append(line) }
+            out += StressPanel.nearLines(w)
         }
+        out += StressPanel.forceLines(o)
+        if let line = StressPanel.touchingLine(o, name: { model.faceName($0) }) { out.append(line) }
         out += StressPanel.jointLines(o)
         if o.threadsStraight { out.append(StressPanel.straightThreadsLine) }
         if let fill = o.fill { out.append(StressPanel.infillLine(fill, known: o.fillKnown)) }

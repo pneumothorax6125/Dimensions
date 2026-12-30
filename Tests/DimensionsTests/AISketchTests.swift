@@ -116,6 +116,43 @@ import Testing
         #expect(half.profiles.count == 1 && abs(half.profiles[0].area - .pi * 50) < 0.1, "\(half.profiles.map(\.area))")
     }
 
+    /// Where a polygon's first corner points, in degrees from the x-axis seen from its centre, and how far off it is.
+    private func firstCorner(_ model: DocumentModel, _ id: String, centre: SIMD2<Double>) throws -> (turn: Double, radius: Double) {
+        let solved = try #require(sketch(model, id)).solved
+        let side = try #require(solved.curves.first { c in if case .line = c.geometry { return !c.construction }; return false })
+        let start = try #require(solved.lineEnds(side.id)).0 - centre
+        return (atan2(start.y, start.x) * 180 / .pi, (start.x * start.x + start.y * start.y).squareRoot())
+    }
+
+    @Test(arguments: [3, 5, 6]) func aPolygonFollowsTheParameterItIsTurnedBy(sides: Int) async throws {
+        let t = await open()
+        _ = try await t.service.setParameter(documentID: t.id, name: "Turn", value: "0 deg", unit: nil, comment: nil)
+        _ = try await t.service.setParameter(documentID: t.id, name: "Side", value: "7 mm", unit: nil, comment: nil)
+        let drawn = try await draw([.polygon(id: "nut", center: SketchPoint2(x: "Side", y: "2 mm"), radius: "10", sides: sides, rotation: "Turn + 10 deg")], in: t)
+        #expect(drawn.degreesOfFreedom == 0, "nothing is left free")
+        #expect(drawn.dimensions.map(\.id).contains("nut.rotation"))
+        // Small and large turns, across the x-axis both ways, past half a turn and more than a whole one, and the centre moving along.
+        for (turn, x) in [(0.0, 7.0), (25, 7), (-12.4, 7), (-60, 9), (75, 9), (165, 4), (195, 4), (350, 4), (380, 7), (0, 7)] {
+            // (Setting what is already there is refused; the check below is of the shape.)
+            _ = try? await t.service.setParameter(documentID: t.id, name: "Side", value: .string("\(x) mm"), unit: nil, comment: nil)
+            _ = try? await t.service.setParameter(documentID: t.id, name: "Turn", value: .string("\(turn) deg"), unit: nil, comment: nil)
+            await t.model.rebuilt()
+            #expect(t.model.result?.errors.isEmpty == true, "\(turn): \(t.model.result?.errors ?? [:])")
+            let corner = try firstCorner(t.model, "s", centre: SIMD2(x, 2))
+            let off = (corner.turn - turn - 10).remainder(dividingBy: 360)
+            #expect(abs(off) < 1e-4 && abs(corner.radius - 10) < 1e-6, "turned \(turn): the corner is at \(corner)")
+        }
+    }
+
+    @Test func aPolygonTurnedByANumberStaysThereAndCanBeTurnedLater() async throws {
+        let t = await open()
+        let drawn = try await draw([.polygon(id: "nut", center: pt(0, 0), radius: "10", sides: 6, rotation: "-20 deg")], in: t)
+        #expect(drawn.degreesOfFreedom == 0)
+        #expect(abs(try firstCorner(t.model, "s", centre: .zero).turn + 20) < 1e-4)
+        _ = try await t.service.modifyFeature(documentID: t.id, featureID: "s", settings: ["nut.rotation": 15], unlink: false)
+        #expect(abs(try firstCorner(t.model, "s", centre: .zero).turn - 15) < 1e-4)
+    }
+
     @Test func aClosedSplineIsASmoothOutlineThatCanBeRounded() async throws {
         let t = await open()
         // An ellipse (40 × 25) through 24 points: close to its true area, and a profile of its own.
@@ -135,6 +172,27 @@ import Testing
         let r = try await t.service.createEdgeFinish(documentID: t.id, fillet: true, edges: [edge.id], size: "0.5", id: "round")
         #expect(r.feature?.status == "ok", "\(r.message)")
         #expect(volume(t.model) < before, "the round took material off")
+    }
+
+    /// Found with a watering can: its spout was drawn to end above the rim, and stayed behind when the can was made higher.
+    @Test(arguments: [false, true]) func aSplineWrittenWithParametersFollowsThem(closed: Bool) async throws {
+        let t = await open()
+        _ = try await t.service.setParameter(documentID: t.id, name: "High", value: .int(150), unit: nil, comment: nil)
+        func points(_ high: Double) -> [SIMD2<Double>] { [SIMD2(58, 28), SIMD2(-92, high * 0.36), SIMD2(125, high * 0.66), SIMD2(205, high + 10)] }
+        let written = [pt(58, 28), SketchPoint2(x: "-92 mm", y: "High * 0.36"), SketchPoint2(x: "125 mm", y: "High * 0.66"), SketchPoint2(x: "205 mm", y: "High + 10 mm")]
+        _ = try await draw([.spline(id: "p", points: written, closed: closed)], in: t)
+        _ = try await t.service.setParameter(documentID: t.id, name: "High", value: .int(180), unit: nil, comment: nil)
+        #expect(t.model.result?.errors.isEmpty == true, "\(t.model.result?.errors ?? [:])")
+        let now = try #require(sketch(t.model, "s")).solved
+        // The same curve as one drawn at the new height from the start: through its points, and as smooth.
+        let expected = Bezier.smoothHandles(through: points(180), pulled: [nil, nil, nil, nil], closed: closed)
+        for (i, handles) in expected.enumerated() {
+            guard case .bezier(let a, let c1, let c2, _)? = now.curve("p.\(i + 1)")?.geometry else { Issue.record("no curve \(i + 1)"); return }
+            for (id, want) in [(a, points(180)[i]), (c1, handles.0), (c2, handles.1)] {
+                let at = try #require(now.position(id))
+                #expect(hypot(at.x - want.x, at.y - want.y) < 1e-6,"curve \(i + 1): \(at), not \(want)")
+            }
+        }
     }
 
     @Test func aSplineIsAskedForThroughTheToolArguments() async throws {

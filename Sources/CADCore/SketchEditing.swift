@@ -704,6 +704,12 @@ extension Sketch {
         return atan2(b.y - a.y, b.x - a.x)
     }
 
+    /// What a dimension measures now. A turn with a sign is given as the one nearest to `target`: 350° for a line at -10° that goes to 355°.
+    func measure(_ d: SketchDimension, near target: Double) -> Double? {
+        guard d.signed == true, case .lineAngle(let l) = d.kind else { return measure(d.kind) }
+        return lineDirection(l).map { target + ($0 - target).remainder(dividingBy: 2 * .pi) }
+    }
+
     /// A line-angle value as measured: 0° to 180°, whatever turn was typed (325° and -35° are both 35°).
     public static func foldedAngle(_ v: Double) -> Double { abs(atan2(sin(v), cos(v))) }
 

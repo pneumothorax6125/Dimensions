@@ -40,6 +40,21 @@ import Testing
         }
     }
 
+    /// Two blocks joined that meet along one edge only: valid to the kernel, and still named with the step that did it. With 1 mm of
+    /// overlap, or lying side against side, there is nothing to say.
+    @Test(arguments: [(20.0, false), (19.0, true)]) func aBodyThatOnlyTouchesItselfIsAFlaw(across: Double, sound: Bool) throws {
+        var doc = CADDocument()
+        func box(_ id: String, _ at: Double, _ op: BodyOperation) -> Feature {
+            Feature(id: id, name: id, .primitive(PrimitiveFeature(kind: .box, plane: .xy, u: "\(at) mm", v: "\(at) mm", width: "20 mm", length: "20 mm", height: "8 mm",
+                                                                 operation: op, target: op == .join ? "a" : nil)))
+        }
+        doc.features = [box("a", 0, .newBody), box("b", across, .join)]
+        let r = Regenerator.regenerate(doc), body = try #require(r.body("a"))
+        #expect(r.errors.isEmpty && r.bodies.count == 1 && body.isValid)
+        #expect(body.isSound == sound)
+        #expect(Regenerator.flaws(in: doc, built: r) == (sound ? [:] : ["a": "b"]))
+    }
+
     /// Such a body builds without an error, so the step that made it has to be named some other way.
     @Test func theStepThatLeftTheFlawIsFound() throws {
         var doc = try star()

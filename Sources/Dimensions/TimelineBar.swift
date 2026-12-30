@@ -63,6 +63,9 @@ private struct TimelineItemMenu: View {
         let f = feature
         let locked = model.isLocked(f.id)  // the model refuses these for a locked step: say so by greying them
         Button("Edit \(f.name)\(locked ? " (locked)" : "")") { model.editFeature(f.id) }.disabled(locked)
+        if model.isSketch(f.id) {
+            Button(DocumentModel.otherFaceTitle) { model.putOnAnotherFace(f.id) }.disabled(!model.canPutOnAnotherFace(f.id))
+        }
         if model.profileSource(f.id) != nil {
             Button("Reselect Profiles…") { model.reselectProfiles(f.id) }.disabled(locked)
         }
@@ -189,7 +192,7 @@ struct TimelineBar: View {
 
     /// What resting the pointer on a step says: why it could not be built, or what can be done with it.
     static func tip(_ f: Feature, in model: DocumentModel) -> String {
-        if let error = model.errorText(of: f.id) { return "\(f.name): \(error)" }
+        if let problem = model.errorText(of: f.id) ?? model.warningText(of: f.id) { return "\(f.name): \(problem)" }
         return "\(f.name)\(f.suppressed ? " (turned off)" : "") · double-click to edit · drag to reorder"
     }
 
@@ -210,7 +213,7 @@ struct TimelineBar: View {
                         .font(.system(size: 9))
                         .foregroundStyle(.red)
                         .offset(x: 2, y: 2)
-                } else if model.flaws.values.contains(f.id) {
+                } else if model.flaws.values.contains(f.id) || model.result?.idleCuts.contains(f.id) == true {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 9))
                         .foregroundStyle(.orange)

@@ -55,6 +55,43 @@ import simd
         #expect(measured.count >= 5, "\(measured.count)")  // the rod in the nut at each position, and the nut and the post once
     }
 
+    /// The carrier of a planetary gear turns a millimetre above the gears: how far exactly was worked out at every position, for ten minutes.
+    @Test func whatPassesWellClearIsNotMeasuredExactly() throws {
+        func post(_ id: String, at u: String) -> Feature {
+            Feature(id: id, name: id, .primitive(PrimitiveFeature(kind: .cylinder, plane: .xy, u: u, height: "20 mm", diameter: "5 mm", operation: .newBody)))
+        }
+        var d = CADDocument()
+        d.parameters = [Parameter("Up", "0 mm")]
+        d.features = [post("one", at: "0 mm"), post("two", at: "6 mm"), post("near", at: "-5.1 mm"),
+                      Feature(id: "lift", name: "lift", .move(MoveFeature(bodies: ["one"], dz: "Up")))]
+        var measured: [[Double]] = []
+        let o = try MotionCheck.run(d, parameter: "Up", from: "0", to: "10", steps: 4, pairs: [], apart: { a, b in
+            measured.append([a, b].map { ($0.bounds!.min.x + $0.bounds!.max.x) / 2 }.sorted())
+            return try a.distance(.body, to: b, .body)
+        })
+        #expect(!measured.contains { $0[1] > 5 }, "the one a millimetre away: \(measured)")
+        #expect(measured.contains { $0[0] < -5 }, "the one a tenth away still is")
+        #expect(!o.clashes && o.tight.map(\.pair) == [.init("one", "near")], "\(o.tight)")
+    }
+
+    /// Every body of every position was kept until the check was over: 18 GB on a gearbox.
+    @Test func thePositionsBehindItAreLetGo() throws {
+        func post(_ id: String, at u: String) -> Feature {
+            Feature(id: id, name: id, .primitive(PrimitiveFeature(kind: .cylinder, plane: .xy, u: u, height: "20 mm", diameter: "5 mm", operation: .newBody)))
+        }
+        final class Seen { weak var body: KBody?; init(_ b: KBody) { body = b } }
+        var d = CADDocument()
+        d.parameters = [Parameter("Up", "0 mm")]
+        d.features = [post("one", at: "0 mm"), post("two", at: "5.1 mm"), Feature(id: "lift", name: "lift", .move(MoveFeature(bodies: ["one"], dz: "Up")))]
+        var seen: [Seen] = [], most = 0
+        _ = try MotionCheck.run(d, parameter: "Up", from: "0", to: "10", steps: 30, pairs: [], keepMeshes: false, apart: { a, b in
+            for x in [a, b] where !seen.contains(where: { $0.body === x }) { seen.append(Seen(x)) }
+            most = max(most, seen.count { $0.body != nil })
+            return try a.distance(.body, to: b, .body)
+        })
+        #expect(seen.count > 30 && most < 8, "\(most) of \(seen.count) bodies at once")
+    }
+
     /// A gearbox's housing comes after the gears that turn, so it was built anew at every position, and measured anew against everything.
     @Test func whatStandsStillIsMeasuredOnceThoughBuiltAnew() throws {
         func post(_ id: String, at u: String) -> Feature {

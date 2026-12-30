@@ -37,6 +37,10 @@ public struct PrintMaterial: Sendable, Equatable {
     /// PLA's 2.3 is measured: half the critical distance of 4.6 mm that Ahmed and Susmel fitted to about a hundred notched and cracked bars of
     /// printed PLA, pulled and bent (2018, doi:10.1111/ffe.12746). Their pulled bars broke at nearly the stress of plain ones, however sharp the notch.
     /// All were printed flat, so it says nothing about a corner pulled across the layers.
+    ///
+    /// Plain PETG's 1.4 is worked out the same way, half of (toughness ÷ strength)² ÷ π, from printed bars broken by Khosravani and others (2025,
+    /// doi:10.3390/jmmp9100339): 1.4 and 1.9 with the slot milled, 2.9 with it printed. The least of them is taken. It isn't used for PETG HF or
+    /// for plastics with fibres in them, which weren't broken.
     public var cornerReach = 0.7
 
     public init(name: String, youngsModulus: Double, poisson: Double, strength: Double, layerFactor: Double,
@@ -52,7 +56,8 @@ public struct PrintMaterial: Sendable, Equatable {
     // bars (PLA's also annealed and dried), so the across-the-layers figure is a best case for a real part.
     static let pla = PrintMaterial(name: "PLA", youngsModulus: 2580, poisson: 0.36, strength: 35, layerFactor: 31.0 / 35,
                                    compressionFactor: 1.5, cornerReach: 2.3)  // PLA Basic V3.0
-    static let petg = PrintMaterial(name: "PETG", youngsModulus: 2780, poisson: 0.38, strength: 51, layerFactor: 35.0 / 51) // PETG Basic V3.0 (reformulated)
+    static let petg = PrintMaterial(name: "PETG", youngsModulus: 2780, poisson: 0.38, strength: 51, layerFactor: 35.0 / 51,
+                                    cornerReach: 1.4) // PETG Basic V3.0 (reformulated)
     static let petgHF = PrintMaterial(name: "PETG HF", youngsModulus: 1810, poisson: 0.38, strength: 34, layerFactor: 23.0 / 34) // PETG HF V1.0
     static let abs = PrintMaterial(name: "ABS", youngsModulus: 2200, poisson: 0.35, strength: 41, layerFactor: 32.0 / 41)  // ABS V2.0
     static let asa = PrintMaterial(name: "ASA", youngsModulus: 2450, poisson: 0.35, strength: 37, layerFactor: 31.0 / 37)  // ASA V3.0
@@ -87,6 +92,11 @@ public struct PrintMaterial: Sendable, Equatable {
             if word.hasPrefix("PLA") { return .pla }
             if let match = table.first(where: { word.hasPrefix($0.0) }) {
                 if match.0 == "PETG", words.contains("HF") { return .petgHF }
+                if match.1 == .petg, match.0 != "PETG" || words.contains("CF") || words.contains("GF") {
+                    var other = PrintMaterial.petg  // the nearest there is, but its corners weren't measured
+                    other.cornerReach = 0.7
+                    return other
+                }
                 return match.1
             }
         }

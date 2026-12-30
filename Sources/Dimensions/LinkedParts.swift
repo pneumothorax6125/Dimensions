@@ -388,7 +388,7 @@ extension DocumentModel {
         let urls = urls ?? changedOriginals
         guard !urls.isEmpty else { return false }
         isImporting = true
-        let own = fileURL, errorsBefore = Set(result?.errors.keys.map { $0 } ?? [])
+        let own = fileURL, brokenBefore = Set(brokenSteps)
         var fresh: [(original: LinkedParts.Original, steps: [FeatureID: ImportFeature])] = [], problems: [String] = []
         for url in urls {
             let name = url.deletingPathExtension().lastPathComponent
@@ -438,12 +438,13 @@ extension DocumentModel {
                     for (id, step) in steps { doc.updateLink(of: id) { if $0.link != nil { $0 = step } } }
                 }
             }
+            keepQuietAboutSteps()  // named below, with what else the update found
             for (original, steps) in fresh { remember(original, for: steps.values.compactMap(\.link?.place)) }
             await rebuilt()
             // A step that lost its face says so in the timeline, as after any change; here the update is why.
-            let lost = document.features.filter { result?.errors[$0.id] != nil && !errorsBefore.contains($0.id) }.map(\.name)
+            let lost = brokenSteps.filter { !brokenBefore.contains($0) }.map(featureName)
             if !lost.isEmpty {
-                problems.append("\(ListFormatter.localizedString(byJoining: lost)) can't be built on the new version. "
+                problems.append("\(ListFormatter.localizedString(byJoining: lost)) \(lost.count == 1 ? "doesn't" : "don't") work with the new version. "
                                 + "Click \(lost.count == 1 ? "it" : "them") in the timeline to see why, or undo the update.")
             }
         }
@@ -516,6 +517,7 @@ extension DocumentModel {
     /// Not something to undo; the file is saved once more with it.
     func fileMoved(from old: URL?, to new: URL?) {
         guard let new, new != old else { return }
+        savedVersionMoved(from: old, to: new)
         var changed = false
         for (id, link) in document.partLinks {
             // Only being opened, not saved: it knows its way from here already.

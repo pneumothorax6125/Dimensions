@@ -2266,6 +2266,25 @@ final class Renderer {
         swap(&self.occlusionMap, &self.occlusionRaw)  // the second blur's result is `occlusionRaw` now: that is the map
     }
 
+    /// The textures as large as the view, or a part of it, and the shadow map. Each is made again by the first frame that wants it.
+    private var viewSizedTextures: [MTLTexture] {
+        [shadowMap, reflectionTexture, reflectionDepth, viewDepth, glassBackDepth, blurDepth, occlusionDepth, occlusionNormals, occlusionRaw, occlusionMap,
+         edgeLayer, sceneMSAA, sceneDepth, sceneColor, ownColor, ownDepth, idTexture].compactMap { $0 } + glow
+    }
+    /// The memory they take, in bytes.
+    var viewSizedMemory: Int { viewSizedTextures.reduce(0) { $0 + $1.allocatedSize } }
+
+    /// Lets go of them, for a view out of sight: every open tab kept its own, some hundreds of megabytes each.
+    func releaseViewSizedTextures() {
+        (reflectionTexture, reflectionDepth, viewDepth, glassBackDepth, blurDepth) = (nil, nil, nil, nil, nil)
+        (occlusionDepth, occlusionNormals, occlusionRaw, occlusionMap) = (nil, nil, nil, nil)
+        (edgeLayer, sceneMSAA, sceneDepth, sceneColor, ownColor, ownDepth, idTexture) = (nil, nil, nil, nil, nil, nil, nil)
+        glow = []
+        // Of one size whatever the view's, but 16 MB of it.
+        (shadowMap, groundShadow, groundShadowHalfBlurred) = (nil, nil, nil)
+        keptIDs = nil  // they were in `idTexture`
+    }
+
     /// The textures the picture is made in apart from the view (for the finishing touches), for a view of this size.
     private func prepareSceneTargets(_ w: Int, _ h: Int) -> Bool {
         if sceneColor?.width == w, sceneColor?.height == h { return true }
@@ -2410,34 +2429,40 @@ final class Renderer {
 
     /// Studio and Ray Traced draw fewer pixels while the camera moves, and every pixel once it is still (see `MotionResolution`).
     var motionResolution = MotionResolution()
-    /// The view's own multisampled colour and depth buffers keep their size when the renderer sets the picture's size itself
-    /// (MotionResolution), so a smaller picture was drawn into buffers of the full one, and most of the window was left unpainted
-    /// while orbiting. Buffers of the wrong size are swapped for the renderer's own, made at the picture's size.
+    /// The multisampled colour buffer and the depth buffer a frame is drawn in, always the renderer's own and of the picture's size. The
+    /// ones the system's view makes keep the full size while a smaller picture is drawn (MotionResolution), which left most of the
+    /// window unpainted while orbiting; and it never lets go of its colour buffer, 150 MB for each open tab on a 4K screen.
     private var ownColor: MTLTexture?, ownDepth: MTLTexture?
 
     private func fitPass(_ pass: MTLRenderPassDescriptor, to size: CGSize) {
         let w = Int(size.width), h = Int(size.height)
-        func matching(_ kept: MTLTexture?, like t: MTLTexture) -> MTLTexture? {
-            if let kept, kept.width == w, kept.height == h, kept.pixelFormat == t.pixelFormat, kept.sampleCount == t.sampleCount {
-                return kept
+        func fitting(_ kept: MTLTexture?, _ format: MTLPixelFormat) -> MTLTexture? {
+            if let kept, kept.width == w, kept.height == h { return kept }
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: w, height: h, mipmapped: false)
+            if sampleCount > 1 {
+                d.textureType = .type2DMultisample
+                d.sampleCount = sampleCount
             }
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: t.pixelFormat, width: w, height: h, mipmapped: false)
-            d.textureType = t.textureType
-            d.sampleCount = t.sampleCount
-            d.usage = t.usage
-            d.storageMode = t.storageMode
+            d.usage = .renderTarget
+            d.storageMode = .private
             return device.makeTexture(descriptor: d)
         }
-        // The colour buffer is the window's own picture unless it is multisampled; then the picture is what it resolves into.
-        if let t = pass.colorAttachments[0].texture, t.sampleCount > 1, t.width != w || t.height != h {
-            ownColor = matching(ownColor, like: t)
-            pass.colorAttachments[0].texture = ownColor
+        // The window's picture is what the multisampled buffer resolves into.
+        if sampleCount > 1, let color = pass.colorAttachments[0], let picture = color.resolveTexture ?? color.texture {
+            ownColor = fitting(ownColor, Renderer.colorFormat)
+            color.texture = ownColor
+            color.resolveTexture = picture
+            color.storeAction = .multisampleResolve
         }
-        if let t = pass.depthAttachment.texture, t.width != w || t.height != h {
-            ownDepth = matching(ownDepth, like: t)
-            pass.depthAttachment.texture = ownDepth
-            if pass.stencilAttachment.texture === t { pass.stencilAttachment.texture = ownDepth }
-        }
+        ownDepth = fitting(ownDepth, Renderer.depthFormat)
+        pass.depthAttachment.texture = ownDepth
+        pass.depthAttachment.loadAction = .clear
+        pass.depthAttachment.clearDepth = 1
+        pass.depthAttachment.storeAction = .dontCare
+        pass.stencilAttachment.texture = ownDepth
+        pass.stencilAttachment.loadAction = .clear
+        pass.stencilAttachment.clearStencil = 0
+        pass.stencilAttachment.storeAction = .dontCare
     }
 
     /// Told the size of each frame's buffers and of the picture it draws, as it starts: for the tests.
@@ -2475,7 +2500,8 @@ final class Renderer {
         fitDrawable(view)
         let size = view.drawableSize
         guard size.width >= 1, size.height >= 1,
-              let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
+              // (A copy: the view keeps its own until the next frame, and with it whatever buffers it was given.)
+              let pass = view.currentRenderPassDescriptor?.copy() as? MTLRenderPassDescriptor, let drawable = view.currentDrawable,
               let cmd = queue.makeCommandBuffer() else { return }
         // The picture the window shows must be this size; when it is not yet (just resized), the next frame draws instead.
         guard drawable.texture.width == Int(size.width), drawable.texture.height == Int(size.height) else {

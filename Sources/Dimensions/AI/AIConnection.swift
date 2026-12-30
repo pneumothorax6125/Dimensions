@@ -105,13 +105,12 @@ final class AIConnection {
         for candidate in [preferred, 0] as [UInt16] {
             let server = MCPHTTPServer(handler: handler)
             do {
-                let bound = try await server.start(port: candidate)
+                let bound = try await server.start(port: candidate, bound: { [secrets] port in secrets.withLock { $0.port = port } })
                 guard defaults.bool(forKey: Self.enabledKey) else {  // turned off while it was starting
                     server.stop()
                     status = .off
                     return
                 }
-                secrets.withLock { $0.port = bound }
                 http = server
                 defaults.set(Int(bound), forKey: Self.portKey)
                 status = .running(port: bound)

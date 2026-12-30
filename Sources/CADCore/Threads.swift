@@ -210,12 +210,22 @@ public struct ThreadFeature: Codable, Hashable, Sendable {
     /// Its helix is the one every thread of the same pitch on this axis has, so a screw drawn in its nut fits it. False in a thread cut
     /// before that was so: it stays as it was.
     public var linedUp = true
+    /// How many ridges run side by side. One turn moves a screw `starts` × pitch, so a thread that travels fast needn't be a deep one.
+    public var starts = 1
+    /// A trapezoid (a lead screw's, a jack's) in place of the pointed 60° shape.
+    public var trapezoid = false
+    /// A trapezoid's slopes, from square to the axis: an expression in degrees; nil = 15°, the standard Tr thread's (ISO 2904). Printed
+    /// standing up, 35° or more holds itself up.
+    public var flank: String?
+    /// How deep a trapezoid thread goes: an expression in mm; nil = half the pitch, the standard Tr thread's.
+    public var depth: String?
     /// For a strength test's copy only, never saved: no helix, but a rod turned down to the thread's root and a hole widened to its
     /// major diameter, which is the plastic that carries a load past the thread.
     public var plain = false
 
     enum CodingKeys: String, CodingKey {
-        case face, moreFaces, standard, size, moreSpecs, diameter, pitch, length, flipped, leftHanded, tolerance, toleranceUnit, toleranceMaterial, linedUp
+        case face, moreFaces, standard, size, moreSpecs, diameter, pitch, length, flipped, leftHanded, tolerance, toleranceUnit, toleranceMaterial, linedUp,
+             starts, trapezoid, flank, depth
     }
 
     /// Every face the thread is cut into, `face` first.
@@ -297,5 +307,34 @@ public struct ThreadFeature: Codable, Hashable, Sendable {
         toleranceUnit = try c.decodeIfPresent(ThreadToleranceUnit.self, forKey: .toleranceUnit) ?? .percent
         toleranceMaterial = try c.decodeIfPresent(ThreadMaterial.self, forKey: .toleranceMaterial)
         linedUp = try c.decodeIfPresent(Bool.self, forKey: .linedUp) ?? false
+        starts = try c.decodeIfPresent(Int.self, forKey: .starts) ?? 1
+        trapezoid = try c.decodeIfPresent(Bool.self, forKey: .trapezoid) ?? false
+        flank = try c.decodeIfPresent(String.self, forKey: .flank)
+        depth = try c.decodeIfPresent(String.self, forKey: .depth)
+    }
+
+    /// The shape of the ridges, worked out: nil for the pointed 60° one.
+    public struct Form: Hashable, Sendable {
+        /// The slopes from square to the axis, radians, and how deep the thread goes, mm.
+        public var flank: Double
+        public var depth: Double
+        public init(flank: Double, depth: Double) { self.flank = flank; self.depth = depth }
+    }
+
+    public func form(pitch: Double, _ parameters: ParameterValues) throws -> Form? {
+        guard trapezoid else { return nil }
+        let angle = try flank.map { try parameters.value(of: $0, kind: .angle) } ?? .pi / 12
+        let deep = try depth.map { try parameters.value(of: $0, kind: .length) } ?? pitch / 2
+        guard angle >= 0, angle < .pi / 3 else { throw ExpressionError("a trapezoid thread's slope must be from 0 to 60 degrees") }
+        guard deep > 0 else { throw ExpressionError("the thread's depth must be more than nothing") }
+        guard pitch / 2 - deep * tan(angle) > pitch * 0.05 else {
+            throw ExpressionError("slopes of \(ThreadSize.trim(angle * 180 / .pi))° meet before the thread is \(ThreadSize.trim(deep)) mm deep; make it shallower or the slopes steeper")
+        }
+        return Form(flank: angle, depth: deep)
+    }
+
+    /// How deep the thread goes, mm: the 60° shape's is 0.54 of its pitch.
+    public func depth(of size: ThreadSize, _ parameters: ParameterValues) -> Double {
+        ((try? form(pitch: size.pitch, parameters)) ?? nil)?.depth ?? 0.541265877365 * size.pitch
     }
 }

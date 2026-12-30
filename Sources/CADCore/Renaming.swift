@@ -103,7 +103,14 @@ extension Feature.Kind {
             if f.hasPlace { f.u = change(f.u); f.v = change(f.v) }
             for s in PrintShapeFeature.sizes(of: f.style) { f[s.field] = change(f[s.field]) }
             self = .printShape(f)
-        case .thread(var f): f.length = f.length.map(change); f.tolerance = f.tolerance.map(change); self = .thread(f)
+        case .thread(var f):
+            f.length = f.length.map(change); f.tolerance = f.tolerance.map(change)
+            f.diameter = f.diameter.map(change); f.pitch = f.pitch.map(change)
+            f.flank = f.flank.map(change); f.depth = f.depth.map(change)
+            for i in f.moreSpecs.indices {
+                f.moreSpecs[i].diameter = f.moreSpecs[i].diameter.map(change); f.moreSpecs[i].pitch = f.moreSpecs[i].pitch.map(change)
+            }
+            self = .thread(f)
         case .primitive(var f):
             f.u = change(f.u); f.v = change(f.v); f.width = change(f.width); f.length = change(f.length)
             f.height = change(f.height); f.diameter = change(f.diameter); f.tube = change(f.tube)
@@ -162,6 +169,7 @@ extension CADDocument {
         if let home = parameterFolderOf.removeValue(forKey: old) { parameterFolderOf[name] = home }
         for j in parameters.indices { parameters[j].expression = change(parameters[j].expression) }
         for j in features.indices { features[j].kind.mapExpressions(change) }
+        mapStressExpressions(change)
         // The saved versions name it too; a value left under the old name would no longer be set when switching to its version.
         for j in variants.indices {
             var values = variants[j].values.mapValues(change)
@@ -182,6 +190,7 @@ extension CADDocument {
         }
         for i in parameters.indices { parameters[i].expression = change(parameters[i].expression) }
         for i in features.indices { features[i].kind.mapExpressions(change) }
+        mapStressExpressions(change)
         for i in variants.indices {
             variants[i].values[name] = nil
             variants[i].values = variants[i].values.mapValues(change)
@@ -191,6 +200,14 @@ extension CADDocument {
     /// The names of what uses a parameter: other parameters, then features.
     public func users(ofParameter name: String) -> [String] {
         parameters.filter { $0.name != name && Expressions.uses($0.expression, name) }.map(\.name) + features(using: name).map(\.name)
+            + stressTests.filter { $0.pushes.contains { $0.says.values.contains { Expressions.uses($0, name) } } }.map(\.name)
+    }
+
+    /// The weights of the strength tests can follow parameters too.
+    private mutating func mapStressExpressions(_ change: (String) -> String) {
+        for t in stressTests.indices {
+            for p in stressTests[t].pushes.indices { stressTests[t].pushes[p].says = stressTests[t].pushes[p].says.mapValues(change) }
+        }
     }
 
     /// The names of the steps built straight from this one: they stop working when it is deleted.

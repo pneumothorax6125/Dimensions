@@ -44,6 +44,15 @@ import Testing
         #expect(try group("design.inspect", model).tools.first { $0.id == "Compare Size" }?.active == true)
     }
 
+    /// The print preview's options stay inside their panel: seven layer heights side by side ran over its edges.
+    @Test func theLayerOptionsFitTheirPanel() async throws {
+        let model = try await box()
+        let room = PrintPreviewPanel.width - 2 * DS.Spacing.space6
+        let rows = VStack(alignment: .leading) { PrintLayerRows(model: model) }
+        let size = NSHostingController(rootView: rows).sizeThatFits(in: CGSize(width: room, height: 1000))
+        #expect(size.width <= room && size.height > 60, "\(size) in \(room)")
+    }
+
     /// Draft and Project are for few parts: they wait in the list, not in the row.
     @Test func draftAndProjectWaitInTheList() async throws {
         let modify = try group("design.modify", try await box())

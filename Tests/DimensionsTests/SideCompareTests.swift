@@ -44,7 +44,8 @@ import simd
         let c = try #require(model.sideComparison(of: "a"))
         #expect(c.sides.count == 6 && c.now?.title == "Bottom", "\(c.sides.map(\.title))")
         let now = try #require(c.now?.margin), lying = try #require(c.sides.first { $0.title == "Front" }?.margin)
-        #expect(abs(now - (try #require(model.stressOutcome).margin(longTerm: false))) < 0.01 * now, "the side it lies on has the test's own margin")
+        // (Folding, which no side down changes, is left out here; the test's own number counts it.)
+        #expect(abs(now - (try #require(model.stressOutcome).strengthMargin(longTerm: false))) < 0.01 * now, "the side it lies on has the test's own strength")
         #expect(abs(lying / now - 51.0 / 35) < 0.05, "\(now) standing, \(lying) lying")
         let words = try #require(c.warning)
         #expect(words.hasPrefix("This side down prints clean, but the part holds about 30 % less"), "\(words)")
@@ -149,6 +150,38 @@ import simd
         let names = c.sides.map(\.title)
         model.setPrintTurn(20)
         #expect(model.sideComparison(of: "a")?.sides.map(\.title) == names, "a small turn on the bed changes no names")
+    }
+
+    /// Every triangle of a curved mesh is a flat face of its own. Print weighed the whole mesh again for each of them, and the app hung
+    /// for good on one of 63,501 faces.
+    @Test func aCurvedMeshIsComparedInAMoment() async throws {
+        // A ball of 40 mm that stands on a flat: 12,800 triangles.
+        let n = 80
+        func at(_ i: Int, _ j: Int) -> SIMD3<Double> {
+            let a = Double(i) * .pi / Double(n), b = Double(j % n) * 2 * .pi / Double(n)
+            return SIMD3(20 * sin(a) * cos(b), 20 * sin(a) * sin(b), max(20 * cos(a), -15))
+        }
+        var text = "solid ball\n"
+        for i in 0..<n {
+            for j in 0..<n {
+                let q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]
+                for t in [[0, 1, 2], [0, 2, 3]] where simd_length(simd_cross(q[t[1]] - q[t[0]], q[t[2]] - q[t[0]])) > 1e-6 {
+                    text += "facet normal 0 0 0\nouter loop\n" + t.map { "vertex \(q[$0].x) \(q[$0].y) \(q[$0].z)\n" }.joined() + "endloop\nendfacet\n"
+                }
+            }
+        }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("ball-\(UUID().uuidString).stl")
+        try (text + "endsolid ball\n").write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let model = DocumentModel()
+        try #require(await model.importSTEP(from: file))
+        try await settle(model)
+        let id = try #require(model.printBodies.first?.id)
+        try #require(try #require(model.result?.body(id)).faceNames.count > 4000)  // (two triangles lie in one plane)
+        var c: SideComparison?
+        let took = ContinuousClock().measure { c = model.sideComparison(of: id) }
+        #expect(took < .seconds(8), "\(took)")
+        #expect(c?.sides.contains { $0.down.z < -0.999 && $0.contact > 300 } == true, "its one flat side is found: \(c?.sides ?? [])")
     }
 
     @Test func aLeanIsKeptAsText() {

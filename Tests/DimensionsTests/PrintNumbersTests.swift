@@ -22,7 +22,7 @@ import Testing
         model.printEstimator.pause = .zero
         model.printEstimator.presets = { .init(machine: "Bambu Lab P2S 0.4 nozzle", process: "0.20mm Standard @BBL P2S", filaments: ["Bambu PLA Basic @BBL P2S"]) }
         model.printEstimator.filamentPreset = { line, _ in line == "PETG HF" ? "Bambu PETG HF @BBL P2S" : nil }
-        model.printEstimator.slicer = { _, _ in
+        model.printEstimator.slicer = { _, _, _ in
             var e = PrintEstimate(seconds: 7200, grams: 120, supportGrams: 30)
             let line = GCodeToolpaths.parse("M83\n; CHANGE_LAYER\n; LAYER_HEIGHT: 0.2\n; LINE_WIDTH: 0.4\n; FEATURE: Support\nG1 X0 Y0 Z0.2\nG1 X10 E1")
             e.supports = [PrintSupports(object: "Body 1", corner: .zero, paths: line)]
@@ -87,7 +87,7 @@ import Testing
     @Test func bambuStudiosWarningsNameTheBodiesAsTheyAreCalledHere() async throws {
         let model = try await part()
         model.setWorkspace(.print)
-        model.printEstimator.slicer = { _, _ in
+        model.printEstimator.slicer = { _, _, _ in
             var e = PrintEstimate(seconds: 60, grams: 1, supportGrams: 0)
             e.warnings = ["It seems object Body 1 has floating regions.", "Body 12 is not here."]
             return e

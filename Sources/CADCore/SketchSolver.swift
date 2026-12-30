@@ -30,6 +30,10 @@ public enum SketchSolver {
     /// A solve gives up after this many accepted steps in a row that each reduce the squared error by less than this fraction.
     static let stallSteps = 5
     static let stallRatio = 1e-3
+    /// For big changes (see solveLocally): the solve doesn't hold back at its first step, and where a line runs into an arc it touches,
+    /// their shared point is told to be the touch point. That follows from the constraints, but only just: near the solution they
+    /// don't feel the point slide along the line, so it stays behind when the outline moves far, and a short side turns inside out.
+    @TaskLocal static var bold = false
 
     /// Solves `sketch` in place. `dimensionValues` maps dimension id -> value in base units (mm / rad).
     /// `soft` targets are weighted down so constraints win; with soft targets the result is a
@@ -184,7 +188,7 @@ public enum SketchSolver {
 
         var f = system.residuals(x)
         var iterations = 0
-        var lambda = 1e-3
+        var lambda = bold ? 1e-8 : 1e-3
         var crawling = 0
         solving: while iterations < 200, maxAbs(f) > tolerance, !x.isEmpty {
             iterations += 1
@@ -410,7 +414,7 @@ public enum SketchSolver {
             for d in s.dimensions {
                 guard let v = dimensionValues[d.id] else { continue }
                 currentOwner = d.id
-                addDimension(d.kind, v, me, s)
+                addDimension(d.kind, v, signed: d.signed == true, me, s)
             }
             currentOwner = nil
         }
@@ -449,6 +453,10 @@ public enum SketchSolver {
                     add {
                         let d = me.dir(line, $0)
                         return abs(vcross(d, me.p(center, $0) - me.p(ends.0, $0))) / max(vlen(d), 1e-12) - me.radius(circle, $0)
+                    }
+                    if SketchSolver.bold, let start = me.arcs[circle]?.start, let end = me.arcEnds[circle],
+                       let touch = [start, end].first(where: { $0 == ends.0 || $0 == ends.1 }) {
+                        add { let d = me.dir(line, $0); return vdot(d, me.p(touch, $0) - me.p(center, $0)) / max(vlen(d), 1e-12) }
                     }
                 } else if let ca = me.circleCenters[a], let cb = me.circleCenters[b] {
                     // External or internal tangency, whichever the current geometry is closer to.
@@ -505,7 +513,7 @@ public enum SketchSolver {
             }
         }
 
-        mutating func addDimension(_ k: SketchDimension.Kind, _ v: Double, _ me: System, _ s: Sketch) {
+        mutating func addDimension(_ k: SketchDimension.Kind, _ v: Double, signed: Bool, _ me: System, _ s: Sketch) {
             let x0 = me.initial
             switch k {
             case .distance(let a, let b): add { vlen(me.p(b, $0) - me.p(a, $0)) - v }
@@ -532,8 +540,8 @@ public enum SketchSolver {
                 add { me.rimGap(a, b, $0).map { sign * $0.gap(side) - v } ?? 0 }
             case .lineAngle(let l):
                 // The line's direction from the x-axis, less the value on the side it is on (above or below),
-                // wrapped to ±π: no second solution, and a long turn runs straight to the target.
-                let side: Double = me.dir(l, x0).y < 0 ? -1 : 1, target = side * Sketch.foldedAngle(v)
+                // wrapped to ±π: no second solution, and a long turn runs straight to the target. A value with a sign is the direction itself.
+                let side: Double = me.dir(l, x0).y < 0 ? -1 : 1, target = signed ? v : side * Sketch.foldedAngle(v)
                 add {
                     let u = me.dir(l, $0), d = atan2(u.y, u.x) - target
                     return atan2(sin(d), cos(d))
@@ -681,29 +689,48 @@ extension SketchSolver {
     /// ring, and only then everything. So typing a rounded corner's radius moves the arc and its
     /// two touch points, not the whole rectangle a little. Nothing changed: a plain solve.
     public static func solveLocally(_ sketch: inout Sketch, dimensionValues: [EntityID: Double]) -> SolveResult {
+        let chains = sketch.pinnedChains()
+        let result = solveLocallyOrInSteps(&sketch, dimensionValues: dimensionValues)
+        if result.status == .solved { for chain in chains { sketch.layOutHandles(of: chain) } }
+        return result
+    }
+
+    private static func solveLocallyOrInSteps(_ sketch: inout Sketch, dimensionValues: [EntityID: Double]) -> SolveResult {
         var direct = sketch
         let result = solveLocallyInOneGo(&direct, dimensionValues: dimensionValues)
         if result.status == .solved { sketch = direct; return result }
+        var turning: [(id: EntityID, from: Double, delta: Double)] = [], growing = turning
+        for d in sketch.dimensions {
+            guard let target = dimensionValues[d.id], let now = sketch.measure(d, near: target) else { continue }
+            if d.isAngle || d.isArcAngle || d.signed == true {
+                let delta = atan2(sin(target - now), cos(target - now))
+                if abs(delta) > 1e-9 { turning.append((d.id, now, delta)) }
+            } else if abs(target - now) > 1e-9 { growing.append((d.id, now, target - now)) }
+        }
         // A line that has to swing a long way (to the other side of another line, say 58° to -58°) can
         // stall halfway: take it in steps, each starting from the last, so it turns the short way round.
-        var stepped = sketch
-        var turning: [(id: EntityID, from: Double, delta: Double)] = []
-        for d in sketch.dimensions {
-            guard d.isAngle || d.isArcAngle, let target = dimensionValues[d.id], let now = sketch.measure(d.kind) else { continue }
-            let delta = atan2(sin(target - now), cos(target - now))
-            if abs(delta) > 1e-9 { turning.append((d.id, now, delta)) }
+        // Lengths that change a lot can stall too: a slot that gets longer and moves at once, with ends straight for less than a
+        // millimetre. A bold solve puts it there; else the lengths go in steps as well.
+        for changes in [turning, growing.isEmpty ? [] : turning + growing] where !changes.isEmpty {
+            if changes.count > turning.count {
+                var full = sketch
+                if $bold.withValue(true, operation: { solve(&full, dimensionValues: dimensionValues) }).status == .solved {
+                    let r = solve(&full, dimensionValues: dimensionValues)  // already there: reports the real freedom
+                    if r.status == .solved { sketch = full; return r }
+                }
+            }
+            var stepped = sketch
+            var last = result
+            let steps = 12
+            for k in 1...steps {
+                var values = dimensionValues
+                for c in changes { values[c.id] = c.from + c.delta * Double(k) / Double(steps) }
+                last = solveLocallyInOneGo(&stepped, dimensionValues: values)
+                if last.status != .solved { break }
+            }
+            if last.status == .solved { sketch = stepped; return last }
         }
-        guard !turning.isEmpty else { return result }
-        let steps = 12
-        var last = result
-        for k in 1...steps {
-            var values = dimensionValues
-            for t in turning { values[t.id] = t.from + t.delta * Double(k) / Double(steps) }
-            last = solveLocallyInOneGo(&stepped, dimensionValues: values)
-            if last.status != .solved { return result }
-        }
-        sketch = stepped
-        return last
+        return result
     }
 
     private static func solveLocallyInOneGo(_ sketch: inout Sketch, dimensionValues: [EntityID: Double]) -> SolveResult {
@@ -714,7 +741,7 @@ extension SketchSolver {
         }
         var moving = Set<EntityID>(), anchored = Set<EntityID>()
         for d in sketch.dimensions {
-            guard let target = dimensionValues[d.id], let now = sketch.measure(d.kind), abs(now - target) > 1e-9 else { continue }
+            guard let target = dimensionValues[d.id], let now = sketch.measure(d, near: target), abs(now - target) > 1e-9 else { continue }
             let anchors = sketch.anchorPoints(of: d.kind)
             // A size shared through Equal constraints (the four corners of a rounded rectangle) changes on every curve
             // that has it, so all of them move at once: held to the first alone, the rest could only follow by

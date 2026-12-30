@@ -29,21 +29,32 @@ public struct PrintEstimate: Equatable, Sendable {
     /// The names of what was sliced, as the file has them. Empty when Bambu Studio didn't say.
     public var objects: [String] = []
 
-    /// Which of the first `count` bodies ("Body 1", "Body 2"…) were not sliced: Bambu Studio leaves out what has no room on a plate, and
-    /// says nothing about it.
-    public func leftOut(of count: Int) -> [Int] {
-        guard !objects.isEmpty else { return [] }
-        let there = Set(objects.compactMap { $0.split(separator: " ").last.flatMap { Int($0) } })
-        return there.isEmpty ? [] : (0..<count).filter { !there.contains($0 + 1) }
-    }
-
     public init(seconds: Double, preparing: Double = 0, grams: Double, supportGrams: Double = 0, plates: Int = 1) {
         self.seconds = seconds; self.preparing = preparing; self.grams = grams; self.supportGrams = supportGrams; self.plates = plates
     }
 
+    /// Several plates that were sliced one by one, as one print.
+    public init(plates all: [PrintEstimate]) {
+        if all.count == 1 { self = all[0]; return }
+        self.init(seconds: 0, grams: 0, plates: all.count)
+        for e in all {
+            seconds += e.seconds
+            preparing += e.preparing
+            grams += e.grams
+            supportGrams += e.supportGrams
+            purgedGrams += e.purgedGrams
+            each.append(Plate(seconds: e.seconds, grams: e.grams))
+            if let changes = e.filamentChanges { filamentChanges = (filamentChanges ?? 0) + changes }
+            for w in e.warnings where !warnings.contains(w) { warnings.append(w) }
+            supports += e.supports
+            objects += e.objects
+        }
+    }
+
     /// Reads what Bambu Studio left in the folder it sliced into: its result.json, and each plate's G-code for the supports. Nil when
-    /// the result has no time or weight in it.
-    public init?(slicedIn folder: URL) {
+    /// the result has no time or weight in it. `placed`: what was on the plate and where, for when Bambu Studio was told to leave everything
+    /// where it is: it doesn't list the objects then.
+    public init?(slicedIn folder: URL, placed: [SlicedObject] = []) {
         guard let data = try? Data(contentsOf: folder.appendingPathComponent("result.json")),
               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let sliced = json["sliced_plates"] as? [[String: Any]], !sliced.isEmpty else { return nil }
@@ -63,7 +74,8 @@ public struct PrintEstimate: Equatable, Sendable {
             if let paths = try? GCodeToolpaths(contentsOf: gcode) {
                 // Of what ends up in the parts and their supports: what is flushed for another colour is no support.
                 supportGrams += filaments.reduce(0) { $0 + ($1["main_used_g"] as? Double ?? $1["total_used_g"] as? Double ?? 0) } * paths.supportShare
-                supports += paths.supports(of: (plate["objects"] as? [[String: Any]] ?? []).compactMap(SlicedObject.init))
+                let listed = (plate["objects"] as? [[String: Any]] ?? []).compactMap(SlicedObject.init)
+                supports += paths.supports(of: listed.isEmpty ? placed : listed)
             }
             let warning = (plate["warning_message"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if !warning.isEmpty, !warnings.contains(warning) { warnings.append(warning) }

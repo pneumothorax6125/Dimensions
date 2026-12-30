@@ -131,14 +131,23 @@ struct PrintToolbar: View {
     /// now, it is the slicer's weight, as in Print's panel. Else it is the bodies alone, and says so: with supports and filament changes a
     /// print can take many times that.
     static func statusText(_ model: DocumentModel, estimate: PrintEstimator.Status? = nil) -> String {
-        guard let own = model.filamentGrams() else { return "Nothing to print yet" }
-        func words(_ grams: Double, _ filament: String) -> String {
-            "About \(PrintCheckPanel.gramsText(grams)) of \(filament)" + (PrintCheckPanel.costText(grams).map { ", \($0)" } ?? "")
+        guard let words = statusWords(model, estimate: estimate) else { return "Nothing to print yet" }
+        return words.weight + words.rest
+    }
+
+    /// The same words in two parts, for the pill that shows them: the grams and the filament, which it says large, and what comes after
+    /// (the cost, "parts only"). Nil with nothing to print.
+    static func statusWords(_ model: DocumentModel, estimate: PrintEstimator.Status? = nil) -> (weight: String, rest: String)? {
+        guard let own = model.filamentGrams() else { return nil }
+        func words(_ grams: Double, _ filament: String) -> (weight: String, rest: String) {
+            ("About \(PrintCheckPanel.gramsText(grams)) of \(filament)", PrintCheckPanel.costText(grams).map { ", \($0)" } ?? "")
         }
         switch estimate ?? model.estimateStatus {
         case .ready(let e): return words(e.grams, model.weighedFilament)
-        case .working: return "Slicing…"
-        case .idle, .failed: return words(own, model.filamentLabel) + ", parts only"
+        case .working: return ("Slicing…", "")
+        case .idle, .failed:
+            let parts = words(own, model.filamentLabel)
+            return (parts.weight, parts.rest + ", parts only")
         }
     }
 

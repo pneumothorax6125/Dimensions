@@ -51,12 +51,14 @@ import simd
         #expect(SideCompare.best([lean, flat]) == flat)
     }
 
-    @Test func platesAreSaidAsDrawnAndAsPacked() {
-        var e = PrintEstimate(seconds: 60, grams: 1, plates: 2)
-        #expect(FilamentRows.platesText(e, laid: 2) == "2")
-        #expect(FilamentRows.platesText(e, laid: 3) == "2 as Bambu Studio packs them, 3 here")
-        e.plates = 1
-        #expect(FilamentRows.platesText(e, laid: 1) == nil)
+    /// (That there are as many as are drawn: PrintPlatesTests.)
+    @Test func platesSlicedOneByOneAddUp() {
+        var a = PrintEstimate(seconds: 60, preparing: 20, grams: 1, supportGrams: 0.5), b = PrintEstimate(seconds: 90, preparing: 20, grams: 2)
+        a.warnings = ["Same."]; b.warnings = ["Same.", "Other."]; b.filamentChanges = 3
+        let both = PrintEstimate(plates: [a, b])
+        #expect(both.plates == 2 && both.seconds == 150 && both.preparing == 40 && both.grams == 3 && both.supportGrams == 0.5 && both.filamentChanges == 3)
+        #expect(both.each == [.init(seconds: 60, grams: 1), .init(seconds: 90, grams: 2)] && both.warnings == ["Same.", "Other."])
+        #expect(PrintEstimate(plates: [a]) == a)
     }
 }
 #endif

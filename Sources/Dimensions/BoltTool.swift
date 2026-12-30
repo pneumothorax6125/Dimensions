@@ -353,6 +353,13 @@ struct BoltInspector: View {
                 Toggle("Washer", isOn: binding(\.washer, bolt.washer ? "Remove Washer" : "Add Washer"))
                     .help("Under the head, and under a nut that sits on the surface. A flat head has none")
             }
+            Picker("Holds the parts", selection: Binding(get: { bolt.turns == true }, set: { on in
+                edit.update(on ? "Let Parts Turn on Bolt" : "Tighten Bolt") { $0.turns = on ? true : nil }
+            })) {
+                Text("Tight").tag(false)
+                Text("Turns").tag(true)
+            }
+            .help("Tight: the bolt clamps the parts together. Turns: the parts can turn on it, as on a hinge. Strength tests go by this")
             if !bolt.drills {
                 Button("Turn Around") { edit.update("Turn Bolt Around") { $0.flipped.toggle() } }
                     .help("Put the head at the other end of the hole")

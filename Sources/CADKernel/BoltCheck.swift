@@ -1,6 +1,6 @@
 // The bolt check: whether every bolt in the finished design goes through its hole, reaches what holds it, sits as deep as it should, and
-// has nothing in its way. It measures the bodies as they stand at the end of the timeline, so a part moved or filled after the bolt went
-// in is found too. How tight a bolt is in the real print can't be told from the design, nor whether a screwdriver reaches it.
+// has nothing in its way, its tool included. It measures the bodies as they stand at the end of the timeline, so a part moved or filled
+// after the bolt went in is found too. How tight a bolt is in the real print can't be told from the design.
 //
 // As in BoltBuilder, everything is a depth along the bolt's axis: 0 where its length starts (under the head; its top, for a flat one).
 // Copyright © 2026 pneumothorax6125
@@ -29,6 +29,8 @@ public struct BoltFit: Sendable, Equatable {
         case headLoose, standsOut
         /// Something is where the head, the nut or a washer is.
         case inTheWay
+        /// A part it holds stands over the head or the nut: no straight way in for it and its tool.
+        case noTool
         /// Cut, joined or resized after it was added, so what it was made as no longer says anything.
         case unchecked
     }
@@ -82,6 +84,8 @@ extension RegenResult {
 public enum BoltCheck {
     /// Overlaps smaller than this (mm³) are two faces that touch.
     private static let touching = 0.2
+    /// How far out of the head there has to be room, mm: about a screwdriver's shaft.
+    private static let toolLength = 100.0
 
     /// A bolt, washer or nut as it stands in the design. A mirrored bolt and nut are one body, so `body` need not be its own.
     private struct Part {
@@ -188,6 +192,24 @@ public enum BoltCheck {
             say(.inTheWay, "\(same) is in the way of \(fit.name).", "Move them further apart.", [other.body])
         }
 
+        // A straight way in for the bolt and its tool, and for the nut. Only the parts it holds count: any other can be put on afterwards.
+        let holds = try parts.filter { p in try !pieces(p.body, axis.cylinder(size.clearance + 1.2, seat, max(tip, seat + 0.1), "check.held"), axis).isEmpty }
+        func wayIn(_ width: Double, _ from: Double, _ to: Double, _ what: String, _ tool: String) throws {
+            let way = try axis.cylinder(width - 0.4, min(from, to), max(from, to), "check.way")
+            for p in holds where !fit.issues.contains(where: { $0.bodies.contains(p.id) && ($0.code == .inTheWay || $0.code == .headLoose || $0.code == .blocked) }) {
+                let met = try pieces(p.body, way, axis).filter { $0.volume > touching }
+                guard let room = met.map({ from > to ? from - $0.hi : $0.lo - from }).min() else { continue }
+                say(.noTool, room < 0.1 ? "\(name(p.id)) closes off \(what)." : "\(name(p.id)) leaves only \(mm(room)) mm over \(what).",
+                    "\(tool) can't come in straight. Move the bolt, or make a hole in line with it.", [p.id])
+            }
+        }
+        try wayIn(head.width, top - 0.05, top - 0.05 - toolLength, "the head of \(fit.name)", "The bolt and its key or screwdriver")
+        if let nut, info.made.nut != .squareSlot {
+            let from = nut.depth + nutHeight / 2 + 0.05
+            // It is held with the fingers or a spanner from the side: room to slip it on is enough.
+            try wayIn(size.nutWidth, from, from + nutHeight + 5, "the nut on \(fit.name)", "The nut")
+        }
+
         // How the head sits. What it lies on is a thin slice of the parts just under it.
         let wide = (flat ? head.width : underHead ? size.washerDiameter : head.width) / 2
         func filled(_ slice: KBody) throws -> Double { try parts.reduce(0) { try $0 + pieces($1.body, slice, axis).reduce(0) { $0 + $1.volume } } }
@@ -291,21 +313,25 @@ public enum BoltCheck {
         guard !nut, info.made.nut == nil else { return nil }
         // Wide enough to see round an insert's hole.
         let around = max(size.clearance, size.insert?.diameter ?? 0) / 2 + 0.6
+        /// A hole that was there says itself what it is for: how wide it is where the bolt goes in.
+        func hold(in span: BoltBuilder.Span) -> BoltHold {
+            let entry = max(span.lo, seat)
+            let hole = 2 * (span.points.filter { $0.depth > entry - 0.1 && $0.depth < entry + size.diameter }.map(\.radius).min() ?? size.clearance / 2)
+            // A hole of the Bolt Fit Test is up to 0.2 mm off the standard one, and the bolt need not know of it.
+            let forInsert = size.insert.map { abs($0.diameter - hole) < 0.25 && abs($0.diameter - hole) < abs(size.clearance - hole) } ?? false
+            return hole < size.diameter - 0.05 ? .plastic : forInsert ? .insert : .passes
+        }
         var last: BoltBuilder.Span?, end = seat
         for s in try BoltBuilder.spans(axis, radius: around, parts) where s.hi > seat + 0.05 {
             guard s.lo <= end + BoltBuilder.stackGap || s.lo < tip else { break }
+            // What stands beyond the tip has no part in it, where the bolt is held before that already.
+            if s.lo >= tip - 0.01, let last, hold(in: last) != .passes { break }
             if s.hi > end || last == nil { last = s }
             end = max(end, s.hi)
         }
         guard let last else { return nil }
         let entry = max(last.lo, seat)
-        guard info.made.inHole else { return Grip(hold: info.made.hold, body: last.body, entry: entry, end: last.hi) }
-        // A hole that was there says itself what it is for: how wide it is where the bolt goes in.
-        let hole = 2 * (last.points.filter { $0.depth > entry - 0.1 && $0.depth < entry + size.diameter }.map(\.radius).min() ?? size.clearance / 2)
-        // A hole of the Bolt Fit Test is up to 0.2 mm off the standard one, and the bolt need not know of it.
-        let forInsert = size.insert.map { abs($0.diameter - hole) < 0.25 && abs($0.diameter - hole) < abs(size.clearance - hole) } ?? false
-        let hold: BoltHold = hole < size.diameter - 0.05 ? .plastic : forInsert ? .insert : .passes
-        return Grip(hold: hold, body: last.body, entry: entry, end: last.hi)
+        return Grip(hold: info.made.inHole ? hold(in: last) : info.made.hold, body: last.body, entry: entry, end: last.hi)
     }
 
     /// The surface round the head: how deep the parts' top is on a ring just outside it, in the middle of what is found all round. Nil when

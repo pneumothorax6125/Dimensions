@@ -46,6 +46,48 @@ import CKernel
         #expect(o.material.name == "PLA")
     }
 
+    /// A weight on one place of a long face ("3 kg, 100 mm from the wall") could not be said: it was spread over all of the face.
+    static func spotted(at x: Double, width: Double = 8) throws -> (setup: StressSetup, body: KBody) {
+        let (body, held, _) = try bar(100, 10, 10)
+        let m = try body.tessellate()
+        let top = (0..<m.triangleFace.count).first { t in
+            (0..<3).allSatisfy { k in abs(Double(m.positions[Int(m.indices[3 * t + k]) * 3 + 2]) - 10) < 1e-4 }
+        }!
+        var setup = setup(held, m.faceNames[Int(m.triangleFace[top])], kg: 1)
+        setup.pushes[0].spread = .spot
+        setup.pushes[0].at = SIMD3(x, 0, 10)
+        setup.pushes[0].width = width
+        return (setup, body)
+    }
+
+    @Test func aWeightAtOnePlaceBendsByTheFormula() throws {
+        for reach in [40.0, 60, 90] {
+            let (setup, body) = try Self.spotted(at: reach - 50)
+            let o = try StressRun.run(setup, body: body, filament: "PLA Basic")
+            // F a² (3 L − a) / (6 E I), plus the shear up to the weight, F a / (κ G A).
+            let formula = 9.81 * reach * reach * (300 - reach) / (6 * 2580 * 833.333) + 9.81 * reach / (0.87 * 948.5 * 100)
+            let solver = Self.tip(o, atX: 50)
+            print("VERIFY a weight \(reach) mm from the wall: formula \(formula), solver \(solver)")
+            #expect(abs(solver - formula) < 0.03 * formula, "\(solver) mm, \(formula) mm by hand")
+        }
+    }
+
+    /// Pushed 1 mm at a place, that place moves 1 mm, not the middle of the whole face.
+    @Test func aPushByADistanceAtOnePlaceMovesThatPlace() throws {
+        var (setup, body) = try Self.spotted(at: 40)
+        setup.pushes[0].unit = .millimeters
+        setup.pushes[0].amount = 1
+        let o = try StressRun.run(setup, body: body, filament: "PLA Basic")
+        let there = o.mesh.nodes.indices.filter { abs(o.mesh.nodes[$0].x - 40) < 2 && abs(o.mesh.nodes[$0].z - 10) < 1e-6 }
+        let moved = -there.map { o.result.displacement[$0].z }.reduce(0, +) / Double(there.count)
+        #expect(abs(moved - 1) < 0.04, "\(moved) mm")
+    }
+
+    @Test func aWeightBesideItsFaceIsSaid() throws {
+        let (setup, body) = try Self.spotted(at: 80)
+        #expect(throws: StressError.besideItsFace) { try StressRun.run(setup, body: body, filament: nil) }
+    }
+
     @Test func aThinPlateIsNotTooStiff() throws {
         let (body, held, pushed) = try Self.bar(80, 20, 1.6)
         let o = try StressRun.run(Self.setup(held, pushed, kg: 0.02), body: body, filament: nil)
@@ -142,7 +184,9 @@ import CKernel
         #expect(StressPanel.estimateLine(o).contains("TPU differs a lot between makes"))
 
         let heavy = try StressPanel.answer(StressRun.run(Self.setup(held, pushed, kg: 1), body: body, filament: "TPU 95A"), longTerm: false)
-        #expect(heavy.verdict == "Bends a lot" && heavy.value == nil && heavy.tone == .caution, "\(heavy)")
+        // Followed as it bends, so it says how far. (The straight line says 12.4 mm.)
+        #expect(heavy.verdict == "Bends a lot" && heavy.value == "12 mm" && heavy.tone == .caution, "\(heavy)")
+        #expect(!heavy.line.contains("further than this test can work out"))
     }
 
     /// A weight on a held face goes straight into the hold: the part feels nothing and the margin came out in the trillions.

@@ -8,7 +8,10 @@ import simd
 
 public struct KernelError: Error, CustomStringConvertible, Sendable {
     public var message: String
+    public init(message: String) { self.message = message }
     public var description: String { message }
+    /// A file was refused because it would have had a hole: the message names the face, and that is worth showing as it is.
+    public var isOpenMesh: Bool { message.contains("can't be cut into triangles") }
     static func last(_ context: String) -> KernelError {
         let msg = String(cString: sk_last_error())
         return KernelError(message: msg.isEmpty ? context : "\(context): \(msg)")
@@ -503,20 +506,29 @@ public final class KBody: @unchecked Sendable {
     }
 
     /// Cuts a thread into a round face (see sk_thread); `length` nil = the whole face.
+    /// `starts`: ridges side by side. `form`: a trapezoid's slopes and depth; `offset`: how much larger than nominal `majorDiameter` is on
+    /// the radius, which a trapezoid keeps clear on its slopes too.
     public func thread(face: String, majorDiameter: Double, pitch: Double, length: Double?, flipped: Bool, leftHanded: Bool,
-                       linedUp: Bool = true, featureID: String) throws -> KBody {
-        try KBody.wrap(sk_thread(handle, face, majorDiameter, pitch, length ?? 0, flipped, leftHanded, linedUp, featureID), "thread")
+                       linedUp: Bool = true, starts: Int = 1, form: ThreadFeature.Form? = nil, offset: Double = 0, featureID: String) throws -> KBody {
+        try threads(faces: [face], majorDiameters: [majorDiameter], pitches: [pitch], length: length, flipped: flipped, leftHanded: leftHanded,
+                    linedUp: linedUp, starts: starts, forms: [form], offsets: [offset], featureID: featureID)
     }
 
     /// Cuts threads into several round faces of this body at once (see sk_thread_many): much quicker than one face after
     /// the other, but it fails when the threads would reach each other. The first face's new faces are named after
     /// `featureID`, the others' "<featureID>.2", "<featureID>.3"...
     public func threads(faces: [String], majorDiameters: [Double], pitches: [Double], length: Double?, flipped: Bool,
-                        leftHanded: Bool, linedUp: Bool = true, featureID: String) throws -> KBody {
+                        leftHanded: Bool, linedUp: Bool = true, starts: Int = 1, forms: [ThreadFeature.Form?] = [], offsets: [Double] = [],
+                        featureID: String) throws -> KBody {
         precondition(faces.count == majorDiameters.count && faces.count == pitches.count)
+        // Slope, depth and offset of each face's thread; a depth of 0 is the 60° shape.
+        let shapes = faces.indices.flatMap { i -> [Double] in
+            guard forms.indices.contains(i), let form = forms[i] else { return [0, 0, 0] }
+            return [form.flank, form.depth, offsets.indices.contains(i) ? offsets[i] : 0]
+        }
         return try withCStrings(faces) {
             try KBody.wrap(sk_thread_many(handle, Int32(faces.count), $0, majorDiameters, pitches, length ?? 0, flipped,
-                                          leftHanded, linedUp, featureID), "thread")
+                                          leftHanded, linedUp, Int32(starts), shapes, featureID), "thread")
         }
     }
 
@@ -724,6 +736,21 @@ public final class KBody: @unchecked Sendable {
         return try exactDistance(piece, to: other, otherPiece)
     }
 
+    /// Where this body and another come nearest, when that is less than `gap` mm: quick, from what is drawn, then brought onto the true faces.
+    /// Nil when they are further apart, or when it can't be told that way.
+    public func nearest(to other: KBody, within gap: Double) -> KDistance? {
+        guard let a = bounds, let b = other.bounds, simd_reduce_max(simd_max(a.min - b.max, b.min - a.max)) < gap,
+              let d = drawnDistance(to: other), d.distance < gap else { return nil }
+        return d
+    }
+
+    /// At least how far this body and another are apart, from what is drawn alone (each within 0.05 mm of the real thing): a hundred times
+    /// quicker than the true distance. Nil when it can't be told that way. It doesn't say whether one is inside the other.
+    public func drawnRoom(to other: KBody) -> Double? {
+        guard let a = searchTree(), let b = other.searchTree(), let d = MeshGap.nearest(a, b, slack: 0).first?.distance else { return nil }
+        return d - 0.1
+    }
+
     /// The edges that are neither straight nor round: a thread's, a gear tooth's. The exact distance takes every two of them in turn, most of a
     /// second each.
     private var twistedEdges: Int {
@@ -807,6 +834,17 @@ public final class KBody: @unchecked Sendable {
     /// Quicker than `volume <= 1e-9` for a body with many faces, which is all it is used for.
     public var isEmpty: Bool { (try? memoized("isEmpty") { sk_body_is_empty(handle) }) ?? true }
     public var isValid: Bool { (try? memoized("isValid") { sk_body_is_valid(handle) }) ?? false }
+    /// Where it only touches itself along a line, if it does: nothing to the kernel's own check, and nothing a printer can make.
+    public var selfTouch: SIMD3<Double>? {
+        (try? memoized("selfTouch") { () throws -> SIMD3<Double>? in
+            let m = try viewMesh()
+            return SelfTouch.place(
+                positions: stride(from: 0, to: m.positions.count, by: 3).map { SIMD3(Double(m.positions[$0]), Double(m.positions[$0 + 1]), Double(m.positions[$0 + 2])) },
+                triangles: stride(from: 0, to: m.indices.count, by: 3).map { SIMD3(m.indices[$0], m.indices[$0 + 1], m.indices[$0 + 2]) })
+        }) ?? nil
+    }
+    /// A shape that can be printed, exported and tested: valid, and not only touching itself somewhere.
+    public var isSound: Bool { isValid && selfTouch == nil }
     public var bounds: (min: SIMD3<Double>, max: SIMD3<Double>)? {
         try? memoized("bounds") { () throws -> (min: SIMD3<Double>, max: SIMD3<Double>) in
             var b = [Double](repeating: 0, count: 6)
@@ -921,6 +959,8 @@ public struct Mesh: Sendable {
     public var segmentEdge: [UInt32]   // edge index per segment
     public var faceNames: [String]
     public var edgeNames: [String]
+    /// A face the triangles don't cover: fine to look at, but a file made of the mesh would have a hole there.
+    public var openFace: String?
 
     public static let empty = Mesh(positions: [], normals: [], indices: [], triangleFace: [], segments: [],
                                    segmentEdge: [], faceNames: [], edgeNames: [])
@@ -943,6 +983,7 @@ public struct Mesh: Sendable {
         segmentEdge = array(s.segmentEdge, Int(s.segmentCount))
         self.faceNames = faceNames
         self.edgeNames = edgeNames
+        if s.openFace > 0, Int(s.openFace) <= faceNames.count { openFace = faceNames[Int(s.openFace) - 1] }
     }
 }
 

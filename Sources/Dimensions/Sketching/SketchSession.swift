@@ -503,7 +503,20 @@ final class SketchSession {
     private(set) var gearDefaults = SketchGearDef()
     /// The next gear starts with the sizes of one drawn before.
     func startGears(like gear: SketchGearDef) {
-        gearDefaults = SketchGearDef(teeth: gear.teeth, module: gear.module, pressureAngle: gear.pressureAngle, backlash: gear.backlash, bore: gear.bore)
+        gearDefaults = SketchGearDef(teeth: gear.teeth, module: gear.module, pressureAngle: gear.pressureAngle, backlash: gear.backlash, bore: gear.bore,
+                                     inside: gear.inside ?? false)
+    }
+    /// The teeth stand inside a ring: the gear drawn is the hole in it. A ring has no bore.
+    var gearInside: Bool {
+        get { gearShown.inside ?? false }
+        set {
+            func apply(_ g: inout SketchGearDef) { g.inside = newValue ? true : nil; if newValue { g.bore = "0 mm" } }
+            apply(&gearDefaults)
+            guard let i = sketch.gears.firstIndex(where: { $0.id == gearActive }) else { return }
+            if gearBackup == nil { gearBackup = sketch }
+            apply(&sketch.gears[i])
+            message = sketch.refreshGenerated(parameters)[sketch.gears[i].id]
+        }
     }
     /// The gear the Gear tool's fields are changing: the one just placed, or one clicked in Select.
     private(set) var gearActive: EntityID?

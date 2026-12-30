@@ -36,6 +36,17 @@ import Testing
             }
             return
         }
+        // PART_STL=folder: only an STL of every finished body, and whether each mesh the app makes of it covers every face.
+        if let folder = Self.environment["PART_STL"] {
+            for (n, b) in Regenerator.regenerate(doc, cache: cache).bodies.enumerated() {
+                let open = try [(0.05, 0.35), (0.05, 0.12), (0.02, 0.35)].compactMap { try b.body.tessellate(linearDeflection: $0.0, angularDeflection: $0.1).openFace }
+                let file = URL(fileURLWithPath: folder).appendingPathComponent("\(n).stl")
+                var said = "ok"
+                do { try KBody.exportSTL([b.body], to: file) } catch { said = "\(error)" }
+                print("PROBE \(n) \(b.name) \(String(format: "%.2f", b.body.volume)) open \(open) | \(said)")
+            }
+            return
+        }
         for n in 1...doc.features.count {
             doc.rollback = n
             let r = Regenerator.regenerate(doc, cache: cache), f = doc.features[n - 1]

@@ -257,7 +257,13 @@ enum AITools {
                 been saved needs path: an absolute path for a new .dimensions file in a folder that exists; it then becomes the part's file. \
                 Never saves over another file. Ask the user where they keep their parts if you do not know.
 
-                Arguments: document_id (optional, see list_documents); path (optional: absolute path, ".dimensions" is added if missing).
+                macOS also saves a changed part by itself, after about 15 seconds, into the file it has. So to keep a version and go on \
+                with another, save under the new name BEFORE making the change. If it is too late for that, saved_version: true writes the \
+                version that was last saved on purpose to a new file at path; the open part and its own file stay as they are.
+
+                Arguments: document_id (optional, see list_documents); path (optional: absolute path, ".dimensions" is added if missing); \
+                saved_version (optional, true: see above; needs path); of (optional, with saved_version: an earlier file of this part; \
+                default the file it has now).
 
                 Returns {success, document_id, message, path}. Fails with INVALID_ARGUMENTS (no path for a new part, a file already there, a \
                 folder that does not exist) or INTERNAL_ERROR (the window was not found).
@@ -265,11 +271,17 @@ enum AITools {
                 inputSchema: object([
                     "document_id": documentID,
                     "path": ["type": "string", "description": "Absolute path of the .dimensions file to save as."],
+                    "saved_version": ["type": "boolean", "description": "Write the version last saved on purpose to path, instead of saving the part."],
+                    "of": ["type": "string", "description": "With saved_version: absolute path of an earlier file of this part."],
                 ], []),
                 readOnly: false, destructive: false, idempotent: true,
                 handler: { args in
                     let a = AIArguments(args)
-                    try a.rejectUnknown(["document_id", "path"], in: "save_document")
+                    try a.rejectUnknown(["document_id", "path", "saved_version", "of"], in: "save_document")
+                    if try a.bool("saved_version") == true {
+                        return try JSONValue(encoding: try await service.writeSavedVersion(documentID: try a.string("document_id"), of: try a.string("of"),
+                                                                                           path: try a.string("path")))
+                    }
                     return try JSONValue(encoding: try await service.saveDocument(documentID: try a.string("document_id"), path: try a.string("path")))
                 }),
 
@@ -526,17 +538,23 @@ enum AITools {
                   optional corner_radius. A corner_radius of exactly half the shorter side makes a slot (stadium), which is how to draw a \
                   key ring's rounded plate. Dimensions: <id>.width, <id>.height, <id>.radius (not for a slot), <id>.x, <id>.y (the center, or the corner).
                 - circle: center, and exactly one of diameter or radius. Dimensions: <id>.diameter (or .radius), <id>.x, <id>.y. Use it for holes.
-                - polygon: center, radius (to the corners), sides (3–64), optional rotation (degrees).
+                - ellipse: a true oval: center (default the origin), width (over all, along the sketch's x) and height (along its y). \
+                  Dimensions: <id>.half_width, <id>.half_height, <id>.x, <id>.y.
+                - polygon: center, radius (to the corners), sides (3–64), optional rotation (degrees or an expression; the first corner's turn from the x-axis, \
+                kept as the dimension "<id>.rotation").
                 - line: from, to. polyline: points (a list of positions), closed (default false). arc: from, through, to (three points on it).
                 - spline: points (a list of positions the smooth curve passes through), closed (default false: true comes back round to the \
                   first point). Use it for any organic outline (a sole, a leaf, a handle) instead of many short lines: a curve traced with \
-                  dozens of short straight pieces cannot be rounded (fillet) or chamfered, a spline can. 8 to 40 points are enough.
+                  dozens of short straight pieces cannot be rounded (fillet) or chamfered, a spline can. 8 to 40 points are enough. \
+                  Points written with parameters keep following them, and the curve stays smooth. Dimensions then: <id>.p1.x, <id>.p1.y, …
                 - text: text, at, height (cap height, default 5 mm), optional font (PostScript name, default Helvetica-Bold), angle, and \
                   anchor: "start" (default: at is where the baseline begins) or "center" (at is the middle of the letters, which is how to \
                   centre a name on a plate). Dimensions: <id>.x, <id>.y (where it starts), <id>.height (its size, via modify_feature).
                 - gear: a real involute gear to extrude: teeth, module (the size of the teeth; gears that mesh share it), optional center, \
-                  bore (shaft hole diameter), backlash (play, about 0.1–0.2 for printed gears), pressure_angle (default 20). Two gears mesh \
-                  with their middles module × (teeth1 + teeth2) / 2 apart. Change it later as <id>.teeth, <id>.module…
+                  bore (shaft hole diameter), backlash (play, 0.2 on both gears for printed ones), pressure_angle (default 20). Two gears mesh \
+                  with their middles module × (teeth1 + teeth2) / 2 apart. inside: true draws the hole of a ring with its teeth inside (a \
+                  planetary ring; cut it out of a disc); the gear in it runs module × (ring teeth − teeth) / 2 from its middle. A gear's \
+                  first tooth, and a ring's first space, is on the +x axis. Change it later as <id>.teeth, <id>.module…
 
                 Closed shapes make profiles: the regions you can extrude. Where shapes overlap or sit inside each other the regions are split, \
                 so a circle inside a plate makes the plate a profile with a hole and the circle's disc a profile of its own. Letters are \
@@ -555,10 +573,11 @@ enum AITools {
                     "add": ["type": "array", "description": "Shapes to draw.", "items": [
                         "type": "object",
                         "properties": [
-                            "type": ["type": "string", "enum": ["rectangle", "circle", "polygon", "line", "polyline", "spline", "arc", "text", "gear"]],
+                            "type": ["type": "string", "enum": ["rectangle", "circle", "ellipse", "polygon", "line", "polyline", "spline", "arc", "text", "gear"]],
                             "id": ["type": "string"],
                             "teeth": ["type": ["integer", "string"], "description": "A gear's number of teeth (or an expression)."],
                             "module": quantity("A gear's module."), "bore": quantity("A gear's shaft hole."), "backlash": quantity("A gear's play."),
+                            "inside": ["type": "boolean", "description": "A gear: the hole of a ring with its teeth inside (default false)."],
                             "pressure_angle": ["type": ["number", "string"], "description": "A gear's pressure angle, degrees (default 20)."],
                             "center": position("Where the middle is."), "corner": position("A rectangle's lower left corner."),
                             "width": quantity("A rectangle's width."), "height": quantity("A rectangle's height, or a text's cap height."),
@@ -735,8 +754,9 @@ enum AITools {
                 post gets its hole too); size (default M3 on a face: \(BoltSize.all.map(\.name).joined(separator: ", "))); head: "socket" \
                 (default), "button", "flat" (sinks level), "hex"; sunk (true: the head sits in a counterbore); length (mm, one that is sold; \
                 default automatic); washer (true/false); nut: "surface", "hex_pocket" or "square_slot" (default none); hold, without a nut: \
-                "passes", "plastic" (cuts its thread in the plastic) or "insert" (a heat-set insert); fit "tight" (default) or "slip"; flipped \
-                (in a hole: come from the other side); name, id, expected_revision.
+                "passes", "plastic" (cuts its thread in the plastic) or "insert" (a heat-set insert); fit "tight" (default) or "slip"; joint: \
+                "tight" (default: the parts are clamped together) or "turns" (a hinge or pivot: the parts turn on the bolt; strength tests go by \
+                this); flipped (in a hole: come from the other side); name, id, expected_revision. modify_feature changes joint later.
 
                 Changes the document (one undo step). Returns {success, document_id, revision, message, feature, changes, bodies}. Fails with \
                 INVALID_ARGUMENTS (no such size, or no bolt fits the hole), FEATURE_NOT_FOUND, REBUILD_FAILED (nothing for it to hold, or \
@@ -754,6 +774,7 @@ enum AITools {
                     "nut": ["type": "string", "enum": ["surface", "hex_pocket", "square_slot"], "description": "Add a nut on the far side, in a pocket or in a slot from the side."],
                     "hold": ["type": "string", "enum": ["passes", "plastic", "insert"], "description": "What the bolt holds in without a nut."],
                     "fit": ["type": "string", "enum": ["tight", "slip"], "description": "How the nut sits in its pocket (default tight)."],
+                    "joint": ["type": "string", "enum": ["tight", "turns"], "description": "Whether the bolt clamps the parts together (default) or they turn on it."],
                     "flipped": ["type": "boolean", "description": "In a hole: put the head at the other end."],
                     "name": ["type": "string", "description": "A name for the feature (default Bolt1…)."],
                     "id": ["type": "string", "description": "Your own id for the feature: 1–40 letters, digits, _ or -."],
@@ -1270,8 +1291,12 @@ enum AITools {
                 themselves, so a screw drawn in its nut fits it. Also \
                 length (optional: how far along the face; default all of it); flipped (start from the other end); left_handed; \
                 tolerance (optional, for 3D printing: how much larger the thread is modelled than nominal; a share of the diameter, or mm \
-                with tolerance_unit "mm"; negative makes it smaller; a nut thread wants a positive offset around 2–4 %); name, id, \
-                expected_revision.
+                with tolerance_unit "mm"; negative makes it smaller; left out, a nut's thread gets the gap that slides on this printer); \
+                starts (optional, default 1: how many ridges run side by side, a pitch apart; one turn then moves the screw starts × pitch); \
+                shape (optional: "pointed" (default, 60 degrees) or "trapezoid", for jacks, lead screws, feet and clamps; the gap is the same \
+                on its slopes as on its crests), with flank_angle (degrees from square to the axis, default 15, the standard Tr thread; 35 or \
+                more prints standing up without supports) and depth (mm, default half the pitch); both parts of a pair get the same; name, \
+                id, expected_revision.
 
                 Changes the document (one undo step). Returns {success, document_id, revision, message, feature, changes, bodies}. Fails with \
                 FEATURE_NOT_FOUND, INVALID_ARGUMENTS (not a round face, unknown size), REBUILD_FAILED (the size does not fit that face; the \
@@ -1289,6 +1314,10 @@ enum AITools {
                     "left_handed": ["type": "boolean", "description": "Left-hand thread."],
                     "tolerance": ["type": ["number", "string"], "description": "Printing offset: percent of the diameter (default) or mm."],
                     "tolerance_unit": ["type": "string", "enum": ["percent", "mm"], "description": "Unit of tolerance (default percent)."],
+                    "starts": ["type": "integer", "description": "Ridges side by side (default 1); one turn moves it starts × pitch."],
+                    "shape": ["type": "string", "enum": ["pointed", "trapezoid"], "description": "The ridges' shape (default pointed, 60 degrees)."],
+                    "flank_angle": ["type": ["number", "string"], "description": "A trapezoid's slopes, degrees from square to the axis (default 15)."],
+                    "depth": quantity("How deep a trapezoid thread goes (default half the pitch)."),
                     "name": ["type": "string", "description": "A name for the feature (default Thread1…)."],
                     "id": ["type": "string", "description": "Your own id for the feature: 1–40 letters, digits, _ or -."],
                     "expected_revision": expectedRevision,
@@ -1948,6 +1977,8 @@ enum AITools {
                 along that axis; default the middle of what is shown), cut_away ("positive" or "negative": which side to remove; default the \
                 side facing the camera, so you see the cut face)}. Use it to check wall thickness, internal cavities, a snap fit or a thread; \
                 the cut face is hatched. The picture is the same view otherwise: choose a view that looks along the cut.
+                - close_up (optional): {at: [x, y, z], size: mm} shows one place from near by, size mm across the longer side of the \
+                picture: a gap, a thread, a snap fit. With section, to judge a fit.
                 - sketches (optional): a list of sketch ids to draw as thin lines, hidden ones too (a sketch is hidden once an extrude has \
                 used it). Use it to see where a path or a profile lies.
 
@@ -1968,12 +1999,16 @@ enum AITools {
                         "axis": ["type": "string", "enum": ["x", "y", "z"]], "offset": ["type": "number", "description": "mm along the axis (default the middle)."],
                         "cut_away": ["type": "string", "enum": ["positive", "negative"], "description": "Which side to remove (default: the side facing the camera)."]],
                         "required": ["axis"]],
+                    "close_up": ["type": "object", "description": "Look at one place from near by.", "properties": [
+                        "at": ["type": "array", "items": ["type": "number"], "minItems": 3, "maxItems": 3, "description": "The picture's middle [x, y, z], mm."],
+                        "size": ["type": "number", "description": "How many mm the longer side of the picture shows."]],
+                        "required": ["at", "size"]],
                     "sketches": ["type": "array", "items": ["type": "string"], "description": "Sketch ids to draw as lines."],
                 ], []),
                 readOnly: true,
                 handler: { args in
                     let a = AIArguments(args)
-                    try a.rejectUnknown(["document_id", "view", "azimuth", "elevation", "width", "height", "axes", "only", "section", "sketches"], in: "get_viewport_image")
+                    try a.rejectUnknown(["document_id", "view", "azimuth", "elevation", "width", "height", "axes", "only", "section", "close_up", "sketches"], in: "get_viewport_image")
                     var options = SnapshotOptions()
                     if let only = try a.array("only") {
                         options.only = try only.enumerated().map { index, item in
@@ -2004,6 +2039,16 @@ enum AITools {
                             positive = text == "positive"
                         }
                         options.section = SnapshotSection(axis: axis, offset: offset, cutPositive: positive)
+                    }
+                    if let near = try a.object("close_up") {
+                        try AIArguments(.object(near)).rejectUnknown(["at", "size"], in: "close_up")
+                        guard let at = near["at"]?.array?.compactMap(\.number), at.count == 3, at.allSatisfy(\.isFinite) else {
+                            throw AIError(.invalidArguments, "close_up.at must be [x, y, z] in mm.")
+                        }
+                        guard let size = near["size"]?.number, size.isFinite, size >= 0.5 else {
+                            throw AIError(.invalidArguments, "close_up.size must be the mm to show across the picture, 0.5 or more.")
+                        }
+                        options.closeUp = (SIMD3(at[0], at[1], at[2]), size)
                     }
                     let viewText = try a.string("view") ?? "iso"
                     guard let direction = SnapshotDirection(rawValue: viewText) else {

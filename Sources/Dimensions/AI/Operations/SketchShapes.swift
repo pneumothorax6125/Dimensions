@@ -19,6 +19,8 @@ enum SketchShape: Sendable {
     /// Centred on `center`, or with its lower left corner at `corner` (default: centred on the origin).
     case rectangle(id: String?, center: SketchPoint2?, corner: SketchPoint2?, width: String, height: String, cornerRadius: String?)
     case circle(id: String?, center: SketchPoint2, diameter: String?, radius: String?)
+    /// Its width along the sketch's x axis and its height along y, over all.
+    case ellipse(id: String?, center: SketchPoint2, width: String, height: String)
     case polygon(id: String?, center: SketchPoint2, radius: String, sides: Int, rotation: String?)
     case line(id: String?, from: SketchPoint2, to: SketchPoint2)
     case polyline(id: String?, points: [SketchPoint2], closed: Bool)
@@ -26,12 +28,13 @@ enum SketchShape: Sendable {
     case spline(id: String?, points: [SketchPoint2], closed: Bool)
     case arc(id: String?, from: SketchPoint2, through: SketchPoint2, to: SketchPoint2)
     case text(id: String?, text: String, at: SketchPoint2, height: String, font: String?, angle: String?, centered: Bool)
-    case gear(id: String?, center: SketchPoint2, teeth: String, module: String, pressureAngle: String, backlash: String, bore: String)
+    case gear(id: String?, center: SketchPoint2, teeth: String, module: String, pressureAngle: String, backlash: String, bore: String, inside: Bool)
 
     var typeName: String {
         switch self {
         case .gear: return "gear"
         case .rectangle: return "rectangle"
+        case .ellipse: return "ellipse"
         case .circle: return "circle"
         case .polygon: return "polygon"
         case .line: return "line"
@@ -46,7 +49,7 @@ enum SketchShape: Sendable {
         switch self {
         case .rectangle(let id, _, _, _, _, _), .circle(let id, _, _, _), .polygon(let id, _, _, _, _), .line(let id, _, _),
              .polyline(let id, _, _), .spline(let id, _, _), .arc(let id, _, _, _), .text(let id, _, _, _, _, _, _),
-             .gear(let id, _, _, _, _, _, _): return id
+             .gear(let id, _, _, _, _, _, _, _), .ellipse(let id, _, _, _): return id
         }
     }
 
@@ -54,6 +57,7 @@ enum SketchShape: Sendable {
         switch self {
         case .gear: return "gear"
         case .rectangle: return "rect"
+        case .ellipse: return "ellipse"
         case .circle: return "circle"
         case .polygon: return "polygon"
         case .line: return "line"
@@ -73,6 +77,8 @@ struct ShapeResult {
     var dimensions: [String] = []
     /// Ids of the curves it is made of that a later step may want ("key.top").
     var curves: [String] = []
+    /// What to know about it, said after "Added …".
+    var note: String?
 
     var json: JSONValue {
         var o: [String: JSONValue] = ["id": .string(id), "type": .string(type)]
@@ -239,6 +245,18 @@ enum SketchBuilder {
             result.dimensions += place(centerID, at: center, value: c, name: id, in: &sk)
             result.curves = [id]
 
+        case .ellipse(_, let center, let widthText, let heightText):
+            let c = try point(center, "center", values)
+            let w = try value(widthText, "width", positive: true, values), h = try value(heightText, "height", positive: true, values)
+            let centerID = sk.addPoint(c.x, c.y), right = sk.addPoint(c.x + w / 2, c.y), up = sk.addPoint(c.x, c.y + h / 2)
+            sk.curves.append(SketchCurve(id: id, .ellipse(center: centerID, major: right, minor: up)))
+            sk.constrain(.horizontal(sk.addLine(centerID, right, construction: true)))
+            sk.constrain(.vertical(sk.addLine(centerID, up, construction: true)))
+            sk.dimension(.distance(centerID, right), "(\(widthText)) / 2", id: "\(id).half_width")
+            sk.dimension(.distance(centerID, up), "(\(heightText)) / 2", id: "\(id).half_height")
+            result.dimensions = ["\(id).half_width", "\(id).half_height"] + place(centerID, at: center, value: c, name: id, in: &sk)
+            result.curves = [id]
+
         case .polygon(_, let center, let radiusText, let sides, let rotationText):
             guard Sketch.polygonSides.contains(sides) else {
                 throw AIError(.invalidArguments, "A polygon has \(Sketch.polygonSides.lowerBound) to \(Sketch.polygonSides.upperBound) sides, not \(sides).")
@@ -252,6 +270,14 @@ enum SketchBuilder {
             if let at = sk.curves.firstIndex(where: { $0.id == made.circle }), case .circle(let centerID, _) = sk.curves[at].geometry {
                 sk.dimension(.radius(made.circle), radiusText, id: "\(id).radius")
                 result.dimensions = ["\(id).radius"] + place(centerID, at: center, value: c, name: id, in: &sk)
+                // A turn that was asked for stays a dimension: of a construction line from the centre to the first corner.
+                if let rotationText, let first = made.lines.first.flatMap(sk.curve), case .line(let cornerID, _) = first.geometry {
+                    let spoke = sk.addLine(centerID, cornerID, construction: true)
+                    var turn = SketchDimension(id: "\(id).rotation", .lineAngle(spoke), rotationText)
+                    turn.signed = true
+                    sk.dimensions.append(turn)
+                    result.dimensions.append(turn.id)
+                }
             }
             result.curves = made.lines
 
@@ -317,6 +343,12 @@ enum SketchBuilder {
                 result.curves.append(name)
             }
             sk.layOutHandles(of: chain)
+            // Written with parameters it keeps following them, like a path; its handles go along (see Sketch.pinnedChains).
+            if points.contains(where: usesParameters) {
+                for (n, pointID) in anchors.enumerated() {
+                    result.dimensions += place(pointID, at: points[n], value: values2[n], name: "\(id).p\(n + 1)", in: &sk)
+                }
+            }
 
         case .arc(_, let from, let through, let to):
             let a = try point(from, "from", values), m = try point(through, "through", values), b = try point(to, "to", values)
@@ -364,14 +396,21 @@ enum SketchBuilder {
             sk.dimension(.verticalDistance("origin", pointID), magnitude(AIValues.number(origin.y) + " mm", origin.y), id: "\(id).y")
             result.dimensions = ["\(id).x", "\(id).y", "\(id).height"]
 
-        case .gear(_, let center, let teeth, let module, let pressureAngle, let backlash, let bore):
+        case .gear(_, let center, let teeth, let module, let pressureAngle, let backlash, let bore, let inside):
             let c = try point(center, "center", values)
             // On the origin it turns about the origin itself, as the Gear tool does; elsewhere its centre is pinned like a circle's.
             let atOrigin = simd_length(c) < 1e-9 && !usesParameters(center)
             let centerID = atOrigin ? "origin" : sk.addPoint(c.x, c.y)
             do {
-                try sk.addGear(SketchGearDef(id: id, center: centerID, ownsCenter: !atOrigin, teeth: teeth, module: module, pressureAngle: pressureAngle,
-                                             backlash: backlash, bore: bore), values)
+                let gear = SketchGearDef(id: id, center: centerID, ownsCenter: !atOrigin, teeth: teeth, module: module, pressureAngle: pressureAngle,
+                                         backlash: backlash, bore: bore, inside: inside)
+                try sk.addGear(gear, values)
+                let spec = try gear.spec(values)
+                if !inside, spec.teeth < spec.fewestFullTeeth {
+                    result.note = "\(id) has few teeth: \(spec.teeth) teeth, and below \(spec.fewestFullTeeth) a gear cut in the usual way is cut away at the foot of "
+                        + "its teeth, which makes them weaker. This one is drawn without that, so it differs from a bought gear with as many teeth. Turn it "
+                        + "against the other gear with check_motion, or use \(spec.fewestFullTeeth) teeth or more."
+                }
             } catch {
                 throw AIError(.invalidValue, "The gear can't be made: \((error as? GearError)?.message ?? (error as? ExpressionError)?.message ?? "\(error)").",
                               reason: "teeth is a whole number, module the size of the teeth in mm; the teeth reach module × (teeth / 2 + 1) from the middle.")

@@ -52,14 +52,15 @@ struct StrengthToolbar: View {
     static func statusText(_ model: DocumentModel) -> String {
         guard let test = model.activeStressTest else { return "" }  // the panel says what to do first
         let verdict = StressPanel.verdict(of: test.id, model)
-        guard let o = model.stressOutcome, !model.stressStale, model.stressFailure(test.id) == nil else {
+        // (What was tested without one of its weights has no number to give.)
+        guard let o = model.stressOutcome, !model.stressStale, model.stressFailure(test.id) == nil, o.missing.isEmpty else {
             return "\(test.name): \(verdict.prefix(1).lowercased() + verdict.dropFirst())"
         }
         let tape = test.tape ? StressPanel.tapeMargin(o, longTerm: test.longTerm) : nil
-        if let tape, tape < 1, tape < o.margin(longTerm: test.longTerm) || o.material.soft {
+        if let tape, tape < 1, tape < o.safeMargin(longTerm: test.longTerm) || o.material.soft {
             return "\(test.name): \(verdict.prefix(1).lowercased() + verdict.dropFirst()), holds \(StressPanel.times(tape))×"
         }
         if o.material.soft { return "\(test.name): \(verdict)" }
-        return "\(test.name): \(verdict), safety margin \(StressPanel.times(o.margin(longTerm: test.longTerm)))×"
+        return "\(test.name): \(verdict), safety margin \(StressPanel.range(o.safeMargin(longTerm: test.longTerm), o.bestMargin(longTerm: test.longTerm)))×"
     }
 }

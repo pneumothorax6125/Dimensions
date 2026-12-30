@@ -39,16 +39,19 @@ extension Notification.Name {
         var toolTip: String { fileURL?.lastPathComponent ?? title }
     }
 
-    private(set) var tabs: [Tab] = []
+    fileprivate(set) var tabs: [Tab] = []
+    /// Whether the window has its panels and its toolbar. A tab that was never shown has none yet, and one that has long been out of use
+    /// does without them until it is picked again (see `OpenTabs`): its part, its Undo and its 3D view stay as they are.
+    fileprivate(set) var isAwake = false
+    /// Whether the window has been shown: until then it has no 3D view either (each one compiles its shaders and holds its buffers, which
+    /// took minutes and gigabytes when the app opened 91 parts it had open before).
+    fileprivate(set) var wasShown = false
+    /// Whether something is going on in the window that its panels are needed for (a sketch, a tool), so that it stays awake.
+    @ObservationIgnored var isBusy: (() -> Bool)?
     /// This window's part is only a Start page (see `StartPageWindows`); kept here until the window is known.
     @ObservationIgnored private var isStartPage = false
     @ObservationIgnored private var pendingIcon: NSImage?
-    @ObservationIgnored private weak var window: NSWindow?
-    /// Windows that are closing: they are still in their tab group while their close notification is sent, but are no tab any more.
-    /// Held weakly, so a window that is gone is forgotten.
-    @ObservationIgnored private let closing = NSHashTable<NSWindow>.weakObjects()
-    @ObservationIgnored private var observers: [NSObjectProtocol] = []
-    @ObservationIgnored private var watches: [NSKeyValueObservation] = []
+    @ObservationIgnored fileprivate weak var window: NSWindow?
     /// Called when this window becomes the one being worked in, a tab that was picked included. (SwiftUI's `controlActiveState` misses
     /// that: a tab in the background isn't updated, so it never sees itself stop being the active one.)
     @ObservationIgnored var cameToFront: (() -> Void)?
@@ -71,47 +74,11 @@ extension Notification.Name {
         PartWindows.adopt(window)
         StartPageWindows.set(window.windowNumber, isStartPage)
         TabIcons.shared.images[window.windowNumber] = pendingIcon
-        observers.forEach(NotificationCenter.default.removeObserver)
-        // The group changes when a window joins or leaves it, and a window's tab group is a different object after that.
-        observers = [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification, NSWindow.willCloseNotification, .startPagesChanged].map {
-            NotificationCenter.default.addObserver(forName: $0, object: nil, queue: .main) { [weak self] note in
-                let closed = note.name == NSWindow.willCloseNotification ? note.object as? NSWindow : nil
-                let front = note.name == NSWindow.didBecomeKeyNotification ? note.object as? NSWindow : nil
-                MainActor.assumeIsolated {
-                    if let closed { self?.closing.add(closed) }
-                    if let self, let front, front === self.window { self.cameToFront?() }
-                    self?.refresh()
-                }
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.refresh() } }
-            }
-        }
-        refresh()
+        OpenTabs.shared.add(self)
     }
 
-    /// Reads the group again and watches it: its windows, which is selected, and each window's title (a part gets its name when it
-    /// is saved). The system's tab bar is hidden each time (see `SystemTabBar`).
-    func refresh() {
-        guard let window else { return }
-        let group = window.tabGroup
-        // Every window of the group, in the group's order. (Not only the visible ones: a tab in the background is not visible.)
-        let all = (group?.windows ?? [window]).filter { $0 === window || !closing.contains($0) }
-        // A Start page is not a tab. (Unless nothing else is there.)
-        let parts = all.filter { !StartPageWindows.contains($0.windowNumber) }
-        let windows = parts.isEmpty ? all : parts
-        let selected = group?.selectedWindow ?? window
-        let next = windows.map { Tab(id: $0.windowNumber, title: $0.title, fileURL: $0.representedURL, selected: $0 === selected) }
-        if next != tabs { tabs = next }
-        watches = []
-        if let group {
-            watches.append(group.observe(\.windows) { [weak self] _, _ in Task { @MainActor in self?.refresh() } })
-            watches.append(group.observe(\.selectedWindow) { [weak self] _, _ in Task { @MainActor in self?.refresh() } })
-        }
-        for w in windows {
-            watches.append(w.observe(\.title) { [weak self] _, _ in Task { @MainActor in self?.refresh() } })
-            watches.append(w.observe(\.representedURL) { [weak self] _, _ in Task { @MainActor in self?.refresh() } })
-        }
-        SystemTabBar.hideSoon()
-    }
+    /// Reads the tabs again (see `OpenTabs`).
+    func refresh() { OpenTabs.shared.refresh() }
 
     /// The part's picture for its tab (nil: none yet, an empty part).
     func setIcon(_ png: Data?) {
@@ -129,6 +96,7 @@ extension Notification.Name {
 
     func select(_ id: Int) {
         guard let target = window(id) else { return }
+        OpenTabs.shared.wake(target)  // before it shows, so its panels are there when it does
         target.tabGroup?.selectedWindow = target
         target.makeKeyAndOrderFront(nil)
     }
@@ -157,6 +125,177 @@ extension Notification.Name {
     /// A new part, as a tab beside these (made the way File → New makes one).
     func newTab() {
         PartWindows.open(from: window) { NSDocumentController.shared.newDocument(nil) }
+    }
+}
+
+/// Follows all the part windows and their tab groups, once for the whole app, and tells each window's `WindowChrome` its tabs and whether
+/// it is awake. (Each window following all the others made every change cost their number three times over: 40 s with 90 parts open.)
+///
+/// Only the tabs used last are awake, with their panels and toolbar. SwiftUI keeps everything it draws in one table for the whole app,
+/// which can't grow past 1 GB, and a window's panels and toolbar take 7 MB of it: the app went down with about 91 parts open.
+@MainActor final class OpenTabs {
+    static let shared = OpenTabs()
+    /// How many of the tabs used last are kept as they were left, down to a folded list or a name typed halfway.
+    static let keptAwake = 8
+
+    private struct Weak<T: AnyObject> { weak var object: T? }
+    private let chromes = NSHashTable<WindowChrome>.weakObjects()
+    /// The windows, the one used last first.
+    private var recent: [Weak<NSWindow>] = []
+    /// Windows that are closing: they are still in their tab group while their close notification is sent, but are no tab any more.
+    /// Held weakly, so a window that is gone is forgotten.
+    private let closing = NSHashTable<NSWindow>.weakObjects()
+    /// What is watched, each with the object it is on, held weakly: a new object can come at the address of one that is gone.
+    private var groups: [ObjectIdentifier: (group: Weak<NSWindowTabGroup>, watches: [NSKeyValueObservation])] = [:]
+    private var windows: [ObjectIdentifier: (window: Weak<NSWindow>, watches: [NSKeyValueObservation])] = [:]
+    private var refreshIsDue = false
+    /// Parts opening one after another (the ones that were open when the app quit) each come to the front for a moment. Until this time
+    /// none that is new gets its panels: the one in front when they are all there does.
+    private var settlesAt = ContinuousClock.now
+    private var lastOpened: ContinuousClock.Instant?
+    /// How often the groups were read (for the tests).
+    private(set) var passes = 0
+
+    private init() {
+        // The group changes when a window joins or leaves it, and a window's tab group is a different object after that.
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification, NSWindow.willCloseNotification, .startPagesChanged] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { note in
+                let window = note.object as? NSWindow
+                MainActor.assumeIsolated {
+                    let tabs = OpenTabs.shared
+                    if name == NSWindow.willCloseNotification, let window { tabs.closing.add(window) }
+                    if name == NSWindow.didBecomeKeyNotification, let window { tabs.chrome(of: window)?.cameToFront?() }
+                    tabs.refresh()
+                    tabs.refreshSoon()
+                }
+            }
+        }
+        // A window that comes on screen while the app is not the active one doesn't become the key window.
+        NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: nil, queue: .main) { note in
+            let window = note.object as? NSWindow
+            MainActor.assumeIsolated {
+                if let window, let chrome = OpenTabs.shared.chrome(of: window), !chrome.wasShown { OpenTabs.shared.refreshSoon() }
+            }
+        }
+    }
+
+    func add(_ chrome: WindowChrome) {
+        chromes.add(chrome)
+        let now = ContinuousClock.now
+        if let lastOpened, now - lastOpened < .seconds(2) { settle(from: now) }
+        lastOpened = now
+        refresh()
+    }
+
+    private func settle(from now: ContinuousClock.Instant) {
+        settlesAt = now + .milliseconds(400)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.41) { MainActor.assumeIsolated { OpenTabs.shared.refreshSoon() } }
+    }
+
+    private func chrome(of window: NSWindow) -> WindowChrome? { chromes.allObjects.first { $0.window === window } }
+
+    /// On the next turn of the run loop, once for all that changes until then.
+    private func refreshSoon() {
+        guard !refreshIsDue else { return }
+        refreshIsDue = true
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                self.refreshIsDue = false
+                self.refresh()
+            }
+        }
+    }
+
+    /// Gives a window its panels and toolbar back, just before it is shown.
+    func wake(_ window: NSWindow) {
+        note(window)
+        // Picked by hand, so there is nothing to wait for. (After Revert To a window has a new chrome, and for a moment the old one too.)
+        for chrome in chromes.allObjects where chrome.window === window && !chrome.wasShown { chrome.wasShown = true }
+        refresh()
+    }
+
+    private func note(_ window: NSWindow) {
+        guard recent.first?.object !== window else { return }
+        recent.removeAll { $0.object == nil || $0.object === window }
+        recent.insert(Weak(object: window), at: 0)
+    }
+
+    /// Reads every group again: its windows, which is selected, and each window's title (a part gets its name when it is saved). The
+    /// system's tab bar is hidden each time (see `SystemTabBar`).
+    func refresh() {
+        passes += 1
+        var byGroup: [ObjectIdentifier: [(chrome: WindowChrome, window: NSWindow)]] = [:]
+        for chrome in chromes.allObjects {
+            // (A window that is closing keeps what it shows.)
+            guard let window = chrome.window, !closing.contains(window) else { continue }
+            let key = window.tabGroup.map { ObjectIdentifier($0) } ?? ObjectIdentifier(window)
+            byGroup[key, default: []].append((chrome, window))
+        }
+        var shown: [(chrome: WindowChrome, window: NSWindow, tabs: [WindowChrome.Tab])] = [], selectedOnes: [NSWindow] = []
+        var liveGroups = Set<ObjectIdentifier>(), liveWindows = Set<ObjectIdentifier>()
+        for members in byGroup.values {
+            let group = members[0].window.tabGroup
+            // Every window of the group, in the group's order. (Not only the visible ones: a tab in the background is not visible.)
+            let all = (group?.windows ?? [members[0].window]).filter { !closing.contains($0) }
+            // A Start page is not a tab. (Unless nothing else is there.)
+            let parts = all.filter { !StartPageWindows.contains($0.windowNumber) }
+            let selected = group?.selectedWindow ?? members[0].window
+            let tabs = (parts.isEmpty ? all : parts).map {
+                WindowChrome.Tab(id: $0.windowNumber, title: $0.title, fileURL: $0.representedURL, selected: $0 === selected)
+            }
+            selectedOnes.append(selected)
+            shown += members.map { ($0.chrome, $0.window, tabs) }
+            if let group {
+                liveGroups.insert(ObjectIdentifier(group))
+                watch(group)
+            }
+            for w in all {
+                liveWindows.insert(ObjectIdentifier(w))
+                watch(w)
+            }
+        }
+        groups = groups.filter { liveGroups.contains($0.key) }
+        windows = windows.filter { liveWindows.contains($0.key) }
+
+        for w in selectedOnes where !recent.prefix(selectedOnes.count).contains(where: { $0.object === w }) { note(w) }
+        let kept = Array(recent.compactMap(\.object).filter { !closing.contains($0) }.prefix(Self.keptAwake))
+        let settled = ContinuousClock.now >= settlesAt
+        for (chrome, window, tabs) in shown {
+            // (A tab behind another is not visible, nor is a window that is still being set up.)
+            if !chrome.wasShown, settled, window.isVisible, selectedOnes.contains(window) { chrome.wasShown = true }
+            let awake = chrome.wasShown
+                && Self.staysAwake(ObjectIdentifier(window), selected: selectedOnes.map { ObjectIdentifier($0) }, recent: kept.map { ObjectIdentifier($0) },
+                                   inUse: isInUse(window) || chrome.isBusy?() == true)
+            if awake, chrome.tabs != tabs { chrome.tabs = tabs }
+            if chrome.isAwake != awake { chrome.isAwake = awake }
+        }
+        SystemTabBar.hideSoon()
+    }
+
+    /// Whether a window keeps its panels: the one its group shows, those used last (`recent`, the last one first), and any that is in use.
+    static func staysAwake<ID: Equatable>(_ window: ID, selected: [ID], recent: [ID], inUse: Bool) -> Bool {
+        inUse || selected.contains(window) || recent.prefix(keptAwake).contains(window)
+    }
+
+    /// Something is open over the window (a sheet, a popover), or a text in it is being typed.
+    private func isInUse(_ window: NSWindow) -> Bool {
+        window.attachedSheet != nil || window.childWindows?.isEmpty == false || (window.firstResponder as? NSText)?.isEditable == true
+    }
+
+    private func watch(_ group: NSWindowTabGroup) {
+        guard groups[ObjectIdentifier(group)]?.group.object !== group else { return }
+        groups[ObjectIdentifier(group)] = (Weak(object: group), [
+            group.observe(\.windows) { _, _ in Task { @MainActor in OpenTabs.shared.refreshSoon() } },
+            group.observe(\.selectedWindow) { _, _ in Task { @MainActor in OpenTabs.shared.refreshSoon() } },
+        ])
+    }
+
+    private func watch(_ window: NSWindow) {
+        guard windows[ObjectIdentifier(window)]?.window.object !== window else { return }
+        windows[ObjectIdentifier(window)] = (Weak(object: window), [
+            window.observe(\.title) { _, _ in Task { @MainActor in OpenTabs.shared.refreshSoon() } },
+            window.observe(\.representedURL) { _, _ in Task { @MainActor in OpenTabs.shared.refreshSoon() } },
+        ])
     }
 }
 
@@ -283,10 +422,23 @@ enum OpenParts {
     private static var watches: [ObjectIdentifier: (accessory: Weak<NSTitlebarAccessoryViewController>, observation: NSKeyValueObservation)] = [:]
     struct Weak<T: AnyObject> { weak var object: T? }
 
+    /// The looks still to come, so that many changes in a row don't look at every window again for each of them.
+    private static var due: Set<Double> = []
+    private static var lastAsked = ContinuousClock.now
+
     static func hideSoon() {
+        lastAsked = .now
         hideNow()
-        for delay in [0.05, 0.2, 0.5] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { hideNow() }
+        for delay in [0.05, 0.2, 0.5] { hide(after: delay) }
+    }
+
+    private static func hide(after delay: Double) {
+        guard due.insert(delay).inserted else { return }
+        let asked = lastAsked
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            due.remove(delay)
+            hideNow()
+            if lastAsked > asked { hide(after: delay) }  // asked again meanwhile: once more, that long after
         }
     }
 
@@ -375,18 +527,35 @@ struct TabStripLayout: Equatable {
     /// The most the strip may take of a window `windowWidth` wide.
     static func budget(windowWidth: CGFloat) -> CGFloat { min(max(windowWidth * 0.34, 220), 720) }
 
+    /// The menu of all the parts, there when not every part has a pill.
+    static let moreWidth: CGFloat = 28
+
     let pillWidth: CGFloat
     let showsTitles: Bool
-    /// The whole strip: its track, the pills and the + button.
+    /// How many parts have a pill. The others are in the menu: a strip as wide as all of them would take the window's whole title row,
+    /// and the system would put it and every tool away in the toolbar's » menu.
+    let shown: Int
+    let showsMenu: Bool
+    /// The whole strip: its track, the pills, the menu and the + button.
     let width: CGFloat
 
     init(count: Int, windowWidth: CGFloat) {
-        let n = CGFloat(max(count, 1))
-        let room = Self.budget(windowWidth: windowWidth) - 2 * Self.inset - Self.plusWidth - Self.spacing * n
-        let share = (room / n).rounded(.down)
+        let count = max(count, 1), n = CGFloat(count)
+        let room = Self.budget(windowWidth: windowWidth) - 2 * Self.inset - Self.plusWidth
+        let share = (room / n - Self.spacing).rounded(.down)
         showsTitles = share >= Self.pillMin
         pillWidth = showsTitles ? min(share, Self.pillMax) : Self.iconOnly
-        width = 2 * Self.inset + n * (pillWidth + Self.spacing) + Self.plusWidth
+        let pill = pillWidth + Self.spacing, menu = Self.moreWidth + Self.spacing
+        showsMenu = n * pill > room
+        shown = showsMenu ? max(Int((room - menu) / pill), 1) : count
+        width = 2 * Self.inset + CGFloat(shown) * pill + (showsMenu ? menu : 0) + Self.plusWidth
+    }
+
+    /// Which of `count` parts have a pill: the selected one, with its neighbours at both sides.
+    func pills(selected: Int, of count: Int) -> Range<Int> {
+        let n = min(shown, count)
+        let first = min(max(selected - n / 2, 0), count - n)
+        return first..<(first + n)
     }
 }
 
@@ -406,7 +575,7 @@ struct TabStripToolbarItem: ToolbarContent {
 
     private var item: some ToolbarContent {
         ToolbarItem(id: "tabs", placement: .navigation) {
-            WindowTabStrip(chrome: chrome, layout: layout)
+            if chrome.isAwake { WindowTabStrip(chrome: chrome, layout: layout) }
         }
     }
 }
@@ -423,6 +592,7 @@ struct WindowTabStrip: View {
     var body: some View {
         HStack(spacing: TabStripLayout.spacing) {
             pills
+            if layout.showsMenu { AllPartsMenu(chrome: chrome) }
             NewPartButton(chrome: chrome)
         }
         .padding(TabStripLayout.inset)
@@ -435,8 +605,9 @@ struct WindowTabStrip: View {
     }
 
     private var pills: some View {
-        HStack(spacing: TabStripLayout.spacing) {
-            ForEach(Array(chrome.tabs.enumerated()), id: \.element.id) { i, tab in
+        let shown = layout.pills(selected: chrome.tabs.firstIndex(where: \.selected) ?? 0, of: chrome.tabs.count)
+        return HStack(spacing: TabStripLayout.spacing) {
+            ForEach(Array(chrome.tabs.enumerated())[shown], id: \.element.id) { i, tab in
                 TabPill(tab: tab, index: i, chrome: chrome, layout: layout, raised: raised,
                         divided: Self.divided(tab, at: i, in: chrome.tabs))
             }
@@ -447,6 +618,31 @@ struct WindowTabStrip: View {
     /// had, in a list that is shorter by now.
     static func divided(_ tab: WindowChrome.Tab, at i: Int, in tabs: [WindowChrome.Tab]) -> Bool {
         i > 0 && i <= tabs.count && !tab.selected && !tabs[i - 1].selected
+    }
+}
+
+/// All the open parts by name, when the strip has no room for a pill for each.
+private struct AllPartsMenu: View {
+    let chrome: WindowChrome
+
+    var body: some View {
+        Menu {
+            ForEach(chrome.tabs) { tab in
+                // A toggle for its tick: a menu doesn't show a button's icon.
+                Toggle(tab.title, isOn: Binding(get: { tab.selected }, set: { _ in chrome.select(tab.id) }))
+            }
+        } label: {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 11, weight: .medium))
+                .frame(width: TabStripLayout.moreWidth, height: TabStripLayout.pillHeight)
+                .contentShape(Capsule())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .foregroundStyle(.secondary)
+        .help("All \(chrome.tabs.count) open parts")
+        .accessibilityLabel("All Open Parts")
     }
 }
 

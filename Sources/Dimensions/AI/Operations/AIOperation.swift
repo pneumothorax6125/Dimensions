@@ -35,7 +35,13 @@ protocol AIOperation: Sendable {
     var label: String { get }
     /// What the status bar says while it runs ("Creating Box1").
     var activity: String { get }
+    /// It changes names, colours and what is shown or printed, but no shape: several in a row are built once, after the last.
+    var keepsShapes: Bool { get }
     func apply(to doc: inout CADDocument, context: OperationContext) throws -> OperationOutcome
+}
+
+extension AIOperation {
+    var keepsShapes: Bool { false }
 }
 
 extension CADService {
@@ -72,7 +78,9 @@ extension CADService {
                 let planes = Set(doc.features.filter { if case .plane = $0.kind { true } else { false } }.map(\.id))
                 for made in doc.features where !known.contains(made.id) { doc.hidden.formUnion(planes.intersection(made.references)) }
                 // Build what it made on the side: the next step looks at it, and a failure stops everything here.
+                if operation.keepsShapes, index + 1 < operations.count, operations[index + 1].keepsShapes { continue }
                 let snapshot = doc
+                sideBuilds += 1
                 built = await Task.detached(priority: .userInitiated) { Regenerator.regenerate(snapshot, cache: cache) }.value
                 if let failure = Self.newFailure(in: built, comparedTo: before, document: doc) { throw failure }
             } catch var error as AIError {
@@ -169,7 +177,9 @@ extension CADService {
         guard let r = model.result else { return "" }
         let flaws = Regenerator.flaws(in: model.document, built: r)
         return flaws.sorted { $0.key < $1.key }.map { body, step in
-            " WARNING: \(model.bodyName(body)) (\(body)) now has a flaw in its shape, from the step \(model.featureName(step)) (\(step)). It may not print or export: change that step's size a little, or undo."
+            model.touchesItself(body)
+                ? " WARNING: two parts of \(model.bodyName(body)) (\(body)) only touch along a line, from the step \(model.featureName(step)) (\(step)). It can't be strength tested and may not print right: make them overlap by 0.4 mm or more, or cut right through."
+                : " WARNING: \(model.bodyName(body)) (\(body)) now has a flaw in its shape, from the step \(model.featureName(step)) (\(step)). It may not print or export: change that step's size a little, or undo."
         }.joined()
     }
 }

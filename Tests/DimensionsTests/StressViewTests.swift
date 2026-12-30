@@ -132,9 +132,10 @@ import Testing
             column.indices.last { let c = column[$0]; return max(c.x, c.y, c.z) - min(c.x, c.y, c.z) > 80 } ?? -1
         }
         model.showStressBend = false  // on after a run
-        let straight = lowestColoured(try await picture(model).column(b.max.x - 1))
+        // A little in from the end: bent 30 mm down, the bar's end also comes about 5 mm nearer the wall.
+        let straight = lowestColoured(try await picture(model).column(b.max.x - 10))
         model.showStressBend = true
-        let bent = lowestColoured(try await picture(model).column(b.max.x - 1))
+        let bent = lowestColoured(try await picture(model).column(b.max.x - 10))
         #expect(straight > 0)
         #expect(bent > straight + 5, "drawn lower on screen: straight \(straight), bent \(bent)")
     }

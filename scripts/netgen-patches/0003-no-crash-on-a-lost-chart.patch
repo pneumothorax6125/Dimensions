@@ -1,0 +1,16 @@
+diff --git a/libsrc/stlgeom/stlgeomchart.cpp b/libsrc/stlgeom/stlgeomchart.cpp
+index d7dbe56..c0e8488 100644
+--- a/libsrc/stlgeom/stlgeomchart.cpp
++++ b/libsrc/stlgeom/stlgeomchart.cpp
+@@ -644,8 +644,9 @@ ChartId STLGeometry :: GetChartNr(STLTrigId i) const
+ {
+   if (i > chartmark.Size()) 
+     {
+-      PrintSysError("GetChartNr(", int(i), ") not possible!!!");
+-      i = 1;
++      // Dimensions: asked about triangle -1 it only complained, and the caller then read that triangle from outside the list,
++      // which ended the whole app; thrown, the mesh fails and the app can try again. (-1 is over the size here: it compares unsigned.)
++      throw ngcore::Exception("the mesher lost its place on the surface");
+     }
+   return chartmark[i];
+ }

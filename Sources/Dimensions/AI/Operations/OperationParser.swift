@@ -183,7 +183,7 @@ enum AIOperationParser {
                                             name: try a.string("name"), id: try a.string("id"))
 
         case "create_bolt":
-            try a.rejectUnknown(["document_id", "face", "at", "u", "v", "size", "head", "sunk", "length", "washer", "nut", "fit", "hold", "flipped", "name", "id", "expected_revision"], in: tool)
+            try a.rejectUnknown(["document_id", "face", "at", "u", "v", "size", "head", "sunk", "length", "washer", "nut", "fit", "hold", "joint", "flipped", "name", "id", "expected_revision"], in: tool)
             func one<T: RawRepresentable & CaseIterable>(_ key: String, _ type: T.Type) throws -> T? where T.RawValue == String {
                 guard let text = try a.string(key) else { return nil }
                 guard let found = T.allCases.first(where: { snake($0.rawValue) == text }) else {
@@ -193,10 +193,12 @@ enum AIOperationParser {
             }
             let fitText = try a.string("fit") ?? "tight"
             guard fitText == "tight" || fitText == "slip" else { throw AIError(.invalidArguments, "fit \"\(fitText)\" is not tight or slip.") }
+            let joint = try a.string("joint") ?? "tight"
+            guard joint == "tight" || joint == "turns" else { throw AIError(.invalidArguments, "joint \"\(joint)\" is not tight or turns.") }
             return CreateBoltOperation(face: try a.requiredString("face", hint: "A flat face, or the round wall of a hole."), place: try place(a),
                                        size: try a.string("size"), head: try one("head", BoltHead.self), sunk: try a.bool("sunk") ?? false,
                                        length: try a.quantity("length", kind: .length), washer: try a.bool("washer") ?? false, nut: try one("nut", NutPlace.self),
-                                       slipFit: fitText == "slip", hold: try one("hold", BoltHold.self), flipped: try a.bool("flipped") ?? false,
+                                       slipFit: fitText == "slip", hold: try one("hold", BoltHold.self), flipped: try a.bool("flipped") ?? false, turns: joint == "turns",
                                        name: try a.string("name"), id: try a.string("id"))
 
         case "create_print_shape":
@@ -347,7 +349,9 @@ enum AIOperationParser {
 
         case "create_thread":
             try a.rejectUnknown(["document_id", "faces", "standard", "size", "diameter", "pitch", "length", "flipped", "left_handed", "tolerance", "tolerance_unit",
-                                 "name", "id", "expected_revision"], in: tool)
+                                 "starts", "shape", "flank_angle", "depth", "name", "id", "expected_revision"], in: tool)
+            let shapeText = try a.string("shape") ?? "pointed"
+            guard shapeText == "pointed" || shapeText == "trapezoid" else { throw AIError(.invalidArguments, "shape must be \"pointed\" (60 degrees) or \"trapezoid\".") }
             let standards: [String: ThreadStandard] = ["metric": .metric, "metric_fine": .metricFine, "unc": .unc, "unf": .unf, "custom": .custom]
             let diameter = try a.quantity("diameter", kind: .length), pitch = try a.quantity("pitch", kind: .length)
             let standardText = try a.string("standard") ?? (diameter != nil || pitch != nil ? "custom" : "metric")
@@ -366,7 +370,9 @@ enum AIOperationParser {
                                          length: try a.quantity("length", kind: .length), flipped: try a.bool("flipped") ?? false,
                                          leftHanded: try a.bool("left_handed") ?? false,
                                          tolerance: try a.quantity("tolerance", kind: unitText == "percent" ? .none : .length),
-                                         toleranceUnit: unitText == "percent" ? .percent : .distance, name: try a.string("name"), id: try a.string("id"))
+                                         toleranceUnit: unitText == "percent" ? .percent : .distance, starts: try a.integer("starts") ?? 1,
+                                         trapezoid: shapeText == "trapezoid", flank: try a.quantity("flank_angle", kind: .angle),
+                                         depth: try a.quantity("depth", kind: .length), name: try a.string("name"), id: try a.string("id"))
 
         case "create_draft":
             try a.rejectUnknown(["document_id", "body", "faces", "fixed_face", "angle", "name", "id", "expected_revision"], in: tool)
@@ -577,7 +583,7 @@ enum AIOperationParser {
         let a = AIArguments(v)
         guard v.object != nil, let type = try a.string("type") else {
             throw AIError(.invalidArguments, "add[\(index)] must be an object with a \"type\".",
-                          reason: "Types: rectangle, circle, polygon, line, polyline, spline, arc, text, gear.")
+                          reason: "Types: rectangle, circle, ellipse, polygon, line, polyline, spline, arc, text, gear.")
         }
         let id = try a.string("id")
         let context = "add[\(index)] (\(type))"
@@ -593,6 +599,10 @@ enum AIOperationParser {
         case "circle":
             try a.rejectUnknown(["type", "id", "center", "diameter", "radius"], in: context)
             return .circle(id: id, center: try a.point("center") ?? origin, diameter: try a.quantity("diameter", kind: .length), radius: try a.quantity("radius", kind: .length))
+        case "ellipse":
+            try a.rejectUnknown(["type", "id", "center", "width", "height"], in: context)
+            return .ellipse(id: id, center: try a.point("center") ?? origin, width: try a.requiredQuantity("width", kind: .length),
+                            height: try a.requiredQuantity("height", kind: .length))
         case "polygon":
             try a.rejectUnknown(["type", "id", "center", "radius", "sides", "rotation"], in: context)
             guard let sides = try a.integer("sides") else { throw AIError(.invalidArguments, "\(context): sides is required.") }
@@ -621,13 +631,13 @@ enum AIOperationParser {
             return .text(id: id, text: try a.requiredString("text"), at: try a.point("at") ?? origin, height: try a.quantity("height", kind: .length) ?? "5 mm",
                          font: try a.string("font"), angle: try a.quantity("angle", kind: .angle), centered: anchor == "center")
         case "gear":
-            try a.rejectUnknown(["type", "id", "center", "teeth", "module", "pressure_angle", "backlash", "bore"], in: context)
+            try a.rejectUnknown(["type", "id", "center", "teeth", "module", "pressure_angle", "backlash", "bore", "inside"], in: context)
             return .gear(id: id, center: try a.point("center") ?? origin, teeth: try a.requiredQuantity("teeth", kind: .none, hint: "How many teeth, for example 20."),
                          module: try a.requiredQuantity("module", kind: .length, hint: "The size of the teeth in mm, for example 1.5. Gears that mesh have the same module."),
                          pressureAngle: try a.quantity("pressure_angle", kind: .angle) ?? "20 deg", backlash: try a.quantity("backlash", kind: .length) ?? "0 mm",
-                         bore: try a.quantity("bore", kind: .length) ?? "0 mm")
+                         bore: try a.quantity("bore", kind: .length) ?? "0 mm", inside: try a.bool("inside") ?? false)
         default:
-            throw AIError(.invalidArguments, "\(context): \"\(type)\" is not a shape type.", reason: "Types: rectangle, circle, polygon, line, polyline, spline, arc, text, gear.")
+            throw AIError(.invalidArguments, "\(context): \"\(type)\" is not a shape type.", reason: "Types: rectangle, circle, ellipse, polygon, line, polyline, spline, arc, text, gear.")
         }
     }
 }

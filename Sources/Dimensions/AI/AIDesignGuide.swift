@@ -410,6 +410,9 @@ enum AIDesignGuide {
         (tolerance_unit "mm"), which create_thread does by itself on a hole when no tolerance is given. A distance, not a \
         percentage: 3 % is a whole millimetre a side on a 70 mm jar lid and too little on an M10. For a tighter thread give a \
         smaller distance (fit_clearance alone).
+        A thread that carries weight or travels (a levelling foot, a jack, a clamp): shape "trapezoid" with flank_angle 35 and a depth of \
+        about a third of the pitch, which prints standing up without supports; starts 2 or more moves it further per turn without a \
+        deeper thread. Give both parts the same pitch, starts, flank_angle and depth.
         Print the thread axis vertical. Start with a 0.5–1 mm chamfer at the thread's end so it starts.
         left_handed for a left-hand thread. A thread that fails with REBUILD_FAILED lists sizes that do fit that face: use one of those or \
         change the diameter of the face.

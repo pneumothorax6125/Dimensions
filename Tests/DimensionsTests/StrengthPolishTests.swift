@@ -66,6 +66,16 @@ import Testing
         #expect(StressPanel.bendTitle(scale: 1) == "Bend shown at true size")
     }
 
+    /// A clip or a tongue is judged by how far its plastic is stretched: 0.64 % of PLA is under half of what it takes.
+    @Test func theStretchIsSaid() {
+        let pla = PrintMaterial.forFilament(line: "PLA Basic")!, petg = PrintMaterial.forFilament(line: "PETG Basic")!
+        // 0.64 % of a 2580 MPa plastic is 16.5 MPa, of the 35 it takes.
+        #expect(StressPanel.stretchLine(pla, margin: 35 / (0.0064 * 2580)) == "The plastic stretches by 0.64 % at the weakest spot; PLA takes about 1.4 % before it gives way.")
+        #expect(StressPanel.stretchLine(petg, margin: 51 / (0.0064 * 2780)) == "The plastic stretches by 0.64 % at the weakest spot; PETG takes about 1.8 % before it gives way.")
+        #expect(StressPanel.stretchLine(PrintMaterial.forFilament(line: "TPU 95A")!, margin: 2) == nil)
+        #expect(StressPanel.stretchLine(pla, margin: .infinity) == nil)
+    }
+
     /// Numbers read the same in every language setting: a dot for the decimals, no thousands mark.
     @Test func numbersAreUnambiguous() {
         #expect(StrengthWeight.words(2.5, .kilograms) == "2.5 kg")
@@ -120,6 +130,24 @@ import Testing
         #expect(StressPanel.totalLine([two, two]) == "4 kg in all: the weights add up.")
         let ten = StressPush(faces: f, amount: 10, unit: .newtons, direction: .down)
         #expect(StressPanel.totalLine([two, ten]) == "29.6 N (3.02 kg) in all: the weights add up.")
+        // Two hands pressing toward each other don't, nor does a push into some other face.
+        var up = two, other = two
+        up.direction = .up
+        #expect(StressPanel.totalLine([two, up]) == nil)
+        (other.direction, other.faces) = (.intoFace, [FaceRef(body: "a", face: "f2")])
+        var into = two
+        into.direction = .intoFace
+        #expect(StressPanel.totalLine([into, other]) == nil)
+    }
+
+    /// What the parts pass on to each other, as the panel says it.
+    @Test func theForcesAtTheJointsAreSaid() throws {
+        let (bodies, setup) = try JointStrengthTests.hinge(stop: 0)
+        var o = try StressRun.run(setup, bodies: bodies)
+        #expect(StressPanel.forceLines(o).contains { $0.contains("Bar") && $0.contains("Stop") && $0.contains(" N") }, "\(StressPanel.forceLines(o))")
+        o.forces = [StressForce(part: "Bolt", onto: "Fork", newtons: [100.1, 99.8]), StressForce(part: "Bolt", onto: "Arm", newtons: [200]),
+                    StressForce(part: "Fork", onto: nil, newtons: [200])]
+        #expect(StressPanel.forceLines(o) == ["Force between Bolt and Fork: 100.1 N at each of 2 places.", "Force between Bolt and Arm: 200.0 N."])
     }
 
     /// Hovering a panel row or a mark lights its faces in the view; nothing outside Strength.

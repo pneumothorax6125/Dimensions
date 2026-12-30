@@ -115,6 +115,9 @@ public struct SketchDimension: Codable, Hashable, Sendable, Identifiable {
     /// For an angle: the direction, in radians from its corner, of the middle of the arc it was placed on. Nil until
     /// placed: the arc then takes the wedge the lines make by default. Kept so the arc stays on its wedge when the lines move.
     public var wedge: Double?
+    /// For a line's angle: its value is a turn with a sign, counter-clockwise from the x-axis, so -10° is below the axis and 200° past it.
+    /// Nil or false: 0° to 180°, on the side the line is on.
+    public var signed: Bool?
 
     public init(id: EntityID = IDs.make(), _ kind: Kind, _ expression: String, offset: Double? = nil) {
         self.id = id; self.kind = kind; self.expression = expression; self.offset = offset

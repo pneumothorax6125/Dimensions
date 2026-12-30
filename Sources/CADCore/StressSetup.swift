@@ -30,6 +30,12 @@ public struct StressSetup: Codable, Hashable, Sendable, Identifiable {
     public var down: Down = .minusZ
     /// The part's own weight pulls on it too, worked out from its filament's density and the print's infill (OwnWeight).
     public var ownWeight = false
+    /// The most friction (a coefficient) parts that only press on each other may be held by. The result is judged at half of it too, and goes
+    /// by the weaker of the two.
+    public var friction = usualFriction
+    /// A careful one for printed plastic. Between two printed parts, not yet sliding, 0.12 to 0.38 was measured for PLA and 0.13 to 0.21 for PETG,
+    /// by how their lines lie (Santana, Alves and Sabino Netto 2021, doi:10.1177/1464420720978997): half of this is just under the least of them.
+    public static let usualFriction = 0.2
     /// Which way some flat faces of `body` pointed when the test was set up, so a part turned in the design afterwards is
     /// noticed: down and sideways mean something else then. Nil in older files.
     public var facing: [FaceDirection]?
@@ -62,6 +68,13 @@ public struct StressSetup: Codable, Hashable, Sendable, Identifiable {
         self.glueTouching = glueTouching; self.longTerm = longTerm
     }
 
+    /// The same test with the expressions of its weights worked out for these parameters.
+    public func workedOut(_ values: ParameterValues) throws -> StressSetup {
+        var out = self
+        out.pushes = try pushes.map { try $0.workedOut(values) }
+        return out
+    }
+
     /// The bodies the held and pushed faces are on, in the order first named.
     public var bodies: [FeatureID] {
         var seen: [FeatureID] = []
@@ -69,7 +82,7 @@ public struct StressSetup: Codable, Hashable, Sendable, Identifiable {
         return seen
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, body, held, pushes, size, glueTouching, longTerm, tape, down, ownWeight, facing }
+    enum CodingKeys: String, CodingKey { case id, name, body, held, pushes, size, glueTouching, longTerm, tape, down, ownWeight, friction, facing }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -84,6 +97,7 @@ public struct StressSetup: Codable, Hashable, Sendable, Identifiable {
         tape = try c.decodeIfPresent(Bool.self, forKey: .tape) ?? false
         down = try c.decodeIfPresent(Down.self, forKey: .down) ?? .minusZ  // older files: down as drawn
         ownWeight = try c.decodeIfPresent(Bool.self, forKey: .ownWeight) ?? false
+        friction = try c.decodeIfPresent(Double.self, forKey: .friction) ?? Self.usualFriction  // older files: what every test took
         facing = try c.decodeIfPresent([FaceDirection].self, forKey: .facing)
     }
 }
@@ -99,7 +113,8 @@ public struct StressPush: Codable, Hashable, Sendable {
     /// How the weight meets its faces. `even`: spread evenly over their area (water, a soft bag, a hand). `stiff`: through
     /// one stiff object resting on them all (a laptop on its brackets), so a face that gives way less takes more, and the
     /// solver finds each one's share.
-    public enum Spread: String, Codable, Sendable, CaseIterable { case even, stiff }
+    /// `spot`: on one round place of the faces (`at`, `width`): a load so far from the wall, a foot, a finger.
+    public enum Spread: String, Codable, Sendable, CaseIterable { case even, stiff, spot }
 
     public var faces: [FaceRef]
     public var amount: Double
@@ -109,12 +124,24 @@ public struct StressPush: Codable, Hashable, Sendable {
     /// mm, for a stiff weight: how far above where it rests its own middle sits (a laptop's is a few mm, a stack of books'
     /// half its height). A sideways push there tips it, pressing harder on the faces it tips toward. 0: at the faces.
     public var height: Double = 0
+    /// For a weight at one place: the middle of it, mm along the part's own axes. Nil: the middle of the faces.
+    public var at: SIMD3<Double>?
+    /// For a weight at one place: how wide the round place it rests on is, mm.
+    public var width: Double = standardWidth
+
+    /// A fingertip, a small foot.
+    public static let standardWidth = 10.0
+
+    /// The numbers of a weight that can follow the part's parameters.
+    public enum Size: String, Sendable, CaseIterable { case amount, x, y, z, width }
+    /// Those given as an expression ("ArmReach - 10 mm"), by `Size`; the numbers above are what they came to when typed (see `workedOut`).
+    public var says: [String: String] = [:]
 
     public init(faces: [FaceRef], amount: Double, unit: Unit, direction: Direction, spread: Spread = .even) {
         self.faces = faces; self.amount = amount; self.unit = unit; self.direction = direction; self.spread = spread
     }
 
-    enum CodingKeys: String, CodingKey { case faces, amount, unit, direction, spread, height }
+    enum CodingKeys: String, CodingKey { case faces, amount, unit, direction, spread, height, at, width, says }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -124,6 +151,9 @@ public struct StressPush: Codable, Hashable, Sendable {
         direction = try c.decode(Direction.self, forKey: .direction)
         spread = try c.decodeIfPresent(Spread.self, forKey: .spread) ?? .even  // older files spread every weight evenly
         height = try c.decodeIfPresent(Double.self, forKey: .height) ?? 0  // older files put a stiff weight at its faces
+        at = try c.decodeIfPresent(SIMD3<Double>.self, forKey: .at)
+        width = try c.decodeIfPresent(Double.self, forKey: .width) ?? Self.standardWidth
+        says = try c.decodeIfPresent([String: String].self, forKey: .says) ?? [:]
     }
 
     /// Standard gravity: a kilogram weighs this many newtons.
@@ -148,9 +178,58 @@ public struct StressPush: Codable, Hashable, Sendable {
     /// number stays.
     public mutating func say(in unit: Unit) {
         guard unit != self.unit else { return }
-        if self.unit == .kilograms, unit == .newtons { amount = newtons }
-        if self.unit == .newtons, unit == .kilograms { amount /= Self.gravity }
+        let text = says[Size.amount.rawValue]
+        says[Size.amount.rawValue] = nil
+        if self.unit == .kilograms, unit == .newtons {
+            amount = newtons
+            says[Size.amount.rawValue] = text.map { "(\($0)) * \(Self.gravity)" }
+        }
+        if self.unit == .newtons, unit == .kilograms {
+            amount /= Self.gravity
+            says[Size.amount.rawValue] = text.map { "(\($0)) / \(Self.gravity)" }
+        }
         self.unit = unit
+    }
+
+    public subscript(_ size: Size) -> Double {
+        get {
+            switch size {
+            case .amount: amount
+            case .x: at?.x ?? 0
+            case .y: at?.y ?? 0
+            case .z: at?.z ?? 0
+            case .width: width
+            }
+        }
+        set {
+            switch size {
+            case .amount: amount = max(0, newValue)
+            case .x: at = SIMD3(newValue, at?.y ?? 0, at?.z ?? 0)
+            case .y: at = SIMD3(at?.x ?? 0, newValue, at?.z ?? 0)
+            case .z: at = SIMD3(at?.x ?? 0, at?.y ?? 0, newValue)
+            case .width: width = max(0.1, newValue)
+            }
+        }
+    }
+
+    /// Sets a number as typed: a plain one is kept as a number, anything else as the expression it is.
+    public mutating func write(_ text: String, to size: Size, with values: ParameterValues) throws {
+        let text = text.trimmingCharacters(in: .whitespaces)
+        self[size] = try number(text, size, values)
+        says[size.rawValue] = Double(text.replacingOccurrences(of: ",", with: ".")) == nil ? text : nil
+    }
+
+    private func number(_ text: String, _ size: Size, _ values: ParameterValues) throws -> Double {
+        try values.value(of: text, kind: size == .amount && !byDistance ? .none : .length)
+    }
+
+    /// The same weight with its expressions worked out for these parameters.
+    public func workedOut(_ values: ParameterValues) throws -> StressPush {
+        var out = self
+        for size in Size.allCases {
+            if let text = says[size.rawValue] { out[size] = try number(text, size, values) }
+        }
+        return out
     }
 
     /// Points it another way; a turn is in newton metres and nothing else is.

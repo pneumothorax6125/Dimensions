@@ -57,7 +57,7 @@ struct EditSketchOperation: AIOperation {
         sf.sketch = sketch
         doc.features[index].kind = .sketch(sf)
         let summary = made.map { "\($0.type) \($0.id)" }.joined(separator: ", ")
-        return OperationOutcome(featureID: sketchID, message: "Added \(summary) to \(doc.features[index].name).",
+        return OperationOutcome(featureID: sketchID, message: (["Added \(summary) to \(doc.features[index].name)."] + made.compactMap(\.note)).joined(separator: " "),
                                 created: ["shapes": .array(made.map(\.json))])
     }
 }

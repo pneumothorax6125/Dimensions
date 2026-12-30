@@ -90,7 +90,7 @@ enum SketchOverlayBuilder {
 
     /// The text of a dimension's label.
     static func dimensionText(_ d: SketchDimension, _ session: SketchSession) -> String {
-        let value = session.values[d.id].map { d.unitKind.format(isLineAngle(d.kind) ? Sketch.foldedAngle($0) : $0) } ?? "?"
+        let value = session.values[d.id].map { d.unitKind.format(isLineAngle(d.kind) && d.signed != true ?Sketch.foldedAngle($0) : $0) } ?? "?"
         let isParametric = ((try? Expressions.parse(d.expression))?.references.isEmpty == false)
         return prefix(d.kind) + (isParametric ? "\(d.expression) = \(value)" : value)
     }

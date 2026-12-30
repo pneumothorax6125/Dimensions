@@ -55,6 +55,67 @@ import Testing
 
     private func box(_ id: String, _ w: Double, _ l: Double, _ h: Double, x: Double, _ op: BodyOperation) -> Feature { box(id, w, l, h, x: x, on: .xy, op) }
 
+    /// A post with an arm `wide` across, 15 mm up. It reaches `reach` mm out, to a second post when it is `held`.
+    private func arm(_ id: String = "a", wide: Double = 4, reach: Double = 25, held: Bool = false, x: Double = 0) -> [Feature] {
+        [box(id, 10, 10, 30, x: x), box("\(id)w", reach + 0.1, wide, 19, x: x + 5 + reach / 2, .join), box("\(id)c", reach + 10, 20, 15, x: x + 10 + reach / 2, .cut)]
+            + (held ? [box("\(id)p", 10, 10, 30, x: x + 10 + reach, .join)] : [])
+    }
+
+    /// 4 mm wide and 25 mm out into the air: it was called short enough to bridge, because it is narrow.
+    @Test func aNarrowArmHeldAtOneEndIsNoBridge() async throws {
+        for (wide, reach) in [(4.0, 25.0), (2, 12)] {
+            let f = try await findings(arm(wide: wide, reach: reach))
+            #expect(f.first { $0.code == "OVERHANG" }?.severity == "warning", "\(wide) wide, \(reach) out: \(f.map(\.message))")
+            #expect(!codes(f).contains("SHORT_BRIDGES"))
+        }
+    }
+
+    @Test func aNarrowArmHeldAtBothEndsStaysABridge() async throws {
+        let short = try await findings(arm(reach: 8, held: true)), long = try await findings(arm(reach: 20, held: true))
+        #expect(codes(short).contains("SHORT_BRIDGES") && !codes(short).contains("OVERHANG"), "\(short.map(\.message))")
+        #expect(long.first { $0.code == "LONG_BRIDGE" }?.severity == "note" && !codes(long).contains("OVERHANG"), "\(long.map(\.message))")
+        // A lip 3 mm deep all along a wall, and a stub no longer than that.
+        for lip in [arm(wide: 20, reach: 3), arm(wide: 4, reach: 3)] {
+            let f = try await findings(lip)
+            #expect(codes(f).contains("SHORT_BRIDGES") && !codes(f).contains("OVERHANG"), "\(f.map(\.message))")
+        }
+    }
+
+    // MARK: Many findings
+
+    /// Twelve parts that are alike are told about once, and all twelve are named.
+    @Test func copiesAreToldAboutOnce() async throws {
+        let f = try await findings((0..<12).flatMap { arm("n\($0)", x: 60 * Double($0)) })
+        let hanging = f.filter { $0.code == "OVERHANG" }
+        #expect(hanging.count == 1, "\(hanging.count) times")
+        #expect((0..<12).allSatisfy { n in hanging.first?.about.contains("n\(n)") == true })
+        #expect(hanging.first?.message.contains("12") == true, "\(hanging.first?.message ?? "none")")
+    }
+
+    /// More findings than are listed: it says how many are missing.
+    @Test func whatIsNotListedIsSaid() async throws {
+        var d = CADDocument()
+        d.features = (0..<30).map { n in box("p\(n)", 0.5 + 0.02 * Double(n), 40, 5, x: 5 * Double(n)) }
+        let model = DocumentModel(document: d)
+        try await Task.sleep(for: .milliseconds(5))
+        for _ in 0..<1000 where model.isRegenerating || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
+        let f = model.printFindings()
+        #expect(f.count <= 25 && f.last?.message.contains("not listed") == true, "\(f.count): \(f.last?.message ?? "none")")
+    }
+
+    // MARK: Walls
+
+    /// A tab that stands on a post beside a wall, its inner side 0.4 mm further in than the wall's outer side: they only meet corner to corner.
+    @Test func facesThatMeetAtACornerAreNoWall() async throws {
+        let post = Feature(id: "a", name: "a", .primitive(PrimitiveFeature(kind: .box, plane: .xy, u: "23 mm", v: "1.5 mm", width: "6 mm", length: "9 mm", height: "10 mm")))
+        let wall = Feature(id: "w", name: "w", .primitive(PrimitiveFeature(kind: .box, plane: .xy, u: "10 mm", v: "1.3 mm", width: "20 mm", length: "2.6 mm", height: "10 mm", operation: .join)))
+        let tab = Feature(id: "t", name: "t", .primitive(PrimitiveFeature(kind: .box, plane: .face(FaceRef(body: "a", face: "a.top")), u: "3 mm", v: "7.1 mm", width: "6 mm", length: "3.8 mm",
+                                                                          height: "10 mm", operation: .join)))
+        let f = try await findings([post, tab, wall])
+        #expect(!codes(f).contains("THIN_WALL"), "\(f.map(\.message))")
+        #expect(try await codes(findings([box("a", 40, 0.4, 10)])).contains("THIN_WALL"), "a real one is still told")
+    }
+
     // MARK: Hollows
 
     @Test func aHollowSealedInsideIsNamed() async throws {
@@ -64,6 +125,18 @@ import Testing
         #expect(wide.first { $0.code == "SEALED_HOLLOW" }?.severity == "warning", "its roof spans 40 mm: \(wide.map(\.message))")
         #expect(try await findings(sealed(9)).first { $0.code == "SEALED_HOLLOW" }?.severity == "note", "a roof that bridges needs no supports")
         #expect(try await !codes(findings(Array(sealed(40).dropLast()))).contains("SEALED_HOLLOW"), "open below")
+    }
+
+    /// A pocket open at one end only, like a buckle's: supports under its roof stand on its floor, between its walls. A gate's stand on the bed.
+    @Test func supportsInsideAPocketAreTold() async throws {
+        let pocket = try await findings([box("a", 80, 60, 30), box("c", 80, 40, 15, x: 20, .cut), box("p", 80, 60, 3, x: 0, .join)])
+        let roof = pocket.first { ["OVERHANG", "LONG_BRIDGE"].contains($0.code) }
+        #expect(roof?.severity == "warning" && roof?.message.contains("inside a pocket") == true, "\(pocket.map(\.message))")
+        let open = try await findings(gate(40)).first { $0.code == "LONG_BRIDGE" }
+        #expect(open?.message.contains("pocket") == false, "\(open?.message ?? "none")")
+        // A shelf over a foot, open on three sides: they come out easily.
+        let shelf = try await findings([box("a", 80, 60, 30), box("c", 80, 70, 15, x: 20, .cut), box("p", 80, 60, 3, x: 0, .join)])
+        #expect(!shelf.contains { $0.message.contains("pocket") }, "\(shelf.map(\.message))")
     }
 
     // MARK: Detail

@@ -27,7 +27,9 @@ import simd
         defer { window.close() }
         window.contentView = NSHostingView(rootView: DocumentWindow(model: model, guide: TutorialGuide(), fileURL: nil))
         window.contentView?.layoutSubtreeIfNeeded()
+        OpenTabs.shared.wake(window)  // the window is never shown, and one that wasn't has no view and no panels yet
         try await settle(model)
+        #expect(model.viewportView != nil)
         model.setWorkspace(.design)
         let undo = UndoManager()
         model.undoManager = undo

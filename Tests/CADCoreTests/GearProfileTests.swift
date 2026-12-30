@@ -124,6 +124,49 @@ import Testing
         #expect(rounded < 0.02 && rounded < sharp + 0.01, "sharp \(sharp), rounded \(rounded)")
     }
 
+    /// A planet of 18 teeth in a ring of 54: inside the ring's hole all the way round, with the play that was asked for, and room at the tips.
+    @Test func aRingTakesAPlanetWithoutTouching() throws {
+        func points(_ s: GearSpec) throws -> [SIMD2<Double>] {
+            try GearProfile.outline(s).flatMap { p -> [SIMD2<Double>] in
+                switch p {
+                case .line(let a, _): return [a]
+                case .bezier(let a, let b, let c, let d): return Bezier.flatten([a, b, c, d], steps: 24).dropLast()
+                case .arc(let a, let b):
+                    let from = atan2(a.y, a.x); var sweep = atan2(b.y, b.x) - from
+                    if sweep < 0 { sweep += 2 * .pi }
+                    return (0..<8).map { k in let t = from + sweep * Double(k) / 8; return vlen(a) * SIMD2(cos(t), sin(t)) }
+                }
+            }
+        }
+        let planet = GearSpec(teeth: 18, module: 1.5, backlash: 0.1), ring = GearSpec(teeth: 54, module: 1.5, backlash: 0.1, inside: true)
+        #expect(ring.tipRadius == 40.5 + 1.875 && ring.rootRadius == 39)
+        #expect(ring.centerDistance(with: planet) == 27)
+        #expect(try GearProfile.flankError(ring) < 0.0025)
+        let hole = try points(ring), body = try points(planet)
+        var nearest = Double.infinity
+        for k in 0..<10 {
+            // The planet rolls: its tooth at 0 goes into the space of the ring that is at 0.
+            let turn = 2 * .pi / 18 * Double(k) / 10, about = turn / 3
+            for p in body {
+                let q = SIMD2(p.x * cos(turn) - p.y * sin(turn) + 27, p.x * sin(turn) + p.y * cos(turn))
+                guard vlen(q) > 38 else { continue }
+                let x = SIMD2(q.x * cos(about) + q.y * sin(about), -q.x * sin(about) + q.y * cos(about))
+                var inside = false, near = Double.infinity
+                for i in hole.indices {
+                    let s = hole[i], e = hole[(i + 1) % hole.count], d = e - s
+                    if (s.y > x.y) != (e.y > x.y), x.x < d.x * (x.y - s.y) / d.y + s.x { inside.toggle() }
+                    let v = x - s, along = v.x * d.x + v.y * d.y, long = max(d.x * d.x + d.y * d.y, 1e-12)
+                    let t = max(0, min(1, along / long))
+                    near = min(near, vlen(v - d * t))
+                }
+                nearest = min(nearest, inside ? near : -near)
+            }
+        }
+        // 0.1 thinner and 0.1 wider: 0.1 on each side along the pitch circle, 0.094 square to the flank.
+        #expect(abs(nearest - 0.094) < 0.01, "\(nearest)")
+        #expect(throws: GearError.self) { try GearProfile.outline(GearSpec(teeth: 54, module: 1.5, boreDiameter: 5, inside: true)) }
+    }
+
     /// A gear in a part saved before the rounds keeps the outline it was built with.
     @Test func anOldGearKeepsItsShape() throws {
         let old = try JSONDecoder().decode(SketchGearDef.self, from: Data(#"{"id":"g","center":"origin","ownsCenter":false,"teeth":"20","module":"2 mm","pressureAngle":"20 deg","backlash":"0 mm","bore":"0 mm"}"#.utf8))

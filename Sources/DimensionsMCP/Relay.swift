@@ -158,7 +158,14 @@ struct Relay {
             }
         }
         var posted: Reply?
-        if let current { posted = try? await post(Self.request(current, data)) }
+        if let current {
+            do { posted = try await post(Self.request(current, data)) } catch let error as URLError where error.code == .timedOut {
+                // It is there and still at it: sent again, a change would be made twice.
+                return Self.failure(for: message, code: "DIMENSIONS_BUSY", "Dimensions is still working on this and did not answer in 5 minutes.",
+                                    "Don't send it again at once: it may still finish. Wait, then look with get_document whether it was done. "
+                                        + "A motion check goes quicker with fewer steps or a shorter range.")
+            } catch {}
+        }
         if posted == nil, current != nil, !opened, Self.wantsApp(message) {
             // The file said running, but nothing answered: the app quit without telling (a crash).
             opened = true

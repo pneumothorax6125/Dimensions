@@ -69,6 +69,9 @@ public struct SketchFeature: Codable, Hashable, Sendable {
     /// can point any way (nil: sketches from before; Straighten Axes in the inspector turns one
     /// upright). The origin planes' axes are upright already.
     public var uprightAxes: Bool?
+    /// Where the sketch's zero point lies on its plane, in the plane's own x and y, for one that was put on another face or plane
+    /// (SketchReplane): the drawing lands well without one of its sizes or constraints changing. Nil: on the plane's zero point.
+    public var zeroPoint: SIMD2<Double>?
     public init(plane: PlaneRef, sketch: Sketch, uprightAxes: Bool? = true) {
         self.plane = plane; self.sketch = sketch; self.uprightAxes = uprightAxes
     }

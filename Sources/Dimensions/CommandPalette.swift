@@ -227,6 +227,9 @@ extension DocumentModel {
         #endif
         if let id = selectedFeature, let feature = document.features.first(where: { $0.id == id }), case .sketch = feature.kind {
             add("Export \(feature.name) as DXF…", "File", keywords: "laser cnc drawing") { self.exportDXF(sketch: id) }
+            if canPutOnAnotherFace(id) {
+                add("Put \(feature.name) on Another Face…", "Step", keywords: "sketch plane move") { self.putOnAnotherFace(id) }
+            }
         }
 
         for feature in document.features {

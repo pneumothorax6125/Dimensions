@@ -108,6 +108,13 @@ import simd
         #expect(!alert.message.contains("/no/such") && !alert.message.contains("Error"), "\(alert.message)")
     }
 
+    @Test func aFileThatWouldHaveAHoleNamesTheFace() {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Hook.stl")
+        let hole = KernelError(message: "STL export: the face lid.top can't be cut into triangles, so the file would have a hole there")
+        #expect(AlertInfo.notSaved(file, because: hole).message.contains("lid.top"))
+        #expect(!AlertInfo.notSaved(file, because: KernelError(message: "STL export failed: x")).message.contains("STL export"))
+    }
+
     @Test func aResinMoldSaysResin() {
         #expect(MoldCasting.silicone.pourWord == "silicone" && MoldCasting.resin.pourWord == "resin")
     }

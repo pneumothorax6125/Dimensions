@@ -80,6 +80,7 @@
 #include <BRepGProp_Domain.hxx>
 #include <BRepGProp_Face.hxx>
 #include <BRepGProp_Vinert.hxx>
+#include <BRepGProp_Vinert.hxx>
 #include <BRepLib_ToolTriangulatedShape.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
@@ -95,6 +96,7 @@
 #include <GeomAPI_PointsToBSpline.hxx>
 #include <BRepTools_WireExplorer.hxx>
 #include <ElSLib.hxx>
+#include <Geom_Circle.hxx>
 #include <GCE2d_MakeSegment.hxx>
 #include <Geom2dAPI_Interpolate.hxx>
 #include <Geom2d_BSplineCurve.hxx>
@@ -988,6 +990,213 @@ void appendFace(const TopoDS_Face &f, uint32_t faceIndex, std::vector<float> &po
   }
 }
 
+/// Cuts a polygon into triangles without adding a point, always all of it: a polygon that crosses itself by a hair (both sides of a
+/// thin crescent, each with points of its own) gets a triangle or two that lie folded there, no wider than the hair. `loops` holds
+/// the points' numbers, the outline first and counter-clockwise, then the holes, clockwise.
+std::vector<std::array<int, 3>> cutPolygon(const std::vector<gp_Pnt2d> &at, std::vector<std::vector<int>> loops) {
+  auto turn = [&](int a, int b, int c) {
+    return (at[b].X() - at[a].X()) * (at[c].Y() - at[a].Y()) - (at[b].Y() - at[a].Y()) * (at[c].X() - at[a].X());
+  };
+  auto cross = [&](int a, int b, int c, int d) {  // whether the two stretches cross between their ends
+    return turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0;
+  };
+  std::vector<int> ring = loops[0];
+  // Each hole is taken into the outline by a bridge to its nearest point that is not across another stretch.
+  while (loops.size() > 1) {
+    struct Bridge { double d; size_t loop, from, to; };
+    std::vector<Bridge> bridges;
+    for (size_t l = 1; l < loops.size(); ++l)
+      for (size_t i = 0; i < loops[l].size(); ++i)
+        for (size_t j = 0; j < ring.size(); ++j) bridges.push_back({at[loops[l][i]].SquareDistance(at[ring[j]]), l, i, j});
+    std::sort(bridges.begin(), bridges.end(), [](const Bridge &a, const Bridge &b) { return a.d < b.d; });
+    size_t pick = 0;
+    for (size_t k = 0; k < std::min<size_t>(bridges.size(), 200); ++k) {
+      const int p = loops[bridges[k].loop][bridges[k].from], q = ring[bridges[k].to];
+      bool clear = true;
+      for (size_t j = 0; j < ring.size() && clear; ++j) clear = !cross(p, q, ring[j], ring[(j + 1) % ring.size()]);
+      for (size_t l = 1; l < loops.size() && clear; ++l)
+        for (size_t j = 0; j < loops[l].size() && clear; ++j) clear = !cross(p, q, loops[l][j], loops[l][(j + 1) % loops[l].size()]);
+      if (clear) { pick = k; break; }
+    }
+    const Bridge b = bridges[pick];
+    std::vector<int> hole = loops[b.loop], in;
+    std::rotate(hole.begin(), hole.begin() + (long)b.from, hole.end());
+    in.assign(ring.begin(), ring.begin() + (long)b.to + 1);
+    in.insert(in.end(), hole.begin(), hole.end());
+    in.push_back(hole[0]);
+    in.insert(in.end(), ring.begin() + (long)b.to, ring.end());
+    ring = std::move(in);
+    loops.erase(loops.begin() + (long)b.loop);
+  }
+  std::vector<std::array<int, 3>> out;
+  while (ring.size() > 3) {
+    const size_t n = ring.size();
+    size_t best = 0;
+    double score = -1, least = -1;
+    size_t flattest = 0;
+    for (size_t k = 0; k < n; ++k) {
+      const int a = ring[(k + n - 1) % n], b = ring[k], c = ring[(k + 1) % n];
+      const double area = turn(a, b, c);
+      if (least < 0 || std::fabs(area) < least) least = std::fabs(area), flattest = k;
+      if (area <= 0) continue;
+      const double longest = std::max({at[a].SquareDistance(at[b]), at[b].SquareDistance(at[c]), at[c].SquareDistance(at[a])});
+      if (area / longest <= score) continue;
+      bool empty = true;
+      for (size_t j = 0; j < n && empty; ++j) {
+        const int p = ring[j];
+        if (p == a || p == b || p == c) continue;
+        empty = !(turn(a, b, p) > 0 && turn(b, c, p) > 0 && turn(c, a, p) > 0);
+      }
+      if (empty) best = k, score = area / longest;
+    }
+    if (score < 0) best = flattest;
+    out.push_back({ring[(best + n - 1) % n], ring[best], ring[(best + 1) % n]});
+    ring.erase(ring.begin() + (long)best);
+  }
+  out.push_back({ring[0], ring[1], ring[2]});
+  return out;
+}
+
+/// Whether the face's triangles reach its whole outline. Where two outlines run a hair apart the mesher sometimes covers only part
+/// of a face, or nothing of it, and the first of the two it doesn't even say in its status.
+bool reachesOutline(const TopoDS_Face &f) {
+  TopLoc_Location loc;
+  const Handle(Poly_Triangulation) tri = BRep_Tool::Triangulation(f, loc);
+  if (tri.IsNull()) return false;
+  std::set<std::pair<int, int>> sides;
+  for (int k = 1; k <= tri->NbTriangles(); ++k) {
+    int n[3];
+    tri->Triangle(k).Get(n[0], n[1], n[2]);
+    for (int i = 0; i < 3; ++i) sides.insert(std::minmax(n[i], n[(i + 1) % 3]));
+  }
+  for (TopExp_Explorer ex(f, TopAbs_EDGE); ex.More(); ex.Next()) {
+    const TopoDS_Edge e = TopoDS::Edge(ex.Current());
+    if (BRep_Tool::Degenerated(e) || e.Orientation() == TopAbs_INTERNAL || e.Orientation() == TopAbs_EXTERNAL) continue;
+    const Handle(Poly_PolygonOnTriangulation) line = BRep_Tool::PolygonOnTriangulation(e, tri, loc);
+    if (line.IsNull()) continue;
+    for (int k = 1; k < line->NbNodes(); ++k) {
+      const int a = line->Node(k), b = line->Node(k + 1);
+      if (a != b && !sides.count(std::minmax(a, b))) return false;
+    }
+  }
+  return true;
+}
+
+/// Triangles for the faces the mesher gave up on, wholly or in part (it says so only in its status, if at all, and then a file made
+/// of the mesh has a hole there). They are made of nothing but the points the faces beside it already have on the edges, so the mesh
+/// closes. Returns the faces that are still open: ones that can't be followed round, or that bulge too far from such triangles.
+std::vector<TopoDS_Face> mendMesh(const TopoDS_Shape &shape, double deflection) {
+  std::vector<TopoDS_Face> bare, left;
+  ShapeIndexedMap faces;
+  TopExp::MapShapes(shape, TopAbs_FACE, faces);
+  for (int k = 1; k <= faces.Extent(); ++k) {
+    const TopoDS_Face f = TopoDS::Face(faces(k).Oriented(TopAbs_FORWARD));
+    if (!reachesOutline(f)) bare.push_back(f);
+  }
+  struct Along { std::vector<double> t; std::vector<gp_Pnt> p; };
+  NCollection_DataMap<TopoDS_Shape, Along, TopTools_ShapeMapHasher> known;  // an edge between two such faces has to be the same in both
+  auto pointsOn = [&](const TopoDS_Edge &e) -> const Along & {
+    if (const Along *a = known.Seek(e)) return *a;
+    Along a;
+    Handle(Poly_PolygonOnTriangulation) line;
+    Handle(Poly_Triangulation) tri;
+    TopLoc_Location loc;
+    BRep_Tool::PolygonOnTriangulation(e, line, tri, loc);
+    if (!line.IsNull() && !tri.IsNull() && line->HasParameters()) {
+      for (int k = 1; k <= line->NbNodes(); ++k) {
+        a.t.push_back(line->Parameter(k));
+        a.p.push_back(tri->Node(line->Node(k)).Transformed(loc.Transformation()));
+      }
+    } else {
+      BRepAdaptor_Curve c(e);
+      GCPnts_TangentialDeflection d(c, 0.2, deflection);
+      for (int k = 1; k <= d.NbPoints(); ++k) a.t.push_back(d.Parameter(k)), a.p.push_back(d.Value(k));
+      const TopoDS_Edge way = TopoDS::Edge(e.Oriented(TopAbs_FORWARD));
+      const TopoDS_Vertex first = TopExp::FirstVertex(way), last = TopExp::LastVertex(way);
+      if (!first.IsNull()) a.p.front() = BRep_Tool::Pnt(first);
+      if (!last.IsNull()) a.p.back() = BRep_Tool::Pnt(last);
+    }
+    known.Bind(e, a);
+    return known.Find(e);
+  };
+  BRep_Builder builder;
+  for (const TopoDS_Face &f : bare) {
+    BRepAdaptor_Surface surface(f);
+    // The face's own two measures, stretched to about millimetres.
+    double u0, u1, v0, v1;
+    BRepTools::UVBounds(f, u0, u1, v0, v1);
+    gp_Pnt mid;
+    gp_Vec du, dv;
+    surface.D1((u0 + u1) / 2, (v0 + v1) / 2, mid, du, dv);
+    const double su = std::max(du.Magnitude(), 1e-9), sv = std::max(dv.Magnitude(), 1e-9);
+    std::vector<gp_Pnt> points;
+    std::vector<gp_Pnt2d> uv, flat;
+    std::vector<std::vector<int>> loops;
+    bool good = true;
+    const TopoDS_Wire outer = BRepTools::OuterWire(f);
+    for (TopoDS_Iterator w(f); w.More() && good; w.Next()) {
+      if (w.Value().ShapeType() != TopAbs_WIRE) continue;
+      std::vector<int> loop;
+      int edges = 0, walked = 0;
+      for (TopoDS_Iterator e(w.Value()); e.More(); e.Next()) ++edges;
+      for (BRepTools_WireExplorer ex(TopoDS::Wire(w.Value()), f); ex.More(); ex.Next()) {
+        ++walked;
+        const TopoDS_Edge e = ex.Current();
+        double lo, hi;
+        Handle(Geom2d_Curve) on = BRep_Tool::CurveOnSurface(e, f, lo, hi);
+        if (on.IsNull()) { good = false; break; }
+        Along a;
+        if (BRep_Tool::Degenerated(e)) {  // a cone's tip: one point, but a stretch of the face's outline
+          const gp_Pnt tip = BRep_Tool::Pnt(ex.CurrentVertex());
+          a.t = {lo, hi};
+          a.p = {tip, tip};
+        } else {
+          a = pointsOn(e);
+        }
+        if (e.Orientation() == TopAbs_REVERSED) std::reverse(a.t.begin(), a.t.end()), std::reverse(a.p.begin(), a.p.end());
+        for (size_t k = 0; k + 1 < a.t.size(); ++k) {  // the last one is the next edge's first
+          const gp_Pnt2d q = on->Value(a.t[k]);
+          loop.push_back((int)points.size());
+          points.push_back(a.p[k]);
+          uv.push_back(q);
+          flat.emplace_back(q.X() * su, q.Y() * sv);
+        }
+      }
+      good = good && walked == edges && loop.size() >= 3;
+      if (w.Value().IsSame(outer)) loops.insert(loops.begin(), loop);
+      else loops.push_back(loop);
+    }
+    if (!good || loops.empty() || points.size() > 4000) {
+      left.push_back(f);
+      continue;
+    }
+    std::vector<std::array<int, 3>> cut = cutPolygon(flat, loops);
+    // No point lies inside the face: on a curved one the triangles may miss it by far, and that is no mesh of it.
+    const double room = std::max(5 * deflection, 0.05);
+    if (surface.GetType() != GeomAbs_Plane)
+      for (const auto &t : cut) {
+        const gp_Pnt on = surface.Value((uv[t[0]].X() + uv[t[1]].X() + uv[t[2]].X()) / 3, (uv[t[0]].Y() + uv[t[1]].Y() + uv[t[2]].Y()) / 3);
+        const gp_Pnt middle((points[t[0]].XYZ() + points[t[1]].XYZ() + points[t[2]].XYZ()) / 3);
+        good = good && on.Distance(middle) <= room;
+      }
+    if (!good) {
+      left.push_back(f);
+      continue;
+    }
+    TopLoc_Location none;
+    const gp_Trsf back = f.Location().Transformation().Inverted();
+    Handle(Poly_Triangulation) made = new Poly_Triangulation((int)points.size(), (int)cut.size(), true);
+    for (size_t k = 0; k < points.size(); ++k) {
+      made->SetNode((int)k + 1, points[k].Transformed(back));
+      made->SetUVNode((int)k + 1, uv[k]);
+    }
+    for (size_t k = 0; k < cut.size(); ++k) made->SetTriangle((int)k + 1, Poly_Triangle(cut[k][0] + 1, cut[k][1] + 1, cut[k][2] + 1));
+    made->Deflection(deflection);
+    builder.UpdateFace(f, made);
+  }
+  return left;
+}
+
 SKMesh *packMesh(const std::vector<float> &pos, const std::vector<float> &nrm, const std::vector<uint32_t> &idx,
                  const std::vector<uint32_t> &triFace, const std::vector<float> &seg,
                  const std::vector<uint32_t> &segEdge) {
@@ -1503,8 +1712,16 @@ bool helicalSweep(const gp_Ax3 &f, double pitch, double z0, double z1, bool left
 struct ThreadSpec {
   bool internal = false, leftHanded = false;
   double R = 0, rMajor = 0, pitch = 0, length = 0, z0 = 0, z1 = 0;
-  std::array<double, 8> key() const {
-    return {internal ? 1.0 : 0.0, leftHanded ? 1.0 : 0.0, R, rMajor, pitch, length, z0, z1};
+  int starts = 1;                           // ridges side by side, a pitch apart
+  double flank = 0, depth = 0, offset = 0;  // a trapezoid's slope, depth and how much larger than nominal; depth 0 = 60°
+  using Key = std::array<double, 12>;
+  Key key() const {
+    return {internal ? 1.0 : 0.0, leftHanded ? 1.0 : 0.0, R, rMajor, pitch, length, z0, z1, (double)starts, flank, depth, offset};
+  }
+  double lead() const { return pitch * starts; }
+  double rMinor() const { return rMajor - threadDepth(pitch, depth); }
+  static double threadDepth(double pitch, double depth) {
+    return depth > 0 ? depth : 0.541265877365 * pitch;  // the 60° basic profile: 5/8 of the triangle deep
   }
 };
 
@@ -1519,7 +1736,7 @@ enum class ThreadFailure { None, Helix, Cut };
 
 std::shared_ptr<const ThreadParts> buildThreadParts(const ThreadSpec &t, const gp_Ax3 &f, ThreadFailure &failure) {
   const double P = t.pitch, rMajor = t.rMajor, R = t.R, L = t.length;
-  const double rMinor = rMajor - 0.541265877365 * P;  // basic profile: 5/8 of the 60° triangle deep
+  const double rMinor = t.rMinor();
   const double tol = 1e-4;
   // The groove between the teeth (ISO 68 basic profile: flats of P/8 at the major diameter and P/4 at
   // the minor, 30° flanks), reaching past the crests so the cut is clean. The flanks run on a little
@@ -1527,7 +1744,27 @@ std::shared_ptr<const ThreadParts> buildThreadParts(const ThreadSpec &t, const g
   // crest cylinder (where the rings below have their faces) makes OCCT's booleans quietly fail.
   const double t30 = std::tan(M_PI / 6);
   std::vector<std::pair<double, double>> groove;
-  if (t.internal) {
+  if (t.depth > 0) {
+    // A trapezoid: half the pitch wide halfway up its nominal depth. What is made larger or smaller for clearance keeps the same gap
+    // on its slopes as on its crests, measured square to them.
+    const double slope = std::tan(t.flank), rMid = rMajor - t.offset - t.depth / 2, gap = t.offset / std::cos(t.flank);
+    auto ridge = [&](double r) { return P / 4 + (rMid - r) * slope + gap; };  // half the width of a screw's ridge at radius r
+    const double crest = t.internal ? P / 2 - ridge(rMinor) : ridge(rMajor);
+    if (crest < P / 100) {  // the ridge has no width left
+      failure = ThreadFailure::Cut;
+      return nullptr;
+    }
+    const double past = std::min(P / 20, slope > 1e-6 ? crest / 2 / slope : P / 20);
+    if (t.internal) {
+      const double rOut = std::abs(R - rMajor) < 1e-4 ? rMajor + 2e-3 : rMajor;  // as below
+      const double r1 = rMinor - past, r2 = rMinor - P / 4;
+      groove = {{r2, -ridge(r1)}, {r1, -ridge(r1)}, {rOut, -ridge(rMajor)}, {rOut, ridge(rMajor)}, {r1, ridge(r1)}, {r2, ridge(r1)}};
+    } else {
+      auto z = [&](double r) { return P / 2 - ridge(r); };
+      const double r1 = rMajor + past, r2 = rMajor + P / 4;
+      groove = {{rMinor, -z(rMinor)}, {r1, -z(r1)}, {r2, -z(r1)}, {r2, z(r1)}, {r1, z(r1)}, {rMinor, z(rMinor)}};
+    }
+  } else if (t.internal) {
     // A blind hole drilled at exactly the major diameter has the edge where its wall meets the drill
     // point on the groove's outer edge, and the fuse below fails on the shared edge: take the groove
     // 2 µm wider in that one case.
@@ -1543,9 +1780,21 @@ std::shared_ptr<const ThreadParts> buildThreadParts(const ThreadSpec &t, const g
   auto parts = std::make_shared<ThreadParts>();
   std::vector<Named> none;
   parts->sweep = TopoDS_Shape();
-  if (!helicalSweep(f, P, t.z0 - P, t.z1 + P, t.leftHanded, groove, parts->sweep)) {
+  const double lead = t.lead();
+  if (!helicalSweep(f, lead, t.z0 - lead, t.z1 + lead, t.leftHanded, groove, parts->sweep)) {
     failure = ThreadFailure::Helix;
     return nullptr;
+  }
+  if (t.starts > 1) {  // the same groove once for each start, turned round the axis; they lie a pitch apart and never touch
+    BRep_Builder builder;
+    TopoDS_Compound all;
+    builder.MakeCompound(all);
+    for (int k = 0; k < t.starts; ++k) {
+      gp_Trsf turn;
+      turn.SetRotation(gp_Ax1(f.Location(), f.Direction()), 2 * M_PI * k / t.starts);
+      builder.Add(all, k == 0 ? parts->sweep : BRepBuilderAPI_Transform(parts->sweep, turn, true).Shape());
+    }
+    parts->sweep = all;
   }
   if (!namedBoolean(parts->sweep, none, ring(f, 0, rMajor + P, t.z0, t.z1), "", SK_COMMON)) {
     failure = ThreadFailure::Helix;
@@ -1611,7 +1860,7 @@ using ThreadPartsPtr = std::shared_ptr<const ThreadParts>;
 /// sizes needs one for each). A size that can't be built comes back null, with the reason in `failures`.
 std::vector<ThreadPartsPtr> threadPartsFor(const std::vector<ThreadSpec> &specs, std::vector<ThreadFailure> &failures) {
   static std::mutex mutex;
-  static std::map<std::array<double, 8>, ThreadPartsPtr> cache;
+  static std::map<ThreadSpec::Key, ThreadPartsPtr> cache;
   std::vector<ThreadPartsPtr> parts(specs.size());
   failures.assign(specs.size(), ThreadFailure::None);
   std::vector<size_t> toBuild;  // the first spec of each size that isn't cached
@@ -1696,7 +1945,7 @@ struct ThreadJob {
 
 /// Where the groove starts round the axis so that every thread of this pitch on this axis lies on the same helix, however far along it
 /// starts and whichever way it runs, and a hole's ridges fall in a shaft's grooves: a screw drawn in its nut then fits it.
-gp_Dir linedUpStart(const Cylinder &c, double pitch, bool leftHanded) {
+gp_Dir linedUpStart(const Cylinder &c, double lead, int starts, bool leftHanded) {
   // The helix is told from the axis alone: from its point nearest the origin, along its positive way.
   gp_Dir along = c.dir;
   const double x = along.X(), y = along.Y(), z = along.Z();
@@ -1704,15 +1953,15 @@ gp_Dir linedUpStart(const Cylinder &c, double pitch, bool leftHanded) {
   const gp_Dir side = std::abs(along.X()) < 0.9 ? gp_Dir(1, 0, 0) : gp_Dir(0, 1, 0);
   gp_Vec zero = gp_Vec(side) - gp_Vec(along) * along.Dot(side);
   const double start = gp_Vec(gp_Pnt(0, 0, 0), c.start).Dot(gp_Vec(c.dir));
-  double turn = (leftHanded ? -2 : 2) * M_PI * std::remainder(start / pitch, 1.0);
-  if (c.internal) turn += M_PI;
+  double turn = (leftHanded ? -2 : 2) * M_PI * std::remainder(start / lead, 1.0);
+  if (c.internal) turn += M_PI / starts;  // half a pitch on
   return gp_Dir(zero).Rotated(gp_Ax1(gp_Pnt(0, 0, 0), c.dir), turn);
 }
 
 /// Works out the thread to cut into one round face. False, with the error set, if the face is no round face or the
 /// thread does not suit it.
 bool planThread(const Body &b, const char *faceName, double majorDiameter, double pitch, double length, bool flipped,
-                bool leftHanded, bool linedUp, const std::string &feat, ThreadJob &job) {
+                bool leftHanded, bool linedUp, int starts, const double shape[3], const std::string &feat, ThreadJob &job) {
   auto it = b.faceIndex.find(faceName);
   if (it == b.faceIndex.end()) {
     setError(std::string("face not found: ") + faceName);
@@ -1721,7 +1970,11 @@ bool planThread(const Body &b, const char *faceName, double majorDiameter, doubl
   Cylinder c;
   if (!cylinderOf(b, TopoDS::Face(b.faces(it->second + 1)), flipped, c)) return false;
   const double P = pitch, rMajor = majorDiameter / 2;
-  const double rMinor = rMajor - 0.541265877365 * P;  // basic profile: 5/8 of the 60° triangle deep
+  const double rMinor = rMajor - ThreadSpec::threadDepth(P, shape[1]);
+  if (starts < 1 || starts > 16) {
+    setError("a thread has 1 to 16 starts");
+    return false;
+  }
   if (!(P > Precision::Confusion()) || !(rMinor > Precision::Confusion())) {
     setError("the thread's diameter and pitch must be positive, and the pitch small enough for the diameter");
     return false;
@@ -1752,7 +2005,7 @@ bool planThread(const Body &b, const char *faceName, double majorDiameter, doubl
   job.feat = feat;
   job.crest = feat + ".thread.crest";
   job.c = c;
-  job.frame = gp_Ax3(c.start, c.dir, linedUp ? linedUpStart(c, P, leftHanded) : c.radial);
+  job.frame = gp_Ax3(c.start, c.dir, linedUp ? linedUpStart(c, P * starts, starts, leftHanded) : c.radial);
   job.R = R;
   job.rMajor = rMajor;
   job.pitch = P;
@@ -1762,6 +2015,10 @@ bool planThread(const Body &b, const char *faceName, double majorDiameter, doubl
   job.spec.rMajor = rMajor;
   job.spec.pitch = P;
   job.spec.length = L;
+  job.spec.starts = starts;
+  job.spec.flank = shape[0];
+  job.spec.depth = shape[1];
+  job.spec.offset = shape[1] > 0 ? shape[2] : 0;
   // Past an open end the thread runs out into the air; at a shoulder or a hole's floor it stops flat.
   job.spec.z0 = c.freeStart ? -P : 0;
   job.spec.z1 = full && c.freeEnd ? L + P : L;
@@ -2764,8 +3021,127 @@ struct Blend {
   std::function<TopoDS_Shape(const TopoDS_Shape &)> faceOf;
 };
 
-bool blendWires(const std::vector<TopoDS_Wire> &wires, bool ruled, bool sameWires, const Spine *spine, const char *failure,
+/// A loft from circle to circle comes back as a cone or a cylinder, but the seam down its side stays a freeform curve, though
+/// straight. A shell can't make such a curve longer to meet the offset ends, and failed on every lofted cup. This makes the seam a line,
+/// in space and on its face.
+void straightenSeams(const TopoDS_Shape &shape) {
+  BRep_Builder builder;
+  for (TopExp_Explorer fx(shape, TopAbs_FACE); fx.More(); fx.Next()) {
+    // Forward: a reversed face hands out the two sides of its seam the other way round.
+    const TopoDS_Face face = TopoDS::Face(fx.Current().Oriented(TopAbs_FORWARD));
+    const GeomAbs_SurfaceType type = BRepAdaptor_Surface(face).GetType();
+    if (type != GeomAbs_Cone && type != GeomAbs_Cylinder) continue;
+    for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+      const TopoDS_Edge edge = TopoDS::Edge(ex.Current().Oriented(TopAbs_FORWARD));
+      if (!BRep_Tool::IsClosed(edge, face) || BRep_Tool::Degenerated(edge)) continue;
+      BRepAdaptor_Curve curve(edge);
+      if (curve.GetType() == GeomAbs_Line) continue;
+      const double lo = curve.FirstParameter(), hi = curve.LastParameter();
+      const gp_Pnt a = curve.Value(lo), b = curve.Value(hi);
+      const double length = a.Distance(b);
+      if (length < 1e-6) continue;
+      const gp_Lin line(a, gp_Dir(gp_Vec(a, b)));
+      bool straight = true;
+      for (int i = 1; i < 8 && straight; ++i) straight = line.Distance(curve.Value(lo + (hi - lo) * i / 8)) < 1e-6;
+      if (!straight) continue;
+      // Along the side of a cone or a cylinder the surface's own measure is the length too, so the line keeps pace on the face.
+      Handle(Geom2d_Line) on[2];
+      for (int side = 0; side < 2 && straight; ++side) {
+        double f, l;
+        Handle(Geom2d_Curve) old = BRep_Tool::CurveOnSurface(TopoDS::Edge(edge.Oriented(side == 0 ? TopAbs_FORWARD : TopAbs_REVERSED)), face, f, l);
+        if (old.IsNull()) { straight = false; break; }
+        const gp_Pnt2d p = old->Value(f), q = old->Value(l);
+        straight = std::fabs(p.Distance(q) - length) < 1e-6;
+        if (straight) on[side] = new Geom2d_Line(p, gp_Dir2d(gp_Vec2d(p, q)));
+      }
+      if (!straight) continue;
+      const double tolerance = BRep_Tool::Tolerance(edge);
+      builder.UpdateEdge(edge, new Geom_Line(line), tolerance);
+      builder.UpdateEdge(edge, on[0], on[1], face, tolerance);
+      builder.Range(edge, 0, length);
+    }
+  }
+}
+
+/// The edges of a wire, in order.
+std::vector<TopoDS_Edge> wireEdges(const TopoDS_Wire &w) {
+  std::vector<TopoDS_Edge> out;
+  for (BRepTools_WireExplorer ex(w); ex.More(); ex.Next()) out.push_back(ex.Current());
+  return out;
+}
+
+/// `circle` (one edge) in as many arcs as `like` has edges, cut where the corners of `like` look at it from their middle. A null
+/// wire when that can't be done sensibly.
+TopoDS_Wire circleInArcs(const TopoDS_Edge &circle, const TopoDS_Wire &like) {
+  BRepAdaptor_Curve curve(circle);
+  const gp_Circ c = curve.Circle();
+  GProp_GProps props;
+  BRepGProp::LinearProperties(like, props);
+  const gp_Pnt middle = props.CentreOfMass();
+  std::vector<double> at;
+  for (BRepTools_WireExplorer ex(like); ex.More(); ex.Next()) {
+    const gp_Vec v(middle, BRep_Tool::Pnt(ex.CurrentVertex()));
+    const double x = v.Dot(gp_Vec(c.XAxis().Direction())), y = v.Dot(gp_Vec(c.YAxis().Direction()));
+    if (std::hypot(x, y) < 1e-6) return {};
+    at.push_back(std::atan2(y, x));
+  }
+  const size_t n = at.size();
+  // Once round, all one way: seen from a middle that lies outside a hooked shape the corners go back and forth.
+  double round = 0;
+  std::vector<double> step(n);
+  for (size_t k = 0; k < n; ++k) {
+    step[k] = std::remainder(at[(k + 1) % n] - at[k], 2 * M_PI);
+    round += step[k];
+  }
+  if (std::fabs(std::fabs(round) - 2 * M_PI) > 1e-6) return {};
+  for (double s : step)
+    if (s * round <= 0 || std::fabs(s) * c.Radius() < 1e-3) return {};
+  BRepBuilderAPI_MakeWire wire;
+  std::vector<TopoDS_Vertex> corner;
+  Handle(Geom_Circle) line = new Geom_Circle(c);
+  for (double a : at) corner.push_back(BRepBuilderAPI_MakeVertex(line->Value(a)).Vertex());
+  for (size_t k = 0; k < n; ++k) {
+    const size_t next = (k + 1) % n;
+    BRepBuilderAPI_MakeEdge arc = round > 0 ? BRepBuilderAPI_MakeEdge(line, corner[k], corner[next], at[k], at[k] + step[k])
+                                            : BRepBuilderAPI_MakeEdge(line, corner[next], corner[k], at[k] + step[k], at[k]);
+    if (!arc.IsDone()) return {};
+    wire.Add(round > 0 ? arc.Edge() : TopoDS::Edge(arc.Edge().Reversed()));
+  }
+  return wire.IsDone() ? wire.Wire() : TopoDS_Wire();
+}
+
+/// Sections with the same number of edges are lofted edge to edge. Otherwise the loft cuts every section where any of the others
+/// has a corner: rounded squares that end in a circle came out as 28 narrow strips where 8 faces do, with gaps between them of
+/// hundredths of a millimetre once they were given a wall, and joining anything to that went wrong. So a circle among sections
+/// that all have the same number of edges is cut to match the nearest of them. Two sections alone stay as they were: they cut
+/// each other in few places, and parts that are already drawn refer to the faces that gives.
+std::vector<TopoDS_Wire> matchedCircles(const std::vector<TopoDS_Wire> &wires) {
+  if (wires.size() < 3) return wires;
+  std::vector<std::vector<TopoDS_Edge>> edges;
+  size_t most = 0;
+  for (const TopoDS_Wire &w : wires) {
+    edges.push_back(wireEdges(w));
+    most = std::max(most, edges.back().size());
+  }
+  auto isCircle = [&](size_t k) { return edges[k].size() == 1 && BRepAdaptor_Curve(edges[k][0]).GetType() == GeomAbs_Circle; };
+  if (most < 2) return wires;
+  for (size_t k = 0; k < wires.size(); ++k)
+    if (edges[k].size() != most && !isCircle(k)) return wires;
+  std::vector<TopoDS_Wire> out = wires;
+  for (size_t k = 0; k < wires.size(); ++k) {
+    if (edges[k].size() == most) continue;
+    for (size_t away = 1; away < wires.size(); ++away) {
+      if (k >= away && edges[k - away].size() == most) { out[k] = circleInArcs(edges[k][0], wires[k - away]); break; }
+      if (k + away < wires.size() && edges[k + away].size() == most) { out[k] = circleInArcs(edges[k][0], wires[k + away]); break; }
+    }
+    if (out[k].IsNull()) return wires;
+  }
+  return out;
+}
+
+bool blendWires(const std::vector<TopoDS_Wire> &drawn, bool ruled, bool sameWires, const Spine *spine, const char *failure,
                 Blend &out) {
+  const std::vector<TopoDS_Wire> wires = sameWires || spine ? drawn : matchedCircles(drawn);
   if (!spine) {
     auto loft = std::make_shared<BRepOffsetAPI_ThruSections>(true, ruled);
     // Sections that are exact copies of one wire (a twist sweep) already match edge for edge from the same start. The loft's own
@@ -2779,9 +3155,13 @@ bool blendWires(const std::vector<TopoDS_Wire> &wires, bool ruled, bool sameWire
       return false;
     }
     out.shape = loft->Shape();
+    straightenSeams(out.shape);
     out.first = loft->FirstShape();
     out.last = loft->LastShape();
-    out.faceOf = [loft](const TopoDS_Shape &edge) { return loft->GeneratedFace(edge); };
+    // A first section that was cut into arcs answers for its one edge with the face of the first of them.
+    TopoDS_Shape was, now;
+    if (!wires[0].IsSame(drawn[0])) was = wireEdges(drawn[0])[0], now = wireEdges(wires[0])[0];
+    out.faceOf = [loft, was, now](const TopoDS_Shape &edge) { return loft->GeneratedFace(!was.IsNull() && edge.IsSame(was) ? now : edge); };
     return true;
   }
   auto pipe = std::make_shared<BRepOffsetAPI_MakePipeShell>(spine->wire);
@@ -3453,13 +3833,9 @@ bool sk_body_face_cylinder(SKHandle body, const char *faceName, bool flipped, bo
   SK_CATCH(false)
 }
 
-SKHandle sk_thread(SKHandle body, const char *faceName, double majorDiameter, double pitch, double length, bool flipped,
-                   bool leftHanded, bool linedUp, const char *featureId) {
-  return sk_thread_many(body, 1, &faceName, &majorDiameter, &pitch, length, flipped, leftHanded, linedUp, featureId);
-}
-
 SKHandle sk_thread_many(SKHandle body, int count, const char *const *faceNames, const double *majorDiameters,
-                        const double *pitches, double length, bool flipped, bool leftHanded, bool linedUp, const char *featureId) {
+                        const double *pitches, double length, bool flipped, bool leftHanded, bool linedUp, int starts,
+                        const double *shapes, const char *featureId) {
   SK_TRY
   const std::string feat = featureOrDefault(featureId, "thread");
   Body *b;
@@ -3472,7 +3848,7 @@ SKHandle sk_thread_many(SKHandle body, int count, const char *const *faceNames, 
   std::vector<ThreadJob> jobs(count);
   for (int i = 0; i < count; ++i) {
     // The first face names its new faces after the feature, the rest "<id>.2", "<id>.3"...
-    if (!planThread(*b, faceNames[i], majorDiameters[i], pitches[i], length, flipped, leftHanded, linedUp,
+    if (!planThread(*b, faceNames[i], majorDiameters[i], pitches[i], length, flipped, leftHanded, linedUp, starts, shapes + 3 * i,
                     i == 0 ? feat : feat + "." + std::to_string(i + 1), jobs[i]))
       return 0;
   }
@@ -4278,12 +4654,69 @@ SKHandle sk_under(SKHandle body, const double point[3], const double up[3]) {
   SK_CATCH(0)
 }
 
+/// Whether a boolean kept everything that went in. Faces that barely meet can make it leave a piece out, count it twice or come
+/// back empty, and it still says it is done, with a solid that is valid. What a join gives and what the two have in common hold
+/// as much together as the two do; what a cut gives and what they have in common, as much as the body that is cut. The second
+/// operation takes the first one's intersections, and only faces that changed are measured, so this costs little.
+static bool balances(const TopoDS_Shape &a, const TopoDS_Shape &b, SKBooleanOp op, BRepAlgoAPI_BooleanOperation &done) {
+  std::unique_ptr<BRepAlgoAPI_BooleanOperation> rest;
+  const BOPAlgo_PaveFiller &crossings = *done.DSFiller();
+  if (op == SK_COMMON) rest = std::make_unique<BRepAlgoAPI_Cut>(crossings);
+  else rest = std::make_unique<BRepAlgoAPI_Common>(crossings);
+  ShapeList args, tools;
+  args.Append(a);
+  tools.Append(b);
+  rest->SetArguments(args);
+  rest->SetTools(tools);
+  rest->SetRunParallel(true);
+  rest->Build();
+  if (!rest->IsDone() || rest->HasErrors()) return false;
+
+  NCollection_IndexedDataMap<TopoDS_Shape, int, TopTools_ShapeMapHasher> faces;
+  auto count = [&](const TopoDS_Shape &s, int sign) {
+    for (TopExp_Explorer ex(s, TopAbs_FACE); ex.More(); ex.Next()) {
+      const TopoDS_Shape &f = ex.Current();
+      if (f.Orientation() != TopAbs_FORWARD && f.Orientation() != TopAbs_REVERSED) continue;
+      const int way = f.Orientation() == TopAbs_FORWARD ? sign : -sign;
+      if (int *n = faces.ChangeSeek(f)) *n += way;
+      else faces.Add(f, way);
+    }
+  };
+  count(done.Shape(), 1);
+  count(rest->Shape(), 1);
+  count(a, -1);
+  if (op == SK_FUSE) count(b, -1);
+
+  // What a face holds between itself and a point near it all; the measuring is off by a little on free-form faces.
+  Bnd_Box box;
+  BRepBndLib::Add(b, box);
+  gp_Pnt from(0, 0, 0);
+  if (!box.IsVoid()) from = gp_Pnt((gp_Vec(box.CornerMin().XYZ()) + gp_Vec(box.CornerMax().XYZ())).XYZ() / 2);
+  double off = 0, measured = 0;
+  for (int k = 1; k <= faces.Extent(); ++k) {
+    const int n = faces(k);
+    if (n == 0) continue;
+    // Not BRepGProp::VolumeProperties: that measures a face from its own place, which is not the same for all of them.
+    const TopoDS_Face f = TopoDS::Face(faces.FindKey(k).Oriented(TopAbs_FORWARD));
+    BRepGProp_Face surface;
+    surface.Load(f);
+    BRepGProp_Domain domain(f);
+    const double holds = BRepGProp_Vinert(surface, domain, from, from).Mass();
+    off += n * holds;
+    measured += std::abs(n * holds);
+  }
+  off = std::abs(off);
+  if (off <= std::max(1e-6, 3e-4 * measured)) return true;
+  return off <= 5e-3 * std::min(shapeVolume(a), shapeVolume(b));
+}
+
 SKHandle sk_boolean(SKHandle target, SKHandle tool, SKBooleanOp op) {
   SK_TRY
   Body *a, *b;
   auto keepA = lookup(target, a);
   auto keepB = lookup(tool, b);
   if (!a || !b) return 0;
+  bool whole = true;  // whether the last attempt kept all of both
   auto attempt = [&](double fuzzy, TopoDS_Shape &result, std::vector<Named> &names) {
     std::unique_ptr<BRepAlgoAPI_BooleanOperation> bop;
     switch (op) {
@@ -4303,6 +4736,7 @@ SKHandle sk_boolean(SKHandle target, SKHandle tool, SKBooleanOp op) {
     names.clear();
     carry(*bop, namedFaces(*a), names);  // target names first: they win on merged faces
     carry(*bop, namedFaces(*b), names);
+    whole = balances(a->shape, b->shape, op, *bop);
     result = unify(bop->Shape(), names);
     return true;
   };
@@ -4310,20 +4744,23 @@ SKHandle sk_boolean(SKHandle target, SKHandle tool, SKBooleanOp op) {
   TopoDS_Shape result;
   std::vector<Named> names;
   const bool built = attempt(0, result, names);
+  const bool lost = built && !whole;
   // Faces that should lie on each other but are a hair apart (the sketch solver leaves about 1e-9 mm) can give a solid with
-  // a flaw in it, or none at all. Taking them as one mends it; the size must not change by it.
-  if (!built || (!valid(result) && valid(a->shape) && valid(b->shape))) {
+  // a flaw in it, or none at all, or one with a piece missing. Taking them as one mends it; the size must not change by it,
+  // unless it was wrong. The walls of a loft can be some hundredths of a millimetre apart, so for a lost piece it goes on to that.
+  if (!built || ((lost || !valid(result)) && valid(a->shape) && valid(b->shape))) {
     const double before = built ? shapeVolume(result) : 0;
     bool mended = false;
-    for (double fuzzy : {1e-6, 1e-5, 1e-4}) {
+    for (double fuzzy : {1e-6, 1e-5, 1e-4, 1e-3, 1e-2}) {
+      if (fuzzy > 2e-4 && !lost) break;
       TopoDS_Shape again;
       std::vector<Named> carried;
       try {
-        if (!attempt(fuzzy, again, carried) || !valid(again)) continue;
+        if (!attempt(fuzzy, again, carried) || !whole || !valid(again)) continue;
       } catch (Standard_Failure &) {
         continue;
       }
-      if (built && std::abs(shapeVolume(again) - before) > 1e-4 * std::max(1.0, std::abs(before))) continue;
+      if (built && !lost && std::abs(shapeVolume(again) - before) > 1e-4 * std::max(1.0, std::abs(before))) continue;
       result = again;
       names = std::move(carried);
       mended = true;
@@ -4333,6 +4770,15 @@ SKHandle sk_boolean(SKHandle target, SKHandle tool, SKBooleanOp op) {
       setError("boolean operation failed");
       return 0;
     }
+    if (lost && !mended) {
+      setError("part of the shape got lost where the two bodies meet. Move or resize one of them a little, or join them in another order");
+      return 0;
+    }
+  }
+  // A body with a flaw of its own can't be held to the sum, but a join never leaves nothing.
+  if (lost && op == SK_FUSE && !TopExp_Explorer(result, TopAbs_FACE).More()) {
+    setError("nothing was left of the two bodies: one of them has a flaw where they meet");
+    return 0;
   }
   return store(makeBody(result, names, "boolean"));
   SK_CATCH(0)
@@ -5871,6 +6317,7 @@ SKMesh *sk_body_tessellate(SKHandle body, double linearDeflection, double angula
   // reading the body's edges then (a boolean, a measure, another mesh): it read freed curves and the app went down.
   BRepBuilderAPI_Copy copy(b->shape, false, false);
   BRepMesh_IncrementalMesh mesher(copy.Shape(), linearDeflection, false, angularDeflection, true);
+  const std::vector<TopoDS_Face> bare = mendMesh(copy.Shape(), linearDeflection);
 
   std::vector<float> pos, nrm, seg;
   std::vector<uint32_t> idx, triFace, segEdge;
@@ -5905,7 +6352,10 @@ SKMesh *sk_body_tessellate(SKHandle body, double linearDeflection, double angula
     }
   }
 
-  return packMesh(pos, nrm, idx, triFace, seg, segEdge);
+  SKMesh *mesh = packMesh(pos, nrm, idx, triFace, seg, segEdge);
+  for (int i = 1; !bare.empty() && !mesh->openFace && i <= b->faces.Extent(); ++i)
+    if (copy.ModifiedShape(b->faces(i)).IsSame(bare[0])) mesh->openFace = (uint32_t)i;
+  return mesh;
   SK_CATCH(nullptr)
 }
 
@@ -6461,6 +6911,18 @@ bool sk_export_stl(const SKHandle *bodies, int count, const char *path, double l
   // Meshed on a copy, as in sk_body_tessellate: the bodies may be read by another thread meanwhile.
   BRepBuilderAPI_Copy copy(comp, false, false);
   BRepMesh_IncrementalMesh mesher(copy.Shape(), linearDeflection, false, 0.3, true);
+  const std::vector<TopoDS_Face> bare = mendMesh(copy.Shape(), linearDeflection);
+  if (!bare.empty()) {
+    std::string name;
+    for (int k = 0; k < count && name.empty(); ++k) {
+      Body *b;
+      auto keep = lookup(bodies[k], b);
+      for (int i = 1; b && i <= b->faces.Extent() && name.empty(); ++i)
+        if (copy.ModifiedShape(b->faces(i)).IsSame(bare[0])) name = b->faceNames[i - 1];
+    }
+    setError("the face " + name + " can't be cut into triangles, so the file would have a hole there. Move or resize what meets at that face a little");
+    return false;
+  }
   StlAPI_Writer writer;
   writer.ASCIIMode() = false;  // the text form is six times as big and says nothing more
   if (!writer.Write(copy.Shape(), path)) {

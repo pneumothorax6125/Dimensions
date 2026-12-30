@@ -25,7 +25,9 @@ enum StressPanel {
     }
 
     static func answer(_ o: StressOutcome, longTerm: Bool, tape: Bool = false) -> Answer {
-        let worst = o.margin(longTerm: longTerm), holds = tape ? tapeMargin(o, longTerm: longTerm) : nil
+        let o = o.judged(longTerm: longTerm)
+        // Judged by the lower end of what its two levels of detail say.
+        let worst = o.safeMargin(longTerm: longTerm), best = o.bestMargin(longTerm: longTerm), holds = tape ? tapeMargin(o, longTerm: longTerm) : nil
         // The tape gives way before the part does: that is the answer, however strong the part.
         if let holds, holds < 1, holds < worst || o.material.soft {
             return Answer(verdict: "The tape lets go", value: "\(times(holds))×", tone: .bad,
@@ -33,15 +35,74 @@ enum StressPanel {
                           advice: worst >= (o.material.soft ? 1 : enough) ? "The part itself carries this weight, but not on this tape. Fix it another way, or give the tape more room."
                               : "Fix it another way, or give the tape more room. The part itself has little to spare too.")
         }
-        var answer = o.material.soft ? softAnswer(worst, maxBend: o.result.maxDisplacement, bendsTooFar: o.bendsTooFar, longTerm: longTerm)
-            : Answer(verdict: verdict(worst), value: "\(times(worst))×", tone: tone(worst), line: plainLine(worst, longTerm: longTerm),
-                     advice: advice(worst, layersFirst: o.layerMargin < o.margin, inCorner: o.weakestInCorner, inInfill: o.weakestInInfill))
+        var answer: Answer
+        if o.foldsFirst(longTerm: longTerm), worst < comfortable {
+            answer = Answer(verdict: worst < enough ? "May fold" : "Tight", value: range(worst, best) + "×", tone: tone(worst),
+                            line: "A thin part of it is squeezed, and would bend and fold out sideways at about \(range(worst, best, " to ")) times this weight.",
+                            advice: "Make the squeezed part thicker or shorter, or hold it at the sides. A stronger filament hardly helps.")
+        } else if o.material.soft {
+            answer = softAnswer(worst, maxBend: o.result.maxDisplacement, bendsTooFar: o.bendsTooFar, followed: o.bendFollowed, longTerm: longTerm)
+        } else {
+            answer = Answer(verdict: verdict(worst), value: range(worst, best) + "×", tone: tone(worst), line: plainLine(worst, best: best, longTerm: longTerm),
+                            advice: advice(worst, layersFirst: o.layerMargin < o.margin, inCorner: o.weakestInCorner, inInfill: o.weakestInInfill))
+            // Both ends of the range may be comfortable; then it doesn't matter which is right.
+            if o.unsteady, worst < comfortable { answer.verdict = "Can't tell yet" }
+        }
+        // Touching parts are taken as joined, and the load pulls these off each other: strong enough, but only if something joins them.
+        if let joint = o.pulledApart.first, answer.tone == .good {
+            answer.tone = .caution
+            answer.verdict = "Only if glued"
+            answer.advice = "Glue or screw \(joint.a) and \(joint.b) together, or print them as one. Then it is strong enough for this weight."
+        }
+        // Something it couldn't work out may be what gives way: then a good number is not a good answer. (The warnings say what.)
+        if o.bendLost || o.looseInCheck || o.mayFoldUntold(longTerm: longTerm), answer.tone != .bad {
+            answer.tone = .caution
+            answer.verdict = "Can't tell yet"
+            answer.advice = o.looseInCheck ? "Check that it is held where it really is, and try Fine under Detail."
+                : "Make the thin part thicker or shorter, or hold it at the sides, and test it again."
+        }
+        // At low friction it isn't held at all, however strong it is.
+        if o.maySlip, answer.tone != .bad {
+            answer.tone = .caution
+            answer.verdict = "May slip"
+            answer.advice = "Slope the hook so that it pulls itself in, or add a stop."
+        }
         if tape, tapeUnchecked(o), answer.tone == .good {
             answer.tone = .caution
             answer.verdict = "Tape not checked"
             answer.advice = "The part carries this weight. Whether the tape does, this test can't say."
         }
+        // Without a weight or a hold that was set up it answers another question, and its number would be taken for the answer to this one.
+        if !o.missing.isEmpty, answer.tone != .bad {
+            answer = Answer(verdict: "Can't tell yet", value: nil, tone: .caution, line: "Something this test fixes or pushes on is gone from the part, so it was tested without it.",
+                            advice: "Take what is gone out of the test, set it up again on a face that is there, and run it.")
+        }
         return answer
+    }
+
+    /// What a test lost with the faces that are `gone`, each weight and the holds by name. `body`: what the body of a face is called, nil when it
+    /// has no name any more.
+    static func lostLines(_ test: StressSetup, gone: [FaceRef], body: (FeatureID) -> String?) -> [String] {
+        let lost = Set(gone)
+        func on(_ faces: [FaceRef]) -> String {
+            var names: [String] = []
+            for f in faces { if let n = body(f.body), !names.contains(n) { names.append(n) } }
+            return names.isEmpty ? "" : " (\(names.joined(separator: " and ")))"
+        }
+        var out: [String] = []
+        for push in test.pushes {
+            let faces = push.faces.filter(lost.contains), what = StrengthWeight.words(push.amount, push.unit)
+            if faces.isEmpty { continue }
+            out.append(faces.count == push.faces.count
+                ? "The \(what) is left out: what it was on\(on(faces)) is gone."
+                : "Part of what the \(what) was on\(on(faces)) is gone: all of it rests on what is left.")
+        }
+        let held = test.held.filter(lost.contains)
+        if !held.isEmpty {
+            out.append(held.count == 1 ? "It is no longer fixed at one face\(on(held)): that face is gone."
+                           : "It is no longer fixed at \(held.count) faces\(on(held)): they are gone.")
+        }
+        return out
     }
 
     /// How many times over the weakest tape holds; nil when none could be checked.
@@ -53,8 +114,15 @@ enum StressPanel {
 
     /// The same for TPU: what counts is how far it bends, since it does that long before it breaks. `worst` is against the
     /// stretch the test can be trusted to.
-    static func softAnswer(_ worst: Double, maxBend: Double, bendsTooFar: Bool, longTerm: Bool) -> Answer {
+    static func softAnswer(_ worst: Double, maxBend: Double, bendsTooFar: Bool, followed: Bool = false, longTerm: Bool) -> Answer {
         let change = "If it should hold its shape, make it thicker or print it in PETG. If it is meant to bend, that is fine."
+        if bendsTooFar, followed, worst >= 1 {
+            let mm = StrengthWeight.number(maxBend, digits: 0...0)
+            return Answer(verdict: "Bends a lot", value: "\(mm) mm", tone: .caution,
+                          line: "TPU is rubbery: it bends about \(mm) mm under this weight" + (longTerm ? ", and slowly more if the weight stays on." : ".")
+                              + " It is unlikely to snap. TPU differs a lot between makes, so yours may go further.",
+                          advice: change)
+        }
         if bendsTooFar || worst < 1 {
             return Answer(verdict: "Bends a lot", value: nil, tone: .caution,
                           line: "TPU is rubbery: it bends far under this weight, further than this test can work out. It is unlikely to snap, but how far it goes only a printed piece can tell.",
@@ -79,10 +147,67 @@ enum StressPanel {
     static func tone(_ worst: Double) -> PanelTone { worst >= comfortable ? .good : worst >= enough ? .caution : .bad }
 
     /// What the margin means, in one sentence.
-    static func plainLine(_ worst: Double, longTerm: Bool) -> String {
+    static func plainLine(_ worst: Double, best: Double? = nil, longTerm: Bool) -> String {
         let left = longTerm ? ", if the weight stays on" : ""
         if worst < 1 { return "It may give way at about \(Int((worst * 100).rounded())) % of this weight\(left)." }
-        return "It should take about \(times(worst)) times this weight before it gives way\(left)."
+        return "It should take about \(range(worst, best ?? worst, " to ")) times this weight before it gives way\(left)."
+    }
+
+    /// Two margins as one ("2.0–2.3"), or one number where they read the same.
+    static func range(_ low: Double, _ high: Double, _ between: String = "–") -> String {
+        times(low) == times(high) ? times(low) : times(low) + between + times(high)
+    }
+
+    /// Said when the two levels of detail don't agree. `face`: the name of the one nearest where.
+    static func unsteadyLine(_ o: StressOutcome, longTerm: Bool, face: String?) -> String? {
+        guard o.unsteady else { return nil }
+        return "This number can't be trusted yet: it changes with the detail of the test, from \(times(o.safeMargin(longTerm: longTerm)))× to "
+            + "\(times(o.bestMargin(longTerm: longTerm)))×" + (face.map { ", at the \($0)" } ?? "") + ". Try Fine under Detail, or round and thicken the part there."
+    }
+
+    /// Whether the answer was checked at a second level of detail.
+    static func checkLine(_ o: StressOutcome) -> String {
+        guard let check = o.check else {
+            return "Worked out at one level of detail only, so how far the number may be off isn't known." + (o.checkFailed == nil ? "" : " The second one gave no answer.")
+        }
+        guard check.alike else { return "Worked out at two levels of detail, but only one of them followed the part as it bent, so they can't be compared." }
+        return o.unsteady ? "Worked out at two levels of detail, which don't agree." : "Worked out at two levels of detail, which agree."
+    }
+
+    /// What folding has to do with the number, or that it wasn't worked out.
+    static func foldingLine(_ o: StressOutcome, longTerm: Bool) -> String? {
+        guard o.foldingTold else {
+            return "Whether a thin part could fold out sideways wasn't worked out" + (o.jointed ? ", because parts press or turn on each other here." : ".")
+        }
+        // Far off it is worth a word only where it made the number at the top smaller, which would be a riddle otherwise.
+        guard let folds = o.foldingMargin(longTerm: longTerm), folds < 10 || o.margin(longTerm: longTerm) < 0.95 * o.strengthMargin(longTerm: longTerm)
+        else { return nil }
+        return "The squeezed part would fold out sideways at about \(times(folds)) times this weight. Bending and folding help each other along, "
+            + "so the number at the top is lower than either alone."
+    }
+
+    /// Warnings of what the test couldn't work out, which its number says nothing of.
+    static func untoldLines(_ o: StressOutcome, longTerm: Bool) -> [String] {
+        var out: [String] = []
+        if o.bendLost {
+            out.append("It bends so far under this weight that the test lost track of it. It may fold or snap over before it carries all of it, and the number doesn't count that.")
+        }
+        if o.mayFoldUntold(longTerm: longTerm) {
+            out.append("A thin part of it is squeezed and may fold out sideways. How soon can't be worked out where parts press or turn on each other, and the number doesn't count it.")
+        }
+        if o.looseInCheck {
+            out.append("At another level of detail the test found that it doesn't stay where it is: it slides, turns or tips over. It may only just hold.")
+        }
+        return out
+    }
+
+    /// What a far bend means for the number.
+    static func farBendLine(_ o: StressOutcome, longTerm: Bool) -> String? {
+        let o = o.judged(longTerm: longTerm)
+        guard o.bendsTooFar, !o.bendLost else { return nil }
+        // Stretched further than rubbery plastic was measured to, following it is no help.
+        if o.material.soft, o.safeMargin(longTerm: longTerm) < 1 { return nil }
+        return o.bendFollowed ? bendFollowedLine : bendsTooFarLine
     }
 
     /// What to do about it. The view shows where: red is at its limit. `inCorner`: the spot is at a sharp inner corner; anywhere else there
@@ -105,6 +230,48 @@ enum StressPanel {
             + "No printed corner is that sharp, so the margin goes by the stress a little way off it. A fillet there still helps."
     }
 
+    /// Said when a rounded inner corner, or an edge that presses on another part, reads well above what the margin goes by (MPa).
+    static func nearLines(_ p: StressOutcome.Part) -> [String] {
+        let away = p.material.strength / p.margin
+        func mpa(_ s: Double) -> String { "about \(StrengthWeight.number(s, digits: 0...0)) MPa" }
+        var out: [String] = []
+        if p.roundStress > 1.15 * away {
+            out.append("Right on a rounded inner corner the stress reads higher, \(mpa(p.roundStress)). "
+                + "The margin goes by the stress a little way in, as printed bars broken in published tests did.")
+        }
+        if p.edgeStress > 1.15 * away {
+            out.append("Right at an edge that presses on another part the stress reads higher, \(mpa(p.edgeStress)). "
+                + "It may get a small dent there. The margin goes by the stress a little way off.")
+        }
+        return out
+    }
+
+    /// The faces taken as joined because they touch: `name` says a face as the app does.
+    static func touchingLine(_ o: StressOutcome, name: (FaceRef) -> String) -> String? {
+        var said: [String] = []
+        for t in o.touching {
+            let pair = "\(name(t.b)) and \(name(t.a))"
+            if !said.contains(pair) { said.append(pair) }
+        }
+        guard !said.isEmpty else { return nil }
+        let more = said.count > 4 ? "; and \(said.count - 4) more" : ""
+        return "Taken as joined, because they touch: \(said.prefix(4).joined(separator: "; "))\(more). "
+            + "If they only press on each other, as a clip's hook does, leave a little play between them, such as 0.2 mm."
+    }
+
+    /// Said when nothing but friction keeps a part where it is.
+    static let byFrictionLine = "Only friction keeps these parts from sliding on each other, and the test assumes it holds. In use they may slip: "
+        + "slope the hook so that it pulls itself in, or add a stop."
+
+    /// The same when half the friction the test allows would not be enough.
+    static func frictionLine(_ o: StressOutcome, allowed: Double) -> String? {
+        guard o.byFriction else { return nil }
+        guard o.maySlip, let needs = o.needsFriction else { return byFrictionLine }
+        func number(_ x: Double) -> String { StrengthWeight.number(x, digits: 2...2) }
+        return "Only friction keeps these parts from sliding on each other, and it takes a friction of \(number(needs)). The test allows \(number(allowed)), "
+            + "but smooth or greasy plastic may give half of that: then they slip."
+    }
+
     /// Under every result: what kind of answer it is, and what it took for granted.
     static func estimateLine(_ o: StressOutcome) -> String {
         let fill = o.fill.map { $0.isSolid ? ", printed solid" : ", \(walls($0)) and \(Int(($0.infill * 100).rounded())) % infill" } ?? ""
@@ -120,6 +287,8 @@ enum StressPanel {
     static let plaHeatLine = "PLA softens from about 55 °C: keep it out of a hot car or a sunny window."
 
     static let bendsTooFarLine = "It bends a lot; the real part may behave differently."
+    /// The same when the part was followed as it bent (`StressOutcome.bendFollowed`).
+    static let bendFollowedLine = "It bends a lot. The test followed its changing shape step by step, so the margin and the bend count that."
 
     /// The share of the short-test strength a test is judged against: all of it for a short push, less for a weight left
     /// on (the plastic creeps).
@@ -215,6 +384,16 @@ enum StressPanel {
         return maxBend < unseenBend ? "Largest bend \(mm) mm: far too small to see or feel." : "Largest bend \(mm) mm."
     }
 
+    /// How far the plastic itself is stretched where it is worked hardest, %, and what it takes: what a clip or a tongue is judged by. Nil for
+    /// rubber, whose answer is given in stretch already.
+    static func stretchLine(_ material: PrintMaterial, margin: Double) -> String? {
+        guard !material.soft, margin.isFinite, margin > 0 else { return nil }
+        let takes = 100 * material.strength / material.youngsModulus, stretch = takes / margin
+        guard stretch >= 0.005 else { return nil }
+        return "The plastic stretches by \(StrengthWeight.number(stretch, digits: 2...2)) % at the weakest spot; \(material.name) takes about "
+            + "\(StrengthWeight.number(takes, digits: 1...1)) % before it gives way."
+    }
+
     /// How much the bend in the view is blown up.
     static func bendTitle(scale: Double) -> String {
         scale > 1 ? "Bend shown \(StrengthWeight.number(scale, digits: 0...0))× bigger" : "Bend shown at true size"
@@ -228,8 +407,8 @@ enum StressPanel {
             + "That reading is rough (a real clamp gives a little), so the margin goes by the rest of the part."
     }
 
-    /// Said under the result when Twist Sweep threads were meshed untwisted.
-    static let straightThreadsLine = "Threads tested as straight."
+    /// Said under the result when a Thread was tested as a plain rod or a Twist Sweep untwisted.
+    static let straightThreadsLine = "Threads are tested as plain rods held in their holes: whether the ridges themselves hold is not checked."
 
     /// What the part was taken to be inside, and where that came from: Bambu Studio's print settings (`known`), or the usual
     /// ones when those can't be read.
@@ -241,6 +420,13 @@ enum StressPanel {
     }
 
     // MARK: setting a test up
+
+    /// The frictions to choose from, with the test's own when it is another.
+    static func grips(with own: Double) -> [(name: String, friction: Double)] {
+        var out = [(name: "Slippery (0.1)", friction: 0.1), (name: "Usual (0.2)", friction: StressSetup.usualFriction), (name: "Rough (0.4)", friction: 0.4)]
+        if !out.contains(where: { $0.friction == own }) { out.append((StrengthWeight.number(own, digits: 0...2), own)) }
+        return out
+    }
 
     /// Where the part is fixed, in words a first-timer knows.
     static let fixedPlaces = "the wall, the tape, a screw"
@@ -280,14 +466,24 @@ enum StressPanel {
     }
 
     /// Said while there are bolts in the part.
-    static let boltLine = "Bolts are taken as steel and done up tight. Not tested: whether one works loose or pulls out of the plastic."
+    static let boltLine = "Bolts are taken as steel and done up tight, unless a bolt is set to Turns in Design. Not tested: whether one works loose or pulls out of the plastic."
 
     /// How the bodies passed the load on, when they aren't all glued into one.
     static func jointLines(_ o: StressOutcome) -> [String] {
         var lines: [String] = []
         if !o.steel.isEmpty { lines.append("Taken as steel: \(names(o.steel)).") }
+        for b in o.takenAsPrinted {
+            lines.append("\(b.name) is for reference only, and was tested as printed \(b.material). If it is steel, say so in its name, such as Steel \(b.name).")
+        }
+        if o.turnsOnBolts { lines.append("The parts turn on the bolt that is set to Turns.") }
         if o.jointed { lines.append("Pins turn in their holes and stops only press. Play between them is taken as used up.") }
+        if o.keptStill { lines.append("A part can turn freely, but the forces on it balance, so it was tested at the angle it has now.") }
         if o.balanced { lines.append("Nothing is fixed: the forces on it cancel out, as in a clamp.") }
+        if o.onBalls { lines.append("Balls press and roll. Not tested: how deep they dent the plastic where they press.") }
+        if !o.unjoined.isEmpty { lines.append("Left out, as nothing joins \(o.unjoined.count == 1 ? "it" : "them") to the rest: \(names(o.unjoined)).") }
+        if let first = o.plainBalls.first {
+            lines.append("For reference only, so left out: \(names(o.plainBalls)). If steel, say so in the name, such as Steel \(first).")
+        }
         if !o.leftOut.isEmpty { lines.append("Hidden, so left out: \(names(o.leftOut)).") }
         return lines
     }
@@ -306,6 +502,9 @@ enum StressPanel {
     /// All the weights together, when there are several: two 2 kg weights read "2 kg" twice, but push with 4 kg.
     static func totalLine(_ pushes: [StressPush]) -> String? {
         guard pushes.count > 1, pushes.allSatisfy({ !$0.turns && !$0.byDistance && $0.direction != .squeeze }) else { return nil }
+        // Only what pushes the same way adds up. (Into a face is the way that face looks, which isn't known here.)
+        guard let way = pushes.first?.direction, way != .intoFace || pushes.allSatisfy({ $0.faces == pushes[0].faces }),
+              pushes.allSatisfy({ $0.direction == way }) else { return nil }
         let total: String
         if pushes.allSatisfy({ $0.unit == .kilograms }) {
             total = StrengthWeight.words(pushes.reduce(0) { $0 + $1.amount }, .kilograms)
@@ -355,12 +554,17 @@ enum StressPanel {
         case .noLoad: "Nothing pushes on it yet. Click where the weight goes, then Push."
         case .pushOnHeld: "A face is both fixed and pushed. Push on a face that is free to move."
         case .tooDetailed: "Too detailed for this size. Under More options, set Detail to Coarse."
+        case .tooManyJoined(let bodies): "\(bodies) bodies are joined to this one, too much to work out at once. Under More options, turn off "
+            + "Join bodies where they touch to test it alone, or set Detail to Coarse."
         case .unsupportedMaterial(let name): "\(name) is too soft to simulate this way."
         case .looseBody(let name): "\(name) is not fixed, and not joined to anything fixed. Fix one of its faces."
         case .meshFailed: "This shape couldn't be worked out. Under More options, set Detail to Coarse, or take out very small details."
+        case .cantMesh(let name, _):"\(name) couldn't be worked out. Under More options, set Detail to Coarse, or take out very small details in it. "
+            + "If it still fails, fix or push another face of it."
         case .touchesItself(let name): "\(name) has a spot where two parts of it only touch along a line, with nothing holding them together. "
             + "Look for a cut that just reaches a wall, or two pieces that meet edge to edge, and make it cut through or overlap."
         case .goesAllRound: "This face goes all the way round — pick a direction."
+        case .besideItsFace: "The place you gave for a weight is not on its face. Click the weight and set X, Y and Z to a spot on the face."
         case .swings(let name): "\(name) can still swing or slide: nothing stops it. Fix one of its faces, or add the part or the bolt that holds it."
         case .midAir(let name, let under): "\(name) would be standing in mid-air: \(under) is under it, but nothing joins them. "
             + "Join them with a pin, a bolt or touching faces, or click where \(name) is held, then Fixed here."

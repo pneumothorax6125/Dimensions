@@ -61,6 +61,12 @@ import Testing
                 == "The edges this step used are gone after an earlier change. Undo that change, or delete this step and make it again.")
         #expect(FeatureErrorWords.plain("edge not found: E3", canPickAgain: false, inSketch: true).contains("Clean Up Stale Projections"),
                 "deleting the sketch would throw the rest of the drawing away")
+        #expect(FeatureErrorWords.plain("the body with the projected edge plate.end|plate.side.L3 is missing", canPickAgain: false, inSketch: true)
+                == FeatureErrorWords.plain("edge not found: E3", canPickAgain: false, inSketch: true))
+        #expect(FeatureErrorWords.plain("the construction plane failed or is missing", canPickAgain: false, inSketch: true)
+                == "The plane this sketch was drawn on is gone after an earlier change. Click Put on Another Face and choose where it goes.")
+        #expect(FeatureErrorWords.plain("sketch plane: face is not planar: b.top", canPickAgain: false, inSketch: true)
+                == "The face this sketch was drawn on is no longer flat after an earlier change. Click Put on Another Face and choose where it goes.")
         #expect(FeatureErrorWords.plain("Fillet could not be built: OpenCascade failed inside it. A slightly different size may work", canPickAgain: false)
                 == "This shape couldn't be made at this size. Try a slightly smaller or larger value.")
         #expect(FeatureErrorWords.plain("kernel: BRep_API: command not done", canPickAgain: false)

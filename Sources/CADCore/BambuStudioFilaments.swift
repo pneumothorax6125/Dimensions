@@ -57,6 +57,36 @@ public enum BambuStudioFilaments {
         }
         return lines
     }
+
+    /// Lines of one plastic, for a menu: "PLA" holds PLA Basic, PLA Matte, PLA-CF...
+    public struct Family: Equatable, Sendable, Identifiable {
+        public var name: String
+        public var lines: [Line]
+        public var id: String { name }
+    }
+
+    /// The lines grouped by plastic, families and lines both in Bambu's order. A plastic with a single line goes under "Other", last.
+    public static func families(of lines: [Line]) -> [Family] {
+        var families: [Family] = []
+        for line in lines {
+            let name = familyName(of: line.name)
+            if let i = families.firstIndex(where: { $0.name == name }) {
+                families[i].lines.append(line)
+            } else {
+                families.append(Family(name: name, lines: [line]))
+            }
+        }
+        let single = families.filter { $0.lines.count == 1 }.flatMap(\.lines)
+        families.removeAll { $0.lines.count == 1 }
+        if !single.isEmpty { families.append(Family(name: "Other", lines: single)) }
+        return families
+    }
+
+    /// The plastic a line's name starts with: "PETG HF" and "PETG-CF" are PETG. The nylons (PA6-GF, PAHT-CF) are all PA.
+    private static func familyName(of line: String) -> String {
+        let first = String(line.prefix { $0 != " " && $0 != "-" })
+        return first.hasPrefix("PA") ? "PA" : first
+    }
 }
 
 extension BambuStudioFilaments.Finish {

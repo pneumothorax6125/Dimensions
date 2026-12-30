@@ -57,6 +57,27 @@ import simd
         try await settle(model)
     }
 
+    /// Tight unless it is set to turn, which is kept with the part; a part that never was set reads and writes as before.
+    @Test func aBoltCanBeSetToTurn() async throws {
+        let model = try await open([block()])
+        try await click(model, x: 5, y: -5, on: "b.top")
+        let (id, bolt) = try bolt(model)
+        let undo = UndoManager()
+        model.undoManager = undo
+        #expect(bolt.turns == nil && model.document.turningBolt(id) == nil)
+        #expect(!String(decoding: try JSONEncoder().encode(bolt), as: UTF8.self).contains("turns"), "nothing new in a file where it is tight")
+        try await change(model, id) { $0.turns = true }
+        #expect(model.document.turningBolt(id) == id && model.document.turningBolt("\(id)~nut~1") == id && model.document.turningBolt("b") == nil)
+        let kept = try JSONDecoder().decode(BoltFeature.self, from: JSONEncoder().encode(try self.bolt(model).bolt))
+        #expect(kept.turns == true)
+        // A copy of it that a pattern makes turns too.
+        var copied = model.document
+        copied.features.append(Feature(id: "p", name: "Pattern1", .pattern(PatternFeature(kind: .linear, bodies: [id], operation: .newBody))))
+        #expect(copied.turningBolt("p~\(id)~2") == id)
+        undo.undo()
+        #expect(try self.bolt(model).bolt.turns == nil)
+    }
+
     @Test func aClickOnAFaceAddsABoltWithItsHole() async throws {
         let model = try await open([block()])
         let undo = UndoManager()

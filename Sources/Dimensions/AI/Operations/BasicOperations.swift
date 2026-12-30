@@ -74,6 +74,9 @@ struct ModifyFeatureOperation: AIOperation {
                 guard let words = raw.string?.trimmingCharacters(in: .whitespacesAndNewlines), !words.isEmpty, words.count <= 200 else {
                     throw AIError(.invalidValue, "\(name) must be some text of 1 to 200 letters.")
                 }
+                if let choices = spec.choices, !choices.contains(words) {
+                    throw AIError(.invalidValue, "\(name) \"\(words)\" is not one of \(choices.joined(separator: ", ")).")
+                }
                 let old = spec.read(kind) ?? ""
                 guard old != words else { continue }
                 changes.append(ChangeInfo(field: name, before: .text(old), after: .text(words)))

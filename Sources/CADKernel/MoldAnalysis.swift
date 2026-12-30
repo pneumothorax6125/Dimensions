@@ -247,6 +247,41 @@ public enum MoldVents {
             chosen.append(at)
             if chosen.count == maxCount { break }
         }
+        if chosen.count < maxCount, let far = acrossRing(positions, neighbours, height, up: u, gate: gate),
+           across(far, gate) >= gateRadius + 2, !chosen.contains(where: { simd_length($0 - far) < 12 }) { chosen.append(far) }
         return chosen
+    }
+
+    /// Where the casting meets again in a ring: poured in at one place of a level top that runs round a wide hole, it goes both ways and shuts
+    /// the air in on the far side. Nil when the top is no such ring. (A plate with a screw hole isn't one.)
+    private static func acrossRing(_ positions: [SIMD3<Double>], _ neighbours: [[Int]], _ height: [Double], up u: SIMD3<Double>,
+                                   gate: SIMD3<Double>) -> SIMD3<Double>? {
+        guard let most = height.max() else { return nil }
+        let level = Set(height.indices.filter { height[$0] >= most - 0.05 })
+        // The top as points along its edges: a straight side has corners only at its ends.
+        var points: [SIMD3<Double>] = []
+        for i in level {
+            for j in neighbours[i] where j > i && level.contains(j) {
+                let steps = max(1, min(200, Int(simd_distance(positions[i], positions[j]))))
+                for k in 0...steps { points.append(positions[i] + (positions[j] - positions[i]) * Double(k) / Double(steps)) }
+            }
+        }
+        guard let first = points.first else { return nil }
+        let lo = points.reduce(first, simd_min), hi = points.reduce(first, simd_max), middle = (lo + hi) / 2
+        let x = simd_normalize(simd_cross(u, abs(u.x) < 0.9 ? SIMD3(1, 0, 0) : SIMD3(0, 1, 0))), y = simd_cross(u, x)
+        var sectors = [Bool](repeating: false, count: 24), near = Double.infinity, far = 0.0
+        for p in points {
+            let a = simd_dot(p - middle, x), b = simd_dot(p - middle, y), r = (a * a + b * b).squareRoot()
+            near = min(near, r); far = max(far, r)
+            sectors[min(23, Int((atan2(b, a) + .pi) / (2 * .pi) * 24))] = true
+        }
+        guard far > 15, near > 0.5 * far, !sectors.contains(false) else { return nil }
+        // Straight across from the pour hole, in the middle of the ring there.
+        let way = middle - gate, flat = way - simd_dot(way, u) * u
+        guard simd_length(flat) > 1 else { return nil }
+        let out = simd_normalize(flat), side = simd_cross(u, out)
+        let there = points.filter { simd_dot($0 - middle, out) > 0 && abs(simd_dot($0 - middle, side)) < 0.15 * far }.map { simd_dot($0 - middle, out) }
+        guard let a = there.min(), let b = there.max() else { return nil }
+        return middle + out * (a + b) / 2
     }
 }

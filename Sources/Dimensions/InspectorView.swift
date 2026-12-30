@@ -44,6 +44,11 @@ struct InspectorView: View {
                             Button("Pick Again") { model.pickAgain(feature.id) }
                                 .help("Click the \(model.pickAgainWords(feature.id)) to use in the view, then press Return")
                         }
+                        if model.hasLostItsFace(feature.id) {
+                            Button(DocumentModel.otherFaceTitle) { model.putOnAnotherFace(feature.id) }
+                                .disabled(!model.canPutOnAnotherFace(feature.id))
+                                .help(DocumentModel.otherFaceHelp)
+                        }
                     } else if let warning = model.warningText(of: feature.id) {
                         Label(warning, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.orange)
@@ -221,8 +226,19 @@ struct SketchInspector: View {
                     .help("Mark the middle of each closed shape with an X, to see where a click will snap")
                 Toggle("Show Other Sketches", isOn: Bindable(model).showOtherSketches)
                     .help("Draw the other visible sketches behind this one, and snap to their points and lines")
+                if let session, session.tool == .gear {
+                    Toggle("Teeth Inside a Ring", isOn: Bindable(session).gearInside)
+                        .help("Draw the hole of a ring gear, with the teeth pointing inwards, to cut out of a disc. A planet gear runs inside it.")
+                }
             }
-            LabeledContent("Plane", value: planeName)
+            if !model.hasLostItsFace(id) {  // one that has says so above, with the same button
+                LabeledContent("Plane", value: planeName)
+                if session == nil {
+                    Button(DocumentModel.otherFaceTitle) { model.putOnAnotherFace(id) }
+                        .disabled(!model.canPutOnAnotherFace(id))
+                        .help(DocumentModel.otherFaceHelp)
+                }
+            }
             if sketch.uprightAxes != true, session == nil, sketch.plane.isFaceOrPlane {
                 LabeledContent("Axes") {
                     Button("Straighten") { model.straightenAxes(of: id) }
@@ -1097,6 +1113,30 @@ struct ThreadInspector: View {
         return unit ? text + " %" : text
     }
 
+    /// The ridges' shape and how many run side by side.
+    @ViewBuilder private var shape: some View {
+        Picker("Shape", selection: Binding(get: { thread.trapezoid }, set: { flat in
+            edit.update("Change Thread Shape") { t in
+                t.trapezoid = flat
+                t.flank = flat ? t.flank ?? "15 deg" : nil
+                t.depth = flat ? t.depth ?? size.map { mm($0.pitch / 2) } : nil
+            }
+        })) {
+            Text("Pointed (60°)").tag(false)
+            Text("Trapezoid").tag(true)
+        }
+        if thread.trapezoid {
+            edit.row("Slope", thread.flank ?? "15 deg", "Edit Thread Slope") { $0.flank = $1 }
+            edit.row("Depth", thread.depth ?? size.map { mm($0.pitch / 2) } ?? "", "Edit Thread Depth") { $0.depth = $1 }
+        }
+        Stepper("Starts: \(thread.starts)", value: Binding(get: { thread.starts }, set: { n in
+            edit.update("Change Thread Starts") { $0.starts = n }
+        }), in: 1...16)
+        if thread.starts > 1, let size {
+            LabeledContent("One turn moves", value: mm(size.pitch * Double(thread.starts)))
+        }
+    }
+
     /// The standard and size pickers for the face at `n` (the only one, or one of several holes); a custom thread has
     /// its diameter and pitch typed instead.
     @ViewBuilder private func sizePickers(_ n: Int, label: String) -> some View {
@@ -1172,10 +1212,11 @@ struct ThreadInspector: View {
                     // As modeled, with the tolerance offset (the nominal sizes when there is none).
                     let grow = ((try? thread.modeledDiameter(of: size, model.parameterValues)) ?? size.diameter) - size.diameter
                     LabeledContent(thread.standard == .custom ? "Modeled major Ø" : "Major Ø", value: mm(size.diameter + grow))
-                    LabeledContent("Minor Ø", value: mm(size.minorDiameter + grow))
-                    if cylinder?.isHole == true { LabeledContent("Tap drill", value: mm(size.tapDrill)) }
+                    LabeledContent("Minor Ø", value: mm(size.diameter + grow - 2 * thread.depth(of: size, model.parameterValues)))
+                    if cylinder?.isHole == true, !thread.trapezoid { LabeledContent("Tap drill", value: mm(size.tapDrill)) }
                 }
             }
+            shape
             tolerance
             Picker("Length", selection: Binding(get: { thread.length == nil }, set: { full in
                 let half = cylinder.map { mm(($0.length / 2).rounded()) } ?? "10 mm"
@@ -1193,7 +1234,7 @@ struct ThreadInspector: View {
             Toggle("Left-handed", isOn: Binding(get: { thread.leftHanded }, set: { v in
                 edit.update(v ? "Make Thread Left-Handed" : "Make Thread Right-Handed") { $0.leftHanded = v }
             }))
-            Text("A modeled thread with the basic 60° profile. The face is turned or bored to the thread's diameters first.")
+            Text("A modeled thread with \(thread.trapezoid ? "a trapezoid" : "the basic 60°") profile. The face is turned or bored to the thread's diameters first.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

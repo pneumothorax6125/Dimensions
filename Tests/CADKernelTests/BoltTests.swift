@@ -221,6 +221,29 @@ import Testing
         #expect(inHole.bodies.map(\.id) == ["b", "s", "p~s~1", "p~s~2"])
     }
 
+    /// Four quarters of a shelf on a disc are four parts: a bolt through the first and the disc, repeated in the others, has to drill those too.
+    /// What is bought there, and a part it doesn't reach, stay whole.
+    @Test(arguments: [NutPlace.surface, nil]) func aPatternDrillsThePartsItsCopiesGoThrough(nut: NutPlace?) throws {
+        func plane(_ id: FeatureID, _ z: Double) -> Feature { Feature(id: id, name: id, .plane(PlaneFeature(base: .xy, offset: "\(z) mm"))) }
+        var doc = CADDocument()
+        doc.features = [Base.box("base", u: "60 mm", v: "0 mm", "160 mm", "40 mm", "10 mm"), plane("p", 10), plane("q", 60)]
+        for (k, id) in ["q0", "q1", "q2"].enumerated() { doc.features.append(Base.box(id, on: .plane("p"), u: "\(40 * k) mm", v: "0 mm", "38 mm", "40 mm", "5 mm")) }
+        doc.features += [Base.box("ware", on: .plane("p"), u: "120 mm", v: "0 mm", "38 mm", "40 mm", "5 mm"),
+                         Base.box("far", on: .plane("q"), u: "40 mm", v: "0 mm", "38 mm", "40 mm", "5 mm")]
+        var f = BoltFeature(face: FaceRef(body: "q0", face: "q0.top"), u: "19 mm", v: "20 mm", nut: nut)
+        if nut == nil { f.hold = .plastic }
+        doc.features += [Feature(id: "s", name: "Bolt", .bolt(f)),
+                         Feature(id: "c", name: "c", .pattern(PatternFeature(kind: .linear, bodies: [], axis: .x, count: "4", spacing: "40 mm", features: ["s"])))]
+        doc.referenceBodies = ["ware"]
+        let r = Regenerator.regenerate(doc)
+        #expect(r.errors.isEmpty, "\(r.errors)")
+        let first = try #require(r.body("q0")).volume
+        #expect(first < 7600 - 5, "drilled")
+        for id in ["q1", "q2"] { #expect(Base.close(try #require(r.body(id)).volume, first, 1e-6), "\(id) is drilled") }
+        for id in ["ware", "far"] { #expect(Base.close(try #require(r.body(id)).volume, 7600, 1e-9), "\(id) stays whole") }
+        #expect(r.fastened("c~s~1", "q1") && !r.fastened("c~s~1", "far"))
+    }
+
     /// A new body made of copies is one body, but the bolts among them stay bolts: fused in, they would fill the hole and be printed.
     @Test func aPartCopiedWithItsBoltKeepsAnOpenHole() throws {
         let made = [Self.block(10), Self.bolt { $0.u = "5 mm"; $0.nut = .surface }]
@@ -241,6 +264,77 @@ import Testing
         let r = try Base.regen(made + [pattern])
         #expect(Base.close(try #require(r.body("p")).volume, 2 * open))
         #expect(r.bodies.map(\.id) == ["b", "s", "s~nut~1", "p", "p~s~1", "p~s~2"])
+    }
+
+    /// A block with a bought bearing against its underside, 5 thick with a 3 mm hole (`solid`: none), and below that another block.
+    static func bearing(solid: Bool = false, below: Bool = false, _ change: @escaping (inout BoltFeature) -> Void) throws -> RegenResult {
+        func plane(_ id: FeatureID, _ z: Double) -> Feature { Feature(id: id, name: id, .plane(PlaneFeature(base: .xy, offset: "\(z) mm"))) }
+        var doc = CADDocument()
+        doc.features = [block(10), plane("p", -5), Base.box("ring", on: .plane("p"), "16 mm", "16 mm", "5 mm")]
+        if !solid {
+            doc.features.append(Feature(id: "bore", name: "bore", .hole(HoleFeature(face: FaceRef(body: "ring", face: "ring.top"), u: "8 mm", v: "8 mm", diameter: "3 mm", depth: nil))))
+        }
+        if below { doc.features += [plane("q", -15), Base.box("c", on: .plane("q"), "40 mm", "40 mm", "10 mm")] }
+        doc.features.append(bolt(change))
+        doc.referenceBodies = ["ring"]
+        let r = Regenerator.regenerate(doc)
+        #expect(r.errors.isEmpty, "\(r.errors)")
+        #expect(close(try #require(r.body("ring")).volume, 1280 - (solid ? 0 : area(3) * 5)), "what is bought is not drilled")
+        return r
+    }
+
+    static func close(_ a: Double, _ b: Double) -> Bool { Base.close(a, b) }
+
+    @Test func aBoltGoesThroughABearingItFits() throws {
+        // The nut goes on under the bearing, not in it.
+        let r = try Self.bearing { $0.nut = .surface }
+        #expect(Base.close(try Self.z(r, "s~nut~1").hi, -5))
+        #expect(Base.close(try #require(r.body("b")).volume, 16000 - Self.area(3.4) * 10))
+        // The part on the other side of the bearing is held too, without having to say how long the bolt is.
+        let through = try Self.bearing(below: true) { $0.nut = .surface }
+        #expect(Base.close(try Self.z(through, "s~nut~1").hi, -15))
+        #expect(Base.close(try #require(through.body("c")).volume, 16000 - Self.area(3.4) * 10))
+        // A nut's pocket goes in the last printed part, never in a bearing.
+        let pocket = try Self.bearing { $0.nut = .hexPocket }
+        #expect(Base.close(try Self.z(pocket, "s~nut~1").lo, 0.3))
+        // Something solid, there to see that it fits, is still no part of it.
+        let solid = try Self.bearing(solid: true) { $0.nut = .surface }
+        #expect(Base.close(try Self.z(solid, "s~nut~1").hi, 0))
+    }
+
+    @Test func aTypedLengthLeavesAPartBeyondTheTipAlone() throws {
+        // Half a millimetre below the block turns another part. A 10 mm bolt ends in the block: its nut goes there.
+        let parts = [Self.block(10), Feature(id: "p", name: "p", .plane(PlaneFeature(base: .xy, offset: "-10.5 mm"))),
+                     Base.box("c", on: .plane("p"), "40 mm", "40 mm", "10 mm")]
+        let r = try Base.regen(parts + [Self.bolt { $0.nut = .hexPocket; $0.length = "10 mm" }])
+        #expect(Base.close(try #require(r.body("c")).volume, 16000), "the part under it stays whole")
+        #expect(Base.close(try Self.z(r, "s~nut~1").lo, 0.3))
+    }
+
+    /// A 10 mm cap (if any) on a bar 130 long, with another part against the bar's far end.
+    static func longBar(cap: Bool) -> [Feature] {
+        func plane(_ id: FeatureID, _ z: Double) -> Feature { Feature(id: id, name: id, .plane(PlaneFeature(base: .xy, offset: "\(z) mm"))) }
+        return [block(130, id: cap ? "bar" : "b"), plane("p", -10), Base.box("far", on: .plane("p"), "40 mm", "40 mm", "10 mm")]
+            + (cap ? [plane("q", 130), Base.box("b", on: .plane("q"), "40 mm", "40 mm", "10 mm")] : [])
+    }
+
+    /// A screw into the end of a long part stops in it. It took the part against the far end for the one to hold in: the bar got a 4.5 mm
+    /// hole right through, and the screw held nothing.
+    @Test(arguments: [true, false], ["20 mm", nil]) func aScrewIntoALongPartStopsInIt(cap: Bool, length: String?) throws {
+        let r = try Base.regen(Self.longBar(cap: cap) + [Self.bolt { $0.size = "M4"; $0.hold = .plastic; $0.length = length }])
+        #expect(Base.close(try #require(r.body("far")).volume, 16000), "the far part stays whole")
+        let info = try #require(r.bolts["s"]), size = try #require(BoltSize.all.first { $0.name == "M4" })
+        #expect(info.length <= 25)
+        let deep = info.length + 1 - (cap ? 10 : 0)
+        #expect(Base.close(try #require(r.body(cap ? "bar" : "b")).volume, 208_000 - Self.area(size.pilot) * deep), "a pilot hole 1 mm deeper than the screw, no more")
+        if cap { #expect(Base.close(try #require(r.body("b")).volume, 16000 - Self.area(size.clearance) * 10)) }
+        #expect((info.note == nil) == cap, "on the bar alone it joins nothing, which is said: \(info.note ?? "")")
+    }
+
+    @Test func aScrewTooShortForItsLidIsStillMeantForTheBox() throws {
+        // 4 mm into a 4 mm lid is no hold: the lid keeps its wide hole, and the check says that the screw is too short.
+        let fits = BoltCheck.run(try Base.regen(Self.lidAndBox + [Self.bolt(on: "lid") { $0.hold = .plastic; $0.length = "4 mm" }]))
+        #expect(fits.first?.issues.map(\.code) == [.short], "\(fits)")
     }
 
     @Test func aTooLongJobSaysSo() throws {

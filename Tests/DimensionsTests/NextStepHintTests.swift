@@ -82,6 +82,21 @@ import Testing
         #expect(model.idleHint.hasPrefix("Click a side or edge · ⇧-click the part · ⌘-click to add"), "\(model.idleHint)")
     }
 
+    /// How to click and orbit is learnt once and then goes; what to do next is always said.
+    @Test func onlyTheMouseHelpGoesAwayAfterAFewPicks() async throws {
+        #expect(!Preferences.knowsTheMouse(picks: 0) && !Preferences.knowsTheMouse(picks: 4))
+        #expect(Preferences.knowsTheMouse(picks: 5))
+        let solid = try await loaded(.demo())
+        for workspace in [Workspace.design, .print, .test] {
+            solid.setWorkspace(workspace)
+            #expect(solid.idleHintIsMouseHelp, "\(workspace): \(solid.idleHint)")
+        }
+        let empty = try await loaded(CADDocument())
+        #expect(!empty.idleHintIsMouseHelp, "\(empty.idleHint)")
+        let drawn = try await sketched(square())
+        #expect(!drawn.idleHintIsMouseHelp, "\(drawn.idleHint)")
+    }
+
     /// Test and Print have nothing to do with outlines and edges: their panel says what to do.
     @Test func testAndPrintDoNotTeachSelectingEdges() async throws {
         let model = try await loaded(.demo())

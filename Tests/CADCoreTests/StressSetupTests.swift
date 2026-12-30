@@ -32,6 +32,44 @@ import simd
         #expect(test.longTerm, "most saved parts are hooks and stands: the weight stays on")
     }
 
+    @Test func thePlaceOfAWeightIsSaved() throws {
+        var test = Self.setup
+        test.pushes[0].spread = .spot
+        test.pushes[0].at = SIMD3(100, 0, 90)
+        test.pushes[0].width = 6
+        #expect(try JSONDecoder().decode(StressSetup.self, from: JSONEncoder().encode(test)) == test)
+    }
+
+    /// "10 mm from the end of the arm" has to stay that when the arm gets longer, and a force can depend on where a lift stands.
+    @Test func aWeightFollowsTheParameters() throws {
+        func values(_ reach: Double) -> ParameterValues {
+            ParameterEvaluator.evaluate([Parameter("ArmReach", "\(reach) mm"), Parameter("Load", "ArmReach / 26 mm", unit: .none)])
+        }
+        var doc = CADDocument()
+        doc.parameters = [Parameter("ArmReach", "130 mm")]
+        var test = Self.setup
+        test.pushes[0].spread = .spot
+        try test.pushes[0].write("ArmReach - 10 mm", to: .x, with: values(130))
+        try test.pushes[0].write("7,5", to: .width, with: values(130))
+        try test.pushes[0].write("Load", to: .amount, with: values(130))
+        #expect(test.pushes[0].at?.x == 120)
+        #expect(test.pushes[0].width == 7.5)
+        #expect(test.pushes[0].says == ["x": "ArmReach - 10 mm", "amount": "Load"], "a plain number stays a number")
+        #expect(try JSONDecoder().decode(StressSetup.self, from: JSONEncoder().encode(test)) == test)
+        let later = try test.workedOut(values(156))
+        #expect(later.pushes[0].at?.x == 146)
+        #expect(abs(later.pushes[0].amount - 6) < 1e-9)
+        #expect(throws: (any Error).self) { try test.pushes[0].write("Nothing + 1", to: .y, with: values(130)) }
+        // In newtons it is still that many kilograms.
+        test.pushes[0].say(in: .newtons)
+        #expect(abs(try test.workedOut(values(156)).pushes[0].amount - 6 * 9.81) < 1e-9)
+        // Another name for the parameter reaches the weight, and the weight counts as using it.
+        doc.stressTests = [test]
+        #expect(doc.users(ofParameter: "ArmReach") == ["Test 1"])
+        try doc.renameParameter("ArmReach", to: "Reach")
+        #expect(doc.stressTests[0].pushes[0].says["x"] == "Reach - 10 mm")
+    }
+
     @Test func whetherTheWeightStaysOnIsSaved() throws {
         var test = Self.setup
         test.longTerm = false

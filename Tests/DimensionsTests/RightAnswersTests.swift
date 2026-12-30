@@ -47,6 +47,7 @@ import simd
         // Whichever way it is printed, the layers are made the weak side here.
         o.parts[0].margin = 10
         o.parts[0].layerMargin = 4
+        o.check = nil  // the run's second level of detail knows nothing of these numbers
         let test = try #require(model.activeStressTest)
         model.stressOutcomes[test.id] = o
         let f = StressPanel.heldFraction(longTerm: test.longTerm, material: o.material)
@@ -86,6 +87,23 @@ import simd
         let down = PrintLayout.bestDown(of: try #require(model.result?.bodies.first).body, bed: Preferences.printerVolume)
         try #require(abs(down.z) < 0.5, "the export lays it on its side")
         #expect(!model.printFindings().contains { $0.code == "SMALL_FOOTPRINT" })
+    }
+
+    /// A block leaning one degree beside another: 0.2 mm apart at one end and over 1 mm at the other. Only faces square to each other
+    /// were compared, so a wedge's or a click's gap that closes at one end was not seen at all.
+    @Test func aGapThatNarrowsIsJudgedAtItsNarrowest() async throws {
+        var d = CADDocument()
+        d.features = [Feature(id: "a", name: "A", .primitive(PrimitiveFeature(kind: .box, plane: .xy, width: "20 mm", length: "20 mm", height: "60 mm"))),
+                      Feature(id: "b", name: "B", .primitive(PrimitiveFeature(kind: .box, plane: .xy, u: "20.7 mm", width: "20 mm", length: "20 mm",
+                                                                             height: "60 mm", operation: .newBody))),
+                      Feature(id: "lean", name: "Lean", .move(MoveFeature(bodies: ["b"], ry: "1 deg")))]
+        let model = DocumentModel(document: d)
+        try await settle(model)
+        let bodies = try #require(model.result?.bodies)
+        let apart = try bodies[0].body.distance(.body, to: bodies[1].body, .body).distance
+        try #require(apart > 0.02 && apart < 0.9, "\(apart)")
+        #expect(model.printFindings().contains { $0.code == "CLEARANCE" && $0.message.contains(AIValues.number((apart * 100).rounded() / 100)) },
+                "\(apart) \(model.printFindings())")
     }
 
     /// Two bodies are laid out one by one, but how they fit together is judged where they are drawn.

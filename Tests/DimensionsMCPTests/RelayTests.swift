@@ -203,6 +203,18 @@ import Testing
         #expect(opened.count == 1, "the second call does not open and wait again")
     }
 
+    /// The app was still at it when the wait was over: sending the change again would make it twice, and the AI interface isn't off.
+    @Test func aToolCallThatTakesTooLongIsNotSentAgain() async throws {
+        let file = try connectionFile(running: true, port: 6003); defer { try? FileManager.default.removeItem(at: file) }
+        let opened = Counter(), posts = Counter()
+        let r = Relay(connectionFile: file, post: { _ in posts.bump(); throw URLError(.timedOut) },
+                      launch: { opened.bump(); return true }, pause: { _ in }, launchTimeout: 1)
+        let answer = try object(await r.handle(line: toolCall))
+        let error = ((answer["result"] as? [String: Any])?["structuredContent"] as? [String: Any])?["error"] as? [String: Any]
+        #expect(posts.count == 1 && opened.count == 0, "sent \(posts.count) times")
+        #expect(error?["code"] as? String == "DIMENSIONS_BUSY", "\(error ?? [:])")
+    }
+
     @Test func anAppThatCrashedIsOpenedAgainForAToolCall() async throws {
         let file = try connectionFile(running: true, port: 6002); defer { try? FileManager.default.removeItem(at: file) }
         let opened = Counter(), posts = Counter()

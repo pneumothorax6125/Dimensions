@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Updater.shared.start()
         RenameDocument.shared.start()
+        SavedByHand.shared.start()
         Telemetry.start()
         PrinterLink.shared.startIfSetUp()  // only when the user has connected one in Print ▸ Prints & Spools
         if AIFeature.isAvailable { AIConnection.shared.startIfEnabled() }  // only when the user has turned it on in Settings ▸ AI

@@ -31,6 +31,7 @@ extension KeyWindowTests {
             b.addTabbedWindow(c, ordered: .above)
             let chrome = WindowChrome()
             chrome.attach(to: a)
+            OpenTabs.shared.wake(a)  // (windows that open right after one another wait to see which one stays in front)
             try await Task.sleep(for: .milliseconds(200))
             return (chrome, [a, b, c])
         }
@@ -114,6 +115,21 @@ extension KeyWindowTests {
             let many = TabStripLayout(count: 14, windowWidth: 1000)
             #expect(!many.showsTitles && many.pillWidth == TabStripLayout.iconOnly, "many tabs: icons only")
             #expect(three.width > one.width && three.width <= TabStripLayout.budget(windowWidth: 1200))
+        }
+
+        /// With 91 parts open the strip asked for 3,100 points of a 2,048 point window: the system then put the tabs and all the tools
+        /// away in the toolbar's » menu.
+        @Test(arguments: [8, 14, 30, 91, 300], [700, 1000, 2048, 3400] as [CGFloat])
+        func theStripNeverTakesMoreThanItsShareOfTheWindow(count: Int, windowWidth: CGFloat) {
+            let strip = TabStripLayout(count: count, windowWidth: windowWidth)
+            #expect(strip.width <= TabStripLayout.budget(windowWidth: windowWidth))
+            #expect(strip.showsMenu == (strip.shown < count), "the parts without a pill are in the menu")
+            for selected in [0, 1, count / 2, count - 1] {
+                let pills = strip.pills(selected: selected, of: count)
+                #expect(pills.contains(selected) && pills.count == strip.shown && pills.lowerBound >= 0 && pills.upperBound <= count)
+            }
+            #expect(strip.pills(selected: 0, of: 1) == 0..<1, "parts closed since the strip was laid out")
+            #expect(strip.pills(selected: 0, of: 0).isEmpty)
         }
 
         @Test func theToolsRoomShrinksByTheStripsWidth() {

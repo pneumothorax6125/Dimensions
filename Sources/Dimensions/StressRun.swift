@@ -31,12 +31,22 @@ struct StressOutcome: @unchecked Sendable {
         var heldStress = 0.0
         /// MPa, the largest reading right in a sharp inner corner, which has no limit either: left out too (see `StressCorners`).
         var cornerStress = 0.0
+        /// MPa, the same right at a sharp edge that presses on another part, or is pressed on by one.
+        var edgeStress = 0.0
+        /// MPa, the same on the surface of a rounded inner corner, which is judged a little way in as well.
+        var roundStress = 0.0
         /// N, what its own holds push back with: the share of the load it carries to where it is fixed (nil: not held,
         /// it passes its load on through glue).
         var carried: SIMD3<Double>?
         /// The load tape on its held faces would carry, shown when the test says they are taped (StressSetup.tape). Nil when
         /// not held, or the held faces don't lie flat.
         var tape: TapeCheck.Load?
+        /// The mesh node worked hardest in it, away from where it is held fast: where it gives way first.
+        var weakestNode: Int?
+        /// That spot is at a sharp inner corner, which a round would ease.
+        var weakestInCorner = false
+        /// That spot is in the sparse infill, not in the walls: thicker plastic elsewhere does less for it than more infill.
+        var weakestInInfill = false
     }
 
     var result: StressResult
@@ -47,17 +57,95 @@ struct StressOutcome: @unchecked Sendable {
     /// The same for the print layers (pulled apart or slid along each other), where prints split first; infinite when
     /// nothing works them. Each body's layers lie as it will print (`Part.layersUp`).
     var layerMargin: Double { parts.map(\.layerMargin).min() ?? .infinity }
+    /// Whether the weight stays on, for which body is the weakest: steel keeps its strength under it, and plastic doesn't.
+    var longTerm = false
+    /// The same outcome, asked about a weight that stays on or about a short push.
+    func judged(longTerm: Bool) -> StressOutcome {
+        var out = self
+        out.longTerm = longTerm
+        return out
+    }
     /// The body with the least margin.
-    var weakest: Part? { parts.min { $0.leastMargin < $1.leastMargin } }
-    /// The margin the app says, everywhere it says one: the smaller of the two, cut for a weight that stays on.
-    func margin(longTerm: Bool) -> Double { weakest?.margin(longTerm: longTerm) ?? .infinity }
+    var weakest: Part? { parts.min { $0.margin(longTerm: longTerm) < $1.margin(longTerm: longTerm) } }
+    /// How many times the load before the first body gives way, folding left aside.
+    func strengthMargin(longTerm: Bool) -> Double { parts.map { $0.margin(longTerm: longTerm) }.min() ?? .infinity }
+    /// This run's margin, cut for a weight that stays on. A squeezed part that nears the load it folds at bends more and more under it: its stress grows
+    /// as the secant formula says for a post loaded off its middle, by 1 / cos(π/2 √(load / folding load)). Where bending and folding have little to do
+    /// with each other that is on the careful side.
+    func margin(longTerm: Bool) -> Double { margin(longTerm: longTerm, folds: folds) }
+    private func margin(longTerm: Bool, folds: Double?) -> Double {
+        var strength = strengthMargin(longTerm: longTerm)
+        guard let folds else { return strength }
+        func eased(_ share: Double) -> Double { cos(.pi / 2 * min(share, 1).squareRoot()) }
+        // A part that was followed as it bent has the growth up to this load in its stress already.
+        if bendFollowed, folds > 1 { strength /= eased(1 / folds) }
+        // The load at which the grown stress reaches the strength: load = strength × cos(…), whose right side only falls.
+        let most = foldingMargin(folds, longTerm: longTerm)
+        var low = 0.0, high = most
+        for _ in 0..<50 {
+            let load = (low + high) / 2
+            if load < strength * eased(load / most) { low = load } else { high = load }
+        }
+        return low
+    }
+    func foldingMargin(longTerm: Bool) -> Double? { folds.map { foldingMargin($0, longTerm: longTerm) } }
+    /// (Folding goes by stiffness, not strength; what creep takes off that isn't known, so it is cut as much, by the plastic that keeps the least.)
+    /// Where nothing folds before 600 times the load it isn't told at all (StressSolver.foldsNever): by then it takes next to nothing off.
+    private func foldingMargin(_ folds: Double, longTerm: Bool) -> Double {
+        folds * (parts.map { StressPanel.heldFraction(longTerm: longTerm, material: $0.material) }.min() ?? 1)
+    }
+    /// It folds before it breaks.
+    func foldsFirst(longTerm: Bool) -> Bool { foldingMargin(longTerm: longTerm).map { $0 < strengthMargin(longTerm: longTerm) } ?? false }
+    /// Where parts press or turn on each other folding isn't worked out. This is how many times the load it would take if the joints went on holding as
+    /// they do now: never told as a number, only used to see whether a part is slim enough to warn of.
+    var foldsPerhaps: Double?
+    /// Whether folding was worked out at all.
+    var foldingTold = true
+    /// It might matter, and wasn't worked out. (Both are asked of what a weight that stays on leaves.)
+    func mayFoldUntold(longTerm: Bool) -> Bool {
+        foldsPerhaps.map { margin(longTerm: longTerm, folds: $0) < StressPanel.comfortable && foldingMargin($0, longTerm: longTerm) < 10 } ?? false
+    }
+
+    /// What the same test says at another level of detail.
+    struct Check: Sendable {
+        /// Its margin against a short push, and against a weight that stays on.
+        var short: Double, long: Double
+        /// The face nearest the weakest spot of whichever of the two runs says less.
+        var face: FaceRef?
+        /// Both runs followed the part as it bent, or neither did. Otherwise they differ by that, and not by their detail.
+        var alike = true
+    }
+    var check: Check?
+    /// Why the other level of detail gave no answer, when it was tried: the part slides, tips over or comes loose there, which this one doesn't show.
+    var checkFailed: StressError?
+    /// At the other level of detail the part doesn't stay where it is.
+    var looseInCheck: Bool {
+        switch checkFailed {
+        case .swings, .unstable, .tipsOver, .liftsOff, .barelyStands: true
+        default: false
+        }
+    }
+    /// The margin the app says and judges by: the lower end of what the two levels of detail say.
+    func safeMargin(longTerm: Bool) -> Double { min(margin(longTerm: longTerm), check.map { longTerm ? $0.long : $0.short } ?? .infinity) }
+    /// Its upper end.
+    func bestMargin(longTerm: Bool) -> Double { max(margin(longTerm: longTerm), check.map { longTerm ? $0.long : $0.short } ?? 0) }
+    /// The two are so far apart that neither can be trusted.
+    var unsteady: Bool { check?.alike == true && [false, true].contains { bestMargin(longTerm: $0) > StressRun.steady * safeMargin(longTerm: $0) } }
+    /// How many times the load it takes before a thin squeezed part folds sideways; nil when that is far off, or can't be said (parts that press
+    /// or turn on each other).
+    var folds: Double?
     /// The weakest body's filament.
     var material: PrintMaterial { weakest?.material ?? parts[0].material }
     /// It bends more than 5 % of its size, all bodies together or any one on its own: past where a straight-line answer
     /// can be trusted.
     var bendsTooFar: Bool
-    /// Held or pushed faces the bodies no longer have.
-    var missingFaces: Int
+    /// The load was put on in steps and the part followed as it bent, so the answer is not a straight-line one.
+    var bendFollowed = false
+    /// That was tried, and the part could not be followed to the whole load: it folds or snaps over on the way.
+    var bendLost = false
+    /// Held or pushed faces that are gone, or whose body is: what was fixed or pushed there is not in this result.
+    var missing: [FaceRef]
+    var missingFaces: Int { missing.count }
     /// The tested bodies' size corner to corner, together, mm.
     var diagonal: Double
     /// Pairs of faces glued because they touch (or a thread sits in its bore).
@@ -67,25 +155,44 @@ struct StressOutcome: @unchecked Sendable {
     /// Touching joints that are pulled apart: the glue holds them, but a part resting on another lets go unless it is glued
     /// or screwed there. The two bodies' names and the pull across the joint (N). A thread in its bore isn't counted.
     var pulledApart: [(a: String, b: String, newtons: Double)] = []
+    /// The faces it took as joined only because they touch, pair by pair.
+    var touching: [(a: FaceRef, b: FaceRef)] = []
+    /// What the parts pass on to each other, and to what holds them.
+    var forces: [StressForce] = []
+    /// Parts turn on a bolt that is set to turn.
+    var turnsOnBolts = false
     /// The walls and infill it was tested with; nil: as solid plastic.
     var fill: PrintFill?
     /// They came from Bambu Studio, rather than being the usual ones.
     var fillKnown = true
     /// Bodies that were hidden and so left out, though they lie against the tested ones.
     var leftOut: [String] = []
+    /// Bodies among the tested ones that nothing joins to them, so left out too.
+    var unjoined: [String] = []
+    /// Balls for reference only that nothing says are steel, and so are left out as well.
+    var plainBalls: [String] = []
     /// Bought bodies taken in as steel, and whether pins turning in holes or faces only pressing on each other carry some of the load.
     var steel: [String] = []
+    /// Bodies for reference only that the test names and nothing says are steel: tested as this filament.
+    var takenAsPrinted: [(name: String, material: String)] = []
     var jointed = false
+    /// Balls carry some of it.
+    var onBalls = false
+    /// A part of it is free to slide some way that hardly any load drives it, and a little friction was taken to hold it there.
+    var byFriction = false
+    /// The friction that takes (a coefficient), and whether half of what the test allows would be too little: then it slips on a slippery day.
+    var needsFriction: Double?
+    var maySlip = false
+    /// A part turns freely and its loads balance: it was kept at the angle it is drawn at.
+    var keptStill = false
     /// Nothing held it: its loads cancel out (a clamp).
     var balanced = false
     /// N, what it takes to move the pushed faces as far as the test asks (a push by a distance).
     var neededForce: Double?
-    /// The mesh node worked hardest in the weakest body, away from where it is held fast: where it gives way first.
-    var weakestNode: Int?
-    /// That spot is at a sharp inner corner, which a round would ease.
-    var weakestInCorner = false
-    /// That spot is in the sparse infill, not in the walls: thicker plastic elsewhere does less for it than more infill.
-    var weakestInInfill = false
+    /// The spot the result is about: the weakest body's (see `Part`).
+    var weakestNode: Int? { weakest?.weakestNode }
+    var weakestInCorner: Bool { weakest?.weakestInCorner ?? false }
+    var weakestInInfill: Bool { weakest?.weakestInInfill ?? false }
     /// The mesh nodes left out of the layers' margin: where it is held fast, and right in a sharp inner corner.
     var heldNodes: Set<Int> = []
     /// The layer directions the user chose in Print (This Side Down), as the run was given them.
@@ -97,6 +204,15 @@ struct StressOutcome: @unchecked Sendable {
     /// a nudge would tip it over.
     var deskRoom: Double?
 
+    /// The face nearest the weakest spot.
+    var weakestFace: FaceRef? {
+        guard let k = weakestNode, let part = part(ofNode: k) else { return nil }
+        let p = mesh.nodes[k]
+        func far(_ t: BoundaryTriangle) -> Double { t.n.map { simd_distance_squared(mesh.nodes[Int($0)], p) }.min() ?? .infinity }
+        return mesh.boundary.lazy.filter { part.faces.contains($0.face) }.min { far($0) < far($1) }
+            .map { FaceRef(body: part.id, face: mesh.faceNames[Int($0.face)]) }
+    }
+
     /// The part (body) node `k` belongs to.
     func part(ofNode k: Int) -> Part? { parts.first { $0.nodes.contains(k) } }
 }
@@ -107,13 +223,48 @@ enum StressRun {
     /// `straightThreads`: the bodies were built with those threads untwisted (see `straightThreads(_:)`), and the result says so.
     /// `fill`: the print's walls and infill; nil tests solid plastic. `onDesk`: the held faces are feet standing on a desk,
     /// which pushes back but never pulls; it throws `.tipsOver` or `.liftsOff` when the part would not stand.
-    static func run(_ setup: StressSetup, bodies: [(body: BodyResult, filament: String?)], bought: Set<FeatureID> = [], threads: Set<FeatureID> = [],
-                    straightThreads: Bool = false, layersUp: [FeatureID: SIMD3<Double>] = [:], bed: SIMD3<Double>? = nil,
-                    fill: PrintFill? = nil, onDesk: Bool = false, ticket: MeshTicket? = nil,
+    /// `bearings`: those of the bought that are bearings: what sits in their bore turns. `pivots`: the parts of bolts set to turn, and which bolt.
+    /// `check`: run it again at the next coarser detail (none on Coarse) and keep what that says beside the answer.
+    static func run(_ setup: StressSetup, bodies: [(body: BodyResult, filament: String?)], bought: Set<FeatureID> = [], bearings: Set<FeatureID> = [],
+                    pivots: [FeatureID: FeatureID] = [:], threads: Set<FeatureID> = [], straightThreads: Bool = false, layersUp: [FeatureID: SIMD3<Double>] = [:], bed: SIMD3<Double>? = nil,
+                    fill: PrintFill? = nil, onDesk: Bool = false, check: Bool = false, ticket: MeshTicket? = nil,
                     progress: ((Double) -> Void)? = nil) throws -> StressOutcome {
-        // Two passes but on Coarse: the second meshes finer round where the first found the most stress (an inner corner,
-        // a hole, a hook's bend), which a mesh fine only at the holds and loads cuts short.
-        let passes = setup.size == .coarse ? 1.0 : 2.0
+        func once(_ setup: StressSetup, closer: Bool, progress: ((Double) -> Void)?) throws -> StressOutcome {
+            try run(setup, closer: closer, bodies: bodies, bought: bought, bearings: bearings, pivots: pivots, threads: threads, straightThreads: straightThreads,
+                    layersUp: layersUp, bed: bed, fill: fill, onDesk: onDesk, ticket: ticket, progress: progress)
+        }
+        guard check, setup.size != .coarse else { return try once(setup, closer: setup.size != .coarse, progress: progress) }
+        // The coarser run has a quarter to an eighth of the elements, so it adds little to the wait; a finer one could take half an hour.
+        var outcome = try once(setup, closer: true) { progress?(0.8 * $0) }
+        var coarser = setup
+        coarser.size = setup.size == .fine ? .normal : .coarse
+        do {
+            let other = try once(coarser, closer: true) { progress?(0.8 + 0.2 * $0) }
+            let less = other.margin(longTerm: setup.longTerm) < outcome.margin(longTerm: setup.longTerm) ? other : outcome
+            outcome.check = .init(short: other.margin(longTerm: false), long: other.margin(longTerm: true), face: less.weakestFace,
+                                  alike: other.bendFollowed == outcome.bendFollowed)
+            // Of what else the two say, the worse counts.
+            outcome.byFriction = outcome.byFriction || other.byFriction
+            outcome.needsFriction = [outcome.needsFriction, other.needsFriction].compactMap { $0 }.max()
+            outcome.maySlip = outcome.maySlip || other.maySlip
+            outcome.bendLost = outcome.bendLost || other.bendLost
+        } catch let error as StressError {
+            // The answer stands, and says that it was not checked, and why.
+            if ticket?.isCancelled == true { throw error }
+            outcome.checkFailed = error
+        }
+        return outcome
+    }
+
+    /// Two levels of detail further apart than this many times don't agree. An assumption: tried parts that are read well came within 1.1.
+    static let steady = 1.25
+
+    /// One run of it. `closer`: with a second pass, which meshes finer round where the first found the most stress (an inner corner, a hole, a hook's
+    /// bend), which a mesh fine only at the holds and loads cuts short.
+    private static func run(_ setup: StressSetup, closer: Bool, bodies: [(body: BodyResult, filament: String?)], bought: Set<FeatureID>, bearings: Set<FeatureID>,
+                            pivots: [FeatureID: FeatureID], threads: Set<FeatureID>, straightThreads: Bool, layersUp: [FeatureID: SIMD3<Double>], bed: SIMD3<Double>?,
+                            fill: PrintFill?, onDesk: Bool, ticket: MeshTicket?, progress: ((Double) -> Void)?) throws -> StressOutcome {
+        let passes = closer ? 2.0 : 1.0
         func step(_ pass: Double) -> (Double) -> Void { { p in progress?((pass + p) / passes) } }
         let printer = bed ?? Preferences.printerVolume
         // The layers as each body will print: as the export lays it, unless the test says otherwise. Worked out once a body.
@@ -125,19 +276,33 @@ enum StressRun {
             knownUps[id] = up
             return up
         }
-        var needed: Double?
+        var needed: Double?, needsFriction: Double?, keptStill = false
         /// Solved, checked for a part that is free to swing, and with a push by a distance brought to that distance.
         func solved(_ prepared: Prepared, pass: Double) throws -> StressResult {
+            let stop = { ticket?.isCancelled == true }
             var result: StressResult
+            /// Free to move, but hardly driven that way: a little friction holds it.
+            func held() throws -> StressResult? {
+                if prepared.onBalls { return nil }  // they roll
+                let held = try StressSolver.solveWithFriction(prepared.model, friction: setup.friction, stop: stop)
+                if let held { needsFriction = max(needsFriction ?? 0, held.needsFriction ?? 0) }
+                return held
+            }
             do {
-                result = try StressSolver.solve(prepared.model, progress: { step(pass)(0.2 + 0.8 * $0) }, stop: { ticket?.isCancelled == true })
+                result = try StressSolver.solve(prepared.model, progress: { step(pass)(0.2 + 0.8 * $0) }, stop: stop)
+                if prepared.jointed, StressSolver.hangingByATrace(prepared.model, result) > 0.5 {
+                    func moves(_ p: StressOutcome.Part) -> Double { p.nodes.reduce(0) { max($0, simd_length(result.displacement[$1])) } }
+                    let name = prepared.parts.max { moves($0) < moves($1) }?.name ?? ""
+                    guard let still = try held() else { throw StressError.swings(name) }
+                    result = still
+                } else if setup.pushes.first?.byDistance != true, let still = keptAtItsAngle(result, prepared) {
+                    result = still
+                    keptStill = true
+                }
             } catch StressError.unstable where prepared.jointed {
                 let pushed = setup.pushes.first?.faces.first?.body
-                throw StressError.swings((prepared.parts.first { $0.id == pushed } ?? prepared.parts[0]).name)
-            }
-            if prepared.jointed, StressSolver.hangingByATrace(prepared.model, result) > 0.5 {
-                func moves(_ p: StressOutcome.Part) -> Double { p.nodes.reduce(0) { max($0, simd_length(result.displacement[$1])) } }
-                throw StressError.swings(prepared.parts.max { moves($0) < moves($1) }?.name ?? "")
+                guard let still = try held() else { throw StressError.swings((prepared.parts.first { $0.id == pushed } ?? prepared.parts[0]).name) }
+                result = still
             }
             result = infillJudged(result, prepared, fill, up: up)
             guard let push = setup.pushes.first, push.byDistance else { return result }
@@ -146,33 +311,62 @@ enum StressRun {
             needed = push.newtons * push.amount / moved
             return result.scaled(by: push.amount / moved)
         }
-        var prepared = try prepare(setup, bodies: bodies, bought: bought, threads: threads, fill: fill, onDesk: onDesk, up: up, ticket: ticket,
+        var prepared = try prepare(setup, bodies: bodies, bought: bought, bearings: bearings, pivots: pivots, threads: threads, fill: fill, onDesk: onDesk, up: up, ticket: ticket,
                                    progress: { step(0)(0.2 * $0) })
         var result = try solved(prepared, pass: 0)
         let ups = prepared.parts.map { up($0.id) }
+        // Folding is a matter of the whole shape, not of one spot: the first mesh tells it, and on the finer one it took longer than the solve.
+        var folds: Double?, foldingTold = StressSolver.canTellFolding(result)
+        do { folds = try StressSolver.foldingLoad(result, throughJoints: true, stop: { ticket?.isCancelled == true }) } catch StressError.unstable { foldingTold = false }
+        let first = (prepared: prepared, result: result)
         if passes > 1 {
             let hot = hotSpots(result, prepared, ups: ups)
             if !hot.isEmpty {
                 do {
-                    let finer = try prepare(setup, bodies: bodies, bought: bought, threads: threads, finerAt: hot, fill: fill, onDesk: onDesk, up: up,
+                    let finer = try prepare(setup, bodies: bodies, bought: bought, bearings: bearings, pivots: pivots, threads: threads, finerAt: hot, fill: fill, onDesk: onDesk, up: up,
                                             ticket: ticket,
                                             progress: { step(1)(0.2 * $0) })
                     result = try solved(finer, pass: 1)
                     prepared = finer
-                } catch StressError.tooDetailed {
+                } catch StressError.tooDetailed, StressError.tooManyJoined {
                     // Too many elements made finer: the first pass's answer stands.
                 }
             }
         }
+        let stop = { ticket?.isCancelled == true }
+        let bendsFar = result.maxDisplacement > 0.05 * prepared.diagonal || prepared.parts.contains { bendsTooFar($0, result, prepared.model.mesh) }
+        // Too fine to be followed as it bends, where the first mesh is not: then that one says more.
+        if bendsFar, prepared.model.mesh.elements.count > followedUpTo, first.prepared.model.mesh.elements.count <= followedUpTo {
+            (prepared, result) = first
+        }
         let model = prepared.model
         var parts = prepared.parts
+        // Bent that far the load no longer acts where it is drawn: put on in steps, the part is followed. Not when it is moved by a distance,
+        // whose force was found on the straight line, nor on a mesh that would take many minutes.
+        var bendFollowed = false, bendLost = false
+        if bendsFar, needed == nil, model.mesh.elements.count <= followedUpTo, StressSolver.canFollowBend(model) {
+            if let bent = try StressSolver.solveBending(model, stop: stop) {
+                result = infillJudged(bent, prepared, fill, up: up)
+                bendFollowed = true
+            } else {
+                bendLost = true
+            }
+        }
         // Where a face is held fast the stress at its edges grows without limit as the mesh gets finer: the margins go by
         // the rest of the part, and that spot's stress is kept apart.
-        let held = model.heldZone(), zone = held.union(prepared.cornerNodes), layerZone = held.union(prepared.layerCornerNodes)
+        // So does the rim of a pin's end, where it presses with its bare edge.
+        let held = model.heldZone(), set = held.union(model.pinEndZone())
+        // And so does the sharp edge with which one part presses on another, on both of them.
+        let edgeNodes = prepared.edgeNodes(result)
+        let zone = set.union(prepared.cornerNodes).union(edgeNodes), layerZone = set.union(prepared.layerCornerNodes).union(edgeNodes)
         for (k, part) in parts.enumerated() {
             let up = ups[k]
             parts[k].layersUp = up
-            parts[k].cornerStress = part.nodes.lazy.filter { prepared.cornerNodes.contains($0) && !held.contains($0) }
+            parts[k].cornerStress = part.nodes.lazy.filter { prepared.cornerNodes.contains($0) && !prepared.roundNodes.contains($0) && !held.contains($0) }
+                .map { part.material.equivalent(result.nodeStress[$0]) }.max() ?? 0
+            parts[k].roundStress = part.nodes.lazy.filter { prepared.roundNodes.contains($0) && !held.contains($0) && !edgeNodes.contains($0) }
+                .map { part.material.equivalent(result.nodeStress[$0]) }.max() ?? 0
+            parts[k].edgeStress = part.nodes.lazy.filter { edgeNodes.contains($0) && !held.contains($0) && !prepared.cornerNodes.contains($0) }
                 .map { part.material.equivalent(result.nodeStress[$0]) }.max() ?? 0
             let worst = result.peak({ part.material.equivalent($0) }, nodes: part.nodes, outside: zone)
             let demand = result.peak({ layerDemand($0, up: up) }, nodes: part.nodes, outside: layerZone).away
@@ -187,34 +381,48 @@ enum StressRun {
                 parts[k].tape = TapeCheck.load(force: result.holdReactions[h], moment: result.holdMoments[h], about: .zero,
                                                triangles: tris)
             }
-        }
-        // The one spot the result is about: where the smaller of its two margins comes from.
-        let weakestNode = parts.min { $0.leastMargin < $1.leastMargin }.flatMap { part -> Int? in
-            let byLayers = part.layerMargin < part.margin, out = byLayers ? layerZone : zone
+            // Where the smaller of its two margins comes from.
+            let byLayers = parts[k].layerMargin < parts[k].margin, out = byLayers ? layerZone : zone
             let away = part.nodes.filter { !out.contains($0) }
-            return (away.isEmpty ? Array(part.nodes) : away).map {
-                ($0, byLayers ? layerDemand(result.nodeStress[$0], up: part.layersUp) : part.material.equivalent(result.nodeStress[$0]))
+            parts[k].weakestNode = (away.isEmpty ? Array(part.nodes) : away).map {
+                ($0, byLayers ? layerDemand(result.nodeStress[$0], up: up) : part.material.equivalent(result.nodeStress[$0]))
             }.max { $0.1 < $1.1 }?.0
+            if let spot = parts[k].weakestNode {
+                let near = prepared.cornerNodes.isEmpty ? prepared.diagonal / 60 : 0
+                parts[k].weakestInCorner = prepared.corners[k].contains { StressCorners.distance(model.mesh.nodes[spot], $0) < max($0.reach + StressCorners.reach, near) }
+                parts[k].weakestInInfill = !bought.contains(part.id)
+                    && fill?.infillNodes(model.mesh, nodes: spot..<spot + 1, faces: part.faces, up: up, body: part.id).isEmpty == false
+            }
         }
         var deskRoom: Double?
         if model.desk != nil, let f = try model.footings(down: setup.down.vector).min(by: { $0.room / $0.width < $1.room / $1.width }),
            f.room < max(1, 0.1 * f.width) { deskRoom = max(f.room, 0) }
         var outcome = StressOutcome(result: result, mesh: model.mesh, parts: parts,
-                             bendsTooFar: result.maxDisplacement > 0.05 * prepared.diagonal
-                                || parts.contains { bendsTooFar($0, result, model.mesh) },
-                             missingFaces: prepared.missing, diagonal: prepared.diagonal, glued: model.ties.filter { $0.contact == nil }.count,
+                             bendsTooFar: bendsFar, bendFollowed: bendFollowed,
+                             missing: prepared.missing, diagonal: prepared.diagonal, glued: model.ties.filter { $0.contact == nil }.count,
                              threadsStraight: straightThreads, pulledApart: pulledApart(result, prepared), fill: fill,
                              held: Set(setup.held), pushed: Set(setup.pushes.flatMap(\.faces)), deskRoom: deskRoom)
-        outcome.weakestNode = weakestNode
-        if let k = weakestNode, let part = parts.firstIndex(where: { $0.nodes.contains(k) }) {
-            let near = prepared.cornerNodes.isEmpty ? prepared.diagonal / 60 : 0
-            outcome.weakestInCorner = prepared.corners[part].contains { StressCorners.distance(model.mesh.nodes[k], $0) < max($0.reach + StressCorners.reach, near) }
-            let p = parts[part]
-            outcome.weakestInInfill = !bought.contains(p.id)
-                && fill?.infillNodes(model.mesh, nodes: k..<k + 1, faces: p.faces, up: p.layersUp, body: p.id).isEmpty == false
-        }
+        outcome.longTerm = setup.longTerm
+        outcome.bendLost = bendLost
         outcome.heldNodes = layerZone
         outcome.jointed = prepared.jointed
+        outcome.onBalls = prepared.onBalls
+        outcome.foldingTold = foldingTold
+        if foldingTold { outcome.folds = folds } else { outcome.foldsPerhaps = folds }
+        outcome.byFriction = needsFriction != nil
+        outcome.needsFriction = needsFriction
+        outcome.maySlip = needsFriction.map { $0 > setup.friction / 2 } ?? false
+        outcome.keptStill = keptStill
+        outcome.touching = prepared.touching
+        outcome.forces = forces(result, prepared)
+        outcome.turnsOnBolts = parts.contains { pivots[$0.id] != nil }
+        if setup.glueTouching {
+            let taken = Set(parts.map(\.id)), boxes = bodies.filter { taken.contains($0.body.id) }.compactMap(\.body.body.bounds)
+            outcome.unjoined = bodies.filter { b in
+                guard !taken.contains(b.body.id), let c = b.body.body.bounds else { return false }
+                return boxes.contains { all(c.min - StressJointFinder.play .<= $0.max) && all($0.min .<= c.max + StressJointFinder.play) }
+            }.map(\.body.name)
+        }
         outcome.balanced = model.balanced
         outcome.neededForce = needed
         outcome.steel = parts.filter { bought.contains($0.id) }.map(\.name)
@@ -225,7 +433,7 @@ enum StressRun {
     /// is untwisted first, on a rebuilt copy of the document (the part itself is not touched), and threads are glued into
     /// their bores.
     static func run(_ setup: StressSetup, document: CADDocument, bodies: [(body: BodyResult, filament: String?)],
-                    layersUp: [FeatureID: SIMD3<Double>] = [:], fill: PrintFill? = nil, onDesk: Bool = false, ticket: MeshTicket? = nil,
+                    layersUp: [FeatureID: SIMD3<Double>] = [:], fill: PrintFill? = nil, onDesk: Bool = false, check: Bool = false, ticket: MeshTicket? = nil,
                     progress: ((Double) -> Void)? = nil) throws -> StressOutcome {
         var tested = bodies, straight = false
         if let copy = straightThreads(document) {
@@ -235,9 +443,14 @@ enum StressRun {
             straight = true
         }
         if ticket?.isCancelled == true { throw CancellationError() }
-        var outcome = try run(setup, bodies: tested, bought: Set(tested.filter { document.isHardware($0.body.id, named: $0.body.name) }.map(\.body.id)), threads: threadFeatures(document), straightThreads: straight, layersUp: layersUp,
-                              fill: fill, onDesk: onDesk, ticket: ticket, progress: progress)
+        let setup = try setup.workedOut(ParameterEvaluator.evaluate(document.parameters))
+        func those(_ are: (FeatureID, String) -> Bool) -> Set<FeatureID> { Set(tested.filter { are($0.body.id, $0.body.name) }.map(\.body.id)) }
+        let bought = those { document.isHardware($0, named: $1) }
+        var outcome = try run(setup, bodies: tested, bought: bought, bearings: those { document.isBearing($0, named: $1) },
+                              pivots: Dictionary(uniqueKeysWithValues: bought.compactMap { id in document.turningBolt(id).map { (id, $0) } }), threads: threadFeatures(document),
+                              straightThreads: straight, layersUp: layersUp, fill: fill, onDesk: onDesk, check: check, ticket: ticket, progress: progress)
         outcome.pickedUps = layersUp
+        outcome.takenAsPrinted = outcome.parts.filter { document.isReference($0.id) && !bought.contains($0.id) }.map { ($0.name, $0.material.name) }
         return outcome
     }
 
@@ -292,8 +505,9 @@ enum StressRun {
         var out: [FeatureID: [SIMD3<Double>]] = [:]
         for (k, part) in prepared.parts.enumerated() where part.material != .steel {
             // A sharp corner is judged a little way off it, which takes a fine mesh, near a held face or not.
-            let corners = prepared.corners[k].isEmpty ? [] : Set(part.nodes.filter { n in
-                avoid.contains(n) && !fast.contains(n) && prepared.corners[k].contains { StressCorners.distance(mesh.nodes[n], $0) < 0.01 }
+            let edges = prepared.corners[k] + prepared.roundings[k]
+            let corners = edges.isEmpty ? [] : Set(part.nodes.filter { n in
+                avoid.contains(n) && !fast.contains(n) && edges.contains { StressCorners.distance(mesh.nodes[n], $0) < 0.01 }
             })
             let worked = part.nodes.filter { !avoid.contains($0) || corners.contains($0) }
                 .map { (node: $0, work: StressView.work(result.nodeStress[$0], part.material, up: ups[k])) }
@@ -303,8 +517,19 @@ enum StressRun {
             let points = worked.prefix(count).filter { $0.work >= 0.5 * top }.map { prepared.model.mesh.nodes[$0.node] }
             if !points.isEmpty { out[part.id] = points }
         }
+        // Bought steel is far from its limit as a rule, and keeps its first mesh. If not, that may be the mesh's doing: along the edges where it
+        // touches another part, or a slim round pin that came out six-sided. Those get finer, and what is left is the steel's own.
+        for (k, part) in prepared.parts.enumerated() where part.material == .steel && !(prepared.steelEdges[k].isEmpty) {
+            let worst = result.peak({ part.material.equivalent($0) }, nodes: part.nodes, outside: prepared.steelNodes.union(prepared.cornerNodes).union(fast)).away
+            guard worst * steelIsFar > part.material.strength else { continue }
+            let edges = prepared.steelEdges[k], points = edges.map { ($0.a + $0.b) / 2 }
+            out[part.id] = stride(from: 0, to: points.count, by: max(1, points.count / 200)).map { points[$0] }
+        }
         return out
     }
+
+    /// Steel with this margin or more needs no closer look.
+    static let steelIsFar = 5.0
 
     /// Whether `part` bends more than 5 % of its own size: its nodes' moves against its least moving node's, so a part
     /// carried along whole by another that bends isn't counted (only its own bend is). A thin arm on a big base is judged
@@ -322,6 +547,8 @@ enum StressRun {
 
     /// The most elements a first mesh may have for the second pass to run.
     static let finerUpTo = 40_000
+    /// The most elements for a part that bends far to be followed in steps, each of which is several solves.
+    static let followedUpTo = 40_000
 
     /// Up from the bed for `body` as the export lays it out for printing (it turns each body onto its best side).
     static func layersUp(of body: KBody, bed: SIMD3<Double>) -> SIMD3<Double> {
@@ -465,25 +692,66 @@ enum StressRun {
         var parts: [StressOutcome.Part]
         /// Each part's hold, as an index into the model's holds (nil: not held).
         var holdOf: [Int?]
-        var missing: Int
+        var missing: [FaceRef]
         var diagonal: Double
         /// The ties of faces that only touch (not a thread in its bore), as indices into the model's ties, and the bodies.
         var resting: [(tie: Int, a: FeatureID, b: FeatureID)] = []
+        /// The two bodies of each of the model's ties.
+        var tieBodies: [(body: FeatureID, onto: FeatureID)] = []
         /// Some joints only press: a pin in its hole, a stop.
+        /// The faces of those (see `StressOutcome.touching`).
+        var touching: [(a: FaceRef, b: FaceRef)] = []
         var jointed: Bool { model.ties.contains { $0.contact != nil } }
+        /// Balls carry some of it.
+        var onBalls = false
         /// The first weight's faces, and the way it pushes them.
         var pushed: (faces: Set<UInt32>, way: SIMD3<Double>) = ([], .zero)
+        /// The one place on those faces it pushes at, if it has one.
+        var spot: Push.Spot?
         /// Each body's sharp inner corners, and the nodes too near one to be judged by (see `StressCorners`).
         var corners: [[StressCorners.Edge]] = []
         var cornerNodes: Set<Int> = []
+        /// The rounded ones, and those of `cornerNodes` that are near one of these only.
+        var roundings: [[StressCorners.Edge]] = []
+        var roundNodes: Set<Int> = []
         /// The same for the bond between the layers, which is judged closer in: the broken bars say nothing about it.
         var layerCornerNodes: Set<Int> = []
+        /// The nodes of bought steel too near an edge where it touches another part, glued or not (see `StressModel.jointEdges`).
+        var steelNodes: Set<Int> = []
+        var steelEdges: [[StressCorners.Edge]] = []
+
+        /// The nodes too near a sharp edge that presses on another part to be judged by, on both parts.
+        func edgeNodes(_ result: StressResult) -> Set<Int> {
+            guard jointed else { return steelNodes }
+            let pressing = model.pressingEdges(result)
+            guard !pressing.isEmpty else { return steelNodes }
+            var out = steelNodes
+            for (k, part) in parts.enumerated() where part.material != .steel {
+                let mine = pressing.flatMap { e in
+                    (part.faces.contains(e.face) ? [StressCorners.Edge(a: e.own.0, b: e.own.1)] : [])
+                        + (part.faces.contains(e.onto) ? [StressCorners.Edge(a: e.other.0, b: e.other.1)] : [])
+                }
+                guard !mine.isEmpty, let first = model.elementMaterial.firstIndex(of: k), let last = model.elementMaterial.lastIndex(of: k) else { continue }
+                out.formUnion(StressCorners.zone(model.mesh, nodes: part.nodes, elements: first..<last + 1, edges: mine))
+            }
+            return out
+        }
 
         /// How far the first weight's faces go its way, on average, and that way.
         func moved(by result: StressResult) -> (Double, SIMD3<Double>) {
             var sum = 0.0, area = 0.0
             for t in model.mesh.boundary where pushed.faces.contains(t.face) {
                 let n = t.n.map { Int($0) }, p = n.prefix(3).map { model.mesh.nodes[$0] }
+                if let spot {
+                    let u = n.map { simd_dot(result.displacement[$0], pushed.way) }
+                    for piece in StressSolver.pieces(model.mesh, t, in: spot) {
+                        let l = piece.at
+                        let corners = l.x * (2 * l.x - 1) * u[0] + l.y * (2 * l.y - 1) * u[1] + l.z * (2 * l.z - 1) * u[2]
+                        sum += piece.area * (corners + 4 * (l.x * l.y * u[3] + l.y * l.z * u[4] + l.z * l.x * u[5]))
+                        area += piece.area
+                    }
+                    continue
+                }
                 let size = simd_length(simd_cross(p[1] - p[0], p[2] - p[0]))
                 // Over a six-node triangle the mean is that of the middles of its sides.
                 sum += size * n.suffix(3).reduce(0) { $0 + simd_dot(result.displacement[$1], pushed.way) } / 3
@@ -545,10 +813,12 @@ enum StressRun {
     /// on its faces, and touching faces tied.
     /// `finerAt`: points, by body, round which its mesh is made a sixth of its size (see `hotSpots`).
     /// `fill`: the print's walls and infill (nil: solid), each body built up the way `up` says.
-    static func prepare(_ setup: StressSetup, bodies all: [(body: BodyResult, filament: String?)], bought: Set<FeatureID> = [], threads: Set<FeatureID> = [],
+    static func prepare(_ setup: StressSetup, bodies all: [(body: BodyResult, filament: String?)], bought: Set<FeatureID> = [],
+                        bearings: Set<FeatureID> = [], pivots: [FeatureID: FeatureID] = [:], threads: Set<FeatureID> = [],
                         finerAt: [FeatureID: [SIMD3<Double>]] = [:],
                         fill: PrintFill? = nil, onDesk: Bool = false,
-                        up: (FeatureID) -> SIMD3<Double> = { _ in SIMD3(0, 0, 1) }, ticket: MeshTicket? = nil, progress: ((Double) -> Void)? = nil) throws -> Prepared {
+                        up: (FeatureID) -> SIMD3<Double> = { _ in SIMD3(0, 0, 1) }, atMost: Int = VolumeMesher.maxJoined,
+                        ticket: MeshTicket? = nil, progress: ((Double) -> Void)? = nil) throws -> Prepared {
         let named = setup.bodies.isEmpty && (onDesk || setup.ownWeight) ? [setup.body] : setup.bodies
         guard !named.isEmpty else { throw setup.held.isEmpty ? StressError.notHeld : StressError.noLoad }
         if setup.pushes.contains(where: \.byDistance), setup.pushes.count > 1 || setup.ownWeight { throw StressError.distanceNotAlone }
@@ -559,7 +829,8 @@ enum StressRun {
         // The bodies taken in: those named, then any joined to one already in, until no more join.
         var included = named.filter { id in all.contains { $0.body.id == id } }
         var joints: [StressJoint] = []
-        let finder = StressJointFinder(known.map { ($0.body.id, .init(body: $0.body.body, surface: shapes[$0.body.id]!, bought: bought.contains($0.body.id))) },
+        let finder = StressJointFinder(known.map { ($0.body.id, .init(body: $0.body.body, surface: shapes[$0.body.id]!, bought: bought.contains($0.body.id),
+                                                                            bearing: bearings.contains($0.body.id), pivot: pivots[$0.body.id])) },
                                        threads: threads, ticket: ticket)
         // What holds a group of bodies: a face fixed on one of them, or on an edge on the desk, the lowest body.
         let level = lowest(known.compactMap { shapes[$0.body.id] }, down: setup.down.vector)
@@ -585,9 +856,11 @@ enum StressRun {
         // Each body meshed on its own, at the test's size for its own size.
         var meshes: [TetMesh] = [], materials: [PrintMaterial] = [], sizes: [Double] = []
         var lo = SIMD3<Double>(repeating: .infinity), hi = SIMD3<Double>(repeating: -.infinity)
-        var missing = 0
+        // What is on a body that is gone; the bodies there are add the faces they lost.
+        var missing = (setup.held + setup.pushes.flatMap(\.faces)).filter { !included.contains($0.body) }
         var heldFaces: [[UInt32]] = [], pushedFaces: [[[UInt32]]] = []
-        var corners: [[StressCorners.Edge]] = []
+        var corners: [[StressCorners.Edge]] = [], roundings: [[StressCorners.Edge]] = []
+        var steel: [FeatureID: SurfaceMesh] = [:]
         for (k, id) in included.enumerated() {
             guard let entry = all.first(where: { $0.body.id == id }), let coarse = shapes[id] else { continue }
             guard let material = bought.contains(id) ? .steel : PrintMaterial.forFilament(line: entry.filament) else {
@@ -598,7 +871,7 @@ enum StressRun {
             let fine = try surface(of: entry.body.body, deflection: size / 10)
             func faces(_ refs: [FaceRef]) -> [UInt32] {
                 refs.filter { $0.body == id }.compactMap { ref in
-                    guard let i = fine.names.firstIndex(of: ref.face) else { missing += 1; return nil }
+                    guard let i = fine.names.firstIndex(of: ref.face) else { missing.append(ref); return nil }
                     return UInt32(i)
                 }
             }
@@ -606,11 +879,13 @@ enum StressRun {
             if !Set(held).isDisjoint(with: pushed.flatMap { $0 }) { throw StressError.pushOnHeld }
             heldFaces.append(held); pushedFaces.append(pushed)
             // Glued faces by name, from the coarse surface the touch test used.
+            // (A ball touches at a point, which is made finer below: all of it that fine, two dozen of them would be too much to work out.)
             let gluedNames = joints.compactMap { j in
-                j.body == id ? coarse.names[Int(j.face)] : j.onto == id ? coarse.names[Int(j.ontoFace)] : nil
+                j.point != nil ? nil : j.body == id ? coarse.names[Int(j.face)] : j.onto == id ? coarse.names[Int(j.ontoFace)] : nil
             }
             let gluedHere = gluedNames.compactMap { fine.names.firstIndex(of: $0).map(UInt32.init) }
             let sharp = bought.contains(id) ? [] : StressCorners.edges(fine.surface, material)
+            let round = bought.contains(id) ? [] : StressCorners.roundings(fine.surface, material, size: coarse.diagonal)
             // Finer near the faces that matter: a point on every few of their triangles.
             let touched = Set(held + pushed.flatMap { $0 } + gluedHere)
             let tris = fine.surface.triangles, pos = fine.surface.positions
@@ -619,15 +894,20 @@ enum StressRun {
             let refine = stride(from: 0, to: near.count, by: step).map { j -> (point: SIMD3<Double>, size: Double) in
                 let t = tris[near[j]]
                 return ((pos[Int(t.x)] + pos[Int(t.y)] + pos[Int(t.z)]) / 3, size / 3)
-            } + (finerAt[id] ?? []).map { (point: $0, size: size / 6) }
-                + (bought.contains(id) ? [] : StressCorners.rounds(entry.body.body, fine, size: size, coarse: setup.size == .coarse))
+            } + (finerAt[id] ?? []).map { (point: $0, size: bought.contains(id) ? min(size / 3, 0.7 * StressCorners.reach) : size / 6) }
+                // A ball touches at a point: both need nodes there.
+                + joints.compactMap { j in j.point.flatMap { j.body == id || j.onto == id ? (point: $0, size: size / 6) : nil } }
+                + (bought.contains(id) && finerAt[id] == nil ? [] : StressCorners.rounds(entry.body.body, fine, size: size, coarse: setup.size == .coarse))
                 + StressCorners.points(along: sharp, near: finerAt[id] ?? [], within: size).map { (point: $0, size: StressCorners.reach) }
-            corners.append(sharp)
+                + StressCorners.points(along: round, near: finerAt[id] ?? [], within: size).map { (point: $0, size: StressCorners.reach) }
+            corners.append(sharp); roundings.append(round)
+            if bought.contains(id) { steel[id] = fine.surface }
             do {
                 meshes.append(try VolumeMesher.mesh(fine.surface, faceNames: fine.names, size: size, refine: refine, ticket: ticket))
             } catch StressError.meshFailed(let why) {
-                throw fine.surface.pinch == nil ? StressError.meshFailed(why) : StressError.touchesItself(entry.body.name)
+                throw meshError(why, entry.body.name, pinched: fine.surface.pinch != nil)
             }
+            if included.count > 1, meshes.reduce(0, { $0 + $1.elements.count }) > atMost { throw StressError.tooManyJoined(bodies: included.count - 1) }
             materials.append(material); sizes.append(size)
             progress?(0.2 * Double(k + 1) / Double(included.count))
         }
@@ -658,7 +938,7 @@ enum StressRun {
         }
 
         // Each weight on its faces, whichever bodies they are on.
-        var pushes: [Push] = [], firstWay = SIMD3<Double>.zero, firstFaces = Set<UInt32>()
+        var pushes: [Push] = [], firstWay = SIMD3<Double>.zero, firstFaces = Set<UInt32>(), firstSpot: Push.Spot?
         for (p, push) in setup.pushes.enumerated() {
             if push.turns {
                 // About each round face's own axis; several faces round one axis share the turn as one.
@@ -710,6 +990,10 @@ enum StressRun {
             }
             switch push.spread {
             case .even: pushes.append(.force(faces: faces, total: force, bearing: bearing))
+            case .spot:
+                let spot = Push.Spot(at: push.at ?? (area > 0 ? middle / area : .zero), radius: push.width / 2)
+                if p == 0 { firstSpot = spot }
+                pushes.append(.force(faces: faces, total: force, spot: spot))
             // The object's weight acts at the middle of where it rests.
             // set `height` above it (up is +Z, the way a weight doesn't hang), so a sideways push there tips it.
             case .stiff: pushes.append(.stiff(faces: faces, total: force,
@@ -722,12 +1006,19 @@ enum StressRun {
         // (both are meshed from the same touching surfaces, so they differ only by how each mesh cuts curves), plus the
         // clearance for a thread in its bore.
         var ties: [Tie] = []
-        var resting: [(tie: Int, a: FeatureID, b: FeatureID)] = []
+        var resting: [(tie: Int, a: FeatureID, b: FeatureID)] = [], touching: [(a: FaceRef, b: FaceRef)] = []
+        var tieBodies: [(body: FeatureID, onto: FeatureID)] = []
         for j in joints {
             guard let ka = index(of: j.onto), let kb = index(of: j.body), let sa = shapes[j.onto], let sb = shapes[j.body],
                   let onto = faceIndex(ka, sa.names[Int(j.ontoFace)]), let face = faceIndex(kb, sb.names[Int(j.face)]) else { continue }
-            if j.resting { resting.append((ties.count, j.onto, j.body)) }
-            ties.append(Tie(faces: [face], onto: [onto], gap: max(0.05, min(sizes[ka], sizes[kb]) / 5) + j.gap, contact: j.contact))
+            if j.resting {
+                resting.append((ties.count, j.onto, j.body))
+                touching.append((FaceRef(body: j.onto, face: sa.names[Int(j.ontoFace)]), FaceRef(body: j.body, face: sb.names[Int(j.face)])))
+            }
+            tieBodies.append((j.body, j.onto))
+            // A ball on a flat only where it touches: a wide patch would hold the flat level.
+            let onFlat = if j.point != nil, case .flat = j.contact { true } else { false }
+            ties.append(Tie(faces: [face], onto: [onto], gap: (onFlat ? 0.05 : max(0.05, min(sizes[ka], sizes[kb]) / 5)) + j.gap, contact: j.contact))
         }
 
         // Nothing fixed and loads that cancel out (a clamp squeezing): nothing has to hold it, and the desk has no part in it.
@@ -789,14 +1080,46 @@ enum StressRun {
                 model.ribs[k] = fill.ribs(up: up(id))
             }
         }
-        var zone = Set<Int>(), layerZone = Set<Int>()
+        var zone = Set<Int>(), layerZone = Set<Int>(), roundZone = Set<Int>()
         for k in included.indices {
             let elements = joined.elementStart[k]..<(k + 1 < included.count ? joined.elementStart[k + 1] : mesh.elements.count)
             zone.formUnion(StressCorners.zone(mesh, nodes: parts[k].nodes, elements: elements, edges: corners[k]))
             layerZone.formUnion(StressCorners.zone(mesh, nodes: parts[k].nodes, elements: elements, edges: corners[k].map { .init(a: $0.a, b: $0.b) }))
+            roundZone.formUnion(StressCorners.zone(mesh, nodes: parts[k].nodes, elements: elements, edges: roundings[k]))
+            layerZone.formUnion(StressCorners.zone(mesh, nodes: parts[k].nodes, elements: elements,
+                                                   edges: roundings[k].map { .init(a: $0.a, b: $0.b, reach: min($0.reach, StressCorners.reach)) }))
+        }
+        // Bought steel is judged a little way off the edges where it touches another part, but never further off than half its own thickness. It gives a
+        // little at such a spot and goes on carrying; bent or sheared too far, it still reads so right beside it.
+        var steelNodes = Set<Int>(), steelEdges: [[StressCorners.Edge]] = []
+        for (k, id) in included.enumerated() {
+            guard let surface = steel[id] else { steelEdges.append([]); continue }
+            let elements = joined.elementStart[k]..<(k + 1 < included.count ? joined.elementStart[k + 1] : mesh.elements.count)
+            let edges = model.jointEdges(on: parts[k].faces).map { e in
+                StressCorners.Edge(a: e.a, b: e.b, reach: min(StressCorners.reach, surface.depth(from: e.inside, along: -e.out) / 2))
+            }
+            steelEdges.append(edges)
+            steelNodes.formUnion(StressCorners.zone(mesh, nodes: parts[k].nodes, elements: elements, edges: edges))
+        }
+        roundZone.subtract(zone)
+        zone.formUnion(roundZone)
+        // Where a ball presses, on it and round it: a point's load on a node or two reads the higher the finer the mesh.
+        for j in joints {
+            guard let at = j.point, let ball = finder.ball(j.body) else { continue }
+            for (id, middle, reach) in [(j.body, at, 0.5 * ball.radius), (j.onto, ball.center, 1.25 * ball.radius)] {
+                guard let k = index(of: id) else { continue }
+                let near = parts[k].nodes.filter { simd_distance(mesh.nodes[$0], middle) < reach }
+                zone.formUnion(near); layerZone.formUnion(near)
+            }
         }
         return Prepared(model: model, parts: parts, holdOf: holdOf, missing: missing, diagonal: simd_length(hi - lo),
-                        resting: resting, pushed: (firstFaces, firstWay), corners: corners, cornerNodes: zone, layerCornerNodes: layerZone)
+                        resting: resting, tieBodies: tieBodies, touching: touching, onBalls: joints.contains { $0.point != nil }, pushed: (firstFaces, firstWay), spot: firstSpot, corners: corners, cornerNodes: zone, roundings: roundings,
+                        roundNodes: roundZone, layerCornerNodes: layerZone, steelNodes: steelNodes, steelEdges: steelEdges)
+    }
+
+    /// What to say when the mesher gives up on the body called `name`.
+    static func meshError(_ why: String, _ name: String, pinched: Bool) -> StressError {
+        pinched ? .touchesItself(name) : .cantMesh(name, why: why)
     }
 
     /// The height of the lowest point of these surfaces, up being against `down`.

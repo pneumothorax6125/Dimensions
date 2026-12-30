@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
 import CADKernel
+import CADStress
 import CKernel
 import Foundation
 import Testing
@@ -141,9 +142,40 @@ import simd
         let read = try await t.service.getFeature(documentID: t.id, featureID: "bolt").feature.parameters
         #expect(read["nut"] == .text("hex_pocket"), "read back as it is sent")
         _ = try await t.service.modifyFeature(documentID: t.id, featureID: "bolt", settings: ["u": 0, "v": 0], unlink: false)
+        // Tight unless said, and changed on the bolt that is there.
+        #expect(read["joint"] == .text("tight") && t.model.document.turningBolt("bolt") == nil)
+        _ = try await t.service.modifyFeature(documentID: t.id, featureID: "bolt", settings: ["joint": "turns"], unlink: false)
+        #expect(t.model.document.turningBolt("bolt") == "bolt")
+        #expect(try await t.service.getFeature(documentID: t.id, featureID: "bolt").feature.parameters["joint"] == .text("turns"))
+        await #expect(throws: AIError.self) { try await t.service.modifyFeature(documentID: t.id, featureID: "bolt", settings: ["joint": "loose"], unlink: false) }
+        _ = try await t.service.modifyFeature(documentID: t.id, featureID: "bolt", settings: ["joint": "tight"], unlink: false)
+        #expect(t.model.document.turningBolt("bolt") == nil)
         let top = try face(t, "over", up)
+        #expect(await refusal(t, "create_bolt", ["face": .string(top), "joint": "loose"]).contains("turns"))
+        try await run(t, "create_bolt", ["face": .string(top), "nut": "surface", "joint": "turns", "at": [-8, -8, 0], "id": "pivot"])
+        #expect(t.model.document.turningBolt("pivot") == "pivot")
         #expect(await refusal(t, "create_bolt", ["face": .string(top), "size": "M9"]).contains("M3"))
         #expect(await refusal(t, "create_bolt", ["face": .string(top), "length": 13.7]).contains("not sold"))
+    }
+
+    /// Two blocks that meet along one edge: told when it is made, by the step's own warning, by `is_valid`, by the design check and by the
+    /// strength test alike.
+    @Test func aBodyThatOnlyTouchesItselfIsToldEverywhereAlike() async throws {
+        let t = await open()
+        try await run(t, "create_box", ["width": 20, "length": 20, "height": 8, "id": "a"])
+        #expect(t.model.touchesItself("a") == false)
+        let made = try await run(t, "create_box", ["width": 20, "length": 20, "height": 8, "u": 20, "v": 20, "operation": "join", "target": "a", "id": "b"])
+        #expect(made.message.contains("only touch along a line"), "\(made.message)")
+        #expect(made.bodies.map(\.isValid) == [false])
+        #expect(try await t.service.checkDesign(documentID: t.id, bed: nil, minWall: nil).findings.contains { $0.code == "INVALID_BODY" })
+        for _ in 0..<400 where t.model.flaws.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(t.model.flaws == ["a": "b"] && t.model.warningText(of: "b")?.contains("only touch along a line") == true)
+        let shape = try #require(t.model.bodies.first), names = shape.body.faceNames
+        func side(_ up: Double) throws -> FaceRef {
+            FaceRef(body: "a", face: try #require(names.first { (try? shape.body.faceFrame($0)).map { $0.normal.z * up > 0.9 } ?? false }))
+        }
+        let setup = StressSetup(body: "a", held: [try side(-1)], pushes: [StressPush(faces: [try side(1)], amount: 5, unit: .newtons, direction: .down)], size: .coarse)
+        #expect(throws: StressError.touchesItself(shape.name)) { try StressRun.run(setup, bodies: [(shape, nil)]) }
     }
 
     @Test func printShapesAndMountsGoOnAFace() async throws {
@@ -198,6 +230,50 @@ import simd
         let changed = try await t.service.modifyFeature(documentID: t.id, featureID: "s", settings: ["small.bore": 6], unlink: false)
         #expect(changed.changes.first?.field == "small.bore")
         #expect(await refusal(t, "edit_sketch", ["sketch_id": "s", "add": [["type": "gear", "teeth": 2.5, "module": 1]]]).contains("whole number"))
+    }
+
+    /// Below 17 teeth a gear cut in metal has its foot cut away; nobody said so.
+    @Test func aGearWithFewTeethIsTold() async throws {
+        let t = await open()
+        try await run(t, "create_sketch", ["plane": "xy", "id": "s"])
+        func said(_ gear: JSONValue) async throws -> String { try await run(t, "edit_sketch", ["sketch_id": "s", "add": [gear]]).message }
+        let few = try await said(["type": "gear", "id": "a", "teeth": 12, "module": 1.5])
+        #expect(few.contains("12 teeth") && few.contains("17"), "\(few)")
+        #expect(try await !said(["type": "gear", "id": "b", "teeth": 17, "module": 1.5, "center": [60, 0]]).contains("few"))
+        #expect(try await !said(["type": "gear", "id": "c", "teeth": 12, "module": 1.5, "center": [0, 60], "pressure_angle": 25]).contains("few"))
+    }
+
+    /// The Ellipse tool was only there by hand: an assistant had to trace an oval with a spline.
+    @Test func anEllipseIsDrawnAndFollowsParameters() async throws {
+        let t = await open()
+        try await run(t, "set_parameter", ["name": "Long", "value": 160])
+        try await run(t, "create_sketch", ["plane": "xy", "id": "s"])
+        let r = try await run(t, "edit_sketch", ["sketch_id": "s", "add": [["type": "ellipse", "id": "oval", "width": "Long", "height": 110, "center": [5, 0]]]])
+        #expect(r.sketch?.degreesOfFreedom == 0)
+        try await run(t, "create_extrude", ["sketch_id": "s", "profiles": "solid", "distance": 10, "id": "b"])
+        // The kernel draws an ellipse as four curves, a few hundredths of a percent off the true one.
+        #expect(abs(try body(t, "b").volume - .pi * 80 * 55 * 10) < 60)
+        try await set(t, "Long", 120)
+        let b = try body(t, "b").measure(.body).bounds
+        #expect(abs(b.max.x - 65) < 0.01 && abs(b.max.y - 55) < 0.01, "\(b)")
+        #expect(await refusal(t, "edit_sketch", ["sketch_id": "s", "add": [["type": "ellipse", "width": 10]]]).contains("height"))
+    }
+
+    /// The ring of a planetary gear:a disc with the ring's hole, and a planet that runs in it.
+    @Test func aRingWithItsTeethInsideTakesAPlanet() async throws {
+        let t = await open()
+        try await run(t, "create_sketch", ["plane": "xy", "id": "s"])
+        let r = try await run(t, "edit_sketch", ["sketch_id": "s", "add": [
+            ["type": "circle", "id": "rim", "diameter": 96],
+            ["type": "gear", "id": "ring", "teeth": 54, "module": 1.5, "backlash": 0.1, "inside": true],
+        ]])
+        #expect(r.sketch?.gears.first?["inside"] == .text("true"))
+        try await run(t, "create_extrude", ["sketch_id": "s", "profiles": [["at": [46, 0]]], "distance": 8, "id": "wheel"])
+        try await run(t, "create_sketch", ["plane": "xy", "id": "p"])
+        try await run(t, "edit_sketch", ["sketch_id": "p", "add": [["type": "gear", "id": "planet", "teeth": 18, "module": 1.5, "backlash": 0.1, "center": [27, 0]]]])
+        try await run(t, "create_extrude", ["sketch_id": "p", "profiles": [["at": [27, 0]]], "distance": 8, "id": "planet"])
+        #expect(try overlap(t, "wheel", "planet") < 0.001)
+        #expect(await refusal(t, "edit_sketch", ["sketch_id": "s", "add": [["type": "gear", "teeth": 54, "module": 1, "bore": 5, "inside": true]]]).contains("no bore"))
     }
 
     @Test func aThreadOfAnySizeCanBeMadeAndChanged() async throws {

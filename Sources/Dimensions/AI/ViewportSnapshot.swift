@@ -71,6 +71,8 @@ struct SnapshotOptions: Sendable {
     /// Finished sketches to draw as lines, hidden or not.
     var sketches: [FeatureID] = []
     var section: SnapshotSection?
+    /// A look from near by: the picture's middle, and how much of the part it shows across its longer side (mm).
+    var closeUp: (at: SIMD3<Double>, size: Double)?
     /// Draw the ground grid too (pictures for an assistant don't; the tests of how the grid meets the bodies do).
     var grid = false
     /// A perspective camera instead of the orthographic one (for the tests too).
@@ -182,6 +184,20 @@ enum ViewportSnapshot {
         camera.yaw = azimuth.map { Float($0 * .pi / 180) } ?? angles.yaw
         camera.pitch = elevation.map { min(max(Float($0 * .pi / 180), -.pi / 2), .pi / 2) } ?? angles.pitch
         camera.fit(min: bounds.min, max: bounds.max, aspect: Float(width) / Float(height))
+        if !options.perspective {
+            // By what is seen from here, not by the ball round it: a flat part from the side would come out tiny.
+            var across: Float = 0, up: Float = 0
+            for k in 0..<8 {
+                let corner = SIMD3(k & 1 == 0 ? bounds.min.x : bounds.max.x, k & 2 == 0 ? bounds.min.y : bounds.max.y, k & 4 == 0 ? bounds.min.z : bounds.max.z) - camera.target
+                across = max(across, abs(simd_dot(corner, camera.right))); up = max(up, abs(simd_dot(corner, camera.up)))
+            }
+            var half = max(up, across * Float(height) / Float(width), 0.5) * 1.1
+            if let near = options.closeUp {
+                camera.target = SIMD3(Float(near.at.x), Float(near.at.y), Float(near.at.z))
+                half = Float(near.size / 2) * min(1, Float(height) / Float(width))
+            }
+            camera.distance = half / tan(camera.fovY / 2)
+        }
         renderer.camera = camera
         if let cut = options.section {
             let lo = Double([bounds.min.x, bounds.min.y, bounds.min.z][cut.axis]), hi = Double([bounds.max.x, bounds.max.y, bounds.max.z][cut.axis])
@@ -250,7 +266,6 @@ enum ViewportSnapshot {
         let view = ViewportMTKView(frame: NSRect(x: 0, y: 0, width: max(width / 2, 1), height: max(height / 2, 1)), device: renderer.device)
         view.renderer = renderer
         view.colorPixelFormat = Renderer.colorFormat
-        view.depthStencilPixelFormat = Renderer.depthFormat
         view.framebufferOnly = false
         view.autoResizeDrawable = false
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)

@@ -25,7 +25,7 @@ extension StressSolver {
         var state = ContactState()
         let ties = model.ties
         for (k, tie) in ties.enumerated() where tie.contact != nil && k < result.tieForces.count {
-            for (node, f) in result.tieForces[k] {
+            for (node, f) in result.tieForces[k] where !tie.apart.contains(node) {
                 guard let away = tie.contact!.away(at: model.mesh.nodes[Int(node)]) else { continue }
                 let push = simd_dot(f, away)  // on the node, off the other face: above 0 it is pressed
                 if push > 0 { state.press += push } else { state.pull -= push }
@@ -69,16 +69,90 @@ extension StressSolver {
     /// slide on each other as they do, and about all of it in one that is free to swing or slide off.
     public static func hangingByATrace(_ model: StressModel, _ result: StressResult) -> Double {
         guard result.work > 0 else { return 0 }
-        let trace = linkStiffness(model) * slideHold * slideHold
+        let stiffness = linkStiffness(model)
         var taken = 0.0
         for tie in model.ties where tie.contact != nil {
-            // (A trace by its very number: the line a contact holds along may start as small when it lies all but square to an axis.)
-            for link in tieLinks(model.mesh, tie) where link[0].c == slideHold {
-                let slid = link.reduce(0) { $0 + $1.c / slideHold * result.displacement[$1.dof / 3][$1.dof % 3] }
-                taken += trace * slid * slid
-            }
+            for (_, slid) in slides(model, tie, result) { taken += stiffness * tie.hold * tie.hold * simd_length_squared(slid) }
         }
         return taken / result.work
+    }
+
+    /// How far each node of a contact has moved against what is under it, mm.
+    private static func slides(_ model: StressModel, _ tie: Tie, _ result: StressResult) -> [UInt32: SIMD3<Double>] {
+        var out: [UInt32: SIMD3<Double>] = [:]
+        // (A trace by its very number: the line a contact holds along may start as small when it lies all but square to an axis.)
+        for link in tieLinks(model.mesh, tie) where link[0].c == tie.hold {
+            out[UInt32(link[0].dof / 3), default: .zero][link[0].dof % 3] = link.reduce(0) { $0 + $1.c / tie.hold * result.displacement[$1.dof / 3][$1.dof % 3] }
+        }
+        return out
+    }
+
+    /// The hold a little friction gives in each contact, as a link's coefficient: next to nothing beside the parts' own stiffness, and
+    /// enough to keep a part that no load drives from drifting.
+    static let rubHold = 6e-5
+    /// The most that hold may carry of what presses, or the part really is free to move, unless the test says otherwise.
+    public static let mostRub = StressSetup.usualFriction
+
+    /// The answer when parts are free some way that hardly any load drives them: a clip whose hooks are square, which nothing pushes off them, or a
+    /// link that hangs a hair off straight. A little friction keeps such a part where it is, so it is solved with that. Nil when it takes more
+    /// than `friction` (a coefficient): then it really swings or slides off. The answer says how much it takes (`needsFriction`).
+    public static func solveWithFriction(_ model: StressModel, friction: Double = mostRub, progress: ((Double) -> Void)? = nil, stop: (() -> Bool)? = nil) throws
+        -> StressResult? {
+        var model = model
+        for k in model.ties.indices where model.ties[k].contact != nil { model.ties[k].hold = rubHold }
+        var result: StressResult
+        do { result = try solve(model, progress: progress, stop: stop) } catch StressError.unstable { return nil }
+        let needs = worstRub(model, result)
+        guard needs <= friction else { return nil }
+        result.needsFriction = needs
+        return result
+    }
+
+    /// The friction it takes, as a coefficient, where the parts need the most of it. Each part, and each few of them that could slide off together, has
+    /// to be held by the joints between it and the rest: what presses hard somewhere else doesn't help it.
+    static func worstRub(_ model: StressModel, _ result: StressResult) -> Double {
+        let mesh = model.mesh, stiffness = linkStiffness(model) * rubHold * rubHold
+        // What is one piece: joined by elements, by glue or by a stiff object on both.
+        var parent = Array(0..<(mesh.nodes.count + model.pushes.count))
+        func root(_ i: Int) -> Int {
+            var i = i
+            while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }
+            return i
+        }
+        func join(_ a: Int, _ b: Int) { let (x, y) = (root(a), root(b)); if x != y { parent[x] = y } }
+        for e in mesh.elements { for k in e.n.dropFirst() { join(Int(e.n[0]), Int(k)) } }
+        for tie in model.ties where tie.contact == nil { for link in tieLinks(mesh, tie) { for l in link.dropFirst() { join(link[0].dof / 3, l.dof / 3) } } }
+        for (k, push) in model.pushes.enumerated() { for (node, _) in stiffTies(mesh, push) { join(mesh.nodes.count + k, Int(node)) } }
+
+        // What rubs and presses in each joint between two pieces.
+        var joints: [(a: Int, b: Int, rub: Double, press: Double)] = []
+        for (k, tie) in model.ties.enumerated() where tie.contact != nil && k < result.tieForces.count {
+            guard let one = faceNodes(mesh, tie.faces).first, let other = faceNodes(mesh, tie.onto).first else { continue }
+            let a = root(Int(one)), b = root(Int(other))
+            guard a != b else { continue }
+            let rub = slides(model, tie, result).values.reduce(0) { $0 + stiffness * simd_length($1) }
+            let press = result.tieForces[k].reduce(0) { sum, at in
+                sum + max(0, tie.contact!.away(at: mesh.nodes[Int(at.key)]).map { simd_dot(at.value, $0) } ?? 0)
+            }
+            joints.append((a, b, rub, press))
+        }
+        let held = Set(model.holds.filter { $0.axes == .all }.flatMap { nodes(of: $0, mesh) }.map { root(Int($0)) })
+        let loose = Set(joints.flatMap { [$0.a, $0.b] }).subtracting(held).sorted()
+        /// The friction that keeps these pieces, taken as one, on the rest. Next to nothing beside the load is none.
+        let least = 1e-4 * loadSize(model)
+        func needs(_ pieces: Set<Int>) -> Double {
+            var rub = 0.0, press = 0.0
+            for j in joints where pieces.contains(j.a) != pieces.contains(j.b) { rub += j.rub; press += j.press }
+            return rub > least ? rub / max(press, 1e-12) : 0
+        }
+        // Every choice of pieces while there are few; of many, each alone and each two that touch.
+        guard loose.count > 10 else {
+            return (1..<max(1 << loose.count, 1 + 1)).reduce(0) { worst, bits in
+                max(worst, needs(Set(loose.indices.filter { bits >> $0 & 1 == 1 }.map { loose[$0] })))
+            }
+        }
+        let pairs = joints.filter { !held.contains($0.a) && !held.contains($0.b) }.map { Set([$0.a, $0.b]) }
+        return (loose.map { [$0] } + pairs).map(needs).max() ?? 0
     }
 
     /// The size of the loads, N, whichever way they point.
@@ -101,7 +175,9 @@ extension StressSolver {
         // the load changes nothing that is shown.
         let load = loadSize(model)
         func usable(_ s: ContactState) -> Bool { s.share <= mostPull || s.pull <= mostPull * load }
-        for round in 0..<mostJointRounds {
+        // With a little friction only few nodes let go at a time, from the edge of a wide face inwards.
+        let rounds = model.ties.contains { $0.hold == rubHold } ? 3 * mostJointRounds : mostJointRounds
+        for round in 0..<rounds {
             let result: StressResult
             do {
                 result = try solve(model, round == 0 ? progress : nil)
@@ -117,6 +193,8 @@ extension StressSolver {
                 best = (result, state)
             }
             if state.share <= contactPull, state.settled { break }
+            // Nothing more lets go or comes back: the next round would only say the same.
+            if model.ties.indices.allSatisfy({ model.ties[$0].apart == state.apart[$0] }) { break }
             for k in model.ties.indices { model.ties[k].apart = state.apart[k] }
         }
         // Letting go led nowhere: nothing but a pull would hold it.

@@ -114,6 +114,26 @@ import Testing
         }
     }
 
+    /// A cap screwed to the end of a long bar, in a blind hole made before or drilled with it, with another part against the bar's far end:
+    /// the screw doesn't get near that one, and was called too short for it and too wide for the bar.
+    @Test(arguments: [true, false]) func aPartBeyondTheTipIsNotTheOneThatHolds(ready: Bool) throws {
+        var features = B.longBar(cap: true)
+        if ready {
+            func on(_ body: FeatureID, _ id: FeatureID, _ hole: Feature) -> Feature {
+                var hole = hole
+                hole.id = id
+                if case .hole(var h) = hole.kind { h.face = FaceRef(body: body, face: "\(body).top"); hole.kind = .hole(h) }
+                return hole
+            }
+            features.insert(on("bar", "low", B.hole("3.5 mm", depth: "15 mm")), at: 1)
+            features += [on("b", "h", B.hole("4.5 mm")), B.inHole { $0.size = "M4"; $0.length = "20 mm" }]
+        } else {
+            features.append(B.bolt { $0.size = "M4"; $0.hold = .plastic; $0.length = "20 mm" })
+        }
+        let fit = try Self.fit(features)
+        #expect(fit.issues.isEmpty, "\(fit.issues)")
+    }
+
     @Test func aBoltLongerThanItsHoleIsSaid() throws {
         let fit = try Self.fit([B.block(20), B.hole("3.4 mm", depth: "10 mm"), B.inHole { $0.length = "12 mm" }])
         #expect(Self.codes(fit) == [.bottoms], "\(fit)")
@@ -138,6 +158,24 @@ import Testing
         #expect(Self.codes(nut) == [.inTheWay] && nut.issues.first?.message.contains("nut") == true, "\(nut)")
         // Beside it, not in it.
         #expect(try Self.fit([B.block(10), B.bolt()] + Self.lump("w", x: 8, z: 10, 8, 10)).issues.isEmpty)
+    }
+
+    /// A roof over the head (or under the nut) of the very part the bolt holds: no straight tool gets there. A part of its own there can be
+    /// put on afterwards, and a hole in the roof lets the tool through.
+    @Test func aBoltNoToolReachesIsSaid() throws {
+        func roofed(_ z: Double, _ roof: Double, joined: Bool, nut: NutPlace? = nil) -> [Feature] {
+            [B.block(10), B.bolt { $0.nut = nut }] + Self.lump("post", x: 16, z: z, 6, 20) + Self.lump("roof", x: 0, z: roof, 38, 4)
+                + (joined ? [Feature(id: "one", name: "one", .combine(CombineFeature(target: "b", tools: ["post", "roof"], operation: .join)))] : [])
+        }
+        let head = try Self.fit(roofed(10, 30, joined: true))
+        #expect(Self.codes(head) == [.noTool] && head.issues.first?.message.contains("17 mm") == true, "20 mm less the head: \(head)")
+        #expect(try Self.fit(roofed(10, 30, joined: false)).issues.isEmpty)
+        // A nut goes on with the fingers and a spanner from the side: it needs its own height and a little more, not a tool's length.
+        #expect(try Self.fit(roofed(-20, -24, joined: true, nut: .surface)).issues.isEmpty)
+        let nut = try Self.fit(roofed(-20, -10, joined: true, nut: .surface))
+        #expect(Self.codes(nut) == [.noTool] && nut.issues.first?.message.contains("nut") == true, "\(nut)")
+        let door = Feature(id: "door", name: "door", .combine(CombineFeature(target: "b", tools: ["key"], operation: .cut)))
+        #expect(try Self.fit(roofed(10, 30, joined: true) + Self.lump("key", x: 0, z: 29, 7, 6) + [door]).issues.isEmpty)
     }
 
     @Test func twoBoltsTooCloseAreSaid() throws {

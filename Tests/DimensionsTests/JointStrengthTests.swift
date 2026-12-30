@@ -49,6 +49,222 @@ import simd
         #expect(o.jointed)
     }
 
+    /// A see-saw on its pin with balanced weights: nothing sets its angle, and what a mesh rounds off once turned it by centimetres, up to a
+    /// metre in a nutcracker's handles. It bends by hundredths of a millimetre, and its pin takes both weights.
+    @Test func aBalancedSeesawStaysWhereItIs() throws {
+        let bar = try Help.block("bar", SIMD3(100, 10, 10), at: SIMD3(50, 0, 0)).body.boolean(Self.rod("hole", 6.4, from: SIMD3(30, -10, 5), along: SIMD3(0, 1, 0), 20), SK_CUT)
+        let barBody = BodyResult(id: "bar", name: "Bar", body: bar)
+        let pin = BodyResult(id: "pin", name: "Pin", body: try Self.rod("pin", 6, from: SIMD3(30, -8, 5), along: SIMD3(0, 1, 0), 16))
+        let top = try Help.face(barBody) { $0.z > 10 - 1e-4 }
+        func weight(_ x: Double, _ n: Double) -> StressPush {
+            var p = StressPush(faces: [top], amount: n, unit: .newtons, direction: .down)
+            (p.spread, p.at, p.width) = (.spot, SIMD3(x, 0, 10), 4)
+            return p
+        }
+        let setup = StressSetup(body: "bar", held: [try Help.face(pin) { $0.y < -8 + 1e-4 }, try Help.face(pin) { $0.y > 8 - 1e-4 }],
+                                pushes: [weight(10, 35), weight(90, 35.0 / 3)], size: .coarse)
+        let o = try StressRun.run(setup, bodies: [(barBody, nil), (pin, nil)])
+        let onPin = o.forces.first { $0.onto != nil }?.newtons ?? []
+        print("VERIFY see-saw moves \(o.result.maxDisplacement) mm, friction \(o.byFriction), on its pin \(onPin) N (hand 46.67)")
+        #expect(o.result.maxDisplacement < 1 && !o.bendsTooFar && o.keptStill)
+        #expect(onPin.count == 1 && abs(onPin[0] - 46.67) < 0.5)
+        // Out of balance it swings, and is said to.
+        var uneven = setup
+        uneven.pushes[1].amount = 30
+        #expect(throws: StressError.self) { try StressRun.run(uneven, bodies: [(barBody, nil), (pin, nil)]) }
+    }
+
+    /// The hinged bar with its far end over a roller across it at x = 90, `gap` below it, or in a shallow round notch of the roller's own size.
+    /// Statics: 10 N at 40 mm from the pin, answered at 80 mm: 5 N each. A scissor lift's sleeves sit in their slots like this: glued there,
+    /// they took the push its rod has to take, and with a little play in the slot they were not seen at all and the top was said to swing.
+    @Test(arguments: [0.0, 0.2, -1.0]) func aBarOnARollerRestsOnIt(gap: Double) throws {
+        var (bodies, setup) = try Self.hinge(stop: nil)
+        let roller = BodyResult(id: "roller", name: "Roller", body: try Self.rod("roller", 10, from: SIMD3(90, -8, -5 - gap), along: SIMD3(0, 1, 0), 16))
+        if gap < 0 {
+            let notched = try bodies[0].body.body.boolean(Self.rod("notch", 10, from: SIMD3(90, -10, -5 - gap), along: SIMD3(0, 1, 0), 20), SK_CUT)
+            bodies[0].body = BodyResult(id: "bar", name: "Bar", body: notched)
+            setup.pushes[0].faces = [try Help.face(bodies[0].body) { $0.z > 10 - 1e-4 }]
+        }
+        bodies.append((roller, nil))
+        setup.held += [try Help.face(roller) { $0.y < -8 + 1e-4 }, try Help.face(roller) { $0.y > 8 - 1e-4 }]
+        let o = try StressRun.run(setup, bodies: bodies)
+        let pin = o.parts.first { $0.id == "pin" }?.carried?.z ?? 0, on = o.parts.first { $0.id == "roller" }?.carried?.z ?? 0
+        print("VERIFY bar on a roller, gap \(gap): pin \(pin) N, roller \(on) N (hand 5 and 5)")
+        #expect(abs(pin + on - 10) < 0.05)
+        // In the notch it may lean on either flank, 37° from upright, whose push goes through the roller's middle 9 mm under the pin: 400 N mm
+        // over 80 ± 9 tan 37° mm, 4.67 to 5.46 N. Glued it took 5.64.
+        #expect(gap < 0 ? on > 4.65 && on < 5.48 : on > 4.8 && on < 5.2, "\(on)")
+    }
+
+    /// A plate with a 608 pressed into it, an 8 mm steel shaft in that, and on the shaft a wheel with a tooth on each side: 10 N on the one
+    /// tooth, a stop 0.2 mm off the other. `flush`: the wheel lies against the plate and the bearing's side, else it is 1 mm clear of them.
+    static func bearing(flush: Bool, stop: Bool) throws -> (bodies: [(body: BodyResult, filament: String?)], setup: StressSetup) {
+        let up = SIMD3<Double>(0, 0, 1), low = flush ? 7.0 : 8.0
+        let plate = BodyResult(id: "plate", name: "Plate", body: try Help.block("plate", SIMD3(60, 60, 7), at: .zero).body
+            .boolean(rod("seat", 22, from: SIMD3(0, 0, -1), along: up, 9), SK_CUT))
+        let ring = BodyResult(id: "608", name: "608 bearing", body: try rod("608", 22, from: .zero, along: up, 7)
+            .boolean(rod("bore", 8, from: SIMD3(0, 0, -1), along: up, 9), SK_CUT))
+        let shaft = BodyResult(id: "shaft", name: "Shaft", body: try rod("shaft", 8, from: .zero, along: up, low + 10))
+        let wheel = BodyResult(id: "wheel", name: "Wheel", body: try rod("wheel", 40, from: SIMD3(0, 0, low), along: up, 10)
+            .boolean(Help.block("teeth", SIMD3(50, 10, 10), at: SIMD3(0, 0, low)).body, SK_FUSE)
+            .boolean(rod("eye", 8, from: SIMD3(0, 0, low - 1), along: up, 12), SK_CUT))
+        var bodies = [plate, ring, shaft, wheel]
+        var held = [try Help.face(plate) { $0.x < -30 + 1e-4 }]
+        if stop {
+            // Clear of the plate, or it would be glued to that.
+            let block = try Help.block("stop", SIMD3(1, 10, 8), at: SIMD3(-22.5, 10.2, low + 1))
+            bodies.append(block)
+            held.append(try Help.face(block) { $0.y > 15.2 - 1e-4 })
+        }
+        var setup = StressSetup(body: "wheel", held: held,
+                                pushes: [StressPush(faces: [try Help.face(wheel) { $0.x > 15 && $0.y > 5 - 1e-4 }], amount: 10, unit: .newtons, direction: .minusY)])
+        setup.size = .coarse
+        return (bodies.map { ($0, nil) }, setup)
+    }
+
+    /// Statics: 10 N at 22.2 mm from the axis is answered 22 to 23 mm on the other side, 9.6 to 10.1 N, and the bearing carries both, 19.6 to
+    /// 20.1 N. Glued to its bearing, the shaft held the wheel still: the stop got nearly nothing and the plate half of what it carries.
+    @Test(arguments: [false, true]) func aShaftTurnsInItsBearing(flush: Bool) throws {
+        let (bodies, setup) = try Self.bearing(flush: flush, stop: true)
+        let o = try StressRun.run(setup, bodies: bodies, bought: ["608", "shaft"], bearings: ["608"])
+        let plate = o.parts.first { $0.id == "plate" }?.carried?.y ?? 0, stop = o.parts.first { $0.id == "stop" }?.carried?.y ?? 0
+        print("VERIFY shaft in a 608, flush \(flush): plate \(plate) N (hand 19.6 to 20.1), stop \(stop) N (hand -9.6 to -10.1)")
+        #expect(abs(plate + stop - 10) < 0.05)
+        #expect(stop < -9.5 && stop > -10.2, "\(stop)")
+        // A steel ring that is no bearing holds its shaft, as a nut its bolt.
+        guard !flush else { return }
+        let ring = try StressRun.run(setup, bodies: bodies, bought: ["608", "shaft"]).parts.first { $0.id == "stop" }?.carried?.y ?? 0
+        print("VERIFY the same ring as no bearing: stop \(ring) N")
+        #expect(ring > -5, "\(ring)")
+    }
+
+    static func ball(_ id: String, _ diameter: Double, at: SIMD3<Double>) throws -> BodyResult {
+        BodyResult(id: id, name: "Steel ball \(id)", body: try KBody.primitive(.sphere(diameter: diameter), on: Frame(origin: at, normal: SIMD3(0, 0, 1), xAxis: SIMD3(1, 0, 0)),
+                                                                                featureID: id))
+    }
+
+    /// A plate lying on three balls, each on its own block: two at y = -15 and one at y = 20. 30 N over the whole plate acts at y = 0, so by
+    /// statics the two take 60/7 = 8.57 N each and the third 90/7 = 12.86 N. The balls touch at a point, and were not seen at all.
+    @Test(arguments: [6.0, 20]) func aPlateOnThreeBallsRestsOnEach(diameter: Double) throws {
+        let places = [SIMD2(-20.0, -15.0), SIMD2(20, -15), SIMD2(0, 20)]
+        let plate = try Help.block("plate", SIMD3(60, 60, 5), at: SIMD3(0, 0, diameter))
+        var bodies = [plate], held: [FaceRef] = []
+        for (k, p) in places.enumerated() {
+            let block = try Help.block("block\(k)", SIMD3(10, 10, 10), at: SIMD3(p.x, p.y, -10))
+            bodies += [block, try Self.ball("ball\(k)", diameter, at: SIMD3(p.x, p.y, diameter / 2))]
+            held.append(try Help.face(block) { $0.z < -10 + 1e-4 })
+        }
+        let setup = StressSetup(body: "plate", held: held, pushes: [StressPush(faces: [try Help.face(plate) { $0.z > diameter + 5 - 1e-4 }], amount: 30, unit: .newtons,
+                                                                               direction: .down)], size: .coarse)
+        let o = try StressRun.run(setup, bodies: bodies.map { ($0, nil) }, bought: ["ball0", "ball1", "ball2"])
+        let on = (0..<3).map { k in o.parts.first { $0.id == "block\(k)" }?.carried?.z ?? 0 }
+        print("VERIFY plate on three \(diameter) mm balls: \(on) N (hand 8.57, 8.57, 12.86)")
+        for (n, hand) in zip(on, [60.0 / 7, 60.0 / 7, 90.0 / 7]) { #expect(abs(n - hand) < 0.02 * hand, "\(on)") }
+    }
+
+    /// Two discs 80 mm across on eight 6 mm balls in round grooves 0.1 mm wider than the balls, 30 mm from the middle: 40 N on the upper disc's top,
+    /// or on a peg on it `out` mm from the middle. `post`: a post through the middle also joins the two, as a carousel's rod does.
+    static func turntable(peg out: Double?, post: Bool = false) throws -> (bodies: [(body: BodyResult, filament: String?)], setup: StressSetup, balls: Set<FeatureID>) {
+        let up = SIMD3<Double>(0, 0, 1), across = SIMD3<Double>(1, 0, 0)
+        func groove(_ z: Double) throws -> KBody { try KBody.primitive(.torus(diameter: 60, tube: 6.2), on: Frame(origin: SIMD3(0, 0, z), normal: up, xAxis: across), featureID: "groove") }
+        let low = BodyResult(id: "low", name: "Low", body: try rod("low", 80, from: SIMD3(0, 0, -9), along: up, 8).boolean(groove(0.1), SK_CUT))
+        var top = try rod("top", 80, from: SIMD3(0, 0, 1), along: up, 8).boolean(groove(-0.1), SK_CUT)
+        if let out { top = try top.boolean(rod("peg", 6, from: SIMD3(out, 0, 8), along: up, 6), SK_FUSE) }
+        let high = BodyResult(id: "high", name: "High", body: top)
+        var bodies = [low, high]
+        if post { bodies.append(BodyResult(id: "post", name: "Post", body: try rod("post", 6, from: SIMD3(0, 0, -1), along: up, 2))) }
+        let balls = (0..<8).map { "ball\($0)" }
+        for (k, id) in balls.enumerated() { bodies.append(try ball(id, 6, at: SIMD3(30 * cos(Double(k) * .pi / 4), 30 * sin(Double(k) * .pi / 4), 0))) }
+        let above = out == nil ? 9.0 : 14.0
+        let setup = StressSetup(body: "high", held: [try Help.face(low) { $0.z < -9 + 1e-4 }],
+                                pushes: [StressPush(faces: [try Help.face(high) { $0.z > above - 1e-4 }], amount: 40, unit: .newtons, direction: .down)], size: .coarse)
+        return (bodies.map { ($0, nil) }, setup, Set(balls))
+    }
+
+    /// The push of the balls on the upper disc, by ball.
+    static func onBalls(_ o: StressOutcome, _ balls: Set<FeatureID>) -> [FeatureID: Double] {
+        var out: [FeatureID: Double] = [:]
+        for forces in o.result.tieForces {
+            for (node, f) in forces where o.mesh.nodes[Int(node)].z > 0 {
+                if let p = o.part(ofNode: Int(node)), balls.contains(p.id) { out[p.id, default: 0] -= f.z }
+            }
+        }
+        return out
+    }
+
+    /// Balls in a groove carry what lies on them: 40 N in the middle is 5 N each. Off the middle by 10 mm, the balls on that side carry more: stiff
+    /// discs give 5 × (1 + 2 × 10 / 30 × cos) N, 8.33 on the near one and 1.67 on the far one.
+    @Test(arguments: [nil, 10.0]) func aTurntableRestsOnItsBalls(out: Double?) throws {
+        let (bodies, setup, balls) = try Self.turntable(peg: out)
+        let o = try StressRun.run(setup, bodies: bodies, bought: balls)
+        let on = Self.onBalls(o, balls), all = on.values.reduce(0, +), turn = on.reduce(0) { $0 + $1.value * 30 * cos(Double($1.key.dropFirst(4))! * .pi / 4) }
+        print("VERIFY turntable, 40 N at \(out ?? 0): balls \(on.sorted { $0.key < $1.key }.map(\.value)) N, middle of them at \(turn / all), moves \(o.result.maxDisplacement) mm")
+        #expect(abs((o.parts.first { $0.id == "low" }?.carried?.z ?? 0) - 40) < 0.2)
+        #expect(abs(all - 40) < 0.4 && abs(turn / all - (out ?? 0)) < 0.5, "\(all) N at \(turn / all)")
+        if out == nil { for n in on.values { #expect(abs(n - 5) < 0.5, "\(on)") } } else { #expect(on["ball0"]! > 7 && on["ball4"]! < 3, "\(on)") }
+        #expect(o.unjoined == [])
+    }
+
+    /// Joined in the middle as well, by a thin post, the balls still count: without them the top would hang on the post alone.
+    @Test func ballsBesideAPostAreTakenIn() throws {
+        let (bodies, setup, balls) = try Self.turntable(peg: 20, post: true)
+        let o = try StressRun.run(setup, bodies: bodies, bought: balls)
+        print("VERIFY turntable with a post: \(Self.onBalls(o, balls).sorted { $0.key < $1.key }.map(\.value)) N, moves \(o.result.maxDisplacement) mm")
+        #expect(balls.isSubset(of: o.parts.map(\.id)))
+        #expect(o.result.maxDisplacement < 0.1, "\(o.result.maxDisplacement)")
+    }
+
+    /// Balls only push. A load outside their circle tips the top off them, and one that turns it finds nothing to hold it.
+    @Test func ballsNeitherPullNorHoldATurn() throws {
+        var (bodies, setup, balls) = try Self.turntable(peg: 36)
+        #expect(throws: StressError.swings("High")) { try StressRun.run(setup, bodies: bodies, bought: balls) }
+        (bodies, setup, balls) = try Self.turntable(peg: 25)
+        setup.pushes.append(StressPush(faces: setup.pushes[0].faces, amount: 10, unit: .newtons, direction: .plusY))
+        #expect(throws: StressError.swings("High")) { try StressRun.run(setup, bodies: bodies, bought: balls) }
+    }
+
+    /// A cage round the balls, touching neither them nor the discs, carries nothing. It stays out, and that is said.
+    @Test func aCageThatHoldsNothingIsNamed() throws {
+        var (bodies, setup, balls) = try Self.turntable(peg: nil)
+        let up = SIMD3<Double>(0, 0, 1)
+        var cage = try Self.rod("cage", 72, from: SIMD3(0, 0, -0.5), along: up, 1).boolean(Self.rod("eye", 48, from: SIMD3(0, 0, -1), along: up, 2), SK_CUT)
+        for k in 0..<8 {
+            cage = try cage.boolean(Self.rod("eye\(k)", 6.4, from: SIMD3(30 * cos(Double(k) * .pi / 4), 30 * sin(Double(k) * .pi / 4), -1), along: up, 2), SK_CUT)
+        }
+        bodies.append((BodyResult(id: "cage", name: "Ball cage", body: cage), nil))
+        let o = try StressRun.run(setup, bodies: bodies, bought: balls)
+        #expect(!o.parts.contains { $0.id == "cage" })
+        #expect(o.unjoined == ["Ball cage"])
+        #expect(StressPanel.jointLines(o).contains { $0.contains("Ball cage") })
+    }
+
+    /// With nothing at its other tooth the wheel just turns, and that is said.
+    @Test func aWheelOnABearingIsFreeToTurn() throws {
+        let (bodies, setup) = try Self.bearing(flush: false, stop: false)
+        #expect(throws: StressError.swings("Wheel")) { try StressRun.run(setup, bodies: bodies, bought: ["608", "shaft"], bearings: ["608"]) }
+    }
+
+    /// A body there only for looks, named in a test and with nothing in its name that says steel: tested as plastic, and said.
+    @Test func aReferenceBodyTestedAsPlasticIsSaid() throws {
+        let block = try Help.block("a", SIMD3(20, 20, 40), at: .zero)
+        let setup = StressSetup(body: "a", held: [try Help.face(block) { $0.z < 1e-4 }],
+                                pushes: [StressPush(faces: [try Help.face(block) { $0.z > 40 - 1e-4 }], amount: 10, unit: .newtons, direction: .down)], size: .coarse)
+        for (name, reference, said) in [("Body7", true, true), ("Steel block", true, false), ("Body7", false, false)] {
+            var d = CADDocument()
+            d.referenceBodies = reference ? ["a"] : []
+            let o = try StressRun.run(setup, document: d, bodies: [(BodyResult(id: "a", name: name, body: block.body), nil)])
+            #expect(StressPanel.jointLines(o).contains { $0.hasPrefix("Body7 is for reference only") } == said, "\(name) \(StressPanel.jointLines(o))")
+        }
+    }
+
+    /// A crank tested in its gearbox took every gear with it: 10 GB and no end, as only each body alone was held to the limit.
+    @Test func tooManyJoinedBodiesAreRefused() throws {
+        let (bodies, setup) = try Self.hinge(stop: 0)
+        #expect(throws: StressError.tooManyJoined(bodies: 2)) { _ = try StressRun.prepare(setup, bodies: bodies, atMost: 50) }
+        #expect(throws: Never.self) { _ = try StressRun.prepare(setup, bodies: bodies) }
+        #expect(StressPanel.message(for: StressError.tooManyJoined(bodies: 2)).contains("Join bodies where they touch"))
+    }
+
     /// The same bar turned by as little as a rounding error, as a part that was tilted into place is: its stop was taken for a joint that
     /// holds nothing, and the bar for one that swings.
     @Test(arguments: [5e-8, -5e-8]) func aRoundingErrorInTheTiltChangesNothing(angle: Double) throws {
@@ -112,6 +328,45 @@ import simd
         func most(_ id: String) -> Double { o.parts.first { $0.id == id }?.nodes.reduce(0) { max($0, o.result.nodeStress[$1].vonMises) } ?? .infinity }
         print("VERIFY nut past the load: bar \(most("bar")) MPa, bolt \(most("bolt")), nut \(most("nut")), moves \(o.result.maxDisplacement) mm")
         #expect(most("bolt") < 1 && most("nut") < 1)
+    }
+
+    /// A tongue in a fork with 0.2 mm on each side, and an M6 steel bolt with its nut through both; the fork is held at its far end.
+    static func boltedFork() throws -> (bodies: [BodyResult], held: FaceRef, end: FaceRef) {
+        let hole = try Self.rod("hole", 6.5, from: SIMD3(50, -20, 10), along: SIMD3(0, 1, 0), 40)
+        let fork = try Help.block("fork", SIMD3(60, 22.4, 20), at: SIMD3(30, 0, 0)).body
+            .boolean(Help.block("room", SIMD3(25, 10.4, 30), at: SIMD3(50, 0, -5)).body, SK_CUT).boolean(hole, SK_CUT)
+        let tongue = try Help.block("tongue", SIMD3(100, 10, 19), at: SIMD3(92, 0, 0.5)).body.boolean(hole, SK_CUT)
+        let bolt = try Self.rod("bolt", 6, from: SIMD3(50, -16, 10), along: SIMD3(0, 1, 0), 27.2)
+            .boolean(Self.rod("head", 10, from: SIMD3(50, 11.2, 10), along: SIMD3(0, 1, 0), 5), SK_FUSE)
+        let nut = try Self.rod("nut", 10, from: SIMD3(50, -16.2, 10), along: SIMD3(0, 1, 0), 5)
+            .boolean(Self.rod("bore", 6.1, from: SIMD3(50, -20, 10), along: SIMD3(0, 1, 0), 10), SK_CUT)
+        let bodies = [("fork", fork), ("tongue", tongue), ("bolt", bolt), ("nut", nut)].map { BodyResult(id: $0.0, name: $0.0, body: $0.1) }
+        return (bodies, try Help.face(bodies[0]) { $0.x < 1e-4 }, try Help.face(bodies[1]) { $0.x > 142 - 1e-4 })
+    }
+
+    /// The same bolt set to turn: 200 N along the tongue goes through it, 100 N at each ear, and pushed down the tongue swings. Done up tight
+    /// the fork's own sides carry nearly all of it.
+    @Test(arguments: [true, false]) func aBoltSetToTurnCarriesTheLoadAndLetsTheTongueSwing(turns: Bool) throws {
+        let (bodies, held, end) = try Self.boltedFork()
+        let pivots: [FeatureID: FeatureID] = turns ? ["bolt": "bolt", "nut": "bolt"] : [:]
+        func run(_ way: StressPush.Direction, _ newtons: Double) throws -> StressOutcome {
+            let setup = StressSetup(body: "tongue", held: [held], pushes: [StressPush(faces: [end], amount: newtons, unit: .newtons, direction: way)], size: .coarse)
+            return try StressRun.run(setup, bodies: bodies.map { ($0, nil) }, bought: ["bolt", "nut"], pivots: pivots)
+        }
+        let o = try run(.plusX, 200)
+        func force(_ a: String, _ b: String) -> [Double] { o.forces.first { Set([$0.part, $0.onto]) == [a, b] }?.newtons ?? [] }
+        let onTongue = force("bolt", "tongue"), onFork = force("bolt", "fork")
+        print("VERIFY bolt turns \(turns): on the tongue \(onTongue), on the fork \(onFork), fixed \(o.forces.filter { $0.onto == nil }), moves \(o.result.maxDisplacement) mm")
+        if turns {
+            #expect(onTongue.count == 1 && abs(onTongue[0] - 200) < 2, "\(onTongue)")
+            #expect(onFork.count == 2 && onFork.allSatisfy { abs($0 - 100) < 8 }, "\(onFork)")
+            #expect(o.result.maxDisplacement < 1 && o.turnsOnBolts, "\(o.result.maxDisplacement) mm")
+            #expect(throws: StressError.self) { try run(.down, 10) }
+        } else {
+            #expect((onTongue.first ?? 0) < 60, "\(onTongue)")
+            #expect(try run(.down, 10).result.maxDisplacement < 2)
+        }
+        #expect(abs((o.forces.first { $0.onto == nil }?.newtons.first ?? 0) - 200) < 0.5)
     }
 
     /// A lamp's elbow: a tongue in a fork with 0.2 mm on each side, and a steel bolt with its nut done up through both. The bolt squeezes the
@@ -271,6 +526,36 @@ import simd
         #expect(abs((o.parts.first { $0.id == "base" }?.carried?.z ?? 0) - 5) < 0.05)
     }
 
+    /// A 4 mm steel pin through a handle's leg, its ends in the two sides of a fork, 20 N on the leg. By hand it bends by at most
+    /// 10 N × 7.75 mm = 77 N·mm, 12 MPa. The rim of its end, pressing on the rigid joint at a node or two, once read far more.
+    @Test func aPinIsJudgedByItsBendingNotByTheRimOfItsEnd() throws {
+        let along = SIMD3<Double>(1, 0, 0)
+        let fork = try Help.block("fork", SIMD3(27, 20, 20), at: SIMD3(0, 0, -10)).body
+            .boolean(Help.block("slot", SIMD3(11, 30, 30), at: SIMD3(0, 0, -5)).body, SK_CUT)
+            .boolean(Self.rod("seat", 4.1, from: SIMD3(-20, 0, 3), along: along, 32.2), SK_CUT)
+        let leg = try Help.block("leg", SIMD3(10, 8, 40), at: SIMD3(0, 0, -2)).body
+            .boolean(Self.rod("eye", 4.4, from: SIMD3(-20, 0, 3), along: along, 40), SK_CUT)
+        let pin = BodyResult(id: "pin", name: "Pin", body: try Self.rod("pin", 4, from: SIMD3(-12, 0, 3), along: along, 24))
+        let f = BodyResult(id: "fork", name: "Fork", body: fork), l = BodyResult(id: "leg", name: "Leg", body: leg)
+        var setup = StressSetup(body: "leg", held: [try Help.face(f) { $0.z < -10 + 1e-4 }],
+                                pushes: [StressPush(faces: [try Help.face(l) { $0.z > 38 - 1e-4 }], amount: 20, unit: .newtons, direction: .up)])
+        for (size, off) in [(MeshSizeChoice.coarse, 0.0), (.coarse, 2.5), (.coarse, 10)] {
+            setup.size = size
+            let foot = try Help.block("foot", SIMD3(10 + 2 * off, 8, 10), at: SIMD3(off, 0, 38)).body
+            let hook = BodyResult(id: "leg", name: "Leg", body: try leg.boolean(foot, SK_FUSE))
+            setup.pushes[0].faces = [try Help.face(hook) { off == 0 ? $0.z > 48 - 1e-4 : $0.x > 5 + 2 * off - 1e-4 }]
+            let began = ContinuousClock.now
+            let o = try StressRun.run(setup, bodies: [(f, nil), (hook, nil), (pin, nil)], bought: ["pin"])
+            let p = try #require(o.parts.first { $0.id == "pin" })
+            let stress = p.material.strength / p.margin
+            let k = p.nodes.max { o.result.nodeStress[$0].vonMises < o.result.nodeStress[$1].vonMises }!
+            let middle = p.nodes.filter { abs(o.mesh.nodes[$0].x) < 10.5 }.map { o.result.nodeStress[$0].vonMises }.max()!
+            print("VERIFY pin in a fork, \(size) \(off): \(stress) MPa, between its ends \(middle), most at \(o.mesh.nodes[k]), \(ContinuousClock.now - began)")
+            #expect(abs(stress - middle) < 0.01 * middle, "\(size) \(off): \(stress), between its ends \(middle)")
+            if off == 0 { #expect(stress > 4 && stress < 14, "\(size): \(stress)") }
+        }
+    }
+
     /// Two legs on their edges: no flat face touches the desk, and it stands.
     @Test func aPartStandsOnTwoEdges() throws {
         // A bridge whose feet are cut to a slant, so each stands on one edge.
@@ -369,6 +654,31 @@ import simd
         }
     }
 
+    /// A ball for reference only that isn't called steel stays out like any such body, but it may well be what the part rests on: that is said.
+    @Test func aReferenceBallNotCalledSteelIsNamed() async throws {
+        var d = CADDocument()
+        d.features = [Feature(id: "a", name: "a", .primitive(PrimitiveFeature(kind: .box, plane: .xy, height: "20 mm", operation: .newBody))),
+                      Feature(id: "ball", name: "ball", .primitive(PrimitiveFeature(kind: .sphere, plane: .xy, u: "0 mm", operation: .newBody))),
+                      Feature(id: "m", name: "m", .move(MoveFeature(bodies: ["ball"], dx: "0 mm", dy: "0 mm", dz: "30 mm")))]
+        d.bodyNames = ["ball": "Ball 1"]
+        d.referenceBodies = ["ball"]
+        let model = DocumentModel(document: d)
+        model.printSettings = { BambuStudioProcess(name: "Solid", layerHeight: 0.2, lineWidth: 0.42, infill: 1) }
+        try await Task.sleep(for: .milliseconds(5))
+        for _ in 0..<1000 where model.isRegenerating || model.result == nil { try await Task.sleep(for: .milliseconds(5)) }
+        model.setWorkspace(.test)
+        let k = try #require(model.meshes.firstIndex { $0.id == "a" }), m = model.meshes[k].mesh
+        let top = (0..<m.triangleFace.count).first { t in (0..<3).allSatisfy { k in m.positions[Int(m.indices[3 * t + k]) * 3 + 2] > 20 - 1e-3 } }!
+        model.click(PickID(body: k, face: Int(m.triangleFace[top])), additive: false)
+        model.pushOnSelectedFaces(amount: 2, unit: .kilograms, direction: .down)
+        model.mutate("Coarse") { $0.stressTests[0].size = .coarse }
+        model.runStressTest()
+        await model.stressTask?.value
+        let o = try #require(model.stressOutcome, "\(model.stressMessage ?? "")")
+        #expect(o.parts.map(\.id) == ["a"])
+        #expect(StressPanel.jointLines(o).contains { $0.contains("Ball 1") && $0.contains("Steel Ball 1") }, "\(StressPanel.jointLines(o))")
+    }
+
     @Test func boughtPartsAreKnownByName() {
         var d = CADDocument()
         d.referenceBodies = ["1", "2", "3", "4"]
@@ -377,5 +687,7 @@ import simd
         #expect(!d.isHardware("3", named: "Pencil"))
         #expect(!d.isHardware("4", named: "Spinner"))
         #expect(!d.isHardware("5", named: "Bolt cover"), "printed")
+        #expect(d.isBearing("1", named: "608 bearing") && d.isBearing("1", named: "Bearings"))
+        #expect(!d.isBearing("2", named: "SteelRod2") && !d.isBearing("5", named: "608 bearing"), "the last is printed")
     }
 }

@@ -181,6 +181,41 @@ enum SideCompare {
         }
     }
 
+    typealias Way = (name: String, down: SIMD3<Double>, area: Double)
+    /// The most ways down that are weighed. A curved mesh has a flat face for each of its triangles, tens of thousands of them, and each
+    /// way is weighed against the whole mesh.
+    static let mostWays = 60
+
+    /// The ways the flat faces look, each once, with its biggest face: those with the most flat area, in the order of the faces.
+    static func ways(_ faces: [Way]) -> [Way] {
+        // Faces that look (almost exactly) the same way are put together by a rounded direction first: comparing each with all the
+        // others takes minutes on such a mesh.
+        var place: [SIMD3<Int>: Int] = [:], found: [(way: Way, sum: Double)] = []
+        for f in faces {
+            let at = SIMD3(Int((f.down.x * 1000).rounded()), Int((f.down.y * 1000).rounded()), Int((f.down.z * 1000).rounded()))
+            if let k = place[at] {
+                found[k].sum += f.area
+                if f.area > found[k].way.area { found[k].way = f }
+            } else {
+                place[at] = found.count
+                found.append((f, f.area))
+            }
+        }
+        if found.count > mostWays {
+            let most = found.indices.sorted { found[$0].sum > found[$1].sum }.prefix(mostWays)
+            found = most.sorted().map { found[$0] }
+        }
+        var ways: [Way] = []
+        for (f, _) in found {
+            if let k = ways.firstIndex(where: { simd_dot($0.down, f.down) > 0.9999 }) {
+                if f.area > ways[k].area { ways[k] = f }
+            } else {
+                ways.append(f)
+            }
+        }
+        return ways
+    }
+
     /// The best side, everything weighed: it fits the printer, spares the face that has to look good, is not much weaker than the strongest,
     /// has the least in the air, then the most on the bed.
     static func best(_ sides: [SideChoice]) -> SideChoice? {
@@ -205,7 +240,7 @@ extension DocumentModel {
         let runs = document.stressTests.filter { !stressStale($0.id, exceptSides: true) }
         let key = SideComparisonKey(scene: scene.key, body: id, good: document.printGoodFaces[id],
                                     runs: runs.map { "\($0.id) \(stressRunNumbers[$0.id] ?? 0) \($0.longTerm)" })
-        if let kept = sideComparisonCache, kept.key == key { return kept.value }
+        if let kept = sideComparisonCache[id], kept.key == key { return kept.value }
 
         let skin = SideCompare.Skin(mesh), bed = Preferences.printerVolume, ways = PrintLayout.sides(of: body, bed: bed)
         let now = simd_normalize(pose.turn.inverse.act(SIMD3<Double>(0, 0, -1)))
@@ -230,16 +265,10 @@ extension DocumentModel {
                               steady: ways.first { simd_dot($0.down, down) > 0.9999 }?.steady ?? true)
         }
 
-        var flats: [(name: String, down: SIMD3<Double>, area: Double)] = []
-        for name in body.faceNames {
-            guard let m = try? body.measure(.face(name)), m.geometry == .plane, let n = m.direction else { continue }
-            let down = simd_normalize(n)
-            if let k = flats.firstIndex(where: { simd_dot($0.down, down) > 0.9999 }) {
-                if m.size > flats[k].area { flats[k] = (name, down, m.size) }
-            } else {
-                flats.append((name, down, m.size))
-            }
-        }
+        let flats = SideCompare.ways(body.faceNames.compactMap { name in
+            guard let m = try? body.measure(.face(name)), m.geometry == .plane, let n = m.direction else { return nil }
+            return (name, simd_normalize(n), m.size)
+        })
         var sides = flats.map { choice($0.down, $0.name) }
         // Where only a corner or a small foot would touch, it doesn't stand.
         let most = sides.map(\.contact).max() ?? 0
@@ -267,7 +296,7 @@ extension DocumentModel {
             return a.contact > b.contact
         }
         let value = SideComparison(body: id, sides: Array(sides.prefix(7)), better: best.flatMap { $0.isNow ? nil : $0 })
-        sideComparisonCache = (key, value)
+        sideComparisonCache[id] = (key, value)
         return value
     }
 
@@ -301,6 +330,7 @@ extension DocumentModel {
 
     /// Said in Print when a body lies on a side that makes it much weaker than another would.
     var sideWarning: String? {
+        guard !document.stressTests.isEmpty else { return nil }  // only a strength test tells how much a side holds
         for body in printBodies {
             if let words = sideComparison(of: body.id)?.warning { return printBodies.count > 1 ? "\(body.name): \(words)" : words }
         }

@@ -58,13 +58,13 @@ extension DocumentModel {
                 : AlertInfo(title: "There's nothing to export", message: "Create a body first, for example by extruding a sketch."))
             return
         }
-        guard measuredOrConfirmed() else { return }
+        guard readyToGoOut() else { return }
         guard var choice = exportChoice(all.count, !asShown, hidden) else { return }
         choice.remember()
         if asShown { choice.layOut = true } else if choice.includeHidden { all = ownBodies }
         switch choice.grouping {
         case .onePart:
-            export(bodies: all.map(\.id), name: partName, format: choice.format, layOut: choice.laysOut)
+            export(bodies: all.map(\.id), name: partName, format: choice.format, layOut: choice.laysOut, asked: true)
         case .individualParts:
             let panel = NSOpenPanel()
             panel.canChooseFiles = false
@@ -84,7 +84,7 @@ extension DocumentModel {
 
     /// Writes the pieces of a split or a mold, already laid out for printing, as one file or one each. The panel then says where they went.
     func exportPieces(_ placed: [BodyResult], name: String, noun: String) {
-        guard !placed.isEmpty, measuredOrConfirmed(), let choice = Self.askExportChoice(bodyCount: placed.count, noun: noun) else { return }
+        guard !placed.isEmpty, readyToGoOut(), let choice = Self.askExportChoice(bodyCount: placed.count, noun: noun) else { return }
         choice.remember()
         switch choice.grouping {
         case .onePart:
@@ -147,7 +147,7 @@ extension DocumentModel {
                               message: "Download it from \(slicer.site), then try again. Or use File ▸ Export… to save a 3MF file for another slicer.")
             return
         }
-        guard measuredOrConfirmed() else { return }
+        guard readyToGoOut() else { return }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Dimensions Print", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent("\(CADService.safeFileName(name)).3mf")
@@ -198,10 +198,29 @@ extension DocumentModel {
         try await BambuStudioSlicer.project(from: file, pauses: Array(Set(layers)), presets: presets, slicer: slicer, app: app, profiles: profiles, to: file)
     }
 
-    /// Whether the part may go out: every size is measured, or the user goes on although some are guesses.
-    private func measuredOrConfirmed() -> Bool {
+    /// Whether the part may go out: every step works and every size is measured, or the user goes on all the same.
+    func readyToGoOut() -> Bool {
+        guard brokenStepsConfirmed() else { return false }
         let guesses = document.parameters.filter(\.toMeasure).map(\.name)
         return guesses.isEmpty || confirmToMeasure(guesses)
+    }
+
+    /// Whether every step works, or the user goes on although the file goes out without some.
+    func brokenStepsConfirmed() -> Bool {
+        let broken = brokenSteps.map(featureName)
+        return broken.isEmpty || confirmBroken(broken)
+    }
+
+    static func askAboutBroken(_ names: [String]) -> Bool {
+        let alert = NSAlert()
+        let one = names.count == 1
+        alert.messageText = one ? "\(names[0]) has a problem" : "\(names.count) steps have a problem"
+        alert.informativeText = (one ? "The file would go out without it."
+            : "\(StepTrouble.list(names)): the file would go out without them.")
+            + " To see what is wrong, cancel and click the red words at the bottom of the window."
+        alert.addButton(withTitle: "Continue Anyway")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     static func askToMeasure(_ names: [String]) -> Bool {

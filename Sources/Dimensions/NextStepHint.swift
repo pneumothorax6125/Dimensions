@@ -2,6 +2,14 @@
 import CADCore
 import Foundation
 
+extension Preferences {
+    /// How many times something was picked in the view, counted up to `picksToLearn`.
+    static let mousePicks = "mousePicks"
+    static let picksToLearn = 5
+    /// Whether the user has picked often enough to do without the hint that says how.
+    static func knowsTheMouse(picks: Int) -> Bool { picks >= picksToLearn }
+}
+
 /// What the bottom hint says when nothing else is going on (no sketch open, no tool, nothing hovered or picked):
 /// the next step for where the part is, not a list of mouse gestures for faces that may not exist yet.
 extension DocumentModel {
@@ -24,6 +32,15 @@ extension DocumentModel {
             return "Start with Sketch\(sketch): draw a shape, then extrude it into a solid · or right-click for a ready-made Box"
         }
         return "Click a side or edge · ⇧-click the part · ⌘-click to add · double-click an edge to pick the whole outline · drag to orbit"
+    }
+
+    /// Whether the hint only says what the mouse does, which is learnt once, and not what comes next. It goes away for good after a
+    /// few picks (`Preferences.knowsTheMouse`).
+    var idleHintIsMouseHelp: Bool {
+        #if os(macOS)
+        if workspace == .print, arrangingPlate { return false }
+        #endif
+        return !bodies.isEmpty && (workspace == .test || workspace == .print || sketchWaitingForSolid == nil)
     }
 
     /// The last step of the part, when it is a showing sketch with at least one closed shape and nothing made from it yet:

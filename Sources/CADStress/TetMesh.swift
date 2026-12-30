@@ -58,6 +58,8 @@ public enum MeshSize: String, Sendable, CaseIterable {
 extension VolumeMesher {
     /// More elements than this takes too long and too much memory; the mesher refuses before it starts.
     public static let maxElements = 150_000
+    /// The same for all the bodies of a test together, counted as they are meshed (made finer where it matters).
+    public static let maxJoined = 300_000
 
     /// Fills `surface` with 10-node tetrahedra about `size` mm across (smaller near each refine point).
     public static func mesh(_ surface: SurfaceMesh, faceNames: [String], size: Double,
@@ -69,22 +71,44 @@ extension VolumeMesher {
         // A regular tetrahedron with edge h holds h³ / (6√2).
         let estimate = Int(abs(held) / (0.1178 * size * size * size))
         if estimate > maxElements { throw StressError.tooDetailed(estimated: estimate) }
-        let raw = try tetrahedra(of: surface, maxSize: size, minSize: min(size / 20, (refine.map(\.size).min() ?? size) / 2), refine: refine, ticket: ticket)
-        // Netgen can give up on part of a volume and still answer OK; a mesh that does not fill its own surface is a failure.
-        // Its surface, not the part's: Netgen's triangles cut across curves, a percent or so on a coarse round part, and that
-        // is no failure.
-        let filled = raw.tets.reduce(0.0) { v, t in
-            let (a, b, c, d) = (raw.positions[Int(t.x)], raw.positions[Int(t.y)], raw.positions[Int(t.z)], raw.positions[Int(t.w)])
-            return v + simd_dot(b - a, simd_cross(c - a, d - a)) / 6
+        /// One go with every size asked for `finer` times as small.
+        func attempt(_ finer: Double, keepSmooth: Bool = true) throws -> (positions: [SIMD3<Double>], tets: [SIMD4<UInt32>], boundary: [SIMD3<UInt32>]) {
+            let size = size * finer, refine = refine.map { (point: $0.point, size: $0.size * finer) }
+            let raw = try tetrahedra(of: surface, maxSize: size, minSize: min(size / 20, (refine.map(\.size).min() ?? size) / 2), refine: refine, keepSmooth: keepSmooth, ticket: ticket)
+            // Netgen can give up on part of a volume and still answer OK; a mesh that does not fill its own surface is a failure.
+            // Its surface, not the part's: Netgen's triangles cut across curves, a percent or so on a coarse round part, and that
+            // is no failure.
+            let filled = raw.tets.reduce(0.0) { v, t in
+                let (a, b, c, d) = (raw.positions[Int(t.x)], raw.positions[Int(t.y)], raw.positions[Int(t.z)], raw.positions[Int(t.w)])
+                return v + simd_dot(b - a, simd_cross(c - a, d - a)) / 6
+            }
+            // Netgen gives its boundary back wound outward (see below), so it holds a positive volume.
+            let enclosed = raw.boundary.reduce(0.0) { v, t in
+                v + simd_dot(raw.positions[Int(t.x)], simd_cross(raw.positions[Int(t.y)], raw.positions[Int(t.z)])) / 6
+            }
+            if abs(filled - enclosed) > 1e-3 * enclosed {
+                let percent = (filled / enclosed * 1000).rounded(.down) / 10
+                throw StressError.meshFailed("only \(percent) % of the part could be filled")
+            }
+            return raw
         }
-        // Netgen gives its boundary back wound outward (see below), so it holds a positive volume.
-        let enclosed = raw.boundary.reduce(0.0) { v, t in
-            v + simd_dot(raw.positions[Int(t.x)], simd_cross(raw.positions[Int(t.y)], raw.positions[Int(t.z)])) / 6
+        // Whether Netgen finds its way over a surface can hang on the size alone: a bolt it got lost on at 2.47 mm is filled at a
+        // little less. A surface that touches itself fails at every size, so it gets one go.
+        func filled() throws -> (positions: [SIMD3<Double>], tets: [SIMD4<UInt32>], boundary: [SIMD3<UInt32>]) {
+            do {
+                return try attempt(1)
+            } catch StressError.meshFailed(let why) {
+                guard surface.pinch == nil else { throw StressError.meshFailed(why) }
+                // Last without the smooth edges between faces: many short ones close together (rounded tooth feet, the seams of a loft
+                // to a circle) are what it loses its way between. A triangle may then lie across two faces that meet smoothly, and
+                // counts for the one its middle is on. It gives up within a second or so each time.
+                for (finer, keep) in [(0.9, true), (0.75, true), (0.6, true), (1, false), (0.9, false), (0.75, false)] {
+                    do { return try attempt(finer, keepSmooth: keep) } catch StressError.meshFailed { continue }
+                }
+                throw StressError.meshFailed(why)
+            }
         }
-        if abs(filled - enclosed) > 1e-3 * enclosed {
-            let percent = (filled / enclosed * 1000).rounded(.down) / 10
-            throw StressError.meshFailed("only \(percent) % of the part could be filled")
-        }
+        let raw = try filled()
         var nodes = raw.positions
         var midpoint: [SIMD2<UInt32>: UInt32] = [:]
         func mid(_ a: UInt32, _ b: UInt32) -> UInt32 {
@@ -104,7 +128,8 @@ extension VolumeMesher {
         let boundary = raw.boundary.map { tri -> BoundaryTriangle in
             let c = [tri.x, tri.y, tri.z]
             let (p, q, r) = (nodes[Int(c[0])], nodes[Int(c[1])], nodes[Int(c[2])])
-            let face = finder.face(at: (p + q + r) / 3, normal: simd_normalize(simd_cross(q - p, r - p)))
+            let face = finder.face(at: (p + q + r) / 3, normal: simd_normalize(simd_cross(q - p, r - p)),
+                                   within: max(simd_distance(p, q), simd_distance(q, r), simd_distance(r, p)))
             return BoundaryTriangle(n: c + [mid(c[0], c[1]), mid(c[1], c[2]), mid(c[2], c[0])], face: face)
         }
         return TetMesh(nodes: nodes, elements: elements, boundary: boundary, faceNames: faceNames)
@@ -148,20 +173,27 @@ struct FaceFinder {
 
     func key(_ p: SIMD3<Double>) -> SIMD3<Int32> { SIMD3<Int32>(((p - origin) / cell).rounded(.down)) }
 
-    func face(at point: SIMD3<Double>, normal: SIMD3<Double>) -> UInt32 {
+    /// `within`: how far off its face the triangle can be, its own size.
+    func face(at point: SIMD3<Double>, normal: SIMD3<Double>, within: Double) -> UInt32 {
         let k = key(point)
-        var best = (distance: Double.infinity, face: UInt32(0))
+        // The nearest that faces about the same way, and the nearest that at least doesn't face away: a triangle across the corner of
+        // a round edge can lean from every face it lies on, and must not go to one elsewhere on the part that happens to lean alike.
+        var alike = (distance: Double.infinity, face: UInt32(0)), nearest = alike
         for ring in Int32(1)...Int32(40) {
             for x in (k.x - ring)...(k.x + ring) { for y in (k.y - ring)...(k.y + ring) { for z in (k.z - ring)...(k.z + ring) {
-                for i in grid[SIMD3(x, y, z)] ?? [] where simd_dot(normals[i], normal) > 0.866 {
+                for i in grid[SIMD3(x, y, z)] ?? [] {
+                    let same = simd_dot(normals[i], normal)
+                    guard same > 0 else { continue }
                     let t = surface.triangles[i]
                     let d = Self.distance(point, surface.positions[Int(t.x)], surface.positions[Int(t.y)], surface.positions[Int(t.z)])
-                    if d < best.distance { best = (d, surface.triangleFace[i]) }
+                    if same > 0.866, d < alike.distance { alike = (d, surface.triangleFace[i]) }
+                    if d < nearest.distance { nearest = (d, surface.triangleFace[i]) }
                 }
             } } }
-            if best.distance < Double(ring) * cell { break }
+            let seen = Double(ring) * cell
+            if alike.distance < seen || (nearest.distance < seen && within < seen) { break }
         }
-        return best.face
+        return alike.distance <= max(within, nearest.distance) ? alike.face : nearest.face
     }
 
     /// The distance from p to the triangle abc.

@@ -16,9 +16,10 @@ struct ContentView: View {
     let fileURL: URL?
 
     var body: some View {
-        DocumentWindow(model: file.model, guide: file.guide, fileURL: fileURL)
-            // Every open (and the first save) draws a new picture of the part for the recent parts list.
-            .onAppear { captureThumbnail() }
+        // Every open (and the first save) draws a new picture of the part for the recent parts list. A part that comes back behind
+        // another, as after a restart, keeps the one it has until its tab is shown: 91 parts drew 182 pictures first.
+        DocumentWindow(model: file.model, guide: file.guide, fileURL: fileURL, whenShown: captureThumbnail)
+            .onAppear { file.fileURL = fileURL }
             .onChange(of: fileURL) { captureThumbnail() }
             // Revert To gives the window a new copy of the part: everything in it (the view, Undo…) is made again for that one.
             .id(ObjectIdentifier(file.model))
@@ -35,6 +36,8 @@ struct DocumentWindow: View {
     @Bindable var model: DocumentModel
     let guide: TutorialGuide
     let fileURL: URL?
+    /// Called once, when the window is first shown.
+    var whenShown: () -> Void = {}
     private var shortcuts = ShortcutStore.shared  // tooltips name the shortcuts, which the user can change
     @Environment(\.undoManager) private var undoManager
     @Environment(\.openWindow) private var openWindow
@@ -54,6 +57,8 @@ struct DocumentWindow: View {
     /// How wide the tool row is in each layout, for the current mode, the pins and the title setting. Measured on a copy of the row
     /// that is never shown, so that a layout too wide for the window can be measured too.
     @State private var toolRowWidths: [ToolbarLayout: CGFloat] = [:]
+    /// The `toolRowSignature` they were measured for.
+    @State private var toolRowsMeasured = ""
     /// How tall the island bar is, so the panels start under it and the camera centres on what it leaves free.
     @State private var barHeight: CGFloat = 68
     /// What this window tells the system: whether it is a Start page.
@@ -150,7 +155,11 @@ struct DocumentWindow: View {
         .background(WindowChromeAttach(chrome: chrome))
         .modifier(WindowLook(dark: model.renderView && model.renderSettings.hasDarkBackdrop))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
-        .task(id: toolRowSignature) { toolRowWidths = measureToolRows() }
+        .task(id: chrome.isAwake ? toolRowSignature : toolRowsMeasured) {
+            guard chrome.isAwake, toolRowsMeasured != toolRowSignature else { return }
+            toolRowWidths = measureToolRows()
+            toolRowsMeasured = toolRowSignature
+        }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
             let now = Self.readPins()
             if now != pins { pins = now }
@@ -181,10 +190,16 @@ struct DocumentWindow: View {
                 if AIFeature.isAvailable { DocumentRegistry.shared.activate(model) }
                 Task { await model.checkOriginals() }  // an original may have been changed in another tab or window
             }
+            chrome.isBusy = { [weak model, weak guide] in
+                guard let model else { return false }
+                return model.sketchSession != nil || model.pendingTool != nil || model.showPalette || model.makingPicture
+                    || model.importProgress != nil || guide?.isActive == true
+            }
             model.hostDocument = { [weak chrome] in chrome?.document }  // so an assistant can save the part
             model.nameHostDocument = { [weak chrome] in chrome?.nameUnsavedPart($0) }
             #endif
         }
+        .onChange(of: chrome.wasShown, initial: true) { if chrome.wasShown { whenShown() } }
         .onChange(of: undoManager) { model.undoManager = undoManager }
         // A part that is only a Start page is a launcher, not a part (see `StartPageWindows`).
         .onChange(of: model.isOnlyStartPage, initial: true) { chrome.setStartPage($1) }
@@ -221,7 +236,8 @@ struct DocumentWindow: View {
 
     /// The tools are in the window's native toolbar, each group a glass capsule of its own, in every workspace but Start (a page of its
     /// own, with its own way out) and not while the UI is hidden.
-    private var showsTools: Bool { !model.uiHidden && model.workspace != .start }
+    /// Nor in a tab that has long been out of use (see `OpenTabs`).
+    private var showsTools: Bool { chrome.isAwake && !model.uiHidden && model.workspace != .start }
     /// The groups of the toolbar for the workspace (and sketch mode), at the layout the window has room for.
     private func sections(_ layout: ToolbarLayout) -> [ToolSection] {
         switch model.workspace {
@@ -247,29 +263,15 @@ struct DocumentWindow: View {
 
     /// The window's content and its floating panels. The dialogs are added in `body`.
     private var documentContent: some View {
-        DocumentPanels(model: model, guide: guide, viewport:
-                        ViewportView(model: model, sceneRevision: model.sceneRevision, overlayRevision: model.overlayRevision,
-                             highlighted: model.highlighted, picked: model.selection, fitRevision: model.fitRevision,
-                             cameraRevision: model.cameraCommand?.revision ?? 0, orthographic: model.orthographic,
-                             visualStyle: model.shownStyle, printPreview: model.printPreview,
-                             printLayer: model.printLayer, printNozzle: model.printNozzle,
-                             renderSettings: model.renderView ? model.renderSettings : nil, studioLook: studioLook,
-                             printedRevision: model.printedModel.revision, supports: model.shownSupports,
-                             spinning: model.renderView && model.renderSpinning && model.sketchSession == nil,
-                             sectionPlane: model.sectionClip, explodeOffsets: model.explodeOffsets, sketchSlice: model.sketchSlicePlane,
-                             showGrid: model.hasOwnGridSetting ? model.workspaceShowsGrid : showGrid, gridSetting: "\(unitSystem.rawValue)/\(gridSizeMetric)/\(gridSizeUS)", sketchPaper: sketchPaper, showAxes: showAxes && model.sketchSession == nil, showConstraints: showConstraints,
-                             panelInsets: (model.showSidebar ? Panel.sidebarWidth + Panel.margin : 0,
-                                           model.showsRightColumn ? Panel.inspectorWidth + Panel.margin : 0,
-                                           Panel.bottomInset(timeline: model.showTimeline)),
-                             chromeTop: ribbonBottom),
-                       chrome: EmptyView(), topChrome: chromeTop, showsStartCard: false)
+        DocumentPanels(model: model, guide: guide, viewport: viewport,
+                       chrome: EmptyView(), topChrome: chromeTop, showsStartCard: false, showsPanels: chrome.isAwake)
         // The Start workspace is a page as big as the window, over the view and the panels; the toolbar and the ribbon stay over it.
         // What it covers is hidden from VoiceOver and out of the Tab key loop (disabled, so no button or field under the page can be
         // reached with the keyboard; the page is opaque, so nothing shows of it).
         .accessibilityHidden(model.workspace == .start)
         .disabled(model.workspace == .start)
         .overlay {
-            if model.workspace == .start {
+            if model.workspace == .start, chrome.isAwake {
                 StartPage(model: model, guide: guide)
                     .transition(.opacity)
             }
@@ -296,6 +298,28 @@ struct DocumentWindow: View {
             }
         }
         .animation(.easeOut(duration: DS.Duration.fast), value: model.workspace == .start)
+    }
+
+    /// The 3D view, once the window has been shown (see `WindowChrome.wasShown`).
+    @ViewBuilder private var viewport: some View {
+        if chrome.wasShown {
+            ViewportView(model: model, sceneRevision: model.sceneRevision, overlayRevision: model.overlayRevision,
+                             highlighted: model.highlighted, picked: model.selection, fitRevision: model.fitRevision,
+                             cameraRevision: model.cameraCommand?.revision ?? 0, orthographic: model.orthographic,
+                             visualStyle: model.shownStyle, printPreview: model.printPreview,
+                             printLayer: model.printLayer, printNozzle: model.printNozzle,
+                             renderSettings: model.renderView ? model.renderSettings : nil, studioLook: studioLook,
+                             printedRevision: model.printedModel.revision, supports: model.shownSupports,
+                             spinning: model.renderView && model.renderSpinning && model.sketchSession == nil,
+                             sectionPlane: model.sectionClip, explodeOffsets: model.explodeOffsets, sketchSlice: model.sketchSlicePlane,
+                             showGrid: model.hasOwnGridSetting ? model.workspaceShowsGrid : showGrid, gridSetting: "\(unitSystem.rawValue)/\(gridSizeMetric)/\(gridSizeUS)", sketchPaper: sketchPaper, showAxes: showAxes && model.sketchSession == nil, showConstraints: showConstraints,
+                             panelInsets: (model.showSidebar ? Panel.sidebarWidth + Panel.margin : 0,
+                                           model.showsRightColumn ? Panel.inspectorWidth + Panel.margin : 0,
+                                           Panel.bottomInset(timeline: model.showTimeline)),
+                             chromeTop: ribbonBottom)
+        } else {
+            Color(nsColor: .windowBackgroundColor)
+        }
     }
 }
 #endif
@@ -473,13 +497,16 @@ enum Panel {
     /// A panel's width plus its gaps: how much of the viewport it covers.
     static let margin: CGFloat = 2 * DS.Spacing.space4
 
+    /// The status bar's height: its tallest pill's, the filament's weight.
+    static let statusBarHeight: CGFloat = DS.ControlHeight.xlarge
+
     /// The room the system keeps at the bottom edge for its swipe bar (the iPad's home indicator): the timeline and the status bar sit above
     /// it. Set by the iPad's editor from the safe area; 0 on the Mac.
     nonisolated(unsafe) static var bottomSafe: CGFloat = 0
 
     /// How much the timeline and status bar cover at the bottom of the viewport.
     static func bottomInset(timeline: Bool) -> CGFloat {
-        (timeline ? TimelineBar.height + inset : 0) + DS.ControlHeight.large + 2 * inset + bottomSafe
+        (timeline ? TimelineBar.height + inset : 0) + statusBarHeight + 2 * inset + bottomSafe
     }
 
     /// Where a bar that belongs to the step or tool in hand sits: above the status bar, and on the Mac above the workspace
@@ -488,7 +515,7 @@ enum Panel {
         #if os(macOS)
         bottomInset(timeline: timeline) + margin + WorkspaceFab.size + inset
         #else
-        (timeline ? TimelineBar.height + 2 * inset : inset) + DS.ControlHeight.large + inset
+        (timeline ? TimelineBar.height + 2 * inset : inset) + statusBarHeight + inset
         #endif
     }
 }
@@ -510,12 +537,14 @@ extension View {
 /// (what is picked, whether it fits the bed, its weight) at the right.
 struct StatusBar: View {
     let model: DocumentModel
+    @AppStorage(Preferences.mousePicks) private var mousePicks = 0
 
     var body: some View {
         HStack(spacing: DS.Spacing.space3) {
             if model.pendingTool == .pattern { patternPicker.statusPill() }
             if !saysNothing { message.lineLimit(1).statusPill().layoutPriority(1) }  // the first to be cut short in a narrow window
             Spacer(minLength: 0)
+            BrokenStepsPill(model: model).layoutPriority(4)
             #if os(macOS)
             BedVerdictPill(model: model).layoutPriority(2)
             #endif
@@ -541,24 +570,46 @@ struct StatusBar: View {
                     if model.stressRunning || model.motion.running { ProgressView().controlSize(.small) }
                     Text(model.testMode == .motion ? MotionToolbar.statusText(model) : StrengthToolbar.statusText(model)).foregroundStyle(.secondary)
                     #endif
-                } else if model.workspace == .print || model.result != nil && !model.printBodies.isEmpty {
-                    // The same words everywhere, so Design can't say another weight than Print.
-                    Text(PrintToolbar.statusText(model)).foregroundStyle(.secondary).help(PrintToolbar.statusHelp(model))
+                } else if model.workspace == .print, PrintToolbar.statusWords(model) == nil {
+                    Text(PrintToolbar.statusText(model)).foregroundStyle(.secondary)
                 }
             }
             .lineLimit(1)
             .fixedSize()
             .statusPill()  // on a Group: each of them gets its own
             .layoutPriority(3)
+            if showsWeight, let words = PrintToolbar.statusWords(model) {
+                // The same words everywhere, so Design can't say another weight than Print.
+                WeightPill(weight: words.weight, rest: words.rest, sketching: model.sketchSession != nil)
+                    .help(PrintToolbar.statusHelp(model))
+                    .layoutPriority(3)
+            }
         }
-        .frame(height: DS.ControlHeight.large)
+        .frame(height: Panel.statusBarHeight)
+        .onChange(of: model.selection) { _, picked in
+            if !picked.isEmpty, !Preferences.knowsTheMouse(picks: mousePicks) { mousePicks += 1 }
+        }
     }
 
-    /// Whether the hint has no words now, as in Print and Test before there is a body: no empty pill then.
+    /// Whether the filament's weight is said now: in Print, and wherever the design is worked on, once it is built.
+    private var showsWeight: Bool {
+        guard !model.isRegenerating, !model.isImporting, ![.split, .mold, .test].contains(model.workspace) else { return false }
+        return model.workspace == .print || model.result != nil && !model.printBodies.isEmpty
+    }
+
+    /// Whether the hint has no words now, as in Print and Test before there is a body, or only the mouse help the user knows by now:
+    /// no pill then.
     private var saysNothing: Bool {
         if model.workspace == .split { return model.splitStatusText.isEmpty }
         if model.workspace == .mold { return model.moldStatusText.isEmpty }
-        return model.idleHint.isEmpty && model.sketchSession == nil && !model.isPickingSketchPlane && model.pendingTool == nil && model.hovered == nil
+        return isIdle && (model.idleHint.isEmpty || model.idleHintIsMouseHelp && Preferences.knowsTheMouse(picks: mousePicks))
+    }
+
+    /// Whether `message` has come to its last case, the idle hint: nothing is open, being picked, dragged or pointed at.
+    private var isIdle: Bool {
+        model.sketchSession == nil && !model.isPickingSketchPlane && !model.pickingSideDown && model.paintBrush == nil
+            && !model.pickingFitSpot && model.makingMove == nil && model.pendingTool == nil && model.holeMoveStart == nil
+            && model.dragHandle == nil && model.selectedProfiles.isEmpty && model.hovered == nil
     }
 
     /// The Pattern tool's choices: what to repeat, and whether the next click picks that or the axis.
@@ -581,7 +632,7 @@ struct StatusBar: View {
             hintText(session.statusText)
                 .foregroundStyle(session.messageIsRefusal || session.solve?.status == .failed ? Color.red : Color.secondary)
         } else if model.isPickingSketchPlane {
-            hintText(DocumentModel.sketchPlanePrompt + " · Esc to cancel")
+            hintText(model.sketchPlaneQuestion + " · Esc to cancel")
         } else if model.pickingSideDown {
             hintText(model.sideDownPrompt + " · Esc to cancel")
         } else if model.paintBrush != nil {
@@ -635,6 +686,59 @@ private extension View {
             .padding(.horizontal, DS.Spacing.space5)
             .frame(height: DS.ControlHeight.large)
             .floatingMaterial(in: .capsule)
+    }
+}
+
+/// The bottom line's reminder that steps don't work; a click opens the first (see StepTrouble.swift).
+struct BrokenStepsPill: View {
+    let model: DocumentModel
+
+    var body: some View {
+        if let words = model.brokenStepsWords {
+            Button {
+                if let first = model.brokenSteps.first { model.showBrokenStep(first) }
+            } label: {
+                Label(words, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .lineLimit(1)
+            .fixedSize()
+            .help("Not working: \(StepTrouble.list(model.brokenSteps.map(model.featureName))). Click to see what is wrong")
+            .statusPill()
+        }
+    }
+}
+
+/// How many grams of which filament the part takes: taller than the other pills, with its words in the accent colour, as it is what a
+/// design is weighed by. The same glass as theirs and the toolbar's; in light mode an accent too pale to read on it (a yellow one) gives
+/// way to the usual text colour.
+private struct WeightPill: View {
+    let weight: String
+    let rest: String
+    let sketching: Bool
+    @Environment(\.accent) private var accent
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let readable = colorScheme == .dark || ContrastColor.prefersWhite(on: Preferences.nsAccent(sketching: sketching))
+        let ink = readable ? accent : Color.primary
+        HStack(spacing: DS.Spacing.space3) {
+            Icon("palette", size: 20)  // the spool of the Colour & Filament button
+                .environment(\.toolsOnTint, true)  // all in the words' colour, the wound filament fainter
+                .environment(\.toolsInk, ink)
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text(weight).font(.system(size: 16, weight: .bold))
+                Text(rest).font(.system(size: 14, weight: .semibold))
+            }
+        }
+        .monospacedDigit()
+        .lineLimit(1)
+        .fixedSize()
+        .foregroundStyle(ink)
+        .padding(.horizontal, DS.Spacing.space6)
+        .frame(height: Panel.statusBarHeight)
+        .floatingMaterial(in: .capsule)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -1513,6 +1617,7 @@ struct BrowserList: View {
                 Button("Project Sketch…") { model.projectSketch(id) }
                 Button("Export as DXF…") { model.exportDXF(sketch: id) }
                 Button(model.isLocked(id) ? "Unlock Sketch" : "Lock Sketch") { model.setLocked([id], !model.isLocked(id)) }
+                Button(DocumentModel.otherFaceTitle) { model.putOnAnotherFace(id) }.disabled(!model.canPutOnAnotherFace(id))
                 Button("Move or Rotate Sketch") { model.move(sketches: [id]) }.disabled(model.isLocked(id))
                 Button("Scale Sketch") { model.scale(sketches: [id]) }.disabled(model.isLocked(id))
                 Button("Rename Sketch") { renaming = id }
@@ -3329,6 +3434,7 @@ private struct DocumentDialogs: ViewModifier {
                 if let session = model.photoOutline { PhotoOutlineDialog(model: model, session: session) }
             }
             .okMessage(model.alert?.title ?? "", model.alert?.message) { model.alert = nil }
+            .background { Color.clear.stepTroubleMessage(model) }  // on a view of its own: one view shows one message
     }
 }
 #endif

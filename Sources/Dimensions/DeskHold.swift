@@ -126,7 +126,8 @@ extension DocumentModel {
         let down = test.down.vector
         let entries = testable(naming: Set(included)).compactMap { b in
             drawn[b.id].map { mesh in
-                (id: b.id, entry: StressJointFinder.Entry(body: b.body, surface: StressRun.surface(from: mesh), bought: document.isHardware(b.id, named: b.name)))
+                (id: b.id, entry: StressJointFinder.Entry(body: b.body, surface: StressRun.surface(from: mesh), bought: document.isHardware(b.id, named: b.name),
+                                                             bearing: document.isBearing(b.id, named: b.name), pivot: document.turningBolt(b.id)))
             }
         }
         // The run looks for joints the same way; here a very detailed pair (threads) counts as joined when their boxes meet.

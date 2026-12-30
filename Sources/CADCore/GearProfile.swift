@@ -23,25 +23,34 @@ public struct GearSpec: Equatable, Sendable {
     public var boreDiameter: Double
     /// The teeth are rounded where they meet the root.
     public var roundRoot: Bool
+    /// The hole in a ring with its teeth inside: the outline is the ring's inner edge, and what stands out of it are the spaces between the
+    /// ring's teeth. The flanks are the same; the spaces go as deep and are as much wider as the gear that runs in them needs.
+    public var inside: Bool
 
-    public init(teeth: Int, module: Double, pressureAngle: Double = 20 * .pi / 180, backlash: Double = 0, boreDiameter: Double = 0, roundRoot: Bool = true) {
+    public init(teeth: Int, module: Double, pressureAngle: Double = 20 * .pi / 180, backlash: Double = 0, boreDiameter: Double = 0, roundRoot: Bool = true,
+                inside: Bool = false) {
         self.teeth = teeth; self.module = module; self.pressureAngle = pressureAngle
-        self.backlash = backlash; self.boreDiameter = boreDiameter; self.roundRoot = roundRoot
+        self.backlash = backlash; self.boreDiameter = boreDiameter; self.roundRoot = roundRoot && !inside; self.inside = inside
     }
 
     public static let minTeeth = 6, maxTeeth = 200
+    /// With fewer teeth than this a gear cut in the usual way has the foot of its teeth cut away (17 at 20°).
+    public var fewestFullTeeth: Int { Int((2 / pow(sin(pressureAngle), 2)).rounded()) }
 
     public var pitchRadius: Double { module * Double(teeth) / 2 }
     public var baseRadius: Double { pitchRadius * cos(pressureAngle) }
-    public var tipRadius: Double { pitchRadius + module }
+    public var tipRadius: Double { pitchRadius + (inside ? 1.25 : 1) * module }
+    /// How much thinner what stands out of the outline is at the pitch circle.
+    var thinner: Double { inside ? -backlash : backlash }
     /// 1.25 modules below the pitch circle. When that is only just under the base circle (a 40-tooth gear at 20°
     /// is 0.04 mm under) the root stays on the base circle, so there is no sliver of a radial line to draw.
     public var rootRadius: Double {
-        let r = pitchRadius - 1.25 * module
+        let r = pitchRadius - (inside ? 1 : 1.25) * module
         return r < baseRadius && baseRadius - r < 0.05 * module ? baseRadius : r
     }
-    /// Distance between the centres of two gears that mesh: the sum of their pitch radii, which is (teeth + other teeth) / 2 · module when the modules match.
-    public func centerDistance(with other: GearSpec) -> Double { (pitchRadius + other.pitchRadius) }
+    /// Distance between the centres of two gears that mesh: the sum of their pitch radii, which is (teeth + other teeth) / 2 · module when the modules
+    /// match; for a ring and the gear that runs in it their difference.
+    public func centerDistance(with other: GearSpec) -> Double { inside || other.inside ? abs(pitchRadius - other.pitchRadius) : pitchRadius + other.pitchRadius }
 }
 
 public struct GearError: Error, Equatable, CustomStringConvertible {
@@ -85,13 +94,14 @@ public enum GearProfile {
             throw GearError("the pressure angle must be between 6° and 34°")
         }
         let rb = spec.baseRadius, ra = spec.tipRadius, rf = spec.rootRadius, r = spec.pitchRadius
+        guard !spec.inside || spec.boreDiameter == 0 else { throw GearError("a ring with its teeth inside has no bore: set it to 0") }
         guard spec.boreDiameter / 2 < rf - 0.5 * spec.module else { throw GearError("the hole is too big for this gear") }
 
         func inv(_ t: Double) -> Double { t - atan(t) }  // polar angle of the involute at unrolling angle t
         func unroll(_ radius: Double) -> Double { max((radius / rb) * (radius / rb) - 1, 0).squareRoot() }
 
         // Half the angle a tooth spans at the base circle (the involute starts there).
-        let halfBase = .pi / (2 * Double(z)) - spec.backlash / (2 * r) + inv(tan(spec.pressureAngle))
+        let halfBase = .pi / (2 * Double(z)) - spec.thinner / (2 * r) + inv(tan(spec.pressureAngle))
         let undercut = rf < rb - 1e-9
         let t0 = undercut ? 0 : unroll(rf), t1 = unroll(ra)
         let halfTip = halfBase - inv(t1)
@@ -203,7 +213,7 @@ public enum GearProfile {
     /// The most the Bézier flanks stray from the true involute, in mm (for tests and diagnostics).
     public static func flankError(_ spec: GearSpec) throws -> Double {
         let rb = spec.baseRadius
-        let halfBase = .pi / (2 * Double(spec.teeth)) - spec.backlash / (2 * spec.pitchRadius) + (tan(spec.pressureAngle) - spec.pressureAngle)
+        let halfBase = .pi / (2 * Double(spec.teeth)) - spec.thinner / (2 * spec.pitchRadius) + (tan(spec.pressureAngle) - spec.pressureAngle)
         var worst = 0.0
         for piece in try outline(spec) {
             guard case .bezier(let a, let b, let c, let d) = piece else { continue }
@@ -238,6 +248,8 @@ public struct SketchGearDef: Codable, Hashable, Sendable, Identifiable {
     public var teeth: String, module: String, pressureAngle: String, backlash: String, bore: String
     /// The teeth are rounded at the root. Nil in a gear drawn before they were: it keeps the shape it had.
     public var roundRoot: Bool? = true
+    /// The outline is the hole of a ring with its teeth inside (see `GearSpec.inside`).
+    public var inside: Bool?
 
     /// Every size it goes by, each replaced by `change(size)`.
     mutating func mapExpressions(_ change: (String) -> String) {
@@ -245,8 +257,8 @@ public struct SketchGearDef: Codable, Hashable, Sendable, Identifiable {
     }
 
     public init(id: EntityID = IDs.make(), center: EntityID = "origin", ownsCenter: Bool = false, teeth: String = "20", module: String = "1.5 mm",
-                pressureAngle: String = "20 deg", backlash: String = "0 mm", bore: String = "0 mm") {
-        self.id = id; self.center = center; self.ownsCenter = ownsCenter
+                pressureAngle: String = "20 deg", backlash: String = "0 mm", bore: String = "0 mm", inside: Bool = false) {
+        self.id = id; self.center = center; self.ownsCenter = ownsCenter; self.inside = inside ? true : nil
         self.teeth = teeth; self.module = module; self.pressureAngle = pressureAngle; self.backlash = backlash; self.bore = bore
     }
 
@@ -260,7 +272,7 @@ public struct SketchGearDef: Codable, Hashable, Sendable, Identifiable {
         guard bore >= 0 else { throw GearError("the bore can't be negative") }
         return GearSpec(teeth: Int(z.rounded()), module: try p.value(of: module, kind: .length),
                         pressureAngle: try p.value(of: pressureAngle, kind: .angle), backlash: try p.value(of: backlash, kind: .length),
-                        boreDiameter: bore, roundRoot: roundRoot ?? false)
+                        boreDiameter: bore, roundRoot: roundRoot ?? false, inside: inside ?? false)
     }
 }
 

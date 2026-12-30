@@ -42,6 +42,24 @@ enum StressCorners {
         return zip(sharp, reaches).map { Edge(a: $0.a, b: $0.b, reach: $1) }
     }
 
+    /// The rounded inner corners of a part, judged as far below their surface as a sharp one is off its edge: printed PLA bars with notches rounded
+    /// to 1 and 3 mm broke at about the load of sharp ones, so a rounding read right on its surface would look worse than no rounding at all.
+    /// A fillet has a lot of plastic behind its middle. A bent hook has only its own thickness there: one nearly as round as that is no corner, and is
+    /// read on its surface. So is a fillet much rounder than the part is thick, where the stress hardly gathers any more.
+    static func roundings(_ surface: SurfaceMesh, _ material: PrintMaterial, size: Double) -> [Edge] {
+        surface.innerRoundings(upTo: size / 2).flatMap { round -> [Edge] in
+            func depth(_ e: (a: SIMD3<Double>, b: SIMD3<Double>, n: SIMD3<Double>)) -> Double {
+                surface.depth(from: (e.a + e.b) / 2 - 0.05 * e.n, along: -e.n)
+            }
+            let thick = stride(from: 0, to: round.lines.count, by: max(1, round.lines.count / 12)).map { depth(round.lines[$0]) }.min() ?? 0
+            let way = round.lines.reduce(SIMD3<Double>.zero) { $0 + $1.n }
+            let behind = round.lines.max { simd_dot($0.n, way) < simd_dot($1.n, way) }.map(depth) ?? 0
+            let share = min(max(min(2 - 2 * round.radius / max(behind, 1e-9), 2.5 - round.radius / max(thick, 1e-9)), 0), 1)
+            let off = share * min(max(shareOfThickness * thick, reach), material.cornerReach)
+            return off < 0.05 ? [] : round.lines.map { Edge(a: $0.a, b: $0.b, reach: off) }
+        }
+    }
+
     static func distance(_ p: SIMD3<Double>, _ e: Edge) -> Double {
         let d = e.b - e.a, t = min(max(simd_dot(p - e.a, d) / max(simd_length_squared(d), 1e-18), 0), 1)
         return simd_distance(p, e.a + t * d)

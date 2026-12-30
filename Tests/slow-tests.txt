@@ -1,0 +1,49 @@
+# Test files that `scripts/test.py quick` leaves out: each took over 5 seconds on its own (an M4 Mac mini, December 2026).
+# "alone" is for what measures time or memory: it runs with nothing beside it.
+# Files that open windows needn't be here, the script finds them itself.
+Dimensions/JointStrengthTests             # 170 s
+Dimensions/StressRunTests                 # 159
+Dimensions/MotionSpeedTests alone         # 111
+Dimensions/SteelEdgeTests                 # 111
+Dimensions/StudioLookTests                # 97
+Dimensions/StrengthHonestyTests           # 92
+Dimensions/PhotoOutlineTests              # 86
+Dimensions/StrengthPolishTests            # 68
+Dimensions/ImportSTEPTests                # 57
+Dimensions/RenderViewTests                # 51
+Dimensions/WrongSafeTests                 # 50
+Dimensions/RoundedCornerTests             # 43
+CADKernel/MeshHoleTests                   # 39
+Dimensions/GridDepthTests                 # 36
+Dimensions/ClipContactTests               # 33
+CADKernel/ShellRoundedLoftTests           # 29
+CADKernel/ThreadTests                     # 28
+Dimensions/PublishedBreakTests            # 32
+Dimensions/DrawnInfillTests               # 26
+CADKernel/LoftJoinTests                   # 25
+Dimensions/DrawingTests                   # 22
+Dimensions/PictureExportTests             # 19
+Dimensions/PathTracerTests                # 17
+CADCore/BambuStudioSlicerTests            # 16
+Dimensions/SavedVersionTests              # 15
+CADKernel/BoltFitTestTests                # 14
+Dimensions/AIReadyPartsTests              # 14
+Dimensions/FittingToolsTests              # 10
+CADCore/GearProfileTests                  # 10
+CADKernel/STLSimplifyTests                # 9
+Dimensions/SizeChangeTests                # 9
+Dimensions/PrintedModelTests              # 8
+Dimensions/SectionRenderTests             # 8
+CADStress/VolumeMesherTests               # 8
+Dimensions/NotchedBarTests                # 8
+CADKernel/NewFeatureTests                 # 8
+CADKernel/ThreadTogetherTests             # 8
+CADKernel/PrintFittingTests               # 7
+Dimensions/AddBoltTests                   # 7
+Dimensions/PlainErrorTests                # 6
+Dimensions/SharpCornerTests               # 6
+Dimensions/AIDesignGuideTests             # 6
+Dimensions/EdgePickTests                  # 5
+CADKernel/BoltCheckTests                  # 5
+CADKernel/MoldBuilderTests                # 5
+Dimensions/HiddenViewMemoryTests alone    # quick, but it measures memory

@@ -57,6 +57,8 @@ struct AppearancePanel: View {
 
     /// Bambu Lab's filament colours, read once a launch from the user's own Bambu Studio. Empty without it.
     static let filamentLines = BambuStudioFilaments.read()
+    /// The same lines grouped by plastic, for the Filament menu.
+    private static let filamentFamilies = BambuStudioFilaments.families(of: filamentLines)
     private var filamentLine: BambuStudioFilaments.Line? {
         let name = browsed ?? Self.filament(of: targets, model) ?? filamentLineName
         return Self.filamentLines.first { $0.name == name } ?? Self.filamentLines.first
@@ -166,7 +168,11 @@ struct AppearancePanel: View {
             Text("Filament").fixedSize()
             Spacer(minLength: DS.Spacing.space2)
             Picker("Filament", selection: Binding(get: { line.name }, set: { filamentLineName = $0; browsed = $0 })) {
-                ForEach(Self.filamentLines) { Text($0.name).tag($0.name) }
+                ForEach(Self.filamentFamilies) { family in
+                    Section(family.name) {
+                        ForEach(family.lines) { Text($0.name).tag($0.name) }
+                    }
+                }
             }
             .labelsHidden()
             .help("Bambu Lab filament colours, from Bambu Studio")

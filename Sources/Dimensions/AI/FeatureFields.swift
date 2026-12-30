@@ -15,6 +15,8 @@ struct FieldSpec {
     let write: (inout Feature.Kind, String) -> Void
     /// The setting is words (a text's letters), not an expression: it is taken as it is.
     var isText = false
+    /// The only words it can be, when it is one of a few.
+    var choices: [String]?
 }
 
 enum FeatureFields {
@@ -171,6 +173,12 @@ enum FeatureFields {
                                          write: { kind, text in if case .thread(var x) = kind { x[keyPath: path] = text; kind = .thread(x) } }))
                 }
             }
+            for (name, unit, path) in [("flank_angle", .angle, \ThreadFeature.flank), ("depth", .length, \ThreadFeature.depth)] as [(String, UnitKind, WritableKeyPath<ThreadFeature, String?>)]
+            where t.trapezoid && t[keyPath: path] != nil {
+                out.append(FieldSpec(name: name, unit: unit, positive: name == "depth",
+                                     read: { if case .thread(let x) = $0 { return x[keyPath: path] } else { return nil } },
+                                     write: { kind, text in if case .thread(var x) = kind { x[keyPath: path] = text; kind = .thread(x) } }))
+            }
             if t.length != nil {
                 out.append(FieldSpec(name: "length", unit: .length, positive: true,
                                      read: { if case .thread(let x) = $0 { return x.length } else { return nil } },
@@ -284,12 +292,16 @@ enum FeatureFields {
                             write: { kind, text in if case .screwPost(var x) = kind { x.height = text; kind = .screwPost(x) } })
             return [post("u", false, \.u), post("v", false, \.v), post("diameter", true, \.diameter), height, post("hole_diameter", true, \.hole), post("hole_depth", true, \.depth)]
         case .bolt(let b):
-            guard !b.inHole else { return [] }
+            let joint = FieldSpec(name: "joint", unit: .none, positive: false,
+                                  read: { if case .bolt(let x) = $0 { return x.turns == true ? "turns" : "tight" } else { return nil } },
+                                  write: { kind, text in if case .bolt(var x) = kind { x.turns = text == "turns" ? true : nil; kind = .bolt(x) } },
+                                  isText: true, choices: ["tight", "turns"])
+            guard !b.inHole else { return [joint] }
             return ([("u", \.u), ("v", \.v)] as [(String, WritableKeyPath<BoltFeature, String>)]).map { name, path in
                 FieldSpec(name: name, unit: .length, positive: false,
                           read: { if case .bolt(let x) = $0 { return x[keyPath: path] } else { return nil } },
                           write: { kind, text in if case .bolt(var x) = kind { x[keyPath: path] = text; kind = .bolt(x) } })
-            }
+            } + [joint]
         case .printShape(let s):
             func shape(_ name: String, _ positive: Bool, _ path: WritableKeyPath<PrintShapeFeature, String>) -> FieldSpec {
                 FieldSpec(name: name, unit: .length, positive: positive,
@@ -310,7 +322,7 @@ enum FeatureFields {
     ]
 
     /// For the message when a feature can't be changed.
-    static let supportedTypes = "Box, Cylinder, Sphere, Torus and Coil (their sizes), Sketch (its dimensions and text heights), Extrude (distance, taper), Fillet and Chamfer (size, second), Hole (diameter, depth, position…), Shell (thickness), Revolve (angle), Pattern (count, spacing), Thread (length, tolerance), Draft (angle), Plane (offset, angle), Move (distances, turns), Scale (factor), Rib (thickness), Twist Sweep (distance, angles, curve, shifts), Pipe (diameter, wall), Project (height), Canvas image (u, v, width, angle), Snap Lid, Hinge, Screw Post, Print Shape (their sizes) and a Bolt on a face (u, v)"
+    static let supportedTypes = "Box, Cylinder, Sphere, Torus and Coil (their sizes), Sketch (its dimensions and text heights), Extrude (distance, taper), Fillet and Chamfer (size, second), Hole (diameter, depth, position…), Shell (thickness), Revolve (angle), Pattern (count, spacing), Thread (length, tolerance), Draft (angle), Plane (offset, angle), Move (distances, turns), Scale (factor), Rib (thickness), Twist Sweep (distance, angles, curve, shifts), Pipe (diameter, wall), Project (height), Canvas image (u, v, width, angle), Snap Lid, Hinge, Screw Post, Print Shape (their sizes) and Bolt (joint; on a face also u, v)"
 
     private static func size(_ name: String, _ path: WritableKeyPath<PrimitiveFeature, String>, unit: UnitKind = .length) -> FieldSpec {
         primitive(name, unit, true, path)

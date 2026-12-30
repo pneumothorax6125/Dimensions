@@ -43,7 +43,7 @@ struct TutorialCardLayer: View {
         Panel.barInset(timeline: model.showTimeline)
         #else
         (model.showTimeline ? TimelineBar.height + 2 * Panel.inset : Panel.inset)
-            + 2 * (DS.ControlHeight.large + Panel.inset) + Panel.inset
+            + 2 * (Panel.statusBarHeight + Panel.inset) + Panel.inset
         #endif
     }
 
@@ -85,6 +85,8 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
     var topChrome: CGFloat = 0
     /// Whether an empty part shows the small "Start your part" card (the iPad does; the Mac has a Start workspace instead).
     var showsStartCard = true
+    /// Off for a tab that has long been out of use: only the 3D view is left, as it was (see `OpenTabs`).
+    var showsPanels = true
 
     /// Whether the tutorial's card is drawn here (the Mac) or by the caller, above everything else (the iPad).
     var cardHere = true
@@ -150,7 +152,13 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
         // background until the pointer is over it, when one fades in.
         ZStack {
             viewport.ignoresSafeArea()
+            if showsPanels { panels }
+        }
+    }
 
+    /// Everything over the viewport.
+    private var panels: some View {
+        ZStack {
             chrome
             VStack(spacing: Panel.inset) {
             HStack(alignment: .top, spacing: 0) {
@@ -270,6 +278,10 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
                         .padding(.trailing, model.showInspector ? Panel.inspectorWidth + Panel.margin : Panel.inset)
                         .padding(.bottom, model.showTimeline ? TimelineBar.height + 2 * Panel.inset : Panel.inset)
                         .transition(.opacity)
+                } else if !model.viewerOnly {
+                    BrokenStepsPill(model: model)  // the one thing the Render view says too
+                        .padding(.bottom, model.showTimeline ? TimelineBar.height + 2 * Panel.inset : Panel.inset)
+                        .transition(.opacity)
                 }
             }
             .animation(fade, value: model.renderView)
@@ -372,7 +384,7 @@ struct DocumentPanels<Viewport: View, Chrome: View>: View {
             // On the iPad the status bar stays readable: the panel ends above it (and scrolls if it is taller). Where the bar is not
             // shown (the Render view) the panel goes down to the bottom.
             .padding(.bottom, (model.showTimeline ? TimelineBar.height + 2 * Panel.inset : Panel.inset)
-                              + (!model.renderView || model.pendingTool != nil || model.sketchSession != nil ? DS.ControlHeight.large + Panel.inset : 0))
+                              + (!model.renderView || model.pendingTool != nil || model.sketchSession != nil ? Panel.statusBarHeight + Panel.inset : 0))
 #endif
             // The stacked panels share one glass layer.
             .panelGlassGroup(spacing: 0)

@@ -35,6 +35,53 @@ import Testing
         return v * length
     }
 
+    /// A Ø24 stem in its sleeve: two ridges 3 mm apart, slopes of 35°, 0.9 deep, the sleeve's cut 0.2 mm larger all round.
+    private static func pair(starts: Int = 2, turned: Double = 0, raised: Double = 0) throws -> (stem: KBody, sleeve: KBody) {
+        func threaded(_ face: FaceRef, id: String, tolerance: String?) -> Feature {
+            var t = ThreadFeature(face: face, standard: .custom, size: "Custom", tolerance: tolerance, toleranceUnit: .distance, diameter: "24", pitch: "3")
+            t.starts = starts; t.trapezoid = true; t.flank = "35 deg"; t.depth = "0.9"
+            return Feature(id: id, name: id, .thread(t))
+        }
+        var doc = CADDocument()
+        doc.features = [cylinder("stem", d: "24", h: "35"), cylinder("sleeve", d: "40", h: "35"), cylinder("bore", d: "22", h: "35", op: .cut)]
+        if case .primitive(var p) = doc.features[2].kind { p.target = "sleeve"; doc.features[2].kind = .primitive(p) }
+        doc.features += [threaded(FaceRef(body: "stem", face: "stem.side"), id: "t1", tolerance: nil),
+                         threaded(FaceRef(body: "sleeve", face: "bore.side"), id: "t2", tolerance: "0.4")]
+        if turned != 0 || raised != 0 {
+            doc.features.append(Feature(id: "m", name: "m", .move(MoveFeature(bodies: ["stem"], dz: "\(raised)", rz: "\(turned) deg"))))  // about its middle
+        }
+        let r = Regenerator.regenerate(doc)
+        try #require(r.errors.isEmpty, "\(r.errors)")
+        return (try #require(r.body("stem")), try #require(r.body("sleeve")))
+    }
+
+    /// The gap is the same on the slopes as on the crests, and one full turn climbs two pitches: a stem turned a quarter and raised 1.5 mm
+    /// fits as well as before, one raised 0.75 mm (a single thread's climb) runs into the sleeve.
+    @Test func aTwoStartTrapezoidThreadFitsAndClimbsTwoPitchesATurn() throws {
+        let (stem, sleeve) = try Self.pair()
+        #expect(stem.isValid && sleeve.isValid)
+        let apart = try stem.distance(.body, to: sleeve, .body)
+        #expect(abs(apart.distance - 0.2) < 0.01, "\(apart)")
+        // Half of the ring between root and crest: ridges and grooves are equally wide halfway up.
+        let core = Double.pi * 11.1 * 11.1 * 35, whole = Double.pi * 144 * 35
+        #expect(abs(stem.volume - (core + whole) / 2) < 0.02 * (whole - core) + 40, "\(stem.volume) between \(core) and \(whole)")
+        let (quarter, _) = try Self.pair(turned: 90, raised: 1.5)
+        let turned = try quarter.distance(.body, to: sleeve, .body)
+        #expect(abs(turned.distance - 0.2) < 0.01, "\(turned)")
+        let (wrong, _) = try Self.pair(turned: 90, raised: 0.75)
+        let clash = try wrong.distance(.body, to: sleeve, .body)
+        #expect(clash.distance < 0.001, "\(clash)")
+    }
+
+    @Test func aTrapezoidWhoseSlopesMeetIsRefusedInWords() throws {
+        var t = ThreadFeature(face: FaceRef(body: "stem", face: "stem.side"), standard: .custom, size: "Custom", diameter: "24", pitch: "3")
+        t.trapezoid = true
+        t.flank = "45 deg"
+        var doc = CADDocument()
+        doc.features = [Self.cylinder("stem", d: "24", h: "35"), Feature(id: "t", name: "t", .thread(t))]
+        #expect(Regenerator.regenerate(doc).errors["t"]?.contains("shallower") == true, "\(Regenerator.regenerate(doc).errors)")
+    }
+
     @Test func sizesComeFromTheTables() throws {
         let m8 = try #require(ThreadStandard.metric.size("M8x1.25"))
         #expect(m8.diameter == 8 && m8.pitch == 1.25)

@@ -105,7 +105,9 @@ extension DocumentModel {
             marks.append(StrengthMark(id: "desk", kind: .desk, faces: desk, point: a.point, normal: a.normal))
         }
         for (i, push) in test.pushes.enumerated() {
-            guard let a = faceAnchor(push.faces) else { continue }
+            guard var a = faceAnchor(push.faces) else { continue }
+            let push = (try? push.workedOut(parameterValues)) ?? push
+            if push.spread == .spot, let at = push.at { a.point = at }
             let f = push.force(inward: -a.normal, down: test.down.vector)
             let label = StrengthWeight.words(push.amount, push.unit)
             marks.append(StrengthMark(id: "push-\(i)", kind: .push(i, label: label, spread: push.spread), faces: push.faces,
@@ -244,11 +246,26 @@ enum StrengthWeight {
         }
     }
 
-    static func icon(of s: StressPush.Spread) -> String { s == .even ? "square.grid.3x3.fill" : "laptopcomputer" }
-    static func title(of s: StressPush.Spread) -> String { s == .even ? "Evenly" : "Stiff object" }
+    static func icon(of s: StressPush.Spread) -> String {
+        switch s {
+        case .even: "square.grid.3x3.fill"
+        case .stiff: "laptopcomputer"
+        case .spot: "smallcircle.filled.circle"
+        }
+    }
+    static func title(of s: StressPush.Spread) -> String {
+        switch s {
+        case .even: "Evenly"
+        case .stiff: "Stiff object"
+        case .spot: "At one place"
+        }
+    }
     static func help(of s: StressPush.Spread) -> String {
-        s == .even ? "Spread evenly over the faces, like water, a bag or a hand"
-            : "Through one stiff object resting on all the faces, like a laptop or a shelf board: each face takes its own share"
+        switch s {
+        case .even: "Spread evenly over the faces, like water, a bag or a hand"
+        case .stiff: "Through one stiff object resting on all the faces, like a laptop or a shelf board: each face takes its own share"
+        case .spot: "On one round place of the faces, like something hanging near the end of an arm. Its middle is given as X, Y and Z"
+        }
     }
 }
 
@@ -258,13 +275,21 @@ struct StrengthWeightControls: View {
     @Binding var unit: StressPush.Unit
     @Binding var direction: StressPush.Direction
     @Binding var spread: StressPush.Spread
+    /// The amount as typed, for a weight that is on the part already: it can be an expression of the part's parameters.
+    var amountText: Binding<String>?
 
     var body: some View {
         HStack(spacing: DS.Spacing.space2) {
-            NumberField(title: "Amount", value: $amount, limit: { max(0, $0) })
-                .frame(width: 52)
-                .multilineTextAlignment(.trailing)
-                .help("How heavy, or how hard it pushes")
+            if let text = amountText {
+                ExpressionField(text: text.wrappedValue) { text.wrappedValue = $0 }
+                    .frame(width: Double(text.wrappedValue) == nil ? 140 : 60)
+                    .help("How heavy, or how hard it pushes. An expression follows the part's parameters")
+            } else {
+                NumberField(title: "Amount", value: $amount, limit: { max(0, $0) })
+                    .frame(width: 52)
+                    .multilineTextAlignment(.trailing)
+                    .help("How heavy, or how hard it pushes")
+            }
             SegmentedPicker(selection: $unit, options: StrengthWeight.units(for: direction), compact: true) { StrengthWeight.short($0) }
                 .fixedSize()
                 .help(direction == .turn || direction == .turnBack ? "Newton metres: a turning force. 1 N·m is about 1 kg at the end of a 10 cm handle"
@@ -335,7 +360,22 @@ struct StrengthFaceBar: View {
                     amount: Binding(get: { test.pushes[i].amount }, set: { v in model.editStressPush(i) { $0.amount = max(0, v) } }),
                     unit: Binding(get: { test.pushes[i].unit }, set: { v in model.editStressPush(i) { $0.say(in: v) } }),
                     direction: Binding(get: { test.pushes[i].direction }, set: { v in model.editStressPush(i) { $0.aim(v) } }),
-                    spread: Binding(get: { test.pushes[i].spread }, set: { v in model.editStressPush(i) { $0.spread = v } }))
+                    spread: Binding(get: { test.pushes[i].spread }, set: { model.spreadStressPush(i, $0) }),
+                    amountText: numberText(test, i, .amount))
+                    .environment(\.completionModel, model)
+                if test.pushes[i].spread == .spot {
+                    HStack(spacing: DS.Spacing.space1) {
+                        ForEach([StressPush.Size.x, .y, .z, .width], id: \.self) { size in
+                            let text = numberText(test, i, size)
+                            Text(size == .width ? "Wide" : size.rawValue.uppercased()).foregroundStyle(.secondary)
+                            ExpressionField(text: text.wrappedValue) { text.wrappedValue = $0 }
+                                .frame(width: Double(text.wrappedValue) == nil ? 120 : 52)
+                        }
+                        Text("mm").foregroundStyle(.secondary)
+                    }
+                    .environment(\.completionModel, model)
+                    .help("Where the middle of the place is along the part's axes, and how wide it is. An expression follows the part's parameters")
+                }
                 if test.pushes[i].spread == .stiff {
                     HStack(spacing: DS.Spacing.space1) {
                         Text("Sits").foregroundStyle(.secondary)
@@ -374,6 +414,12 @@ struct StrengthFaceBar: View {
                 if model.strengthPickedRole == .mixed { free }
             }
         }
+    }
+
+    /// A number of weight `i` as it was typed.
+    private func numberText(_ test: StressSetup, _ i: Int, _ size: StressPush.Size) -> Binding<String> {
+        Binding(get: { test.pushes[i].says[size.rawValue] ?? StrengthWeight.number(test.pushes[i][size], digits: 0...3) },
+                set: { model.writeStressPush(i, size, $0) })
     }
 
     private var free: some View {
@@ -436,7 +482,7 @@ struct StrengthMarkView: View {
                         .font(.system(size: 13, weight: .heavy))
                         .rotationEffect(.radians(angle))
                     Text(label).font(.system(size: 11, weight: .semibold)).monospacedDigit()
-                    if spread == .stiff { Image(systemName: "laptopcomputer").font(.system(size: 10)) }
+                    if spread != .even { Image(systemName: StrengthWeight.icon(of: spread)).font(.system(size: 10)) }
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 8)

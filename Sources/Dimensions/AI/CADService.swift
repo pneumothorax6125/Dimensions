@@ -11,6 +11,8 @@ import simd
 @MainActor
 final class CADService {
     let registry: DocumentRegistry
+    /// How often a part was built on the side, for the tests.
+    var sideBuilds = 0
 
     init(registry: DocumentRegistry = .shared) {
         self.registry = registry
@@ -152,7 +154,7 @@ final class CADService {
             return BodyInfo(id: b.id, name: b.name, visible: !model.isHidden(b.id), volume: b.body.volume,
                             boundsMin: bounds.map { [$0.min.x, $0.min.y, $0.min.z] } ?? [],
                             boundsMax: bounds.map { [$0.max.x, $0.max.y, $0.max.z] } ?? [],
-                            faceCount: b.body.faceNames.count, edgeCount: b.body.edgeNames.count, isValid: b.body.isValid,
+                            faceCount: b.body.faceNames.count, edgeCount: b.body.edgeNames.count, isValid: b.body.isSound,
                             reference: model.isReference(b.id) ? true : nil)
         }
     }
@@ -192,7 +194,7 @@ final class CADService {
                           constraints: sketch.constraints.count,
                           texts: sketch.texts.map { TextInfo(id: $0.id, text: $0.text, height: describer.length($0.height), font: $0.font) },
                           gears: sketch.gears.map { gear in
-                              FeatureFields.gearFields.reduce(into: ["id": .text(gear.id)]) { out, field in
+                              FeatureFields.gearFields.reduce(into: ["id": .text(gear.id)].merging(gear.inside == true ? ["inside": .text("true")] : [:]) { a, _ in a }) { out, field in
                                   let text = gear[keyPath: field.path]
                                   out[field.name] = field.unit == .angle ? describer.angle(text) : field.unit == .length ? describer.length(text) : describer.number(text)
                               }

@@ -19,9 +19,11 @@ public struct PrintDetail: Equatable, Sendable {
         public var raised: Bool, sunk: Bool
         /// How far it stands out or lies deeper.
         public var step: Double
+        /// How far it reaches out from the walls that hold it, as a roof: the most any of its outline is from one. Infinite without a wall.
+        public var reach: Double
 
-        public init(span: Double?, width: Double, area: Double, raised: Bool = false, sunk: Bool = false, step: Double = 0) {
-            self.span = span; self.width = width; self.area = area; self.raised = raised; self.sunk = sunk; self.step = step
+        public init(span: Double?, width: Double, area: Double, raised: Bool = false, sunk: Bool = false, step: Double = 0, reach: Double = 0) {
+            self.span = span; self.width = width; self.area = area; self.raised = raised; self.sunk = sunk; self.step = step; self.reach = reach
         }
     }
 
@@ -98,7 +100,20 @@ public struct PrintDetail: Equatable, Sendable {
                 for g in beside { for t in ofFace[g] ?? [] { for c in corners(t) { step = max(step, abs(simd_dot(p[c], n) - level)) } } }
             }
             flats[mesh.faceNames[f]] = Flat(span: Self.span(sides), width: 2 * area / around, area: area,
-                                            raised: down == sides.count, sunk: up == sides.count, step: step)
+                                            raised: down == sides.count, sunk: up == sides.count, step: step, reach: Self.reach(sides))
+        }
+    }
+
+    /// The farthest a corner of the outline is from a side that is held.
+    private static func reach(_ sides: [Side]) -> Double {
+        let held = sides.filter(\.held)
+        guard !held.isEmpty else { return .infinity }
+        guard sides.count < 5000 else { return 0 }
+        return sides.lazy.filter { !$0.held }.flatMap { [$0.a, $0.b] }.reduce(0) { most, p in
+            max(most, held.reduce(Double.infinity) { near, s in
+                let along = s.b - s.a, t = max(0, min(1, simd_dot(p - s.a, along) / max(simd_length_squared(along), 1e-12)))
+                return min(near, simd_distance(p, s.a + t * along))
+            })
         }
     }
 

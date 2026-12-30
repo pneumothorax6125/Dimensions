@@ -1,6 +1,7 @@
 // A closed triangulated surface, each triangle labelled with the face of the part it belongs to.
 // Copyright © 2026 pneumothorax6125
 // SPDX-License-Identifier: GPL-3.0-or-later
+import CADCore
 import simd
 
 public struct SurfaceMesh: Sendable {
@@ -51,6 +52,55 @@ public struct SurfaceMesh: Sendable {
         }
     }
 
+    /// The rounded inner corners, face by face: a fillet at an arm's root, the bottom of a slot. `radius`: how round it is; `lines`: short straight
+    /// pieces along it, with the outward normal there. A round hole (which turns all the way) is none.
+    public func innerRoundings(upTo most: Double) -> [(face: UInt32, radius: Double, lines: [(a: SIMD3<Double>, b: SIMD3<Double>, n: SIMD3<Double>)])] {
+        struct Line: Hashable { var a: SIMD3<Int64>, b: SIMD3<Int64> }
+        func place(_ p: SIMD3<Double>) -> SIMD3<Int64> { SIMD3<Int64>((p * 1e4).rounded(.toNearestOrAwayFromZero)) }
+        var normals: [SIMD3<Double>] = [], area: [UInt32: Double] = [:]
+        normals.reserveCapacity(triangles.count)
+        for (i, t) in triangles.enumerated() {
+            let n = simd_cross(positions[Int(t.y)] - positions[Int(t.x)], positions[Int(t.z)] - positions[Int(t.x)]), size = simd_length(n)
+            normals.append(size > 1e-12 ? n / size : .zero)
+            area[triangleFace[i], default: 0] += size / 2
+        }
+        var sides: [Line: [(triangle: Int, corner: Int)]] = [:]
+        for (i, t) in triangles.enumerated() where normals[i] != .zero {
+            for k in 0..<3 {
+                let a = place(positions[Int(t[k])]), b = place(positions[Int(t[(k + 1) % 3])])
+                guard a != b else { continue }
+                sides[(a.x, a.y, a.z) < (b.x, b.y, b.z) ? Line(a: a, b: b) : Line(a: b, b: a), default: []].append((i, k))
+            }
+        }
+        // How far each face bends inwards in all, mm of line times radians: its area over that is its radius.
+        var turn: [UInt32: Double] = [:], lines: [UInt32: [(a: SIMD3<Double>, b: SIMD3<Double>, n: SIMD3<Double>)]] = [:]
+        var ways: [UInt32: [SIMD3<Double>]] = [:]
+        let pairs = sides.values.filter { $0.count == 2 }.map { $0[0].triangle < $0[1].triangle ? $0 : [$0[1], $0[0]] }
+            .sorted { ($0[0].triangle, $0[0].corner) < ($1[0].triangle, $1[0].corner) }
+        for two in pairs {
+            let i = two[0].triangle, j = two[1].triangle, n = normals[i], m = normals[j]
+            let bend = atan2(simd_length(simd_cross(n, m)), simd_dot(n, m))
+            // (A sharp corner is the business of `sharpInnerEdges`.)
+            guard bend > 0.01, bend < 1 else { continue }
+            let t = triangles[i], p = positions[Int(t[two[0].corner])], q = positions[Int(t[(two[0].corner + 1) % 3])]
+            guard simd_dot(positions[Int(triangles[j][(two[1].corner + 2) % 3])] - p, n) > 0 else { continue }
+            let f = triangleFace[i], g = triangleFace[j], middle = simd_normalize(n + m)
+            for face in f == g ? [f] : [f, g] {
+                turn[face, default: 0] += simd_distance(p, q) * bend * (f == g ? 1 : 0.5)
+                lines[face, default: []].append((p, q, middle))
+                ways[face, default: []] += [n, m]
+            }
+        }
+        return turn.keys.sorted().compactMap { face in
+            let radius = area[face]! / turn[face]!
+            guard radius < most else { return nil }
+            // All the way round there is no side without a normal: the normals add up to nothing.
+            let all = ways[face]!, sum = all.reduce(.zero, +) / Double(all.count)
+            guard simd_length(sum) > 0.3 else { return nil }
+            return (face, radius, lines[face]!)
+        }
+    }
+
     /// How far a line from inside the solid runs before it leaves it, mm; infinite when it never does.
     public func depth(from p: SIMD3<Double>, along way: SIMD3<Double>) -> Double {
         var least = Double.infinity
@@ -68,27 +118,6 @@ public struct SurfaceMesh: Sendable {
         return least
     }
 
-    /// The middle of a line along which the shape only touches itself (two blocks edge to edge, a pocket that just reaches a wall): four
-    /// surfaces meet there instead of two. The kernel calls such a body valid, but it has no thickness there, so it can't be meshed or
-    /// printed as it is. Nil: it touches itself nowhere.
-    public var pinch: SIMD3<Double>? {
-        // Within a face the triangles share their points, so only the edges used once, at the rim of a face, can meet another one.
-        var edges: [UInt64] = []
-        edges.reserveCapacity(triangles.count * 3)
-        for t in triangles {
-            for (a, b) in [(t.x, t.y), (t.y, t.z), (t.z, t.x)] where a != b { edges.append(UInt64(min(a, b)) << 32 | UInt64(max(a, b))) }
-        }
-        edges.sort()
-        struct Line: Hashable { var a: SIMD3<Int64>, b: SIMD3<Int64> }
-        var meeting: [Line: Int] = [:]
-        for (i, e) in edges.enumerated() where (i == 0 || edges[i - 1] != e) && (i + 1 == edges.count || edges[i + 1] != e) {
-            let p = positions[Int(e >> 32)], q = positions[Int(e & 0xffff_ffff)]
-            guard simd_distance(p, q) > 0.01 else { continue }
-            let a = SIMD3<Int64>((p * 1e4).rounded(.toNearestOrAwayFromZero)), b = SIMD3<Int64>((q * 1e4).rounded(.toNearestOrAwayFromZero))
-            let line = (a.x, a.y, a.z) < (b.x, b.y, b.z) ? Line(a: a, b: b) : Line(a: b, b: a)
-            meeting[line, default: 0] += 1
-            if meeting[line]! > 3 { return (p + q) / 2 }
-        }
-        return nil
-    }
+    /// Where the shape only touches itself along a line, if it does (see `SelfTouch`).
+    public var pinch: SIMD3<Double>? { SelfTouch.place(positions: positions, triangles: triangles) }
 }

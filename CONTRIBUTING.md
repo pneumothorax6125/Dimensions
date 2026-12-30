@@ -23,7 +23,9 @@ Atle Mo. It is free software (GPL-3.0-or-later).
 The build steps are in the [README](README.md). Before you open a pull request:
 
 ```sh
-swift test                 # all Swift tests
+scripts/test.py quick      # after a change: most of the tests, in about a minute; opens no windows
+scripts/test.py slow       # once at the end: the slow ones, and those that open windows
+swift test                 # or all Swift tests in one go
 scripts/test-kernel.sh     # the C kernel test, if you touched Sources/CKernel
 ```
 

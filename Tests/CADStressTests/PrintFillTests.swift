@@ -53,7 +53,7 @@ import simd
             var model = try beam(size, mesh: 6, fill: nil)
             let turn = simd_quatd(angle: degrees * .pi / 180, axis: Self.up)
             model.mesh.nodes = model.mesh.nodes.map { turn.act($0) }
-            guard case .force(let faces, _, _) = model.pushes[0] else { Issue.record("no force"); return 0 }
+            guard case .force(let faces, _, _, _) = model.pushes[0] else { Issue.record("no force"); return 0 }
             model.pushes = [.force(faces: faces, total: turn.act(SIMD3(1000, 0, 0)))]
             model.fill = fill.moments(model.mesh, up: Self.up)
             model.ribs = fill.ribs(up: Self.up).map { [0: $0] } ?? [:]

@@ -246,12 +246,12 @@ extension DocumentModel {
         }
         let errors = document.features.compactMap { f in errorText(of: f.id).map { (feature: f.name, message: $0) } }
         let names = Dictionary(bodies.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
-        return DesignChecker.check(bodies: data, laidOut: laidOut, errors: errors, parameterCount: document.parameters.count, fixedSizes: [],
+        return DesignChecker.listed(DesignChecker.check(bodies: data, laidOut: laidOut, errors: errors, parameterCount: document.parameters.count, fixedSizes: [],
                                    featureCount: document.features.count, bed: [volume.x, volume.y, volume.z],
                                    minWall: DesignChecker.minWall(line: printLineWidth), line: printLineWidth,
                                    fit: fitClearance, layer: printLayerHeight, turn: printTurn,
                                    names: names, bolts: bolts.filter { !isHidden($0.body) })
-            .filter { PrintCheckPanel.printCodes.contains($0.code) }
+            .filter { PrintCheckPanel.printCodes.contains($0.code) })
     }
 
     /// About how many grams of filament the shown bodies take to print (FilamentEstimate): each body in the plastic of the filament

@@ -200,6 +200,58 @@ import simd
         _ = await first
     }
 
+    /// A mesh triangle cutting a round edge's corner can lean further from every face there than from one elsewhere on the part. It
+    /// was given that far one: a bracket's arm was held still at a spot of its edge, as if it were the countersink of a screw.
+    @Test func aLeaningTriangleBelongsToAFaceItLiesOn() {
+        let near: [SIMD3<Double>] = [SIMD3(0, 0, 0), SIMD3(10, 0, 0), SIMD3(0, 10, 0)]           // facing up
+        let far: [SIMD3<Double>] = [SIMD3(60, 0, 0), SIMD3(70, 0, 0), SIMD3(60, 10, 10)]         // facing up and back, 45°
+        let surface = SurfaceMesh(positions: near + far, triangles: [SIMD3(0, 1, 2), SIMD3(3, 4, 5)], triangleFace: [1, 2])
+        let finder = FaceFinder(surface), leaning = simd_normalize(SIMD3(0.0, -1, 1))
+        #expect(finder.face(at: SIMD3(2, 2, -0.1), normal: leaning, within: 1) == 1)
+        #expect(finder.face(at: SIMD3(62, 2, 2), normal: leaning, within: 1) == 2)
+    }
+
+    /// An M5 bolt from a scissor lift, made finer where it touches its sleeve. The mesher lost its place on it and ended the whole app.
+    @Test func aBoltTheMesherGetsLostOnIsStillFilled() throws {
+        struct Part: Decodable { var points: [SIMD3<Double>], triangles: [SIMD3<UInt32>], faces: [UInt32], finerAt: [SIMD3<Double>], finerSize: Double, size: Double }
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "Parts/bolt-surface.json")
+        let p = try JSONDecoder().decode(Part.self, from: Data(contentsOf: file))
+        let surface = SurfaceMesh(positions: p.points, triangles: p.triangles, triangleFace: p.faces)
+        let names = (0...p.faces.max()!).map { "face \($0)" }
+        let m = try VolumeMesher.mesh(surface, faceNames: names, size: p.size, refine: p.finerAt.map { (point: $0, size: p.finerSize) })
+        let filled = m.elements.reduce(0.0) { v, e in
+            v + TestShapes.signedVolume(m.nodes[Int(e.n[0])], m.nodes[Int(e.n[1])], m.nodes[Int(e.n[2])], m.nodes[Int(e.n[3])])
+        }
+        let whole = VolumeMesher.volume(of: surface)
+        // Elements of 2.2 mm cut across a 5 mm shaft, which takes about 5 % off it.
+        #expect(filled > 0.93 * whole && filled < whole, "\(filled) of \(whole) mm³")
+    }
+
+    /// Surfaces the mesher got lost on at every size it was tried with: a rack with rounded tooth feet, and an air duct whose square end
+    /// turns round (with hair-thin faces between, and with none).
+    @Test(arguments: [("rack-surface", 1.0), ("duct-surface", 1.0), ("round-duct-surface", 1.2)])
+    func partsWithManySmoothEdgesAreFilled(name: String, finer: Double) throws {
+        struct Part: Decodable { var points: [SIMD3<Double>], triangles: [SIMD3<UInt32>], faces: [UInt32], finerAt: [SIMD4<Double>], size: Double }
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "Parts/\(name).json")
+        let p = try JSONDecoder().decode(Part.self, from: Data(contentsOf: file))
+        let surface = SurfaceMesh(positions: p.points, triangles: p.triangles, triangleFace: p.faces)
+        let names = (0...p.faces.max()!).map { "face \($0)" }
+        let m = try VolumeMesher.mesh(surface, faceNames: names, size: p.size * finer, refine: p.finerAt.map { (point: SIMD3($0.x, $0.y, $0.z), size: $0.w * finer) })
+        let filled = m.elements.reduce(0.0) { v, e in
+            v + TestShapes.signedVolume(m.nodes[Int(e.n[0])], m.nodes[Int(e.n[1])], m.nodes[Int(e.n[2])], m.nodes[Int(e.n[3])])
+        }
+        let whole = VolumeMesher.volume(of: surface)
+        #expect(abs(filled - whole) < 0.05 * whole, "\(filled) of \(whole) mm³")
+        // Every face that a load or a hold would be put on still has about its own size.
+        var own = [Double](repeating: 0, count: names.count), got = own
+        func area(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>) -> Double { simd_length(simd_cross(b - a, c - a)) / 2 }
+        for (t, f) in zip(surface.triangles, surface.triangleFace) { own[Int(f)] += area(p.points[Int(t.x)], p.points[Int(t.y)], p.points[Int(t.z)]) }
+        for t in m.boundary { got[Int(t.face)] += area(m.nodes[Int(t.n[0])], m.nodes[Int(t.n[1])], m.nodes[Int(t.n[2])]) }
+        for f in own.indices where own[f] > 0.02 * own.reduce(0, +) {
+            #expect(abs(got[f] - own[f]) < 0.15 * own[f], "face \(f): \(got[f]) of \(own[f]) mm²")
+        }
+    }
+
     @Test func aFarTooFineMeshIsRefusedBeforeMeshing() throws {
         let (surface, names) = TestShapes.box(SIMD3(100, 100, 100))
         let start = ContinuousClock.now

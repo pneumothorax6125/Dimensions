@@ -28,8 +28,14 @@ public enum BambuStudioSlicerError: Error, Equatable, LocalizedError {
         }
     }
 
-    /// Bambu Studio's own sentence about what is wrong with the settings, out of its log line.
+    /// What is wrong, in plain words: with the way the parts lie, or Bambu Studio's own sentence about the settings, out of its log line.
     private static func reason(in message: String) -> String? {
+        if let m = message.firstMatch(of: #/Found Object (.+?) partly inside/#) { return "\(m.1) reaches over the edge of the plate." }
+        if let m = message.firstMatch(of: #/conflicts found between (.+?) and (.+)/#) {
+            let both = [String(m.1), String(m.2)], parts = both.filter { $0 != "WipeTower" }
+            return parts.count == 2 ? "\(parts[0]) and \(parts[1]) are too close to each other on the plate."
+                : "there is no room on the plate for the tower that changing colours needs: \(parts.first ?? "a part") is in its way."
+        }
         guard let mark = message.range(of: "got error when validate:") else { return nil }
         let words = message[mark.upperBound...].prefix { !$0.isNewline }.trimmingCharacters(in: .whitespaces)
         return words.isEmpty ? nil : words
@@ -56,6 +62,8 @@ public enum BambuStudioSlicer {
         public var choices: PrintChoices
         /// The colour of each filament ("#RRGGBB"), when there are several.
         public var colors: [String] = []
+        /// Where the tower for changing colours stands: the front left corner of it on the bed (mm). Nil: where Bambu Studio puts it.
+        public var tower: SIMD2<Double>?
         public init(machine: String, process: String, filaments: [String], choices: PrintChoices = PrintChoices()) {
             self.machine = machine; self.process = process; self.filaments = filaments; self.choices = choices
         }
@@ -107,6 +115,18 @@ public enum BambuStudioSlicer {
         return resolved
     }
 
+    /// The room the picked printer prints in: the box round its bed, and how high it goes. Nil when its preset can't be read.
+    public static func room(of presets: Presets, profiles: URL = BambuStudioPrinter.defaultFolder) -> (lo: SIMD2<Double>, hi: SIMD2<Double>, height: Double)? {
+        guard let machine = try? resolvedProfile(.machine, named: presets.machine, in: profiles), let area = machine["printable_area"] as? [String] else { return nil }
+        let corners = area.compactMap { corner -> SIMD2<Double>? in
+            let xy = corner.split(separator: "x").compactMap { Double($0) }
+            return xy.count == 2 ? SIMD2(xy[0], xy[1]) : nil
+        }
+        guard corners.count >= 3, corners.count == area.count else { return nil }
+        let height = (machine["printable_height"] as? String ?? (machine["printable_height"] as? [String])?.first).flatMap(Double.init)
+        return (corners.reduce(corners[0]) { pointwiseMin($0, $1) }, corners.reduce(corners[0]) { pointwiseMax($0, $1) }, height ?? .infinity)
+    }
+
     /// A binary STL moved across so the middle of its box is the middle of the bed (`area`: the machine profile's
     /// "printable_area", corners as "XxY"). Nil when it is not a binary STL, the bed cannot be read, or the part is wider or
     /// deeper than the bed as it stands.
@@ -145,7 +165,9 @@ public enum BambuStudioSlicer {
     /// Slices an STL with Bambu Studio and returns its G-code. The presets default to the ones picked in Bambu Studio. Bambu
     /// Studio places the part on the middle of the bed, so the G-code is in bed coordinates, not the STL's. Cancelling the task
     /// stops Bambu Studio.
-    public static func slice(stl: URL, presets: Presets? = nil, app: URL = defaultApp,
+    /// `keepsLayout`: everything in the file is on one plate, in bed coordinates, and is sliced where it lies. What lies wholly beside the
+    /// plate Bambu Studio leaves out without a word.
+    public static func slice(stl: URL, presets: Presets? = nil, keepsLayout: Bool = false, app: URL = defaultApp,
                              profiles: URL = BambuStudioPrinter.defaultFolder, timeout: Duration = .seconds(300)) async throws -> Output {
         let executable = app.appendingPathComponent("Contents/MacOS/BambuStudio")
         guard FileManager.default.isExecutableFile(atPath: executable.path) else { throw BambuStudioSlicerError.notInstalled(app.path) }
@@ -162,7 +184,9 @@ public enum BambuStudioSlicer {
         // the model by a move alone (GCodeToolpaths.offset). So a part that fits the bed as it stands is moved to the bed's
         // middle here and Bambu Studio is told to leave it there. One that does not fit is still arranged by Bambu Studio.
         var input = stl, placing: [String] = []
-        if let area = try? resolvedProfile(.machine, named: presets.machine, in: profiles)["printable_area"] as? [String],
+        if keepsLayout {
+            placing = ["--arrange", "0", "--orient", "0"]
+        } else if let area = try? resolvedProfile(.machine, named: presets.machine, in: profiles)["printable_area"] as? [String],
            let data = try? Data(contentsOf: stl), let moved = centred(stl: data, onBed: area) {
             input = folder.appendingPathComponent("placed.stl")
             try moved.write(to: input)
@@ -235,7 +259,10 @@ public enum BambuStudioSlicer {
         func write(_ kind: Kind, _ name: String, _ file: String) throws -> String {
             let url = folder.appendingPathComponent(file)
             var profile = try resolvedProfile(kind, named: name, in: profiles)
-            if kind == .process { for s in presets.choices.slicerSettings { profile[s.key] = s.value } }
+            if kind == .process {
+                for s in presets.choices.slicerSettings { profile[s.key] = s.value }
+                if let t = presets.tower { profile["wipe_tower_x"] = [String(format: "%.1f", t.x)]; profile["wipe_tower_y"] = [String(format: "%.1f", t.y)] }
+            }
             try JSONSerialization.data(withJSONObject: profile, options: [.prettyPrinted, .sortedKeys]).write(to: url)
             return url.path
         }

@@ -23,11 +23,13 @@ import Testing
         let host = NSHostingView(rootView: ContentView(file: opened, fileURL: url))
         window.contentView = host
         host.layoutSubtreeIfNeeded()
+        OpenTabs.shared.wake(window)  // the window is never shown, and one that wasn't has no view yet
         try await Task.sleep(for: .milliseconds(300))
         #expect(views(in: host).compactMap { $0 as? ViewportMTKView }.map { $0.model === opened.model } == [true])
 
         host.rootView = ContentView(file: reverted, fileURL: url)
         host.layoutSubtreeIfNeeded()
+        OpenTabs.shared.wake(window)
         try await Task.sleep(for: .milliseconds(300))
         #expect(views(in: host).compactMap { $0 as? ViewportMTKView }.map { $0.model === reverted.model } == [true])
         #expect(reverted.model.fileURL == url && reverted.model.hostDocument != nil, "and it knows its file and its window")

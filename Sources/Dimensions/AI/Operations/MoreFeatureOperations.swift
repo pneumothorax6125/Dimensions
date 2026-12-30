@@ -200,6 +200,7 @@ struct SetBodyOperation: AIOperation {
     /// Stands for a real thing: counts for clashes, never exported.
     var reference: Bool? = nil
     var toolName: String { "set_body" }
+    var keepsShapes: Bool { true }
     var label: String { "Change \(body)" }
     var activity: String { "Changing how \(body) looks" }
 
@@ -244,6 +245,7 @@ struct SetVisibilityOperation: AIOperation {
     let items: [String]
     let visible: Bool
     var toolName: String { "set_visibility" }
+    var keepsShapes: Bool { true }
     var label: String { visible ? "Show" : "Hide" }
     var activity: String { visible ? "Showing \(items.joined(separator: ", "))" : "Hiding \(items.joined(separator: ", "))" }
 

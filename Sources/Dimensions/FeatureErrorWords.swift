@@ -7,8 +7,11 @@ import Foundation
 enum FeatureErrorWords {
     nonisolated static func plain(_ raw: String, canPickAgain: Bool, inSketch: Bool = false) -> String {
         let lower = raw.lowercased()
+        if inSketch, let place = lostPlace(raw) {
+            return "The \(place) after an earlier change. Click Put on Another Face and choose where it goes."
+        }
         let lost = lower.contains("face not found") ? "faces" : lower.contains("edge not found") ? "edges" : nil
-        if inSketch, lost == "edges" {  // lines brought in from a body: the rest of the drawing is fine
+        if inSketch, lost == "edges" || lower.contains("the body with the projected edge") {  // lines brought in from a body: the rest of the drawing is fine
             return "Some edges this sketch brought in are gone after an earlier change. "
                 + "Undo that change, or edit the sketch and choose Create ▸ References ▸ Clean Up Stale Projections."
         }
@@ -22,6 +25,16 @@ enum FeatureErrorWords {
             return "This shape couldn't be made at this size. Try a slightly smaller or larger value."
         }
         return raw.prefix(1).uppercased() + raw.dropFirst()
+    }
+
+    /// For a sketch that has nothing to lie on any more: what became of it. Nil when something else is wrong with it.
+    nonisolated static func lostPlace(_ raw: String) -> String? {
+        let lower = raw.lowercased()
+        if lower.contains("the body this sketch is on is missing") { return "part this sketch was drawn on is gone" }
+        if lower.contains("the construction plane failed or is missing") { return "plane this sketch was drawn on is gone" }
+        if lower.contains("face not found") { return "face this sketch was drawn on is gone" }
+        if lower.contains("face is not planar") { return "face this sketch was drawn on is no longer flat" }
+        return nil
     }
 
     /// Whether a fillet or chamfer was given smooth edges alone, which no size helps.

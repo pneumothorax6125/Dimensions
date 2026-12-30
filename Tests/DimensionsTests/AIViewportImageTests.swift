@@ -51,6 +51,45 @@ import Testing
         #expect(covered > 0.08 && covered < 0.9, "the part fills a good part of the picture: \(covered)")
     }
 
+    /// How far the part reaches across the picture, as shares of its width and height.
+    private func reach(_ p: (width: Int, height: Int, rgba: [UInt8])) -> (across: Double, up: Double) {
+        var x0 = p.width, x1 = -1, y0 = p.height, y1 = -1
+        for y in 0..<p.height {
+            for x in 0..<p.width {
+                let i = 4 * (y * p.width + x)
+                guard (0..<3).reduce(0, { $0 + abs(Int(p.rgba[i + $1]) - Int(p.rgba[$1])) }) > 24 else { continue }
+                x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y)
+            }
+        }
+        return (Double(x1 - x0 + 1) / Double(p.width), Double(y1 - y0 + 1) / Double(p.height))
+    }
+
+    /// A flat box seen from the side came out a fifth as wide as the picture: too small to judge a groove or a gap in it.
+    @Test func aFlatPartFillsThePicture() async throws {
+        let rig = AIServiceTests.Rig()
+        let (id, _) = await rig.open(CADDocument())
+        _ = try await rig.service.createBox(documentID: id, CADService.BoxRequest(width: "100", length: "60", height: "10", id: "plate"))
+        for (direction, size) in [(SnapshotDirection.front, (1200, 400)), (.right, (1200, 400)), (.top, (640, 480)), (.iso, (900, 700))] {
+            let r = try await rig.service.viewportImage(documentID: id, direction: direction, azimuth: nil, elevation: nil, width: size.0, height: size.1, axes: false)
+            let part = reach(try decode(r.image.png))
+            #expect(max(part.across, part.up) > 0.8, "\(direction) \(part)")
+            #expect(max(part.across, part.up) < 0.98, "\(direction) \(part): nothing is cut off")
+        }
+    }
+
+    /// 20 mm across the picture's 1000 pixels: a 10 mm high plate covers 500 of them.
+    @Test func aCloseUpShowsAsMuchAsAskedFor() async throws {
+        let rig = AIServiceTests.Rig()
+        let (id, _) = await rig.open(CADDocument())
+        _ = try await rig.service.createBox(documentID: id, CADService.BoxRequest(width: "100", length: "60", height: "10", id: "plate"))
+        var options = SnapshotOptions()
+        options.closeUp = (SIMD3(0, -30, 5), 20)
+        let r = try await rig.service.viewportImage(documentID: id, direction: .front, azimuth: nil, elevation: nil, width: 1000, height: 800, axes: false, options: options)
+        let p = try decode(r.image.png)
+        let part = (0..<p.height).filter { y in let i = 4 * (y * p.width + 500); return (0..<3).reduce(0) { $0 + abs(Int(p.rgba[i + $1]) - Int(p.rgba[$1])) } > 24 }
+        #expect(abs(part.count - 500) < 8, "\(part.count) pixels high")
+    }
+
     /// A new window's layer takes the window's scale only on a later pass of the run loop, and its first frames came at half
     /// the pixels asked for; with the main thread busy, two of them matched and a half-size picture went back to the assistant.
     @Test func theFirstFrameIsTheSizeAskedFor() throws {

@@ -187,6 +187,12 @@ import Testing
             == "This shape couldn't be worked out. Under More options, set Detail to Coarse, or take out very small details.")
     }
 
+    /// With 33 bodies in the test, "this shape" could have been any of them.
+    @Test func aBodyThatCannotBeMeshedIsNamed() {
+        #expect(StressPanel.message(for: StressRun.meshError("lost its place on the surface", "Rack", pinched: false)).hasPrefix("Rack couldn't be worked out."))
+        #expect(StressRun.meshError("x", "Rack", pinched: true) == .touchesItself("Rack"))
+    }
+
     @Test func theInfillLineSaysWhatWasTested() {
         func fill(_ infill: Double, walls: Int = 2) -> PrintFill { PrintFill(wallLoops: walls, lineWidth: 0.42, top: 1, bottom: 0.6, infill: infill) }
         #expect(StressPanel.infillLine(fill(0.15)).hasPrefix("Tested with Bambu Studio's print settings: 2 walls, 15 % infill. "))

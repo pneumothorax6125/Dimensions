@@ -79,6 +79,30 @@ import simd
         #expect(MotionCheck.isClear(try MotionCheck.run(button(), parameter: "ButtonPressed", from: "0", to: "4", steps: 4, pairs: [])))
     }
 
+    /// Gears drawn with the 0.2 mm of play the app advises are 0.174 mm apart across their slanted teeth: that is no warning. 0.16 is.
+    @Test(arguments: [("10.174 mm", true), ("10.16 mm", false)]) func theRoomOfAGearWithTheAdvisedPlayIsEnough(wall: String, clear: Bool) throws {
+        let o = try MotionCheck.run(button(wall: wall), parameter: "ButtonPressed", from: "0", to: "4", steps: 4, pairs: [])
+        #expect(!o.clashes && MotionCheck.isClear(o) == clear, "\(MotionCheck.verdict(o)) \(MotionCheck.tightLine(o) ?? "")")
+    }
+
+    /// A bought nut keeps its true size and only the hole round it is printed: 0.15 mm a side is enough, 0.05 is not.
+    @Test(arguments: [("10.15 mm", true), ("10.05 mm", false)]) func aBoughtPieceNeedsHalfTheRoom(wall: String, clear: Bool) throws {
+        var doc = button(wall: wall)
+        doc.referenceBodies = ["button"]
+        let o = try MotionCheck.run(doc, parameter: "ButtonPressed", from: "0", to: "4", steps: 4, pairs: [])
+        #expect(!o.clashes && MotionCheck.isClear(o) == clear, "\(MotionCheck.verdict(o)) \(MotionCheck.tightLine(o) ?? "")")
+    }
+
+    /// A bought piece that moves into one that stands still is the one that hits.
+    @Test func aReferenceThatMovesIsNamedAsTheOneThatHits() throws {
+        var doc = button()
+        doc.features[4] = Feature(id: "press", name: "Move2", .move(MoveFeature(bodies: ["pencil"], dz: "-ButtonPressed")))
+        let o = try MotionCheck.run(doc, parameter: "ButtonPressed", from: "0", to: "8", steps: 8, pairs: [])
+        #expect(o.moved == ["pencil"])
+        #expect(MotionCheck.verdict(o).hasPrefix("Pencil (reference) hits Button after "), "\(MotionCheck.verdict(o))")
+        #expect(MotionCheck.headline(o).hasPrefix("Pencil (reference) hits Button after "), "\(MotionCheck.headline(o))")
+    }
+
     /// A slider as wide as its slot can't slide once printed; one that just rests on something can.
     @Test func aSlotWithNoRoomIsNotClearButRestingIs() throws {
         func slide(_ walls: [Double]) throws -> MotionOutcome {
@@ -97,6 +121,23 @@ import simd
         #expect(!slot.clashes && !MotionCheck.isClear(slot), "\(MotionCheck.verdict(slot))")
         #expect(MotionCheck.tightLine(slot)?.contains("no room") == true, "\(MotionCheck.tightLine(slot) ?? "nil")")
         #expect(MotionCheck.isClear(rest) && MotionCheck.tightLine(rest) == nil, "\(MotionCheck.tightLine(rest) ?? "nil")")
+    }
+
+    /// A handle folding up against its stop right beside its pivot: its far end sweeps past, but the spot that meets the stop closes in on it.
+    /// One that keeps scraping along beside it is still told.
+    /// (At 0.82 mm the spot closes in by a fifth of what it moves, as a nutcracker's opening stop does; at 0.25 mm by a sixteenth.)
+    @Test(arguments: [("2.5 mm", true), ("0.82 mm", true), ("0.25 mm", false), ("0 mm", false)]) func anArmComingToRestBesideItsPivotIsNotStuck(from: String, clear: Bool) throws {
+        var d = CADDocument()
+        d.parameters = [Parameter("Up", "0 deg", unit: .angle), Parameter("From", from)]
+        // 8 mm thick, reaching 48 mm from the pivot at 0; upright its upper side lies against the wall at 4 mm.
+        d.features = [block("arm", "Arm", w: "48 mm - From", l: "10 mm", height: "8 mm"),
+                      Feature(id: "lay", name: "Lay", .move(MoveFeature(bodies: ["arm"], dx: "-(48 mm + From) / 2", dz: "-4 mm"))),
+                      block("wall", "Wall", w: "4 mm", l: "30 mm", height: "5 mm"),
+                      Feature(id: "stand", name: "Stand", .move(MoveFeature(bodies: ["wall"], dx: "6 mm"))),
+                      Feature(id: "fold", name: "Fold", .move(MoveFeature(bodies: ["arm"], ry: "Up", pivot: ["0 mm", "0 mm", "0 mm"])))]
+        let o = try MotionCheck.run(d, parameter: "Up", from: "0", to: "90", steps: 30, pairs: [])
+        #expect(!o.clashes && !o.moved.isEmpty, "\(MotionCheck.verdict(o))")
+        #expect((MotionCheck.tightLine(o) == nil) == clear, "\(MotionCheck.tightLine(o) ?? "nil")")
     }
 
     /// A lid resting on its shoulder touches it until it is lifted: what counts is the room round the neck on the way up.
@@ -193,11 +234,25 @@ import simd
         #expect(throws: (any Error).self) { try MotionCheck.overlap(a, b, volume: { _ in .nan }) }
     }
 
+    /// Two blocks 0.1 mm into each other, turned together a little out of square: it said 0.27 mm at half a degree.
+    @Test func theDepthIsTheSameHoweverTheTwoAreTurned() throws {
+        var d = CADDocument()
+        d.features = [block("a", "A", l: "20 mm", height: "2 mm"), block("b", "B", u: "9.9 mm", l: "20 mm", height: "2 mm")]
+        let r = Regenerator.regenerate(d)
+        let a = try #require(r.body("a")), b = try #require(r.body("b"))
+        for degrees in [0, 0.1, 0.5, 1, 2.5, 10, 45] {
+            func turned(_ k: KBody) throws -> KBody { try k.rotated(about: .zero, axis: SIMD3(0, 0, 1), angle: degrees * .pi / 180) }
+            let depth = try MotionCheck.overlap(turned(a), turned(b))?.depth ?? 0
+            #expect(abs(depth - 0.1) < 0.006, "\(depth) mm at \(degrees)°")
+        }
+    }
+
     /// Two ribs that pass through each other between two steps, and how close they come can't be measured: said, not called clear.
     @Test func aDistanceThatFailsBetweenStepsIsSaid() throws {
         var d = CADDocument()
         d.parameters = [Parameter("Up", "0 mm")]
-        d.features = [block("a", "A", height: "2 mm"), block("b", "B", height: "2 mm"),
+        // (0.2 mm apart at the nearest steps: further apart than they need, what is drawn is good enough.)
+        d.features = [block("a", "A", height: "2.3 mm"), block("b", "B", height: "2.3 mm"),
                       Feature(id: "m", name: "Move1", .move(MoveFeature(bodies: ["b"], dz: "12.5 mm"))),
                       Feature(id: "p", name: "Move2", .move(MoveFeature(bodies: ["a"], dz: "Up")))]
         d.bodyNames = ["a": "A", "b": "B"]

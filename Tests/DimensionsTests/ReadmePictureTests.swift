@@ -65,6 +65,7 @@ import simd
         window.appearance = NSAppearance(named: .aqua)
         window.contentView = NSHostingView(rootView: DocumentWindow(model: model, guide: TutorialGuide(), fileURL: URL(fileURLWithPath: "/\(title).dimensions")))
         window.orderBack(nil)
+        OpenTabs.shared.wake(window)  // (without an event loop the window never hears that it is in sight)
         defer { window.close() }
         try await settle(model)
         try await prepare()

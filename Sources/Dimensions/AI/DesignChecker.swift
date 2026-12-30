@@ -50,6 +50,8 @@ enum DesignChecker {
         var detail = PrintDetail()
         /// Where it would start printing with nothing under it.
         var starts: [MidAirStart] = []
+        /// The body itself, for how near it comes to another where no two faces are square to each other.
+        var solid: KBody?
 
         func flat(_ faceID: String) -> PrintDetail.Flat? { detail.flats[String(faceID.dropFirst("face:\(id)/".count))] }
     }
@@ -109,8 +111,75 @@ enum DesignChecker {
         }
     }
 
+    /// Whether a roof is over a floor of its own part and between two walls that face each other: supports under it stand inside the part.
+    private static func inPocket(_ roof: Flat, among flats: [Flat], upsideDown: Bool) -> Bool {
+        func shared(_ a: Flat, _ k: Int) -> Double { min(roof.hi[k], a.hi[k]) - max(roof.lo[k], a.lo[k]) }
+        let up = upsideDown ? -1.0 : 1.0
+        guard abs(roof.n.z) > 0.99, let floor = flats.first(where: { f in
+            up * f.n.z > 0.9 && up * (roof.c.z - f.c.z) > 0.5 && shared(f, 0) > 0 && shared(f, 1) > 0
+                && shared(f, 0) * shared(f, 1) > 0.5 * (roof.hi.x - roof.lo.x) * (roof.hi.y - roof.lo.y)
+        }) else { return false }
+        let low = min(roof.c.z, floor.c.z), high = max(roof.c.z, floor.c.z)
+        func wall(_ k: Int, _ way: Double) -> Bool {
+            flats.contains { w in
+                way * w.n[k] > 0.9 && abs(w.c[k] - (way > 0 ? roof.lo[k] : roof.hi[k])) < 0.5 && min(w.hi.z, high) - max(w.lo.z, low) > 0.5 * (high - low)
+                    && shared(w, 1 - k) > 0.5 * (roof.hi[1 - k] - roof.lo[1 - k])
+            }
+        }
+        return [0, 1].contains { wall($0, 1) && wall($0, -1) }
+    }
+
     private static func boxesOverlap(_ a: Flat, _ b: Flat, slack: Double) -> Bool {
         (0..<3).allSatisfy { a.lo[$0] - slack <= b.hi[$0] && b.lo[$0] - slack <= a.hi[$0] }
+    }
+
+    /// Whether two flat faces that look away from or at each other, `d` apart along b's normal, have a place where one is straight across
+    /// from the other. Faces that only meet corner to corner have nothing between them.
+    private static func across(_ a: Flat, _ b: Flat, _ d: Double) -> Bool {
+        let back = d * b.n  // b moved into a's plane
+        return (0..<3).allSatisfy { k in
+            let shared = min(a.hi[k], b.hi[k] - back[k]) - max(a.lo[k], b.lo[k] - back[k])
+            return shared > (min(a.hi[k] - a.lo[k], b.hi[k] - b.lo[k]) > 0.02 ? 0.01 : -0.01)
+        }
+    }
+
+    /// What is told about several bodies in the same words (copies of one part) as one finding, which names them all.
+    static func merged(_ findings: [DesignFinding], names: [String: String]) -> [DesignFinding] {
+        var out: [DesignFinding] = [], places: [String: Int] = [:], bodies: [Int: [String]] = [:], told: [String: Int] = [:]
+        for f in findings {
+            // Whose it is: the body it begins with. A face is of one too ("face:body/name").
+            let owners = f.about.map { $0.hasPrefix("face:") ? String($0.dropFirst(5).prefix { $0 != "/" }) : $0 }
+            guard let id = owners.first(where: { f.message.hasPrefix((names[$0] ?? $0) + " ") }) else { out.append(f); continue }
+            let name = names[id] ?? id, words = [f.severity, f.code, String(f.message.dropFirst(name.count)), f.fix ?? ""].joined(separator: "\n")
+            // The second such place of one body goes with the second of another.
+            let nth = told["\(id)\n\(words)", default: 0]
+            told["\(id)\n\(words)"] = nth + 1
+            let key = "\(nth)\n\(words)"
+            if let at = places[key] {
+                out[at].about += f.about.filter { !out[at].about.contains($0) }
+                bodies[at]!.append(name)
+            } else {
+                places[key] = out.count
+                bodies[out.count] = [name]
+                out.append(f)
+            }
+        }
+        for (at, all) in bodies where all.count > 1 {
+            let others = all.dropFirst(), shown = others.prefix(12)
+            out[at].message += " The same goes for \(shown.joined(separator: ", "))\(others.count > shown.count ? " and \(others.count - shown.count) more" : "") (\(all.count) in all)."
+        }
+        return out
+    }
+
+    /// The first ones, worst first, and how many more there are.
+    static func listed(_ findings: [DesignFinding], most: Int = 24) -> [DesignFinding] {
+        let rank = ["error": 0, "warning": 1, "note": 2]
+        let sorted = findings.enumerated().sorted { (rank[$0.element.severity] ?? 3, $0.offset) < (rank[$1.element.severity] ?? 3, $1.offset) }.map(\.element)
+        guard sorted.count > most else { return sorted }
+        let rest = sorted.dropFirst(most), kinds = Dictionary(grouping: rest, by: \.severity)
+        let counts = ["error", "warning", "note"].compactMap { kind in kinds[kind].map { "\($0.count) \(kind)\($0.count == 1 ? "" : "s")" } }
+        return sorted.prefix(most) + [DesignFinding(severity: rest.first!.severity, code: "MORE", message: "There is more that is not listed here: \(counts.joined(separator: " and ")).",
+                                                    about: [], fix: "Correct what is listed first, or look at fewer bodies at a time.")]
     }
 
     static func num(_ x: Double) -> String { AIValues.number((x * 100).rounded() / 100) }
@@ -307,18 +376,22 @@ enum DesignChecker {
             let best = down.total < up.total * 0.5 ? down : up
             if best.total > 2 {
                 let flipped = best.faces == down.faces && down.total < up.total * 0.5
-                // How far each level roof spans between its walls. One 5 mm or less across holds whatever it hangs on.
+                // How far each level roof spans between its walls. A lip that reaches no more than 5 mm out from one holds as well; a
+                // longer arm held at one end only doesn't, however narrow it is.
                 let spans = best.faces.map { f -> (face: Flat, span: Double?) in
                     guard abs(f.n.z) > 0.99 else { return (f, nil) }
-                    let narrow = min(f.hi.x - f.lo.x, f.hi.y - f.lo.y)
-                    return (f, b.flat(f.id)?.span ?? (narrow <= 5 ? narrow : nil))
+                    let narrow = min(f.hi.x - f.lo.x, f.hi.y - f.lo.y), flat = b.flat(f.id)
+                    return (f, flat?.span ?? (narrow <= 5 && (flat?.reach ?? 0) <= 5.01 ? narrow : nil))
                 }
                 let loose = spans.filter { $0.span == nil }.map(\.face), looseArea = loose.reduce(0) { $0 + $1.area }
                 let longest = spans.compactMap(\.span).max() ?? 0
+                let sagging = looseArea > 2 ? loose : spans.filter { ($0.span ?? 0) > longestBridge }.map(\.face)
+                let pocket = sagging.contains { inPocket($0, among: list, upsideDown: flipped) }
+                    ? " Supports there stand inside a pocket, where they are hard to take out." : ""
                 if looseArea > 2 {
                     out.append(DesignFinding(
                         severity: "warning", code: "OVERHANG",
-                        message: "\(label(b.id)) has flat areas hanging in the air (about the size of \(sizeWords(looseArea)), \(num(looseArea)) mm²)\(flipped ? ", even printed upside down, its better way up" : ""). They will sag without supports. Turn the part, or add a 45° slope under them.",
+                        message: "\(label(b.id)) has flat areas hanging in the air (about the size of \(sizeWords(looseArea)), \(num(looseArea)) mm²)\(flipped ? ", even printed upside down, its better way up" : ""). They will sag without supports.\(pocket) Turn the part, or add a 45° slope under them.",
                         about: [b.id] + loose.sorted { $0.area > $1.area }.prefix(4).map(\.id),
                         fix: "Make the underside a 45° chamfer (create_chamfer), turn the part so a large flat face is down, or tell the user to print with supports."))
                 } else if longest > straightBridge {
@@ -327,7 +400,7 @@ enum DesignChecker {
                     out.append(DesignFinding(
                         severity: sags ? "warning" : "note", code: "LONG_BRIDGE",
                         message: "\(label(b.id)) has a flat roof that spans \(num(longest)) mm between its walls\(flipped ? " printed upside down" : ""): "
-                            + (sags ? "too far to print in the air, it will sag without supports." : "it prints without supports, but its underside droops a little."),
+                            + (sags ? "too far to print in the air, it will sag without supports.\(pocket)" :"it prints without supports, but its underside droops a little."),
                         about: [b.id] + long,
                         fix: "Keep a roof under \(num(straightBridge)) mm between walls: put a rib or a post under it, or slope it at 45°" + (sags ? ", or print it with supports." : ".")))
                 } else {
@@ -407,10 +480,10 @@ enum DesignChecker {
                     let a = list[i], c = list[j]
                     guard simd_dot(a.n, c.n) < -0.999 else { continue }
                     let d = simd_dot(c.c - a.c, c.n)  // > 0: c is beyond a on c's outward side: material lies between
-                    if d > 0.01, d < minWall, boxesOverlap(a, c, slack: d) { walls.append((d, a, c)) }
+                    if d > 0.01, d < minWall - 0.001, across(a, c, d) { walls.append((d, a, c)) }
                     // A gap between level faces is a stack of layers: under a layer and a bit it fuses. Standing up, 0.15 mm.
                     let fuses = abs(a.n.z) > 0.99 ? layer + 0.1 : 0.15
-                    if d < -0.01, -d < fuses, boxesOverlap(a, c, slack: -d) { gaps.append((-d, a, c)) }
+                    if d < -0.01, -d < fuses, across(a, c, d) { gaps.append((-d, a, c)) }
                 }
             }
             var wallPairs = walls.map { ($0.0, $0.1.id, $0.2.id) }, gapPairs = gaps.map { ($0.0, $0.1.id, $0.2.id) }
@@ -421,7 +494,7 @@ enum DesignChecker {
                     guard a.isHole != c.isHole, coaxial(a, c) else { continue }
                     let (hole, shaft) = a.isHole ? (a, c) : (c, a)
                     let d = abs(shaft.radius - hole.radius)
-                    if hole.radius < shaft.radius, d > 0.01, d < minWall { wallPairs.append((d, a.id, c.id)) }
+                    if hole.radius < shaft.radius, d > 0.01, d < minWall - 0.001 { wallPairs.append((d, a.id, c.id)) }
                     if hole.radius > shaft.radius, d > 0.01, d < 0.15 { gapPairs.append((d, a.id, c.id)) }
                 }
             }
@@ -462,6 +535,11 @@ enum DesignChecker {
                             if g > 0.01, g < 1.0 { fits.append((g, a.id, c.id, a.body, c.body, true)) }
                         }
                     }
+                    // Nearer than any of those: a gap that narrows, an edge beside a face, teeth.
+                    let square = fits.filter { $0.3 == bodies[i].id && $0.4 == bodies[j].id }.map(\.0).min() ?? 1
+                    if let a = bodies[i].solid, let c = bodies[j].solid, let near = a.nearest(to: c, within: square - 0.005), near.distance > 0.01 {
+                        fits.append((near.distance, bodies[i].id, bodies[j].id, bodies[i].id, bodies[j].id, false))
+                    }
                 }
             }
             if let tightest = fits.min(by: { $0.0 < $1.0 }) {
@@ -478,7 +556,7 @@ enum DesignChecker {
         }
 
         let rank = ["error": 0, "warning": 1, "note": 2]
-        return Array(out.sorted { (rank[$0.severity] ?? 3) < (rank[$1.severity] ?? 3) }.prefix(24))
+        return merged(out, names: names).sorted { (rank[$0.severity] ?? 3) < (rank[$1.severity] ?? 3) }
     }
 }
 
@@ -506,12 +584,11 @@ extension DesignChecker {
         let faces = CADService.faceInfos(of: body, bodyID: id)
         let flat = Set(faces.filter { $0.shape == "plane" && $0.area > 2 }.map(\.id))
         // The kernel is content with sides that only meet along a line; a printer isn't.
-        let sound = body.isValid && mesh.map { StressRun.surface(from: $0).surface.pinch == nil } ?? true
-        return BodyData(id: id, valid: sound,
+        return BodyData(id: id, valid: body.isSound,
                         min: bounds.map { [$0.min.x, $0.min.y, $0.min.z] } ?? [], max: bounds.map { [$0.max.x, $0.max.y, $0.max.z] } ?? [],
                         faces: faces, rounds: rounds,
                         undersides: mesh.map { Underside.read($0, body: id, pose: pose, flats: flat) } ?? [], filament: filament,
-                        detail: mesh.map(PrintDetail.init) ?? PrintDetail(), starts: mesh.map { MidAirStart.find(in: $0, pose: pose) } ?? [])
+                        detail: mesh.map(PrintDetail.init) ?? PrintDetail(), starts: mesh.map { MidAirStart.find(in: $0, pose: pose) } ?? [], solid: body)
     }
 }
 
@@ -564,11 +641,12 @@ extension CADService {
             findings.append(DesignFinding(severity: "note", code: needed ? "NEEDS_ROTATING" : "PRINT_ORIENTATION",
                                           message: "\(b.name) is checked \(way.words)" + (needed ? ": as drawn it does not fit the bed." : ", the side Print puts down."), about: [b.id]))
         }
+        findings = DesignChecker.merged(findings, names: Dictionary(own.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }))
         let errorsN = findings.filter { $0.severity == "error" }.count, warnings = findings.filter { $0.severity == "warning" }.count
         let notes = findings.filter { $0.severity == "note" }.count
         let summary = findings.isEmpty ? "No problems found." : [errorsN > 0 ? "\(errorsN) error\(errorsN == 1 ? "" : "s")" : nil, warnings > 0 ? "\(warnings) warning\(warnings == 1 ? "" : "s")" : nil,
                                                               notes > 0 ? "\(notes) note\(notes == 1 ? "" : "s")" : nil].compactMap { $0 }.joined(separator: ", ")
-        return DesignCheckResult(documentId: id, revision: model.documentRevision, summary: summary, findings: findings, bed: bedSize, minWall: wall,
+        return DesignCheckResult(documentId: id, revision: model.documentRevision, summary: summary, findings: DesignChecker.listed(findings), bed: bedSize, minWall: wall,
                                  filamentGrams: model.printGrams.map { ($0 * 10).rounded() / 10 })
     }
 

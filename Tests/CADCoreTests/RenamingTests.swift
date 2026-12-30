@@ -55,6 +55,25 @@ import Testing
         #expect(f.sketch.offsets[0].expression == "Space" && f.sketch.patterns[0].spacingX == "Space * 3")
     }
 
+    /// A thread of its own size follows a new name in its diameter and pitch as in its length; they were left with the old one, and it broke.
+    @Test func aThreadsOwnSizeFollowsTheNewName() throws {
+        var thread = ThreadFeature(face: FaceRef(body: "b", face: "b.side"), moreFaces: [FaceRef(body: "b", face: "b.hole")],
+                                   moreSpecs: [ThreadSpec(standard: .custom, size: "Custom", diameter: "Stem - 2 mm", pitch: "Climb")],
+                                   standard: .custom, size: "Custom", diameter: "Stem", pitch: "Climb / 2")
+        thread.trapezoid = true
+        thread.flank = "Slope"
+        thread.depth = "Climb / 3"
+        var d = CADDocument(parameters: [Parameter("Stem", "24 mm"), Parameter("Climb", "6 mm"), Parameter("Slope", "35 deg", unit: .angle)])
+        d.features = [Feature(id: "t", name: "Thread", .thread(thread))]
+        #expect(d.users(ofParameter: "Stem") == ["Thread"] && d.users(ofParameter: "Slope") == ["Thread"])
+        try d.renameParameter("Stem", to: "StemWidth")
+        try d.renameParameter("Climb", to: "Pitch")
+        try d.renameParameter("Slope", to: "Lean")
+        guard case .thread(let t) = d.features[0].kind else { Issue.record("no thread"); return }
+        #expect(t.diameter == "StemWidth" && t.pitch == "Pitch / 2" && t.flank == "Lean" && t.depth == "Pitch / 3", "\(t)")
+        #expect(t.moreSpecs[0].diameter == "StemWidth - 2 mm" && t.moreSpecs[0].pitch == "Pitch", "\(t.moreSpecs)")
+    }
+
     @Test func badNamesAreRefused() {
         var d = CADDocument(parameters: [Parameter("p1", "5 mm"), Parameter("p2", "1 mm")])
         #expect(throws: RenameError.self) { try d.renameParameter("p1", to: "p2") }

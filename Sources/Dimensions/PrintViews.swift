@@ -44,7 +44,7 @@ struct PrintColumn: View {
                         Section("Print settings") { PrintChoiceRows(model: model) }
                     }
                     if model.printPreview, model.visualStyle.isShaded {
-                        Section("Layers") { PrintLayerRows(model: model, asLists: true) }
+                        Section("Layers") { PrintLayerRows(model: model) }
                     }
                 }
                 .formStyle(.grouped)
@@ -117,6 +117,12 @@ struct FilamentRows: View {
 
     var body: some View {
         let status = model.estimateStatus
+        ForEach(model.castAndPrinted, id: \.id) { body in
+            PanelMessage("\(body.name) has a mold, and is counted here as a print too. If it is only cast, leave it out.") {
+                Button("Leave It Out") { model.setReference([body.id], true) }
+                    .help("Marks it For reference only: it keeps its mold, but isn't printed")
+            }
+        }
         if case .ready(let e) = status {
             LabeledContent("Time", value: "About \(PrintEstimate.timeText(e.seconds))")
             LabeledContent(model.weighedFilament == "filament" ? "Filament" : model.weighedFilament, value: PrintCheckPanel.gramsText(e.grams))
@@ -126,7 +132,7 @@ struct FilamentRows: View {
                     .help("What is pushed through the nozzle at each filament change, and the prime tower")
             }
             if let cost = PrintCheckPanel.costText(e.grams) { LabeledContent("Cost", value: "About \(cost)") }
-            if let words = Self.platesText(e, laid: model.printScene?.plates.count) { LabeledContent("Plates", value: words) }
+            if e.plates > 1 { LabeledContent("Plates", value: "\(e.plates)") }
             ForEach(Array(e.each.enumerated()), id: \.offset) { n, plate in
                 LabeledContent("Plate \(n + 1)", value: "\(PrintEstimate.timeText(plate.seconds)), \(PrintCheckPanel.gramsText(plate.grams))")
             }
@@ -152,12 +158,6 @@ struct FilamentRows: View {
             if case .failed(let why) = status { caption("Bambu Studio could not slice it: \(why)") }
         }
         SpoolRow(model: model)
-    }
-
-    /// How many plates; where Bambu Studio packs the parts onto another number than are drawn here, both.
-    static func platesText(_ e: PrintEstimate, laid: Int?) -> String? {
-        guard let laid, laid != e.plates else { return e.plates > 1 ? "\(e.plates)" : nil }
-        return "\(e.plates) as Bambu Studio packs them, \(laid) here"
     }
 
     static func supportText(_ e: PrintEstimate) -> String {

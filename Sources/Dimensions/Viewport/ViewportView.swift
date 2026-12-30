@@ -17,8 +17,8 @@ import SwiftUI
 import SwiftUI
 
 final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
-    /// The view's multisampling follows the renderer's, whose pipelines are built for it.
-    var renderer: Renderer? { didSet { sampleCount = renderer?.sampleCount ?? 1 } }
+    /// Brings its own multisampled buffer and depth buffer (see `Renderer.fitPass`), so the view makes none.
+    var renderer: Renderer?
     weak var model: DocumentModel?
 
     private var lastDrag: NSPoint?
@@ -197,6 +197,13 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(displayOptionsChanged),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)
+        if let window {
+            NotificationCenter.default.addObserver(self, selector: #selector(becameKey), name: NSWindow.didBecomeKeyNotification, object: window)
+            NotificationCenter.default.addObserver(self, selector: #selector(sightChanged),
+                                                   name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        }
         applyAppearance()
         if let m = sketchKeyMonitor { NSEvent.removeMonitor(m); sketchKeyMonitor = nil }
         if window != nil {
@@ -229,6 +236,63 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     }
 
     @objc private func displayOptionsChanged(_ note: Notification) { applyAppearance() }
+
+    /// Out of sight (a tab behind another, a covered window) the view lets go of its picture's buffers; back in sight it draws anew.
+    @objc private func sightChanged(_ note: Notification) {
+        if window?.occlusionState.contains(.visible) == true { needsDisplay = true } else { letGoOfBuffers() }
+    }
+
+    private func letGoOfBuffers() {
+        renderer?.releaseViewSizedTextures()
+        guard kept == nil, drawableSize.width > 1 else { return }
+        // The view holds on to its last frame's picture until the next one, so it gets a next one, with nothing drawn in it.
+        drawsNothing = true
+        draw()
+        drawsNothing = false
+        // And its layer keeps the picture it shows, with the one it would show next: the second one goes. (The first stays, 34 MB for a
+        // window that fills a 4K screen. Never set the layer's `contents`: it shows nothing any more from then on, whatever is drawn.)
+        kept = (drawableSize, autoResizeDrawable)
+        autoResizeDrawable = false
+        drawableSize = CGSize(width: 1, height: 1)
+        releaseDrawables()
+        needsDisplay = false
+    }
+
+    /// The size of the view's pictures before it let go of them, and whether that followed the view's own.
+    private var kept: (size: CGSize, follows: Bool)?
+    private var drawsNothing = false
+
+    /// Takes the pictures up again, for a frame that is about to be drawn.
+    private func takeUpBuffers() {
+        guard let kept else { return }
+        self.kept = nil
+        drawableSize = kept.size
+        autoResizeDrawable = kept.follows
+    }
+
+    /// Behind another tab nothing is drawn: it is once the tab is picked. (A picture asked for is.)
+    private var isBehindAnotherTab: Bool {
+        guard let window, let group = window.tabGroup, group.windows.count > 1, group.selectedWindow !== window else { return false }
+        return renderer?.captureHandler == nil && renderer?.rawCaptureHandler == nil && !window.occlusionState.contains(.visible)
+    }
+
+    /// The tab is picked: it draws now, before the window is on screen, as its last picture is gone.
+    @objc private func becameKey(_ note: Notification) { if kept != nil { needsDisplay = true } }
+
+    private var letsGoSoon = false
+    /// The same after a frame drawn out of sight (a part opened or changed behind another tab): nothing says that the view went out of
+    /// sight, as it never was in it. A second later, so that several such frames in a row share their buffers.
+    private func letGoSoonIfOutOfSight() {
+        guard !letsGoSoon, window?.occlusionState.contains(.visible) != true else { return }
+        letsGoSoon = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.letsGoSoon = false
+                if self.window?.occlusionState.contains(.visible) != true { self.letGoOfBuffers() }
+            }
+        }
+    }
     override var isFlipped: Bool { true }  // origin top-left, like the ID texture
 
     /// How much of the view the floating panels cover: left, right, and at the bottom (timeline, status).
@@ -305,12 +369,30 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
 
     var viewAspect: Float { Float(bounds.width / max(bounds.height, 1)) }
 
+    /// Brings a box into view. A view that was only just made (a tab shown for the first time, whose part is long built) has no size
+    /// yet, and fitted to nothing the part was a speck: then this waits for the first frame.
+    func fitCamera(min lo: SIMD3<Float>, max hi: SIMD3<Float>) {
+        guard bounds.width > 1, bounds.height > 1 else {
+            waitingFit = (lo, hi)
+            return
+        }
+        waitingFit = nil
+        updateCameraInsets()
+        renderer?.camera.fit(min: lo, max: hi, aspect: viewAspect)
+    }
+
+    fileprivate var waitingFit: (min: SIMD3<Float>, max: SIMD3<Float>)?
+
     override func draw(_ dirtyRect: NSRect) {
+        guard !drawsNothing, !isBehindAnotherTab else { return }
+        takeUpBuffers()
+        if let waitingFit { fitCamera(min: waitingFit.min, max: waitingFit.max) }
         updateCameraInsets()
         updateSketchGrid()
         syncSketchScale()
         pickAgainAfterMove()
         renderer?.draw(in: self)
+        letGoSoonIfOutOfSight()
         hasDrawn = true
         updateLabels()
         updateSketchRulers()
@@ -352,8 +434,6 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
         let glowReach = Float(pixels.width / shot.pixels.width)
         let hidden = MTKView(frame: bounds, device: renderer.device)
         hidden.colorPixelFormat = Renderer.colorFormat
-        hidden.depthStencilPixelFormat = Renderer.depthFormat
-        hidden.sampleCount = renderer.sampleCount
         hidden.framebufferOnly = false
         hidden.autoResizeDrawable = false
         hidden.isPaused = true
@@ -475,7 +555,10 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     /// The tracer of the export being made, kept from its black picture to its white one.
     private var exportTracer: PathTracer?
     /// The size of the picture an export makes, in pixels.
-    var exportPixels: CGSize { renderer?.fullPixels(of: self) ?? drawableSize }
+    var exportPixels: CGSize {
+        takeUpBuffers()  // (a view out of sight has let go of its pictures, and is one pixel large)
+        return renderer?.fullPixels(of: self) ?? drawableSize
+    }
     /// The room the export dialog has for its preview, in points.
     static let previewRoom = CGSize(width: 380, height: 220)
 
@@ -828,6 +911,7 @@ final class ViewportMTKView: MTKView, NSPopoverDelegate, NSTextFieldDelegate {
     private func location(_ event: NSEvent) -> NSPoint { convert(event.locationInWindow, from: nil) }
 
     private func pickPixel(_ p: NSPoint) -> SIMD2<Int> {
+        takeUpBuffers()  // (out of sight it has none, and no scale)
         let scale = CGFloat(pixelScale)  // the picture's own pixels: fewer while a moving Render view is drawn smaller
         return SIMD2(Int(p.x * scale), Int(p.y * scale))
     }
@@ -3071,7 +3155,6 @@ struct ViewportView: NSViewRepresentable {
         view.model = model
         model.viewportView = view
         view.colorPixelFormat = Renderer.colorFormat
-        view.depthStencilPixelFormat = Renderer.depthFormat
         view.applyAppearance()
         view.isPaused = true
         view.enableSetNeedsDisplay = true
@@ -3137,10 +3220,7 @@ struct ViewportView: NSViewRepresentable {
         // added later doesn't pull the camera to itself.
         if c.fitRevision != fitRevision {
             c.fitRevision = fitRevision
-            if let b = model.fitBounds {
-                view.updateCameraInsets()
-                renderer.camera.fit(min: b.min, max: b.max, aspect: view.viewAspect)
-            }
+            if let b = model.fitBounds { view.fitCamera(min: b.min, max: b.max) }
         }
         renderer.camera.orthographic = orthographic
         renderer.visualStyle = visualStyle
@@ -3190,25 +3270,21 @@ struct ViewportView: NSViewRepresentable {
             view.stopCameraAnimation()
             switch cmd.command {
             case .look(let target, let normal):
+                view.waitingFit = nil
                 renderer.camera.look(along: normal, at: target)
             case .lookFit(let lo, let hi, let normal):
-                view.updateCameraInsets()
                 renderer.camera.look(along: normal, at: (lo + hi) / 2)
-                renderer.camera.fit(min: lo, max: hi, aspect: view.viewAspect)
+                view.fitCamera(min: lo, max: hi)
             case .fit(let lo, let hi):
-                view.updateCameraInsets()
-                renderer.camera.fit(min: lo, max: hi, aspect: view.viewAspect)
+                view.fitCamera(min: lo, max: hi)
             case .reveal(let lo, let hi, let whole, let all):
                 view.updateCameraInsets()
                 if !renderer.camera.shows(min: lo, max: hi, viewSize: view.bounds.size, all: all) {
-                    renderer.camera.fit(min: whole.min, max: whole.max, aspect: view.viewAspect)
+                    view.fitCamera(min: whole.min, max: whole.max)
                 }
             case .standard(let v):
                 renderer.camera.setStandard(v)
-                if let b = model.fitBounds {
-                    view.updateCameraInsets()
-                    renderer.camera.fit(min: b.min, max: b.max, aspect: view.viewAspect)
-                }
+                if let b = model.fitBounds { view.fitCamera(min: b.min, max: b.max) }
             }
         }
         renderer.setOverlay(model.sketchOverlay())

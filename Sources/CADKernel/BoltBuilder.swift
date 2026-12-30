@@ -82,6 +82,15 @@ enum BoltBuilder {
         var hi: Double
         /// Its corners: how deep, and how far from the axis.
         var points: [(depth: Double, radius: Double)]
+        /// It is bought, like a bearing: the bolt goes through the hole it has, and nothing is cut in it.
+        var bought = false
+    }
+
+    /// The bought parts this bolt fits through: those round the axis with a hole there already. What it would run into is only there to look at.
+    static func bearings(_ axis: Axis, _ size: BoltSize, _ bought: [BodyResult]) throws -> [Span] {
+        guard !bought.isEmpty else { return [] }
+        let solid = Set(try spans(axis, radius: 0.49 * size.diameter, bought).map(\.body))
+        return try spans(axis, radius: size.clearance / 2, bought.filter { !solid.contains($0.id) }).map { var s = $0; s.bought = true; return s }
     }
 
     /// Where the bodies are within `radius` of the axis.
@@ -138,11 +147,12 @@ enum BoltBuilder {
         var last: Span { stack.max { $0.hi < $1.hi }! }
     }
 
-    /// The parts from `start` on that lie against each other, those within `gap`; a bolt known to reach `reach` goes through all to there.
+    /// The parts from `start` on that lie against each other, those within `gap`; a bolt known to reach `reach` goes through all to there,
+    /// and leaves what starts past its tip alone unless that touches what it holds.
     private static func stack(_ spans: [Span], from start: Double, gap: Double, reach: Double) -> [Span] {
         var out: [Span] = [], end = start
         for s in spans where s.hi > start + 0.05 {
-            guard s.lo <= end + gap || s.lo < reach else { break }
+            guard s.lo <= end + (reach > start && s.lo >= reach ? 0.05 : gap) || s.lo < reach else { break }
             var s = s
             s.lo = max(s.lo, start)
             out.append(s); end = max(end, s.hi)
@@ -150,12 +160,31 @@ enum BoltBuilder {
         return out
     }
 
-    static func faceSite(_ f: BoltFeature, _ size: BoltSize, reach: Double, _ bodies: [BodyResult], _ r: RegenResult) throws -> Site {
+    /// For a screw that holds in the last part: leaves out the parts beyond the one it ends in, as what stands against the far end of a long
+    /// bar, and gives the first of them. Only where it gets a good hold before them: one that ends in a thin lid is meant for the box, and too
+    /// short. `tip`: how deep it gets, nil for the longest there is, `most`, as no length was asked for.
+    static func leaveOut(beyond tip: Double?, most: Double, hold: BoltHold, _ size: BoltSize, seat: Double, _ site: inout Site) -> FeatureID? {
+        let good = hold == .insert ? size.insert?.length ?? 2 * size.diameter : 2 * size.diameter
+        var out: FeatureID?
+        while site.stack.count > 1, let last = site.stack.last {
+            let before = site.stack[site.stack.count - 2]
+            guard !before.bought, tip.map({ last.lo >= $0 - 0.01 }) ?? (last.lo + size.diameter > most),
+                  min(tip ?? most, before.hi) - max(before.lo, seat) >= good - 0.01 else { break }
+            out = last.body
+            site.stack.removeLast()
+        }
+        return out
+    }
+
+    static func faceSite(_ f: BoltFeature, _ size: BoltSize, reach: Double, _ bodies: [BodyResult], bought: [BodyResult], _ r: RegenResult) throws -> Site {
         guard let body = r.body(f.face.body) else { throw KernelError(message: "the body with the bolt's face is missing") }
         let at = try Regenerator.place(of: f, on: body, r.parameters)
         let frame = try body.holeFrame(f.face.face, u: at.x, v: at.y, reach: 0).frame
         let axis = Axis(o: frame.origin, n: simd_normalize(frame.normal), x: simd_normalize(frame.xAxis))
-        let found = stack(try spans(axis, radius: size.clearance / 2, bodies), from: 0, gap: stackGap, reach: reach)
+        let all = (try spans(axis, radius: size.clearance / 2, bodies) + bearings(axis, size, bought)).sorted { $0.lo < $1.lo }
+        var found = stack(all, from: 0, gap: stackGap, reach: reach)
+        // Only a bolt that comes out at the far side holds a bearing there: a thread, an insert or a pocket is in a printed part.
+        if !(f.nut == .surface || f.nut == nil && f.hold == .passes) { while found.last?.bought == true { found.removeLast() } }
         guard let first = found.first, first.lo < 0.05 else { throw KernelError(message: "the bolt's middle is off the face, so there is nothing for it to go into") }
         return Site(axis: axis, stack: found)
     }
@@ -250,6 +279,7 @@ extension Regenerator {
         let custom = try f.length.map { try r.parameters.value(of: $0, kind: .length) }
         if let custom, custom < size.diameter { throw KernelError(message: "the bolt is too short: give it at least \(mm(size.diameter)) mm") }
         let parts = r.bodies.filter { !r.boltBodies.contains($0.id) && !r.referenceBodies.contains(rootBody($0.id)) }
+        let bought = r.bodies.filter { !r.boltBodies.contains($0.id) && r.referenceBodies.contains(rootBody($0.id)) }
         guard parts.contains(where: { $0.id == f.face.body }) else { throw KernelError(message: "the body the bolt goes in is missing, or is there for reference only") }
 
         // Where the head sits, measured from the point clicked: `seat` is what the head (or its washer) lies on, `under` where the length starts.
@@ -259,8 +289,10 @@ extension Regenerator {
         let drills = !f.inHole || covered != nil
         let recess = !drills || !f.sunk ? nil : size.recess(f.head, washer: f.washer)
         let sink = flat ? ((size.countersink ?? head.width) - head.width) / 2 : (recess?.depth ?? 0)
-        let site = try covered ?? (f.inHole ? BoltBuilder.holeSite(f, size, parts, r)
-            : BoltBuilder.faceSite(f, size, reach: custom.map { $0 + sink - washer } ?? -.infinity, parts, r))
+        var site = try covered ?? (f.inHole ? BoltBuilder.holeSite(f, size, parts, r)
+            : BoltBuilder.faceSite(f, size, reach: custom.map { $0 + sink - washer } ?? -.infinity, parts, bought: bought, r))
+        let beyond = f.inHole || f.nut != nil || f.hold == .passes ? nil
+            : BoltBuilder.leaveOut(beyond: custom.map { $0 + sink - washer }, most: (size.lengths.last ?? 0) + sink - washer, hold: f.hold, size, seat: sink, &site)
         let axis = site.axis, d = size.diameter, end = site.end
         var under: Double, seat: Double
         if let hole = site.hole, flat {
@@ -384,6 +416,10 @@ extension Regenerator {
         }
         let tip = under + length
         if let floor = site.floor, tip > floor + 0.01 { note = "The bolt is longer than the hole is deep." }
+        if let beyond, Set(site.stack.map(\.body)).count == 1, note == nil {
+            func called(_ id: FeatureID) -> String { r.bodies.first { $0.id == id }?.name ?? "the part" }
+            note = "The bolt ends in \(called(site.last.body)) and doesn't reach \(called(beyond))."
+        }
 
         // The hole.
         var cutters: [KBody] = []
@@ -421,7 +457,7 @@ extension Regenerator {
         if var tool = cutters.first {
             for c in cutters.dropFirst() { tool = try tool.boolean(c, SK_FUSE) }
             // The hole under a cover stays as it is.
-            var targets = !drills ? [] : (covered == nil ? site.stack : site.stack.dropLast()).map(\.body)
+            var targets = !drills ? [] : (covered == nil ? site.stack : site.stack.dropLast()).filter { !$0.bought }.map(\.body)
             if let pocketBody { targets.append(pocketBody) }
             try combine(tool, .cut, targets: Array(Set(targets)), feature, &r)
         }
@@ -462,7 +498,8 @@ extension Regenerator {
     public static func boltGoesThrough(_ f: BoltFeature, _ r: RegenResult, skipping references: Set<FeatureID>) -> Bool {
         guard let size = f.boltSize, let longest = size.lengths.last else { return true }
         let parts = r.bodies.filter { !r.boltBodies.contains($0.id) && !references.contains(rootBody($0.id)) }
-        guard let site = try? BoltBuilder.faceSite(f, size, reach: -.infinity, parts, r) else { return true }
+        let bought = r.bodies.filter { !r.boltBodies.contains($0.id) && references.contains(rootBody($0.id)) }
+        guard let site = try? BoltBuilder.faceSite(f, size, reach: -.infinity, parts, bought: bought, r) else { return true }
         return site.end + size.diameter <= longest
     }
 

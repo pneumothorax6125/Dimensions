@@ -195,6 +195,11 @@ struct CreateThreadOperation: AIOperation {
     /// An offset for printing: a percentage of the diameter, or a distance on the diameter.
     let tolerance: String?
     let toleranceUnit: ThreadToleranceUnit
+    /// Ridges side by side; a trapezoid's slope and depth.
+    var starts = 1
+    var trapezoid = false
+    var flank: String? = nil
+    var depth: String? = nil
     let name: String?
     let id: String?
     var toolName: String { "create_thread" }
@@ -232,10 +237,18 @@ struct CreateThreadOperation: AIOperation {
         }
         // No offset given: a nut's thread is made the fit test's gap larger all round (a bolt's stays as drawn).
         let suggested = tolerance == nil ? ThreadFeature.suggestedTolerance(hole: firstIsHole, fit: doc.fitClearance(of: refs[0].body)) : nil
-        let feature = ThreadFeature(face: refs[0], moreFaces: Array(refs.dropFirst()), standard: standard, size: size, length: length, flipped: flipped,
+        guard (1...16).contains(starts) else { throw AIError(.invalidArguments, "starts must be a whole number from 1 to 16.") }
+        guard trapezoid || (flank == nil && depth == nil) else {
+            throw AIError(.invalidArguments, "flank_angle and depth are for a trapezoid thread.", reason: "Pass shape \"trapezoid\" with them, or leave them out: the 60 degree shape has its own.")
+        }
+        if let flank { _ = try AIValues.evaluate(flank, kind: .angle, field: "flank_angle", positive: false, values: context.values) }
+        if let depth { _ = try AIValues.evaluate(depth, kind: .length, field: "depth", positive: true, values: context.values) }
+        var feature = ThreadFeature(face: refs[0], moreFaces: Array(refs.dropFirst()), standard: standard, size: size, length: length, flipped: flipped,
                                     leftHanded: leftHanded, tolerance: tolerance ?? suggested?.tolerance,
                                     toleranceUnit: suggested?.unit ?? toleranceUnit, diameter: diameter, pitch: pitch)
-        let kind = standard == .custom ? "a \(diameter ?? "") thread with a pitch of \(pitch ?? "")" : "\(size) (\(standard.rawValue)) thread"
+        feature.starts = starts; feature.trapezoid = trapezoid; feature.flank = flank; feature.depth = depth
+        let kind = (standard == .custom ? "a \(diameter ?? "") thread with a pitch of \(pitch ?? "")" : "\(size) (\(standard.rawValue)) thread")
+            + (trapezoid ? ", trapezoid" : "") + (starts > 1 ? ", \(starts) starts (one turn moves it \(starts) pitches)" : "")
         let featureID = try AIValues.newFeatureID(id, in: doc)
         let featureName = name?.trimmingCharacters(in: .whitespaces).nonEmpty ?? doc.nextName("Thread")
         doc.addFeature(Feature(id: featureID, name: featureName, .thread(feature)))

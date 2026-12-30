@@ -129,7 +129,8 @@ extension DocumentModel {
     private func sketchOwnerItems(_ sketch: FeatureID) -> [ContextItem] {
         [.separator,
          .action("Edit \(featureName(sketch))", symbol: "pencil") { self.editSketch(sketch) },
-         .action("Move or Rotate \(featureName(sketch))", symbol: "arrow.up.and.down.and.arrow.left.and.right") { self.move(sketches: [sketch]) },
+         .action("Put \(featureName(sketch)) on Another Face…", symbol: "square.on.square", enabled: canPutOnAnotherFace(sketch)) { self.putOnAnotherFace(sketch) },
+         .action("Move or Rotate \(featureName(sketch))", symbol:"arrow.up.and.down.and.arrow.left.and.right") { self.move(sketches: [sketch]) },
          .action("Scale \(featureName(sketch))", symbol: "arrow.up.left.and.arrow.down.right") { self.scale(sketches: [sketch]) },
          .action("Hide \(featureName(sketch))", symbol: "eye.slash") { self.setHidden([sketch], true) },
          .action("Export \(featureName(sketch)) as DXF…", symbol: "square.and.arrow.up") { self.exportDXF(sketch: sketch) },
@@ -409,11 +410,15 @@ extension DocumentModel {
     func warningText(of id: FeatureID) -> String? {
         if let note = result?.bolts[id]?.note, result?.errors[id] == nil { return note }
         if let body = flaws.first(where: { $0.value == id })?.key {
+            if touchesItself(body) {
+                return "Two parts of \(bodyName(body)) only touch along a line after this step, with nothing holding them together there. Make them overlap a little, or cut right through."
+            }
             return "\(bodyName(body)) has a flaw in its shape after this step, and may not print or export. A slightly different size usually mends it."
         }
         guard result?.idleCuts.contains(id) == true, result?.errors[id] == nil,
               let feature = document.features.first(where: { $0.id == id }) else { return nil }
         if case .extrude = feature.kind { return "This cut doesn't reach any body. Flip its direction, or make it longer." }
+        if case .hole = feature.kind { return "This hole takes nothing away: there is no material where it is. Move it onto the part." }
         return "This cut doesn't reach any body, so it takes nothing away."
     }
 

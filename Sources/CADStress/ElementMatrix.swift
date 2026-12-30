@@ -14,7 +14,13 @@ struct ElementMatrix: Sendable {
 
     /// `step`: called now and then with how far it is, 0 to 1; it throws to stop.
     init(_ model: StressModel, step: (Double) throws -> Void = { _ in }) rethrows {
-        let mesh = model.mesh, n = mesh.nodes.count * 3, count = mesh.elements.count
+        let mesh = model.mesh
+        try self.init(mesh, step: step) { e in model.stiffness(of: e, mesh.elements[e].n.map { mesh.nodes[Int($0)] }) }
+    }
+
+    /// The same from any 30 × 30 matrix (row by row, symmetric) of each element.
+    init(_ mesh: TetMesh, step: (Double) throws -> Void = { _ in }, of element: @Sendable (Int) -> [Double]) rethrows {
+        let n = mesh.nodes.count * 3, count = mesh.elements.count
         func dof(_ e: Int, _ r: Int) -> Int { Int(mesh.elements[e].n[r / 3]) * 3 + r % 3 }
 
         // How many entries go in each row, those of several elements at the same place counted apart.
@@ -36,7 +42,7 @@ struct ElementMatrix: Sendable {
             made.withUnsafeMutableBufferPointer { buffer in
                 nonisolated(unsafe) let out = buffer
                 DispatchQueue.concurrentPerform(iterations: here) { k in
-                    out[k] = model.stiffness(of: first + k, mesh.elements[first + k].n.map { mesh.nodes[Int($0)] })
+                    out[k] = element(first + k)
                 }
             }
             for k in 0..<here {

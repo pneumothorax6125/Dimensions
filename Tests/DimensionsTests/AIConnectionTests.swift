@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import CADCore
 import Foundation
+import os
 import Testing
 @testable import Dimensions
 
@@ -118,6 +119,38 @@ import Testing
         guard case .running(let port) = ai.status else { Issue.record("\(ai.status)"); return }
         #expect(port != taken)
         #expect(s.defaults.integer(forKey: AIConnection.portKey) == Int(port), "the new port is remembered")
+    }
+
+    /// While the app opened its documents the server listened already but didn't know its own port yet: it refused everyone (403), and the
+    /// relay said that it and Dimensions were different versions.
+    @Test func itKnowsItsPortBeforeItAnswersAnyone() async throws {
+        let s = Setup(); defer { s.cleanUp() }
+        let port = Int.random(in: 20_000..<47_000)
+        s.defaults.set(true, forKey: AIConnection.enabledKey)
+        s.defaults.set(port, forKey: AIConnection.portKey)
+        let ai = s.connection()
+        let starting = Task { await ai.refresh() }
+        for _ in 0..<5 { await Task.yield() }
+        let answer = OSAllocatedUnfairLock(initialState: Int?.none)
+        Thread.detachNewThread {
+            var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/mcp")!)
+            request.httpMethod = "POST"
+            for _ in 0..<20 where answer.withLock({ $0 }) == nil {
+                let done = DispatchSemaphore(value: 0)
+                URLSession.shared.dataTask(with: request) { _, response, _ in
+                    if let code = (response as? HTTPURLResponse)?.statusCode { answer.withLock { $0 = code } }
+                    done.signal()
+                }.resume()
+                done.wait()
+                Thread.sleep(forTimeInterval: 0.02)
+            }
+        }
+        // The main thread is busy, as it is when documents open.
+        func busy(until end: Date) { while Date() < end, answer.withLock({ $0 }) == nil { Thread.sleep(forTimeInterval: 0.01) } }
+        busy(until: Date().addingTimeInterval(3))
+        #expect(answer.withLock { $0 } == 401, "asked without the token: that is what it should say")
+        await starting.value
+        ai.stop()
     }
 
     @Test func theSameServerKeepsItsPortWhenRestarted() async throws {

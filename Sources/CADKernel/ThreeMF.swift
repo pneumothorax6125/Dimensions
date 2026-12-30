@@ -187,6 +187,12 @@ public enum ThreeMF {
     }
 
     public static func write(_ objects: [Object], to url: URL, choices: PrintChoices = PrintChoices()) throws {
+        for object in objects {
+            for mesh in [object.mesh] + object.inlays.map(\.mesh) {
+                guard let face = mesh.openFace else { continue }
+                throw KernelError(message: "3MF export: the face \(face) can't be cut into triangles, so the file would have a hole there. Move or resize what meets at that face a little")
+            }
+        }
         try data(objects, choices: choices).write(to: url, options: .atomic)
     }
 

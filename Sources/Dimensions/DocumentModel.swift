@@ -95,6 +95,8 @@ final class DocumentModel {
     }
     /// Asks whether to go on when these parameters are still to be measured. Replaced in tests.
     @ObservationIgnored var confirmToMeasure: @MainActor ([String]) -> Bool = { DocumentModel.askToMeasure($0) }
+    /// Asks whether to go on when these steps don't work, by name. Replaced in tests.
+    @ObservationIgnored var confirmBroken: @MainActor ([String]) -> Bool = { DocumentModel.askAboutBroken($0) }
     /// The files the last export wrote, and the part they are of (see `savedFiles`).
     var lastExport: (revision: Int, files: [URL])?
     /// A picture of the view is being made for a file (see `saveImage`).
@@ -203,7 +205,15 @@ final class DocumentModel {
     /// The sketch being edited, if any.
     private(set) var sketchSession: SketchSession?
     /// A new sketch is waiting for the user to click an origin plane or a flat face.
-    private(set) var isPickingSketchPlane = false
+    private(set) var isPickingSketchPlane = false {
+        didSet { if !isPickingSketchPlane { movingSketch = nil } }
+    }
+    /// The sketch the plane is for, when it is one that is there already (see SketchOnAnotherFace.swift); nil: for a new one.
+    private(set) var movingSketch: FeatureID?
+    /// The click for it that is being worked out.
+    @ObservationIgnored var sketchMove: Task<Void, Never>?
+    /// Every sketch as it was last built, for one that has lost its face.
+    @ObservationIgnored var drawnSketches: [FeatureID: SketchReplane.Drawn] = [:]
     /// The feature just created by a tool, while it is still being sized: Cancel takes it out again.
     var newFeature: FeatureID?
     @ObservationIgnored var documentBeforeNewFeature: CADDocument?
@@ -330,6 +340,10 @@ final class DocumentModel {
     #if os(macOS)
     /// The window's document, which saves the part, and a way to name a part that has no file yet: set by the part's window.
     @ObservationIgnored var hostDocument: () -> NSDocument? = { nil }
+    /// The date each of the part's files had when it was last saved on purpose (see SavedVersion.swift).
+    @ObservationIgnored var savedVersions: [URL: Date] = [:]
+    /// The part's file, when it was saved with ⌘S and nothing has changed since.
+    @ObservationIgnored var savedByHand: URL?
     /// What the last look at the originals of the linked parts found (see LinkedParts.swift), and the versions the user put off.
     var originals: [LinkPlace: SeenOriginal] = [:]
     var originalsPutOff: [URL: String] = [:]
@@ -353,7 +367,7 @@ final class DocumentModel {
     /// Print ▸ Arrange is on: dragging a body moves it over the plate instead of turning the view.
     var arrangingPlate = false
     @ObservationIgnored var fastenerWaysCache: (key: [ObjectIdentifier], value: [FeatureID: SIMD3<Double>])?
-    @ObservationIgnored var sideComparisonCache: (key: SideComparisonKey, value: SideComparison)?
+    @ObservationIgnored var sideComparisonCache: [FeatureID: (key: SideComparisonKey, value: SideComparison)] = [:]
     @ObservationIgnored var printMeshCache: (key: PrintScene.Key, revision: Int, changes: [ColorChange], meshes: [BodyMesh], parts: [PrintPart])?
     /// Print ▸ Paint is on: what a click on a face does (PrintPaint.swift).
     var paintBrush: PaintBrush?
@@ -730,6 +744,18 @@ final class DocumentModel {
     /// Bodies whose shape has a flaw the kernel's own check finds, and the step that brought it in.
     private(set) var flaws: [FeatureID: FeatureID] = [:]
     @ObservationIgnored private var flawsKnown = false
+    /// Steps that can't be built or cut nothing, also while a sketch before them is edited (see StepTrouble.swift).
+    var troubledSteps: Set<FeatureID> = []
+    /// The steps that worked when they were last built, as they were then: only one of these can be broken by a change.
+    @ObservationIgnored var soundSteps: [FeatureID: Feature] = [:]
+    /// The part at its last whole rebuild, and how many changes were made since.
+    @ObservationIgnored var soundDocument = CADDocument()
+    @ObservationIgnored var changesSinceSound = 0
+    /// The steps the last change broke, while the message about them is open.
+    var stepTrouble: StepTrouble?
+    /// The rebuild whose broken steps are not to be said (see `keepQuietAboutSteps`), and the last one of a preview.
+    @ObservationIgnored private var quietGeneration = -1
+    @ObservationIgnored private var previewGeneration = -1
     @ObservationIgnored private let meshCache = MeshCache()
 
     init(document: CADDocument = CADDocument()) {
@@ -763,6 +789,9 @@ final class DocumentModel {
     }
 
     private func replace(with doc: CADDocument, actionName: String) {
+        #if os(macOS)
+        noteSavedVersion()
+        #endif
         let old = document
         keepingSelection { document = doc }  // sketches and planes are picked by their place in the timeline
         documentRevision += 1
@@ -778,9 +807,15 @@ final class DocumentModel {
             if doc.molds != old.molds { moldSettingsChanged() }
             if doc.printSplits != old.printSplits { splitSettingsChanged() }
         } else {
+            let undoing = undoManager.map { $0.isUndoing || $0.isRedoing } ?? false
+            if !undoing { changesSinceSound += 1 }
             regenerate()
+            if undoing { keepQuietAboutSteps() }  // what was undone is known; the bottom line counts the steps
         }
     }
+
+    /// The rebuild just asked for names no steps it breaks: something else does.
+    func keepQuietAboutSteps() { quietGeneration = generation }
 
     // MARK: timeline marker
 
@@ -857,7 +892,7 @@ final class DocumentModel {
         }
     }
 
-    private func isSketch(_ id: FeatureID) -> Bool {
+    func isSketch(_ id: FeatureID) -> Bool {
         if case .sketch? = document.features.first(where: { $0.id == id })?.kind { return true }
         return false
     }
@@ -1833,6 +1868,7 @@ final class DocumentModel {
     func regenerate(fit: Bool = false, preview: CADDocument? = nil, previewFeature: FeatureID? = nil) {
         generation += 1
         let gen = generation
+        if preview != nil { previewGeneration = gen }
         var doc = preview ?? document
         if let session = sketchSession, let i = doc.index(of: session.featureID) {
             doc.rollback = min(doc.rollback ?? Int.max, i + 1)  // show the model as it was at this sketch
@@ -2051,11 +2087,20 @@ final class DocumentModel {
         let new = Set(found.keys).subtracting(flaws.keys)
         flaws = found
         guard flawsKnown else { flawsKnown = true; return }  // it was in the part when it was opened
-        guard let body = new.sorted().first, let step = found[body], alert == nil else { return }
+        guard let body = new.sorted().first, let step = found[body], alert == nil, stepTrouble == nil else { return }
+        if touchesItself(body) {
+            alert = AlertInfo(title: "\(bodyName(body)) only touches itself in one spot",
+                              message: "Since \(featureName(step)), two parts of it meet along a line with nothing holding them together there, so it can't be "
+                                + "strength tested and may not print right. Make them overlap a little, or cut right through.")
+            return
+        }
         alert = AlertInfo(title: "\(bodyName(body)) has a flaw in its shape",
                           message: "It comes from \(featureName(step)) at the sizes the part has now, and it may not print or export right. "
                             + "Undo the last change, or give \(featureName(step)) a slightly different size.")
     }
+
+    /// The flaw of a body is that two parts of it only meet along a line.
+    func touchesItself(_ id: FeatureID) -> Bool { result?.body(id).map { $0.isValid && $0.selfTouch != nil } ?? false }
 
     /// Whether no rebuild is running or waiting.
     var isRebuildIdle: Bool { !regenRunning && queuedRegen == nil }
@@ -2115,6 +2160,8 @@ final class DocumentModel {
             self.meshes = meshes
         }
         if final, previewFeature == nil { moldBodyChanged(); splitBodyChanged() }  // the molds and splits follow their bodies
+        // Only of the part as it is: not of a value still being typed, nor when something newer is on its way.
+        if final, gen == generation, gen != previewGeneration { noteSteps(quietly: gen == quietGeneration) }
         roundNeighbors = [:]
         boltHoleWalls = [:]
         sceneRevision += 1
@@ -2208,14 +2255,8 @@ final class DocumentModel {
         let additive = additive || whole
         if isPickingSketchPlane {
             // Only a plane or a face answers the question; anything else keeps asking.
-            guard let pick else { return }
-            if let plane = OriginPlane(pick: pick) {
-                beginSketch(on: plane.planeRef)
-            } else if let id = constructionPlane(of: pick) {
-                beginSketch(on: .plane(id))
-            } else if let ref = faceRef(pick) {
-                beginSketch(on: .face(ref))
-            }
+            guard let pick, let plane = planeRef(of: pick) else { return }
+            if let sketch = movingSketch { putSketch(sketch, on: plane) } else { beginSketch(on: plane) }
             return
         }
         if pickingSideDown { return pickSideDown(pick) }
@@ -2374,10 +2415,19 @@ final class DocumentModel {
             beginSketch(on: plane)
             return
         }
+        askForSketchPlane(for: nil)
+    }
+
+    /// Shows the origin planes and waits for a click on one of them or on a face: for a new sketch, or for one that is there already.
+    func askForSketchPlane(for sketch: FeatureID?) {
+        ensureDesignWorkspace()
+        if sketchSession != nil { finishSketch() }
+        pendingTool = nil
         sketchPlaneSize = OriginPlane.displaySize(for: sceneBounds)
         isPickingSketchPlane = true
+        movingSketch = sketch
         selection = []
-        selectedFeature = nil
+        selectedFeature = sketch
         overlayRevision += 1
     }
 
@@ -2390,10 +2440,13 @@ final class DocumentModel {
     /// Instruction shown next to the cursor while the app waits for a pick.
     /// Where the cursor is in the viewport (window coordinates) while that prompt is showing.
     var cursorPromptAt: CGPoint?
-    var cursorPrompt: String? { isPickingSketchPlane ? Self.sketchPlanePrompt : pickingSideDown ? sideDownPrompt : pickingFitSpot ? fitSpotPrompt
+    var cursorPrompt: String? { isPickingSketchPlane ? sketchPlaneQuestion :pickingSideDown ? sideDownPrompt : pickingFitSpot ? fitSpotPrompt
         : makingMove.map { $0.body == nil } == true ? makingMovePrompt : toolPrompt }
     /// The one way the app asks for somewhere to draw, next to the cursor and in the hint line.
     static let sketchPlanePrompt = "Click the floor, front or side plane, or a flat face, to draw on"
+    var sketchPlaneQuestion: String {
+        movingSketch.map { "Click a flat face, or the floor, front or side plane, to put \(featureName($0)) on" } ?? Self.sketchPlanePrompt
+    }
 
     /// The Render view shows the part alone: finished sketches and the construction planes are left out of it. They come
     /// back while a tool waits for something to be picked (a profile to extrude, a plane to sketch on), which needs them.
@@ -2476,7 +2529,7 @@ final class DocumentModel {
             case .yz: frame = .yz
             case .face, .plane:
                 alert = AlertInfo(title: "This sketch's face or plane is missing",
-                                  message: "Fix the steps before this sketch first, then edit it again.")
+                                  message: "Right-click it and choose Put on Another Face, then edit it again.")
                 return
             }
         }
@@ -4358,13 +4411,15 @@ final class DocumentModel {
     #if os(macOS)
     /// Exports the bodies, or just the ones with these ids, to an STL, 3MF or STEP file the user picks. `name` is the
     /// file name offered when the ids are a group (a folder) rather than one body.
-    func export(bodies ids: [FeatureID]? = nil, name: String? = nil, format: ExportFormat, layOut: Bool = false) {
+    /// `asked`: the Export dialog has asked about steps that don't work.
+    func export(bodies ids: [FeatureID]? = nil, name: String? = nil, format: ExportFormat, layOut: Bool = false, asked: Bool = false) {
         let wanted = bodiesToExport(ids)
         guard !wanted.isEmpty else {
             alert = onlyReferences(ids) ?? name.map { AlertInfo(title: "There's nothing to export", message: "\($0) has no bodies in it.") }
                 ?? AlertInfo(title: "There's nothing to export", message: "Create a body first, for example by extruding a sketch.")
             return
         }
+        guard asked || brokenStepsConfirmed() else { return }
         let panel = NSSavePanel()
         let ext = format.fileExtension
         if let type = UTType(filenameExtension: ext) { panel.allowedContentTypes = [type] }
@@ -4413,12 +4468,12 @@ final class DocumentModel {
             case .step: try KBody.exportSTEP(kernel, to: url)
             case .threeMF:
                 try ThreeMF.write(zip(bodies, kernel).map { b, body in
-                    (name: b.name, body: body, color: document.bodyColors[b.id], faceColors: faceColors(of: b.id))
+                    (name: b.name, body: body, color: printColor(of: b.id), faceColors: faceColors(of: b.id))
                 }, to: url, choices: printedChoices(for: bodies.map(\.id)), spots: solidSpots(of: bodies.map(\.id), poses: poses), ids: bodies.map(\.id))
             }
             return true
         } catch {
-            alert = .notSaved(url)
+            alert = .notSaved(url, because: error)
             return false
         }
     }

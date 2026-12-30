@@ -195,6 +195,8 @@ public struct BoltFeature: Codable, Hashable, Sendable, PlacedOnFace {
     public var hold: BoltHold
     /// The hole sizes the Bolt Fit Test had found when it was added; nil: the standard ones (older files have none).
     public var tuned: BoltTuning?
+    /// The parts on it turn on it, as on a hinge, instead of being clamped together. Nil: done up tight, as in files from before there was this.
+    public var turns: Bool?
 
     public init(face: FaceRef, u: String = "0 mm", v: String = "0 mm", inHole: Bool = false, flipped: Bool = false, size: String = "M3",
                 head: BoltHead = .socket, sunk: Bool = false, length: String? = nil, washer: Bool = false, nut: NutPlace? = nil,
@@ -231,6 +233,16 @@ extension CADDocument {
             guard let sources = copied(by: part) else { return false }
             return !sources.isEmpty && sources.allSatisfy(isBoltPart)
         }
+    }
+
+    /// The bolt whose part, or whose copy's part, a body is, when that bolt is set to turn; nil for any other body.
+    public func turningBolt(_ id: FeatureID) -> FeatureID? {
+        for part in id.split(separator: "~", omittingEmptySubsequences: false).map(String.init) {
+            if let f = features.first(where: { $0.id == part }), case .bolt(let bolt) = f.kind { return bolt.turns == true ? part : nil }
+            guard let sources = copied(by: part), !sources.isEmpty, sources.allSatisfy(isBoltPart) else { continue }
+            return sources.lazy.compactMap(turningBolt).first
+        }
+        return nil
     }
 
     /// The bodies that step `id` copies into a new body, when it is a mirror or pattern that does; only those made before it, so a file

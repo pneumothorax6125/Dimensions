@@ -50,6 +50,18 @@ import Testing
         #expect(model.bodiesToExport(nil).map(\.id) == ["stand"])
     }
 
+    /// A silicone ring that is cast was laid on the bed and weighed as plastic without a word.
+    @Test func aCastBodyIsAskedAboutBeforeItIsPrinted() async throws {
+        let model = try await desk(marked: false)
+        #expect(model.castAndPrinted.isEmpty)
+        model.mutate("Mold") { $0.molds.append(MoldSetup(id: "m", name: "Mold", body: "pencil")) }
+        try await settle(model)
+        #expect(model.castAndPrinted.map(\.id) == ["pencil"])
+        model.setReference(["pencil"], true)
+        try await settle(model)
+        #expect(model.castAndPrinted.isEmpty && model.document.molds.count == 1 && model.printBodies.map(\.id) == ["stand"])
+    }
+
     @Test func splitAndMoldOfferOnlyWhatIsMade() async throws {
         for workspace in [Workspace.split, .mold] {
             let model = try await desk()

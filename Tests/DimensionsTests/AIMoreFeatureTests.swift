@@ -186,6 +186,22 @@ import Testing
         #expect(ghost?.code == .featureNotFound)
     }
 
+    /// Names, colours and what is only for reference change no shape: 52 of them on a carousel built it 52 times and took 89 s.
+    @Test func namesAndColoursDontBuildThePartEachTime() async throws {
+        let t = await open()
+        try await box(t)
+        let was = t.service.sideBuilds
+        let looks = try (1...6).map { try op("set_body", ["body": "base", "name": .string("Name \($0)"), "color": "#E8812A", "reference": .bool($0 % 2 == 0)]) }
+        let r = try await t.service.run(documentID: t.id, expectedRevision: nil, operations: looks)
+        #expect(t.service.sideBuilds - was <= 1, "\(t.service.sideBuilds - was)")
+        #expect(r.outcomes.count == 6 && t.model.document.bodyNames["base"] == "Name 6" && t.model.isReference("base"))
+        // A shape in between is built, on what came before it, and what comes after it finds its body.
+        let mixed = [try op("set_body", ["body": "base", "name": "Block"]), try op("create_box", ["width": 5, "length": 5, "height": 5, "id": "new", "operation": "new_body"]),
+                     try op("set_body", ["body": "new", "name": "Small"])]
+        _ = try await t.service.run(documentID: t.id, expectedRevision: nil, operations: mixed)
+        #expect(t.model.result?.bodies.map(\.name) == ["Block", "Small"])
+    }
+
     // MARK: reference picture
 
     private func writePNG(width: Int, height: Int) throws -> String {

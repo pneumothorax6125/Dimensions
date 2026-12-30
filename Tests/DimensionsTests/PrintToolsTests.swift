@@ -160,12 +160,12 @@ import simd
         #expect(order.text.contains("Size: 60 × 40 × 20 mm") || order.text.contains("Size: 40 × 60 × 20 mm"), "\(order.text)")
         #expect(order.text.contains("Material: PETG, #F5A623"), "\(order.text)")
         #expect(order.text.contains("mm layers") && order.text.contains("% infill"))
-        #expect(order.text.contains("each)"), "the weight of all three, and of one")
+        #expect(order.text.contains("each time the file is printed)"), "the weight of all three, and of one")
         // It said 17 g of a part Bambu Studio had sliced at 40.
         let sliced = PrintEstimator.Status.ready(PrintEstimate(seconds: 60, grams: 40))
         #expect(model.orderSummary(estimate: sliced)?.weight == "about 40 g")
         model.setPrintCount(2, of: "a")
-        #expect(model.orderSummary(estimate: sliced)?.weight == "about 40 g (20 g each)", "the slice is of both")
+        #expect(model.orderSummary(estimate: sliced)?.weight == "about 40 g", "the slice is of both, and so is the file")
         model.setPrintCount(1, of: "a")
         let top = try face(model, SIMD3(0, 0, 1)), name = model.meshes[0].mesh.faceNames[Int(top.raw & 0xFFFFF)]
         model.mutate("Paint") { $0.faceAppearance["a"] = [name: FaceAppearance(color: BodyColor(hex: "#0A7AFF")!)] }

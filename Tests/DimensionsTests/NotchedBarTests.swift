@@ -89,12 +89,12 @@ import simd
         #expect([nil, "grid", "cubic"].allSatisfy { abs(core($0) - 0.0225) < 1e-9 })
     }
 
-    /// The bars were all printed flat and of PLA: other plastics, and the bond between the layers, are judged as before.
-    @Test func onlyPLAIsJudgedFurtherOff() throws {
+    /// Only PLA and plain PETG were broken (see PublishedBreakTests for PETG), and printed flat: other plastics, PETG HF and those with fibres
+    /// among them, and the bond between the layers, are judged close in.
+    @Test(arguments: [("PLA Basic", 2.3), ("PETG Basic", 1.4), ("PETG Translucent", 1.4), ("PETG HF", 0.7), ("PETG-CF", 0.7), ("PET-CF", 0.7), ("ABS", 0.7)])
+    func onlyWhatWasBrokenIsJudgedFurtherOff(_ line: String, _ reach: Double) throws {
         let surface = StressRun.surface(from: try Self.test(Self.bars[0], load: 1).body.body.tessellate()).surface
-        let pla = StressCorners.edges(surface, try #require(PrintMaterial.forFilament(line: "PLA Basic")))
-        let petg = StressCorners.edges(surface, try #require(PrintMaterial.forFilament(line: "PETG Basic")))
-        #expect(pla.count == 2 && pla.allSatisfy { $0.reach == 2.3 })
-        #expect(petg.count == 2 && petg.allSatisfy { $0.reach == 0.7 })
+        let edges = StressCorners.edges(surface, try #require(PrintMaterial.forFilament(line: line)))
+        #expect(edges.count == 2 && edges.allSatisfy { $0.reach == reach }, "\(edges.map(\.reach))")
     }
 }

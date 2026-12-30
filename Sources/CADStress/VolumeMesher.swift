@@ -32,8 +32,9 @@ public final class MeshTicket: Sendable {
 
 public enum VolumeMesher {
     /// Netgen's tetrahedra for a closed surface: corner nodes, 4 per tetrahedron, and the outward boundary triangles.
+    /// `keepSmooth`: no triangle lies across two faces, not even where they meet smoothly (see faceBoundaries).
     static func tetrahedra(of surface: SurfaceMesh, maxSize: Double, minSize: Double = 0,
-                           refine: [(point: SIMD3<Double>, size: Double)] = [], closeEdges: Bool = true,
+                           refine: [(point: SIMD3<Double>, size: Double)] = [], closeEdges: Bool = true, keepSmooth: Bool = true,
                            ticket: MeshTicket? = nil) throws
         -> (positions: [SIMD3<Double>], tets: [SIMD4<UInt32>], boundary: [SIMD3<UInt32>]) {
         var xyz: [Double] = []
@@ -46,7 +47,7 @@ public enum VolumeMesher {
         }
         let points = refine.flatMap { [$0.point.x, $0.point.y, $0.point.z] }
         let sizes = refine.map(\.size)
-        let edges = faceBoundaries(surface)
+        let edges = keepSmooth ? faceBoundaries(surface) : []
         var error = [CChar](repeating: 0, count: 256)
         let ticket = ticket ?? MeshTicket()
         if ticket.isCancelled { throw CancellationError() }
@@ -98,9 +99,13 @@ public enum VolumeMesher {
 /// What can go wrong in a stress test, each with a plain message in the app.
 public enum StressError: Error, Equatable, Sendable {
     case meshFailed(String)
+    /// The same, with the name of the body it was, for a test that takes in several; `why` is the mesher's own word for it.
+    case cantMesh(String, why: String)
     /// A body whose sides only meet along a line somewhere (see SurfaceMesh.pinch): no detail setting helps, the shape has to change.
     case touchesItself(String)
     case tooDetailed(estimated: Int)
+    /// So many bodies joined to the tested one that all of them together are too much, though none is alone.
+    case tooManyJoined(bodies: Int)
     case notHeld
     case unstable
     case noLoad
@@ -112,6 +117,8 @@ public enum StressError: Error, Equatable, Sendable {
     /// "Into the face" on faces that go all the way round (a whole hole, a shaft, a ball): their inward directions cancel
     /// out, so there is no one way to push.
     case goesAllRound
+    /// A weight at one place, and that place isn't on its faces.
+    case besideItsFace
     /// A body that can turn about its pin or slide off: nothing stops it that way.
     case swings(String)
     /// The part would stand in mid-air: what it rests on isn't joined to the first body, and the second is under it.

@@ -243,6 +243,8 @@ struct CreateBoltOperation: AIOperation {
     let slipFit: Bool
     let hold: BoltHold?
     let flipped: Bool
+    /// The parts turn on it, instead of being clamped together.
+    let turns: Bool
     let name: String?
     let id: String?
     var toolName: String { "create_bolt" }
@@ -288,6 +290,7 @@ struct CreateBoltOperation: AIOperation {
             bolt.length = BoltSize.expression(mm)
         }
         bolt.sunk = sunk; bolt.washer = washer; bolt.nut = nut; bolt.fit = slipFit ? .slip : .press
+        if turns { bolt.turns = true }
         if let hold {
             guard hold != .insert || chosen.insert != nil else { throw AIError(.invalidArguments, "There is no usual heat-set insert for \(chosen.name).") }
             bolt.hold = hold
@@ -296,7 +299,7 @@ struct CreateBoltOperation: AIOperation {
         }
         let where_ = bolt.inHole ? "in the hole \(face)" : "through \(face), with the hole it needs"
         return try finish(.bolt(bolt), name: name, id: id, usual: "Bolt", in: &doc) {
-            "Created \($0): \(chosen.name), \(bolt.head.rawValue) head, \(where_)\(nut == nil ? "" : ", with a nut"). Bolts, nuts and washers are bought: never printed or exported."
+            "Created \($0): \(chosen.name), \(bolt.head.rawValue) head, \(where_)\(nut == nil ? "" : ", with a nut")\(turns ? "; the parts turn on it" : ""). Bolts, nuts and washers are bought: never printed or exported."
         }
     }
 }

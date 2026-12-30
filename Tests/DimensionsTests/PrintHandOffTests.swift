@@ -70,7 +70,7 @@ import simd
         let count = Count()
         model.printEstimator.pause = .zero
         model.printEstimator.presets = { nil }
-        model.printEstimator.slicer = { file, _ in
+        model.printEstimator.slicer = { file, _, _ in
             await count.up()
             #expect(FileManager.default.fileExists(atPath: file.path))
             return PrintEstimate(seconds: 7500, preparing: 420, grams: 20, supportGrams: 3)
@@ -82,7 +82,7 @@ import simd
         model.setPrintChoice("Walls") { $0.walls = 5 }
         await model.estimatePrint()
         #expect(await count.n == 2)
-        model.printEstimator.slicer = { _, _ in throw BambuStudioSlicerError.noPickedPresets }
+        model.printEstimator.slicer = { _, _, _ in throw BambuStudioSlicerError.noPickedPresets }
         model.setPrintChoice("Walls") { $0.walls = 6 }
         await model.estimatePrint()
         guard case .failed(let why) = model.printEstimator.status else { Issue.record("no reason"); return }

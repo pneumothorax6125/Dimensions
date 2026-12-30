@@ -52,6 +52,36 @@ extension Sketch {
         }
     }
 
+    /// The smooth curves whose points are all pinned by sizes of their own ("p.p1.x", "p.p1.y", … for the curves "p.1", "p.2", …:
+    /// a spline written with parameters). When the sizes move the points, the handles go along. A curve with a handle that was moved
+    /// by hand, or that something else holds, is left alone.
+    func pinnedChains() -> [CurveChain] {
+        let sizes = Set(dimensions.map(\.id))
+        let held = Set(constraints.flatMap { Sketch.references($0.kind) } + dimensions.flatMap { Sketch.references($0.kind) })
+        var out: [CurveChain] = []
+        for first in curves where first.id.hasSuffix(".1") {
+            let name = first.id.dropLast(2)
+            guard sizes.contains("\(name).p1.x"), case .bezier(let start, _, _, _) = first.geometry else { continue }
+            var chain = CurveChain(anchors: [start])
+            while !chain.closed, let c = curve("\(name).\(chain.segments.count + 1)"), case .bezier(let a, let c1, let c2, let b) = c.geometry,
+                  a == chain.anchors.last {
+                chain.segments.append(.init(curve: c.id, control1: c1, control2: c2))
+                if b == start { chain.closed = true } else { chain.anchors.append(b) }
+            }
+            let controls = chain.segments.flatMap { [$0.control1, $0.control2] }
+            guard (1...chain.anchors.count).allSatisfy({ sizes.contains("\(name).p\($0).x") && sizes.contains("\(name).p\($0).y") }),
+                  held.isDisjoint(with: controls) else { continue }
+            var smooth = self
+            smooth.layOutHandles(of: chain)
+            let asDrawn = controls.allSatisfy { id in
+                guard let a = position(id), let b = smooth.position(id) else { return false }
+                return vlen(a - b) < 1e-6
+            }
+            if asDrawn { out.append(chain) }
+        }
+        return out
+    }
+
     private mutating func place(_ id: EntityID, _ p: SIMD2<Double>) {
         guard let i = points.firstIndex(where: { $0.id == id }) else { return }
         points[i].x = p.x

@@ -59,6 +59,7 @@ extension CADService {
             operation = .saveOperation
         }
         // A new file takes the type its name says; saving in place keeps the part's own (an old .simplmaker stays one).
+        let earlier = operation == .saveAsOperation ? document.fileURL : nil
         let type = operation == .saveAsOperation
             ? (target.pathExtension.lowercased() == "simplmaker" ? UTType.simplMakerPart : UTType.dimensionsPart).identifier
             : document.fileType ?? UTType.dimensionsPart.identifier
@@ -67,7 +68,43 @@ extension CADService {
                 if let error { done.resume(throwing: error) } else { done.resume() }
             }
         }
-        return DocumentFileResult(documentId: id, message: "Saved to \(target.path).", path: target.path)
+        model.savedOnPurpose(to: target)
+        var message = "Saved to \(target.path)."
+        if let earlier, model.tookLaterChanges(earlier) {
+            message += " \(earlier.lastPathComponent) was left alone, but it already holds changes made after it was last saved: macOS saves by itself. "
+                + (await model.savedVersion(of: earlier) == nil
+                    ? "The version that was saved could not be found."
+                    : "To get the version that was saved, call save_document with saved_version true, of \"\(earlier.path)\" and a new path.")
+        }
+        return DocumentFileResult(documentId: id, message: message, path: target.path)
+    }
+
+    /// Writes the version of a part that was last saved on purpose to a new file: not the part as it is now, nor what macOS has saved by
+    /// itself since. The part stays as it is, on its own file. `of` is one of the files it was saved as; left out, the one it has.
+    func writeSavedVersion(documentID: String?, of file: String?, path: String?) async throws -> DocumentFileResult {
+        let (id, model) = try resolve(documentID)
+        guard let path else { throw AIError(.invalidArguments, "saved_version needs path, the new file to write that version to.") }
+        let target = try Self.newFile(path)
+        guard let source = file.map({ URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }) ?? model.hostDocument()?.fileURL else {
+            throw AIError(.invalidArguments, "The part has never been saved, so there is no saved version of it.")
+        }
+        guard let version = await model.savedVersion(of: source) else {
+            throw AIError(.invalidArguments, "The saved version of \(source.path) could not be found.",
+                          reason: "Only files this part was saved as since it was opened are known here. The user can look in File ▸ Revert To.")
+        }
+        try Data(contentsOf: version).write(to: target, options: .withoutOverwriting)
+        return DocumentFileResult(documentId: id, message: "Wrote the version of \(source.lastPathComponent) that was last saved on purpose to \(target.path). "
+                                  + "The open part and its own file are unchanged.", path: target.path)
+    }
+
+    /// The file for a path that is to be written new, with its extension.
+    static func newFile(_ path: String) throws -> URL {
+        var url = try savePath(path)
+        if !["dimensions", "simplmaker"].contains(url.pathExtension.lowercased()) { url.appendPathExtension("dimensions") }
+        guard !FileManager.default.fileExists(atPath: url.path) else {
+            throw AIError(.invalidArguments, "There is already a file at \(url.path).", reason: "Pick another name: a part is never saved over another file.")
+        }
+        return url
     }
 
     /// An absolute path to save to, in a folder that exists.
